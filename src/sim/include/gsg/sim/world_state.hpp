@@ -60,7 +60,9 @@ namespace gsg {
 ///
 /// Infrastructure investment (I in [0, 1], default 0):
 ///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned
+///   each owned region: infrastructure -= k_infra_decay  (wear; clamped to [0, 1])
 ///   each owned region: infrastructure += k_infra_invest_gain * I  (clamped to [0, 1])
+///     so investment can offset decay (gain 0.002*I vs decay 0.0001)
 ///
 /// Education investment (E in [0, 1], default 0):
 ///   educate_cost(C) = k_edu_invest_cost_per_region * E * owned
@@ -309,6 +311,7 @@ struct EconomyParams {
   static constexpr double k_default_infrastructure_investment = 0.0;
   static constexpr double k_placeholder_infra_invest_cost_per_region = 3.0;
   static constexpr double k_placeholder_infra_invest_gain = 0.002;
+  static constexpr double k_placeholder_infra_decay = 0.0001;
   static constexpr double k_default_education_investment = 0.0;
   static constexpr double k_placeholder_edu_invest_cost_per_region = 3.0;
   static constexpr double k_placeholder_edu_invest_gain = 0.002;

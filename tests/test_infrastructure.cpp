@@ -159,6 +159,34 @@ GSG_TEST(infrastructure_same_seed_matches) {
   GSG_EXPECT(a == b);
 }
 
+GSG_TEST(infrastructure_decays_without_investment) {
+  auto world = make_one_region(0.0, 0.5);
+  GSG_EXPECT(nearly_equal(world.countries()[0].infrastructure_investment, 0.0));
+  constexpr int k_days = 10;
+  for (int i = 0; i < k_days; ++i) {
+    world.apply_economy_day();
+  }
+  GSG_EXPECT(nearly_equal(
+      world.regions()[0].infrastructure,
+      0.5 - k_days * gsg::EconomyParams::k_placeholder_infra_decay));
+}
+
+GSG_TEST(infrastructure_investment_offsets_decay) {
+  auto decaying = make_one_region(0.0, 0.5);
+  auto investing = make_one_region(0.0, 0.5);
+  // gain 0.002 * 0.05 = 0.0001 exactly offsets decay 0.0001
+  GSG_EXPECT(investing.set_infrastructure_investment("testland", 0.05));
+  constexpr int k_days = 10;
+  for (int i = 0; i < k_days; ++i) {
+    decaying.apply_economy_day();
+    investing.apply_economy_day();
+  }
+  GSG_EXPECT(nearly_equal(
+      decaying.regions()[0].infrastructure,
+      0.5 - k_days * gsg::EconomyParams::k_placeholder_infra_decay));
+  GSG_EXPECT(nearly_equal(investing.regions()[0].infrastructure, 0.5));
+}
+
 GSG_TEST(infrastructure_save_load_preserves_value) {
   const auto data = load_example_world();
   gsg::Simulation original{};

@@ -440,7 +440,9 @@ void WorldState::apply_economy_day() noexcept {
       }
       region.unrest = clamp01(region.unrest + tax_pressure - spend_relief -
                               stability_reduction - police_unrest_reduction);
-      region.infrastructure = clamp01(region.infrastructure + infra_gain);
+      region.infrastructure = clamp01(region.infrastructure -
+                                      EconomyParams::k_placeholder_infra_decay +
+                                      infra_gain);
       region.education = clamp01(region.education + edu_gain + research_gain);
       region.healthcare = clamp01(region.healthcare + health_gain);
       region.crime = clamp01(region.crime - police_reduction);

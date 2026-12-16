@@ -122,7 +122,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - if `costs <= treasury + income`: `treasury = treasury + income - costs`; else unpaid → `debt`, `treasury = 0`
     - interest = `debt * 0.0001`; paid from treasury when possible, else unpaid interest → `debt`
     - after interest: `payment = min(debt, treasury, 10 * R)`; subtract from treasury and debt
-    - owned regions: `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
+    - owned regions: `infrastructure -= 0.0001`, then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
     - owned regions: `education += 0.002 * E + 0.001 * Rs` (clamped to `[0, 1]`)
     - owned regions: `healthcare += 0.002 * H` (clamped to `[0, 1]`)
     - country: `corruption -= 0.002 * A` (clamped to `[0, 1]`)
@@ -156,7 +156,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - effective production = `production * (0.5 + infrastructure)` — default leaves prior income unchanged
   - player **invest** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
   - each day after other costs: `invest_cost = 3 * I * owned`; `treasury = max(0, treasury - invest_cost)`
-  - each owned region: `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
+  - each owned region: `infrastructure -= 0.0001` (slow wear), then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
 - **Placeholder unemployment:** after stability (before rebellion):
   - default `0.05` when `.gsd` omits `unemployment`
   - player **welfare** `W` in `[0, 1]`, default `0` (`--welfare COUNTRY LEVEL`)
