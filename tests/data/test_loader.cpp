@@ -1,0 +1,239 @@
+#include "gsg/data/loader.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+namespace fs = std::filesystem;
+using gsg::data::format_error;
+using gsg::data::load_world;
+
+namespace {
+
+int g_failed = 0;
+
+void expect(bool cond, const std::string& label) {
+  if (!cond) {
+    std::cerr << "FAIL: " << label << '\n';
+    ++g_failed;
+  } else {
+    std::cout << "ok: " << label << '\n';
+  }
+}
+
+fs::path write_temp(const fs::path& dir, const std::string& name,
+                    const std::string& contents) {
+  const fs::path path = dir / name;
+  std::ofstream out(path);
+  out << contents;
+  return path;
+}
+
+fs::path example_root() {
+  // Prefer GSG_DATA_ROOT (set by CMake), else walk up from cwd.
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    return fs::path(env) / "world" / "example";
+  }
+  fs::path here = fs::current_path();
+  for (int i = 0; i < 6; ++i) {
+    const fs::path candidate = here / "data" / "world" / "example";
+    if (fs::exists(candidate / "countries.gsd")) {
+      return candidate;
+    }
+    if (!here.has_parent_path() || here.parent_path() == here) {
+      break;
+    }
+    here = here.parent_path();
+  }
+  return fs::path("data") / "world" / "example";
+}
+
+void test_successful_load() {
+  const fs::path root = example_root();
+  const auto result =
+      load_world((root / "countries.gsd").string(),
+                 (root / "regions.gsd").string());
+  expect(result.ok(), "example world loads without errors");
+  if (!result.world) {
+    for (const auto& e : result.errors) {
+      std::cerr << "  " << format_error(e) << '\n';
+    }
+    return;
+  }
+  expect(result.world->countries.size() == 4, "four placeholder countries");
+  expect(result.world->regions.size() == 8, "eight placeholder regions");
+
+  bool found_usa = false;
+  for (const auto& c : result.world->countries) {
+    if (c.id == "usa") {
+      found_usa = true;
+      expect(c.iso2 == "US", "usa iso2");
+      expect(c.capital_region == "usa_dc", "usa capital_region");
+    }
+  }
+  expect(found_usa, "usa present");
+
+  bool found_unrest = false;
+  for (const auto& r : result.world->regions) {
+    if (r.id == "usa_west") {
+      found_unrest = true;
+      expect(r.unrest > 0.21 && r.unrest < 0.23, "usa_west unrest ~0.22");
+      expect(r.country == "usa", "usa_west country");
+    }
+  }
+  expect(found_unrest, "usa_west present");
+}
+
+void test_missing_fields(const fs::path& tmp) {
+  const auto countries = write_temp(tmp, "missing_country.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+# iso2 missing
+capital_region = aaa_cap
+)");
+  const auto regions = write_temp(tmp, "missing_region.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+# unrest missing
+)");
+  const auto result = load_world(countries.string(), regions.string());
+  expect(!result.ok(), "missing fields fail load");
+
+  bool saw_iso2 = false;
+  bool saw_unrest = false;
+  for (const auto& e : result.errors) {
+    if (e.message.find("iso2") != std::string::npos) {
+      saw_iso2 = true;
+      expect(e.line > 0, "iso2 error has line");
+      expect(!e.file.empty(), "iso2 error has file");
+    }
+    if (e.message.find("unrest") != std::string::npos) {
+      saw_unrest = true;
+      expect(e.line > 0, "unrest error has line");
+    }
+  }
+  expect(saw_iso2, "reports missing iso2");
+  expect(saw_unrest, "reports missing unrest");
+}
+
+void test_bad_values(const fs::path& tmp) {
+  // Bad unrest range and bad iso2.
+  {
+    const auto countries = write_temp(tmp, "bad_iso.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = USA
+capital_region = aaa_cap
+)");
+    const auto regions = write_temp(tmp, "bad_unrest.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 1.5
+)");
+    const auto result = load_world(countries.string(), regions.string());
+    expect(!result.ok(), "bad values fail load");
+
+    bool saw_iso = false;
+    bool saw_unrest = false;
+    for (const auto& e : result.errors) {
+      if (e.message.find("iso2") != std::string::npos) {
+        saw_iso = true;
+        expect(e.line > 0, "bad iso2 has line");
+      }
+      if (e.message.find("unrest") != std::string::npos) {
+        saw_unrest = true;
+        expect(e.line > 0, "bad unrest has line");
+      }
+    }
+    expect(saw_iso, "reports bad iso2");
+    expect(saw_unrest, "reports unrest out of range");
+  }
+
+  // Non-numeric unrest.
+  {
+    const auto countries = write_temp(tmp, "ok_country.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+)");
+    const auto regions = write_temp(tmp, "nan_unrest.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = hot
+)");
+    const auto result = load_world(countries.string(), regions.string());
+    expect(!result.ok(), "non-numeric unrest fails");
+    bool saw = false;
+    for (const auto& e : result.errors) {
+      if (e.message.find("unrest") != std::string::npos &&
+          e.message.find("number") != std::string::npos) {
+        saw = true;
+        expect(e.line > 0, "non-numeric unrest has line");
+      }
+    }
+    expect(saw, "reports non-numeric unrest");
+  }
+
+  // Unknown country reference.
+  {
+    const auto countries = write_temp(tmp, "solo_country.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+)");
+    const auto regions = write_temp(tmp, "orphan_region.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 0.1
+
+[region]
+id = zzz_x
+country = missing
+name = Nowhere
+unrest = 0.2
+)");
+    const auto result = load_world(countries.string(), regions.string());
+    expect(!result.ok(), "unknown country ref fails");
+    bool saw = false;
+    for (const auto& e : result.errors) {
+      if (e.message.find("unknown country") != std::string::npos) {
+        saw = true;
+      }
+    }
+    expect(saw, "reports unknown country");
+  }
+}
+
+}  // namespace
+
+int main() {
+  const fs::path tmp = fs::temp_directory_path() / "gsg_data_tests";
+  fs::create_directories(tmp);
+
+  test_successful_load();
+  test_missing_fields(tmp);
+  test_bad_values(tmp);
+
+  if (g_failed != 0) {
+    std::cerr << g_failed << " assertion(s) failed\n";
+    return 1;
+  }
+  std::cout << "all data loader tests passed\n";
+  return 0;
+}
