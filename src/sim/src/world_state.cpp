@@ -1368,12 +1368,35 @@ void WorldState::apply_approval_day() noexcept {
         inflation_penalty = EconomyParams::k_approval_inflation_cap;
       }
     }
+    // Output per person against the reference economy. Rebelling regions are
+    // already out of national GDP; leave them out of the headcount too.
+    double living = 0.0;
+    double living_population = 0.0;
+    for (const auto& region : regions_) {
+      if (region.country != country.id || region.rebelling) {
+        continue;
+      }
+      living_population += clamp_low_zero(region.population);
+    }
+    if (living_population > 0.0) {
+      const double reference = EconomyParams::k_default_region_gdp /
+                               EconomyParams::k_default_region_population;
+      const double ratio =
+          (national_gdp_of(regions_, country.id) / living_population) / reference;
+      living = EconomyParams::k_approval_living_weight * (ratio - 1.0);
+      const double cap = EconomyParams::k_approval_living_cap;
+      if (living > cap) {
+        living = cap;
+      } else if (living < -cap) {
+        living = -cap;
+      }
+    }
     const double target = clamp01(
         EconomyParams::k_default_approval -
         EconomyParams::k_approval_unrest_weight * avg_unrest +
         EconomyParams::k_approval_spend_weight *
             (spend - EconomyParams::k_default_spending_level) -
-        fiscal - unemployment_penalty - inflation_penalty);
+        fiscal - unemployment_penalty - inflation_penalty + living);
 
     double approval = clamp01(country.approval);
     const double step = EconomyParams::k_approval_adjust_step;

@@ -260,7 +260,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - does **not** change income, education, healthcare, population, or resource stocks
 - **Placeholder approval:** after corruption,
   - each country stores `approval` in `[0, 1]`, default **`0.5`** (optional `.gsd` field)
-  - each day moves toward `clamp(0.5 - 0.4 * avg unrest + 0.1 * (S - 0.5), 0, 1)` by at most `0.002` (unchanged if no owned regions)
+  - each day moves toward `clamp(0.5 - 0.4 * avg unrest + 0.1 * (S - 0.5) - fiscal - unemployment penalty - inflation penalty + living, 0, 1)` by at most `0.002` (unchanged if no owned regions)
+  - living standard (derived; not saved; save version stays **v40**): owned non-rebelling `national GDP / population`, divided by the reference `1000 / 1_000_000`. The gap from 1 shifts the target by `0.20` per unit, capped at `±0.15`. The reference leaves the target unchanged. Population 0 adds nothing. Rebelling regions stay on the existing rebellion penalty and are left out of this ratio
   - if `approval < 0.3`: each owned region unrest `+= 0.001`
   - later in rebellion: `approval -= 0.001` per owned rebelling region (clamped to `[0, 1]`)
   - if `approval < 0.5`: that day's tax income `-= income * 0.10 * (0.5 - approval)` (spending unchanged)

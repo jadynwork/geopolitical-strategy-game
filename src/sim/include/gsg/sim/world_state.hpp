@@ -21,7 +21,8 @@ namespace gsg {
 ///   5) education gain from spending × infrastructure + low-education unrest
 ///   6) healthcare gain from spending × infrastructure + low-healthcare unrest
 ///   7) national corruption drift from spending + high-corruption unrest
-///   8) national approval drift from unrest + spending + unemployment + low-approval unrest
+///   8) national approval drift from unrest + spending + unemployment
+///      + living standard + low-approval unrest
 ///   9) national inflation drift from debt + spending + domestic prices
 ///      + high-inflation unrest
 ///  10) national interest rate drift from inflation + debt accrual
@@ -265,10 +266,18 @@ namespace gsg {
 ///         k_approval_unemployment_weight * mean of max(0, unemployment - default))
 ///     inflation_penalty = min(k_approval_inflation_cap,
 ///         k_approval_inflation_weight * max(0, inflation - k_default_inflation))
+///     living standard uses owned non-rebelling regions only:
+///       reference = k_default_region_gdp / k_default_region_population
+///       ratio = (national_gdp / population) / reference
+///       living = clamp(k_approval_living_weight * (ratio - 1),
+///                      -k_approval_living_cap, k_approval_living_cap)
+///       population 0 → living 0 (no division). Reference GDP per person
+///       leaves the target unchanged. Derived; not saved.
 ///     target = clamp(k_default_approval
 ///                    - k_approval_unrest_weight * avg_unrest
 ///                    + k_approval_spend_weight * (S - k_default_spending_level)
-///                    - fiscal - unemployment_penalty - inflation_penalty, 0, 1)
+///                    - fiscal - unemployment_penalty - inflation_penalty
+///                    + living, 0, 1)
 ///     (fiscal is 0 when treasury > 0 and debt is 0)
 ///     approval moves toward target by ≤ k_approval_adjust_step
 ///   if approval < k_approval_low_threshold:
@@ -703,6 +712,11 @@ struct EconomyParams {
   /// Approval-target drop per unit of debt/GDP, capped.
   static constexpr double k_approval_debt_weight = 0.20;
   static constexpr double k_approval_debt_penalty_cap = 0.30;
+  /// Approval-target shift per unit GDP per person sits away from the reference
+  /// (default regional GDP / default population). Positive when people are
+  /// richer than that reference. Capped; not a saved field.
+  static constexpr double k_approval_living_weight = 0.20;
+  static constexpr double k_approval_living_cap = 0.15;
   static constexpr double k_default_inflation = 0.02;
   static constexpr double k_inflation_min = -0.05;
   static constexpr double k_inflation_max = 1.0;
