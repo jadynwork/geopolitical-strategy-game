@@ -5,6 +5,7 @@
 #include "gsg/borders/lookup.hpp"
 #include "gsg/borders/neighbors.hpp"
 #include "gsg/borders/country_segments.hpp"
+#include "gsg/borders/region_segments.hpp"
 #include "gsg/borders/segment_sides.hpp"
 #include "gsg/borders/segments.hpp"
 
@@ -733,6 +734,129 @@ int main() {
              "full country index has Canada");
       expect(!by0.segments_for("ISL").empty(),
              "full country index has Iceland");
+    }
+
+    // --- Per-region ADM1 segment index ---
+    {
+      constexpr const char* kKansasId = "70603926B64014601259366";
+      constexpr const char* kNebraskaId = "70603926B73402293045483";
+      constexpr const char* kWashingtonId = "70603926B98555229882405";
+
+      const auto segs2 =
+          gsg::borders::BorderSegmentIndex::load_lod(data_dir, 2);
+      const auto sides2 =
+          gsg::borders::SegmentSideIndex::load_lod(data_dir, 2);
+      const auto by_reg =
+          gsg::borders::RegionSegmentIndex::load_lod(data_dir, 2);
+      expect(by_reg.level() == 2, "region index LOD2");
+      expect(by_reg.region_count() > 1000, "region index has many regions");
+
+      // Inland Kansas: shared borders with neighbors (e.g. Nebraska).
+      const auto& ks = by_reg.segments_for("USA", kKansasId);
+      expect(!ks.empty(), "Kansas has ADM1 segments");
+      bool ks_shares_ne = false;
+      int ks_errors = 0;
+      for (std::uint32_t i : ks) {
+        if (i >= segs2.size()) {
+          ++ks_errors;
+          continue;
+        }
+        const auto& seg = segs2.at(i);
+        if (seg.kind != gsg::borders::SegmentKind::RegionInternal) {
+          ++ks_errors;
+          continue;
+        }
+        const bool on_side = seg.a_region_id == kKansasId ||
+                             seg.b_region_id == kKansasId;
+        if (!on_side) {
+          ++ks_errors;
+        }
+        if ((seg.a_region_id == kKansasId &&
+             seg.b_region_id == kNebraskaId) ||
+            (seg.a_region_id == kNebraskaId &&
+             seg.b_region_id == kKansasId)) {
+          ks_shares_ne = true;
+        }
+      }
+      expect(ks_errors == 0, "Kansas index only ADM1 segments for KS");
+      expect(ks_shares_ne, "Kansas index includes shared Kansas–Nebraska border");
+
+      // Coastal Washington: has ADM1 segments; at least one coast-like
+      // (unmatched / ocean side) among some coastal region in the index.
+      const auto& wa = by_reg.segments_for("USA", kWashingtonId);
+      expect(!wa.empty(), "Washington has ADM1 segments");
+      int wa_errors = 0;
+      bool wa_has_shared = false;
+      for (std::uint32_t i : wa) {
+        if (i >= segs2.size()) {
+          ++wa_errors;
+          continue;
+        }
+        const auto& seg = segs2.at(i);
+        if (seg.kind != gsg::borders::SegmentKind::RegionInternal) {
+          ++wa_errors;
+          continue;
+        }
+        if (!(seg.a_region_id == kWashingtonId ||
+              seg.b_region_id == kWashingtonId)) {
+          ++wa_errors;
+        }
+        if (!seg.b_region_id.empty() &&
+            (seg.a_region_id == kWashingtonId ||
+             seg.b_region_id == kWashingtonId)) {
+          wa_has_shared = true;
+        }
+      }
+      expect(wa_errors == 0, "Washington index only ADM1 segments for WA");
+      expect(wa_has_shared, "Washington has shared ADM1 neighbor segments");
+
+      // Coastal region: prefer Washington if it has an ocean-side ADM1 edge;
+      // otherwise any USA region with an ocean-side RegionInternal segment.
+      auto region_has_ocean_side =
+          [&](const std::string& iso, const std::string& rid) {
+            for (std::uint32_t i : by_reg.segments_for(iso, rid)) {
+              if (i >= sides2.size()) {
+                continue;
+              }
+              const auto& pair = sides2.at(i);
+              if (pair.left.is_ocean || pair.right.is_ocean) {
+                return true;
+              }
+            }
+            return false;
+          };
+      std::string coastal_iso = "USA";
+      std::string coastal_region = kWashingtonId;
+      if (!region_has_ocean_side(coastal_iso, coastal_region)) {
+        coastal_region.clear();
+        for (const auto& key : by_reg.keys()) {
+          if (key.iso != "USA") {
+            continue;
+          }
+          if (region_has_ocean_side(key.iso, key.region_id)) {
+            coastal_region = key.region_id;
+            break;
+          }
+        }
+      }
+      expect(!coastal_region.empty(),
+             "found a USA coastal region with ocean-side ADM1 segments");
+      if (!coastal_region.empty()) {
+        expect(!by_reg.segments_for(coastal_iso, coastal_region).empty(),
+               "coastal region index non-empty");
+        std::cout << "info: coastal region sample " << coastal_iso << "/"
+                  << coastal_region << '\n';
+      }
+
+      expect(by_reg.segments_for("USA", "not-a-real-region").empty(),
+             "unknown region returns empty");
+
+      const auto by0 =
+          gsg::borders::RegionSegmentIndex::load_lod(data_dir, 0);
+      expect(!by0.segments_for("USA", kKansasId).empty(),
+             "full region index has Kansas");
+      expect(!by0.segments_for("USA", kWashingtonId).empty(),
+             "full region index has Washington");
     }
 
   } catch (const std::exception& ex) {

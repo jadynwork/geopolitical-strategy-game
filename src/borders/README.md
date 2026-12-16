@@ -132,6 +132,19 @@ Indexes unique country land + coastline segments per ISO. See
 `data/borders/COUNTRY_SEGMENTS.md`. Rebuild with
 `gsg_borders_build_country_segments`.
 
+## Per-region ADM1 segment index
+
+```cpp
+#include "gsg/borders/region_segments.hpp"
+
+auto by_reg = gsg::borders::RegionSegmentIndex::load_lod("data/borders", 0);
+for (std::uint32_t i : by_reg.segments_for("USA", region_id)) { /* … */ }
+```
+
+Indexes unique ADM1 internal segments per `(ISO, region id)`. See
+`data/borders/REGION_SEGMENTS.md`. Rebuild with
+`gsg_borders_build_region_segments`.
+
 ## Data
 
 See `data/borders/README.md` and `data/borders/ATTRIBUTION.md`.
