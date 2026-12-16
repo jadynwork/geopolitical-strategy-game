@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 15;
+constexpr int k_format_version = 16;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -155,6 +155,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "food") << '=' << r.food << '\n';
     out << key_for("region", i, "energy") << '=' << r.energy << '\n';
     out << key_for("region", i, "materials") << '=' << r.materials << '\n';
+    out << key_for("region", i, "education") << '=' << r.education << '\n';
   }
   return out.str();
 }
@@ -366,6 +367,15 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       r.food = EconomyParams::k_default_resource_stock;
       r.energy = EconomyParams::k_default_resource_stock;
       r.materials = EconomyParams::k_default_resource_stock;
+    }
+    if (version >= 16) {
+      const auto edu_key = key_for("region", idx, "education");
+      r.education = parse_f64(require_key(map, edu_key), edu_key.c_str());
+      if (r.education < 0.0 || r.education > 1.0) {
+        throw SaveError("region education out of range");
+      }
+    } else {
+      r.education = EconomyParams::k_default_education;
     }
     regions.push_back(std::move(r));
   }

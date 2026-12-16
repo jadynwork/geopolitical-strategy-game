@@ -127,7 +127,12 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each day: each stock `+= production * 0.1`, then `-= population / 1_000_000`, clamp at **`≥ 0`**
   - if any stock is `0`: unrest `+= 0.002` **once** (not per empty stock); unrest clamped to `[0, 1]`
   - does **not** change income
-- **Save format:** `GSGSAVE` **v15** (adds region `food` / `energy` / `materials`). **v2–v14 still load** with defaults for missing fields. **v1 is not supported.**
+- **Placeholder education:** after unemployment,
+  - each region stores `education` in `[0, 1]`, default **`0.4`** (optional `.gsd` field)
+  - each day: `education += 0.0004 * S * (0.5 + infrastructure)` (clamped to `[0, 1]`)
+  - if `education < 0.3`: unrest `+= 0.001`
+  - does **not** change income, population growth, or resource stocks
+- **Save format:** `GSGSAVE` **v16** (adds region `education`). **v2–v15 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

@@ -64,6 +64,8 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                                        : EconomyParams::k_default_resource_stock;
     live.materials = r.materials.has_value() ? clamp_low_zero(*r.materials)
                                              : EconomyParams::k_default_resource_stock;
+    live.education = r.education.has_value() ? clamp01(*r.education)
+                                             : EconomyParams::k_default_education;
     world.regions_.push_back(std::move(live));
   }
   return world;
@@ -279,6 +281,23 @@ void WorldState::apply_unemployment_day() noexcept {
   }
 }
 
+void WorldState::apply_education_day() noexcept {
+  for (auto& region : regions_) {
+    double spend = EconomyParams::k_default_spending_level;
+    if (const auto* country = find_country(region.country)) {
+      spend = clamp01(country->spending_level);
+    }
+    const double infra = clamp01(region.infrastructure);
+    region.education = clamp01(
+        region.education +
+        EconomyParams::k_education_gain_rate * spend * (0.5 + infra));
+
+    if (region.education < EconomyParams::k_education_low_threshold) {
+      region.unrest = clamp01(region.unrest + EconomyParams::k_education_low_unrest);
+    }
+  }
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     if (clamp01(region.unrest) >= EconomyParams::k_rebellion_unrest_threshold) {
@@ -327,6 +346,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_economy_day();
   apply_stability_day();
   apply_unemployment_day();
+  apply_education_day();
   apply_rebellion_day();
   apply_population_day();
   apply_resources_day();

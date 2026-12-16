@@ -36,6 +36,7 @@ struct RawRegion {
   std::optional<double> food;
   std::optional<double> energy;
   std::optional<double> materials;
+  std::optional<double> education;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -264,6 +265,17 @@ bool parse_file_into_raw(const std::string& path,
         } else {
           region->materials = parsed;
         }
+      } else if (key == "education") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "education must be a number, got '" + value + "'");
+        } else if (parsed < 0.0 || parsed > 1.0) {
+          push_error(errors, path, line_no,
+                     "education must be in [0, 1], got '" + value + "'");
+        } else {
+          region->education = parsed;
+        }
       } else {
         push_error(errors, path, line_no,
                    "unknown region field '" + key + "'");
@@ -439,6 +451,9 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.materials.has_value()) {
       region.materials = *raw.materials;
+    }
+    if (raw.education.has_value()) {
+      region.education = *raw.education;
     }
     world.regions.push_back(std::move(region));
   }
