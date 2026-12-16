@@ -50,6 +50,7 @@ add_executable(gsg_tests
   test_trend_growth.cpp
   test_sectors.cpp
   test_goods_trade.cpp
+  test_economy_horizon.cpp
   test_report.cpp
 )
 

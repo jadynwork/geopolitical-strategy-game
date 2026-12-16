@@ -617,7 +617,9 @@ struct EconomyParams {
   static constexpr double k_default_infrastructure_investment = 0.0;
   static constexpr double k_placeholder_infra_invest_cost_per_region = 3.0;
   static constexpr double k_placeholder_infra_invest_gain = 0.002;
-  static constexpr double k_placeholder_infra_decay = 0.0001;
+  /// Slow enough that default production (no investment) still covers use for
+  /// several years, so the starting stockpile is not exhausted.
+  static constexpr double k_placeholder_infra_decay = 0.00001;
   static constexpr double k_default_education_investment = 0.0;
   static constexpr double k_placeholder_edu_invest_cost_per_region = 3.0;
   static constexpr double k_placeholder_edu_invest_gain = 0.002;
@@ -780,7 +782,9 @@ struct EconomyParams {
   /// How far a deep surplus can pull the domestic price below 1.
   static constexpr double k_domestic_surplus_ease = 0.5;
   /// Real GDP change per unit the domestic price sits away from 1.
-  static constexpr double k_gdp_domestic_price_rate = 0.0001;
+  /// Sized so a deep surplus, together with goods trade, stays inside a few
+  /// percent of real growth a year at the default sliders.
+  static constexpr double k_gdp_domestic_price_rate = 0.000025;
   static constexpr double k_gdp_materials_empty_penalty_rate = 0.0002;
   static constexpr double k_gdp_energy_shortage_penalty_rate = 0.0001;
   static constexpr double k_gdp_materials_shortage_penalty_rate = 0.0001;
@@ -812,7 +816,8 @@ struct EconomyParams {
   static constexpr double k_gdp_trend_cap = 0.0002;
   /// GDP and treasury change per unit of net goods exports (exports − imports).
   /// The same small rate on both, so a reserve-neutral country does not move.
-  static constexpr double k_net_export_rate = 0.0002;
+  /// A deep surplus would otherwise add several percent of real GDP a year.
+  static constexpr double k_net_export_rate = 0.00005;
   /// Anchor unit prices for international resource trade (treasury per unit).
   /// Not real-world quotes. trade_unit_price scales them per deal.
   static constexpr double k_trade_food_price = 0.10;

@@ -1,0 +1,98 @@
+#include "gsg/data/loader.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "test_harness.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+[[nodiscard]] double owned_gdp(const gsg::WorldState& world, std::string_view id) {
+  double gdp = 0.0;
+  for (const auto& region : world.regions()) {
+    if (region.country == id && !region.rebelling) {
+      gdp += region.gdp;
+    }
+  }
+  return gdp;
+}
+
+[[nodiscard]] double mean_unemployment(const gsg::WorldState& world, std::string_view id) {
+  double sum = 0.0;
+  std::size_t owned = 0;
+  for (const auto& region : world.regions()) {
+    if (region.country != id) {
+      continue;
+    }
+    sum += region.unemployment;
+    ++owned;
+  }
+  return owned == 0 ? 0.0 : sum / static_cast<double>(owned);
+}
+
+void require_range(bool ok, const std::string& message) {
+  if (!ok) {
+    throw gsg::test::AssertionFailure(message);
+  }
+}
+
+} // namespace
+
+// Default sliders on the roster. One in-game year is 365 days, matching the
+// interest-rate year. Bounds are real GDP growth, inflation, unemployment,
+// and a check that debt, treasury, and approval stay solvent.
+GSG_TEST(default_sliders_five_year_economy_stays_in_bounds) {
+  fs::path root = fs::path("data") / "world" / "roster";
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    root = fs::path(env) / "world" / "roster";
+  }
+  const auto loaded = gsg::data::load_world((root / "countries.gsd").string(),
+                                            (root / "regions.gsd").string());
+  GSG_EXPECT(loaded.ok());
+
+  gsg::Simulation sim{};
+  sim.load_world_data(*loaded.world);
+
+  const auto& countries = sim.world().countries();
+  GSG_EXPECT(countries.size() > 8);
+  std::vector<double> previous;
+  previous.reserve(countries.size());
+  for (const auto& country : countries) {
+    previous.push_back(owned_gdp(sim.world(), country.id));
+    GSG_EXPECT(previous.back() > 0.0);
+  }
+
+  constexpr int k_years = 5;
+  constexpr int k_days_per_year = 365;
+  for (int year = 1; year <= k_years; ++year) {
+    for (int day = 0; day < k_days_per_year; ++day) {
+      sim.tick_one_day();
+    }
+    for (std::size_t i = 0; i < sim.world().countries().size(); ++i) {
+      const auto& country = sim.world().countries()[i];
+      const double gdp = owned_gdp(sim.world(), country.id);
+      const double growth = gdp / previous[i] - 1.0;
+      const double unemployment = mean_unemployment(sim.world(), country.id);
+      const double debt_ratio = country.debt / gdp;
+      const double cash_ratio = country.treasury / gdp;
+      const std::string where = country.id + " year " + std::to_string(year);
+      require_range(growth >= -0.03 && growth <= 0.06,
+                    where + " real GDP growth out of [-3%, 6%]");
+      require_range(country.inflation >= 0.0 && country.inflation <= 0.15,
+                    where + " inflation out of [0%, 15%]");
+      require_range(unemployment >= 0.02 && unemployment <= 0.25,
+                    where + " unemployment out of [2%, 25%]");
+      require_range(debt_ratio >= 0.0 && debt_ratio <= 1.0,
+                    where + " debt/GDP above 1");
+      require_range(country.treasury > 0.0 && cash_ratio <= 10.0,
+                    where + " treasury collapsed or ran away from GDP");
+      require_range(country.approval >= 0.2 && country.approval <= 0.9,
+                    where + " approval collapsed or pinned");
+      previous[i] = gdp;
+    }
+  }
+}

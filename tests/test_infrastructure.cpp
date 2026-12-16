@@ -174,8 +174,10 @@ GSG_TEST(infrastructure_decays_without_investment) {
 GSG_TEST(infrastructure_investment_offsets_decay) {
   auto decaying = make_one_region(0.0, 0.5);
   auto investing = make_one_region(0.0, 0.5);
-  // gain 0.002 * 0.05 = 0.0001 exactly offsets decay 0.0001
-  GSG_EXPECT(investing.set_infrastructure_investment("testland", 0.05));
+  // gain * I offsets decay, so infrastructure stays at the start value.
+  const double offset = gsg::EconomyParams::k_placeholder_infra_decay /
+                        gsg::EconomyParams::k_placeholder_infra_invest_gain;
+  GSG_EXPECT(investing.set_infrastructure_investment("testland", offset));
   constexpr int k_days = 10;
   for (int i = 0; i < k_days; ++i) {
     decaying.apply_economy_day();

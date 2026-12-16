@@ -134,7 +134,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - a primary surplus `max(0, income - costs - interest paid)` pays debt and is part of the `debt_repayment` contribution. The treasury that was already on hand stays, unless the player repayment slider spends it
     - after interest: `payment = min(debt, treasury, 10 * R * budget_scale)`; subtract from treasury and debt
     - `make_period_contributions` exposes the current period's treasury, debt, and GDP flows (tax, tax_base, each spend, interest, repayment, borrowing, trade, net_exports, and GDP drivers, including `sectors`). Ephemeral; not saved; save version stays **v40**
-    - owned regions: `infrastructure -= 0.0001`, then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
+    - owned regions: `infrastructure -= 0.00001`, then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
     - owned regions: `education += 0.002 * E + 0.001 * Rs` (clamped to `[0, 1]`)
     - owned regions: `healthcare += 0.002 * H` (clamped to `[0, 1]`)
     - country: `corruption -= 0.002 * A` (clamped to `[0, 1]`)
@@ -180,7 +180,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - effective production = `production * (0.5 + infrastructure)` — defaults leave prior income unchanged
   - player **invest** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
   - each day after other costs: `invest_cost = 3 * I * owned`; `treasury = max(0, treasury - invest_cost)`
-  - each owned region: `infrastructure -= 0.0001` (slow wear), then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
+  - each owned region: `infrastructure -= 0.00001` (slow wear), then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
 - **Placeholder unemployment:** after stability (before rebellion). One regional rate, not a second jobless statistic and not a measured unemployment rate:
   - default `0.05` when `.gsd` omits `unemployment`
   - player **welfare** `W` in `[0, 1]`, default `0` (`--welfare COUNTRY LEVEL`)
@@ -296,7 +296,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `unrest > 0.5`: also `gdp -= gdp * 0.0003 * (unrest - 0.5)` (in addition to the base unrest term)
   - energy/materials empty+shortage GDP penalties apply later in the resources step (after produce/consume/share/trade) using same-day stocks: empty `gdp -= gdp * 0.0002`; partial `gdp -= gdp * 0.0001 * severity`; clamp at **`≥ 0`**
   - sector output (ephemeral; not saved; save version stays **v40**): each region's GDP splits into agriculture, industry, and services. Anchor shares are `0.20` / `0.30` / `0.50` when agriculture, energy, materials, education, healthcare, and research spending are `0` and food, energy, and materials cover a one-day reserve. Agriculture spending and a food shortage move the agriculture share; energy and materials spending and those stocks move industry; education, healthcare, and research investment move services. The three outputs sum to regional GDP. Real GDP also gains `gdp * 0.0002 * (spend_index - 1)`, where `spend_index` is 1 at those default sliders (stock shortages change the mix only; the existing energy and materials penalties still change the level). `--report` sums the three outputs
-  - country goods trade (ephemeral; not saved; save version stays **v40**), in the resource step after domestic prices, on post-trade stocks. A stock on a one-day reserve has position `0`; a surplus approaches `+1`; a shortage is `-(1 - coverage)`. Exports are agriculture output times a food surplus, and half of industry output for an energy or materials surplus. Imports are the anchor share of GDP (agriculture `0.20`, and `0.15` each for energy and materials) times the shortage. Services are not traded. At default sector sliders with stocks on the reserve, exports and imports are `0`. Otherwise `net = exports − imports`, then GDP and the treasury each change by `0.0002 * net` (unpaid imports become debt). `--report` prints `goods_exports`, `goods_imports`, and `net_exports`
+  - country goods trade (ephemeral; not saved; save version stays **v40**), in the resource step after domestic prices, on post-trade stocks. A stock on a one-day reserve has position `0`; a surplus approaches `+1`; a shortage is `-(1 - coverage)`. Exports are agriculture output times a food surplus, and half of industry output for an energy or materials surplus. Imports are the anchor share of GDP (agriculture `0.20`, and `0.15` each for energy and materials) times the shortage. Services are not traded. At default sector sliders with stocks on the reserve, exports and imports are `0`. Otherwise `net = exports − imports`, then GDP and the treasury each change by `0.00005 * net` (unpaid imports become debt). `--report` prints `goods_exports`, `goods_imports`, and `net_exports`
   - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, unemployment, energy, or materials
 - **Save format:** `GSGSAVE` **v40** (adds `player_country`). **v2–v39 still load** with no player country. **v1 is not supported.**
 - **Player country:** optional controlled country id (`--player ID`); empty = none (default new game / older saves). Persisted in saves.
