@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 using gsg::data::format_error;
@@ -89,6 +90,41 @@ void test_successful_load() {
     }
   }
   expect(found_unrest, "usa_west present");
+}
+
+fs::path roster_root() {
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    return fs::path(env) / "world" / "roster";
+  }
+  return example_root().parent_path() / "roster";
+}
+
+void test_roster_load() {
+  const fs::path root = roster_root();
+  const auto result =
+      load_world((root / "countries.gsd").string(), (root / "regions.gsd").string());
+  expect(result.ok(), "roster world loads without errors");
+  if (!result.world) {
+    for (const auto& e : result.errors) {
+      std::cerr << "  " << format_error(e) << '\n';
+    }
+    return;
+  }
+  expect(result.world->countries.size() == 195, "roster has 195 countries");
+  expect(result.world->regions.size() == 195, "roster has 195 regions");
+
+  std::unordered_set<std::string> ids;
+  std::unordered_set<std::string> iso2s;
+  for (const auto& c : result.world->countries) {
+    expect(c.id.size() == 3, "country id is ISO alpha-3 length");
+    expect(ids.insert(c.id).second, "unique country id " + c.id);
+    expect(iso2s.insert(c.iso2).second, "unique iso2 " + c.iso2);
+  }
+  expect(ids.size() == 195, "195 unique country ids");
+  expect(iso2s.size() == 195, "195 unique iso2 codes");
+  expect(ids.count("USA") == 1, "USA present");
+  expect(ids.count("VAT") == 1, "Holy See VAT present");
+  expect(ids.count("PSE") == 1, "Palestine PSE present");
 }
 
 void test_optional_population(const fs::path& tmp) {
@@ -314,6 +350,7 @@ int main() {
   fs::create_directories(tmp);
 
   test_successful_load();
+  test_roster_load();
   test_optional_population(tmp);
   test_optional_infrastructure(tmp);
   test_optional_unemployment(tmp);

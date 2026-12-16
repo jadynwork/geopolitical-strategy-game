@@ -16,7 +16,8 @@ Phase 0 foundation: a **headless, deterministic simulation core**, **world data 
 | `src/sim/` | Simulation library (`gsg::sim`) — clock, RNG, live world state, save/load |
 | `src/data/` | World content loader (`gsg::data`) — `.gsd` countries/regions |
 | `src/app/` | Headless executable: loads world data, advances day ticks |
-| `data/world/example/` | **Placeholder** sample world (not real statistics) |
+| `data/world/roster/` | **Default** world: 195 real countries (UN members + observers); numeric fields are placeholders |
+| `data/world/example/` | Small **placeholder** sample world (kept for tests / `--world`) |
 | `tests/` | Sim tests (home-grown harness + CTest) |
 | `tests/data/` | Data loader tests |
 
@@ -32,7 +33,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build --output-on-failure -C Release
 ```
 
-Headless runner (loads the placeholder world by default):
+Headless runner (loads `data/world/roster` by default):
 
 ```powershell
 .\build\src\app\Release\gsg_headless.exe --days 30 --speed 1 --seed 1
@@ -117,7 +118,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - target = `clamp(0.05 + 0.25 * unrest, 0, 1)`; unemployment moves toward it by ≤ `0.002`
   - if `unemployment > 0.05`: unrest `+= 0.002 * (unemployment - 0.05)` (clamped to `[0, 1]`)
 - **Save format:** `GSGSAVE` **v12** (adds region `unemployment`). **v2–v11 still load** with defaults for missing fields. **v1 is not supported.**
-- **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
+- **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI
 

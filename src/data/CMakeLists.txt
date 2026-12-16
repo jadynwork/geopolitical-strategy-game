@@ -37,6 +37,9 @@ get_filename_component(_gsg_data_root "${_gsg_data_root}" ABSOLUTE)
 if(NOT EXISTS "${_gsg_data_root}/world/example/countries.gsd")
   message(FATAL_ERROR "Expected sample data at ${_gsg_data_root}/world/example")
 endif()
+if(NOT EXISTS "${_gsg_data_root}/world/roster/countries.gsd")
+  message(FATAL_ERROR "Expected roster data at ${_gsg_data_root}/world/roster")
+endif()
 
 # Expose the repo data root to dependents (e.g. headless default --world).
 set(GSG_DATA_ROOT "${_gsg_data_root}" CACHE INTERNAL "Repository data/ directory")

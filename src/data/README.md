@@ -30,16 +30,23 @@ unrest = 0.10
 Ids use letters, digits, `_`, and `-`. Duplicate ids and unknown references are
 errors. The loader reports `file:line: message`.
 
-Keep countries in one file and regions in another (see `data/world/example/`).
-No JSON/YAML library: this format is intentionally hand-editable.
+Keep countries in one file and regions in another (see `data/world/roster/` and
+`data/world/example/`). No JSON/YAML library: this format is intentionally
+hand-editable.
+
+### World packs
+
+| Pack | Role |
+|------|------|
+| `data/world/roster/` | Default headless world: **195** real countries (193 UN members + 2 observers). See that pack’s README for sources. |
+| `data/world/example/` | Small placeholder pack kept for tests and `--world`. |
 
 ### Sample data policy
 
-`data/world/example/` is **placeholder / example data**, not real statistics.
-Real country names and ISO-style codes appear only as identifiers. Numbers such
-as `unrest` are fake. Do not import population, GDP, military, or boundary
-datasets until licenses are checked (Natural Earth boundaries are a public-domain
-candidate but are not included here).
+Country **identifiers** in the roster are real (UN membership + ISO 3166 codes).
+Numeric gameplay fields remain **placeholder** — do not invent real population,
+GDP, military, or boundary statistics here. First-level regions from licensed
+border data will replace the one-region-per-country stubs later.
 
 ## Loader
 

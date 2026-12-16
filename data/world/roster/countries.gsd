@@ -1,0 +1,1177 @@
+# Real-country roster: 193 UN Member States + 2 UN observer States (195).
+# Source: United Nations Member States list and Non-Member States observers;
+# ISO 3166-1 alpha-2/alpha-3 from the ISO 3166 country codes dataset
+# (lukes/ISO-3166-Countries-with-Regional-Codes, derived from ISO 3166).
+# Numeric gameplay fields are NOT set here — simulation defaults apply
+# (PLACEHOLDER, not real statistics).
+
+[country]
+id = AFG
+name = Afghanistan
+iso2 = AF
+capital_region = AFG_main
+
+[country]
+id = AGO
+name = Angola
+iso2 = AO
+capital_region = AGO_main
+
+[country]
+id = ALB
+name = Albania
+iso2 = AL
+capital_region = ALB_main
+
+[country]
+id = AND
+name = Andorra
+iso2 = AD
+capital_region = AND_main
+
+[country]
+id = ARE
+name = United Arab Emirates
+iso2 = AE
+capital_region = ARE_main
+
+[country]
+id = ARG
+name = Argentina
+iso2 = AR
+capital_region = ARG_main
+
+[country]
+id = ARM
+name = Armenia
+iso2 = AM
+capital_region = ARM_main
+
+[country]
+id = ATG
+name = Antigua and Barbuda
+iso2 = AG
+capital_region = ATG_main
+
+[country]
+id = AUS
+name = Australia
+iso2 = AU
+capital_region = AUS_main
+
+[country]
+id = AUT
+name = Austria
+iso2 = AT
+capital_region = AUT_main
+
+[country]
+id = AZE
+name = Azerbaijan
+iso2 = AZ
+capital_region = AZE_main
+
+[country]
+id = BDI
+name = Burundi
+iso2 = BI
+capital_region = BDI_main
+
+[country]
+id = BEL
+name = Belgium
+iso2 = BE
+capital_region = BEL_main
+
+[country]
+id = BEN
+name = Benin
+iso2 = BJ
+capital_region = BEN_main
+
+[country]
+id = BFA
+name = Burkina Faso
+iso2 = BF
+capital_region = BFA_main
+
+[country]
+id = BGD
+name = Bangladesh
+iso2 = BD
+capital_region = BGD_main
+
+[country]
+id = BGR
+name = Bulgaria
+iso2 = BG
+capital_region = BGR_main
+
+[country]
+id = BHR
+name = Bahrain
+iso2 = BH
+capital_region = BHR_main
+
+[country]
+id = BHS
+name = Bahamas
+iso2 = BS
+capital_region = BHS_main
+
+[country]
+id = BIH
+name = Bosnia and Herzegovina
+iso2 = BA
+capital_region = BIH_main
+
+[country]
+id = BLR
+name = Belarus
+iso2 = BY
+capital_region = BLR_main
+
+[country]
+id = BLZ
+name = Belize
+iso2 = BZ
+capital_region = BLZ_main
+
+[country]
+id = BOL
+name = Bolivia (Plurinational State of)
+iso2 = BO
+capital_region = BOL_main
+
+[country]
+id = BRA
+name = Brazil
+iso2 = BR
+capital_region = BRA_main
+
+[country]
+id = BRB
+name = Barbados
+iso2 = BB
+capital_region = BRB_main
+
+[country]
+id = BRN
+name = Brunei Darussalam
+iso2 = BN
+capital_region = BRN_main
+
+[country]
+id = BTN
+name = Bhutan
+iso2 = BT
+capital_region = BTN_main
+
+[country]
+id = BWA
+name = Botswana
+iso2 = BW
+capital_region = BWA_main
+
+[country]
+id = CAF
+name = Central African Republic
+iso2 = CF
+capital_region = CAF_main
+
+[country]
+id = CAN
+name = Canada
+iso2 = CA
+capital_region = CAN_main
+
+[country]
+id = CHE
+name = Switzerland
+iso2 = CH
+capital_region = CHE_main
+
+[country]
+id = CHL
+name = Chile
+iso2 = CL
+capital_region = CHL_main
+
+[country]
+id = CHN
+name = China
+iso2 = CN
+capital_region = CHN_main
+
+[country]
+id = CIV
+name = Côte D'Ivoire
+iso2 = CI
+capital_region = CIV_main
+
+[country]
+id = CMR
+name = Cameroon
+iso2 = CM
+capital_region = CMR_main
+
+[country]
+id = COD
+name = Democratic Republic of the Congo
+iso2 = CD
+capital_region = COD_main
+
+[country]
+id = COG
+name = Congo
+iso2 = CG
+capital_region = COG_main
+
+[country]
+id = COL
+name = Colombia
+iso2 = CO
+capital_region = COL_main
+
+[country]
+id = COM
+name = Comoros
+iso2 = KM
+capital_region = COM_main
+
+[country]
+id = CPV
+name = Cabo Verde
+iso2 = CV
+capital_region = CPV_main
+
+[country]
+id = CRI
+name = Costa Rica
+iso2 = CR
+capital_region = CRI_main
+
+[country]
+id = CUB
+name = Cuba
+iso2 = CU
+capital_region = CUB_main
+
+[country]
+id = CYP
+name = Cyprus
+iso2 = CY
+capital_region = CYP_main
+
+[country]
+id = CZE
+name = Czechia
+iso2 = CZ
+capital_region = CZE_main
+
+[country]
+id = DEU
+name = Germany
+iso2 = DE
+capital_region = DEU_main
+
+[country]
+id = DJI
+name = Djibouti
+iso2 = DJ
+capital_region = DJI_main
+
+[country]
+id = DMA
+name = Dominica
+iso2 = DM
+capital_region = DMA_main
+
+[country]
+id = DNK
+name = Denmark
+iso2 = DK
+capital_region = DNK_main
+
+[country]
+id = DOM
+name = Dominican Republic
+iso2 = DO
+capital_region = DOM_main
+
+[country]
+id = DZA
+name = Algeria
+iso2 = DZ
+capital_region = DZA_main
+
+[country]
+id = ECU
+name = Ecuador
+iso2 = EC
+capital_region = ECU_main
+
+[country]
+id = EGY
+name = Egypt
+iso2 = EG
+capital_region = EGY_main
+
+[country]
+id = ERI
+name = Eritrea
+iso2 = ER
+capital_region = ERI_main
+
+[country]
+id = ESP
+name = Spain
+iso2 = ES
+capital_region = ESP_main
+
+[country]
+id = EST
+name = Estonia
+iso2 = EE
+capital_region = EST_main
+
+[country]
+id = ETH
+name = Ethiopia
+iso2 = ET
+capital_region = ETH_main
+
+[country]
+id = FIN
+name = Finland
+iso2 = FI
+capital_region = FIN_main
+
+[country]
+id = FJI
+name = Fiji
+iso2 = FJ
+capital_region = FJI_main
+
+[country]
+id = FRA
+name = France
+iso2 = FR
+capital_region = FRA_main
+
+[country]
+id = FSM
+name = Micronesia (Federated States of)
+iso2 = FM
+capital_region = FSM_main
+
+[country]
+id = GAB
+name = Gabon
+iso2 = GA
+capital_region = GAB_main
+
+[country]
+id = GBR
+name = United Kingdom of Great Britain and Northern Ireland
+iso2 = GB
+capital_region = GBR_main
+
+[country]
+id = GEO
+name = Georgia
+iso2 = GE
+capital_region = GEO_main
+
+[country]
+id = GHA
+name = Ghana
+iso2 = GH
+capital_region = GHA_main
+
+[country]
+id = GIN
+name = Guinea
+iso2 = GN
+capital_region = GIN_main
+
+[country]
+id = GMB
+name = Gambia
+iso2 = GM
+capital_region = GMB_main
+
+[country]
+id = GNB
+name = Guinea-Bissau
+iso2 = GW
+capital_region = GNB_main
+
+[country]
+id = GNQ
+name = Equatorial Guinea
+iso2 = GQ
+capital_region = GNQ_main
+
+[country]
+id = GRC
+name = Greece
+iso2 = GR
+capital_region = GRC_main
+
+[country]
+id = GRD
+name = Grenada
+iso2 = GD
+capital_region = GRD_main
+
+[country]
+id = GTM
+name = Guatemala
+iso2 = GT
+capital_region = GTM_main
+
+[country]
+id = GUY
+name = Guyana
+iso2 = GY
+capital_region = GUY_main
+
+[country]
+id = HND
+name = Honduras
+iso2 = HN
+capital_region = HND_main
+
+[country]
+id = HRV
+name = Croatia
+iso2 = HR
+capital_region = HRV_main
+
+[country]
+id = HTI
+name = Haiti
+iso2 = HT
+capital_region = HTI_main
+
+[country]
+id = HUN
+name = Hungary
+iso2 = HU
+capital_region = HUN_main
+
+[country]
+id = IDN
+name = Indonesia
+iso2 = ID
+capital_region = IDN_main
+
+[country]
+id = IND
+name = India
+iso2 = IN
+capital_region = IND_main
+
+[country]
+id = IRL
+name = Ireland
+iso2 = IE
+capital_region = IRL_main
+
+[country]
+id = IRN
+name = Iran (Islamic Republic of)
+iso2 = IR
+capital_region = IRN_main
+
+[country]
+id = IRQ
+name = Iraq
+iso2 = IQ
+capital_region = IRQ_main
+
+[country]
+id = ISL
+name = Iceland
+iso2 = IS
+capital_region = ISL_main
+
+[country]
+id = ISR
+name = Israel
+iso2 = IL
+capital_region = ISR_main
+
+[country]
+id = ITA
+name = Italy
+iso2 = IT
+capital_region = ITA_main
+
+[country]
+id = JAM
+name = Jamaica
+iso2 = JM
+capital_region = JAM_main
+
+[country]
+id = JOR
+name = Jordan
+iso2 = JO
+capital_region = JOR_main
+
+[country]
+id = JPN
+name = Japan
+iso2 = JP
+capital_region = JPN_main
+
+[country]
+id = KAZ
+name = Kazakhstan
+iso2 = KZ
+capital_region = KAZ_main
+
+[country]
+id = KEN
+name = Kenya
+iso2 = KE
+capital_region = KEN_main
+
+[country]
+id = KGZ
+name = Kyrgyzstan
+iso2 = KG
+capital_region = KGZ_main
+
+[country]
+id = KHM
+name = Cambodia
+iso2 = KH
+capital_region = KHM_main
+
+[country]
+id = KIR
+name = Kiribati
+iso2 = KI
+capital_region = KIR_main
+
+[country]
+id = KNA
+name = Saint Kitts and Nevis
+iso2 = KN
+capital_region = KNA_main
+
+[country]
+id = KOR
+name = Republic of Korea
+iso2 = KR
+capital_region = KOR_main
+
+[country]
+id = KWT
+name = Kuwait
+iso2 = KW
+capital_region = KWT_main
+
+[country]
+id = LAO
+name = Lao People's Democratic Republic
+iso2 = LA
+capital_region = LAO_main
+
+[country]
+id = LBN
+name = Lebanon
+iso2 = LB
+capital_region = LBN_main
+
+[country]
+id = LBR
+name = Liberia
+iso2 = LR
+capital_region = LBR_main
+
+[country]
+id = LBY
+name = Libya
+iso2 = LY
+capital_region = LBY_main
+
+[country]
+id = LCA
+name = Saint Lucia
+iso2 = LC
+capital_region = LCA_main
+
+[country]
+id = LIE
+name = Liechtenstein
+iso2 = LI
+capital_region = LIE_main
+
+[country]
+id = LKA
+name = Sri Lanka
+iso2 = LK
+capital_region = LKA_main
+
+[country]
+id = LSO
+name = Lesotho
+iso2 = LS
+capital_region = LSO_main
+
+[country]
+id = LTU
+name = Lithuania
+iso2 = LT
+capital_region = LTU_main
+
+[country]
+id = LUX
+name = Luxembourg
+iso2 = LU
+capital_region = LUX_main
+
+[country]
+id = LVA
+name = Latvia
+iso2 = LV
+capital_region = LVA_main
+
+[country]
+id = MAR
+name = Morocco
+iso2 = MA
+capital_region = MAR_main
+
+[country]
+id = MCO
+name = Monaco
+iso2 = MC
+capital_region = MCO_main
+
+[country]
+id = MDA
+name = Republic of Moldova
+iso2 = MD
+capital_region = MDA_main
+
+[country]
+id = MDG
+name = Madagascar
+iso2 = MG
+capital_region = MDG_main
+
+[country]
+id = MDV
+name = Maldives
+iso2 = MV
+capital_region = MDV_main
+
+[country]
+id = MEX
+name = Mexico
+iso2 = MX
+capital_region = MEX_main
+
+[country]
+id = MHL
+name = Marshall Islands
+iso2 = MH
+capital_region = MHL_main
+
+[country]
+id = MKD
+name = North Macedonia
+iso2 = MK
+capital_region = MKD_main
+
+[country]
+id = MLI
+name = Mali
+iso2 = ML
+capital_region = MLI_main
+
+[country]
+id = MLT
+name = Malta
+iso2 = MT
+capital_region = MLT_main
+
+[country]
+id = MMR
+name = Myanmar
+iso2 = MM
+capital_region = MMR_main
+
+[country]
+id = MNE
+name = Montenegro
+iso2 = ME
+capital_region = MNE_main
+
+[country]
+id = MNG
+name = Mongolia
+iso2 = MN
+capital_region = MNG_main
+
+[country]
+id = MOZ
+name = Mozambique
+iso2 = MZ
+capital_region = MOZ_main
+
+[country]
+id = MRT
+name = Mauritania
+iso2 = MR
+capital_region = MRT_main
+
+[country]
+id = MUS
+name = Mauritius
+iso2 = MU
+capital_region = MUS_main
+
+[country]
+id = MWI
+name = Malawi
+iso2 = MW
+capital_region = MWI_main
+
+[country]
+id = MYS
+name = Malaysia
+iso2 = MY
+capital_region = MYS_main
+
+[country]
+id = NAM
+name = Namibia
+iso2 = NA
+capital_region = NAM_main
+
+[country]
+id = NER
+name = Niger
+iso2 = NE
+capital_region = NER_main
+
+[country]
+id = NGA
+name = Nigeria
+iso2 = NG
+capital_region = NGA_main
+
+[country]
+id = NIC
+name = Nicaragua
+iso2 = NI
+capital_region = NIC_main
+
+[country]
+id = NLD
+name = Netherlands
+iso2 = NL
+capital_region = NLD_main
+
+[country]
+id = NOR
+name = Norway
+iso2 = NO
+capital_region = NOR_main
+
+[country]
+id = NPL
+name = Nepal
+iso2 = NP
+capital_region = NPL_main
+
+[country]
+id = NRU
+name = Nauru
+iso2 = NR
+capital_region = NRU_main
+
+[country]
+id = NZL
+name = New Zealand
+iso2 = NZ
+capital_region = NZL_main
+
+[country]
+id = OMN
+name = Oman
+iso2 = OM
+capital_region = OMN_main
+
+[country]
+id = PAK
+name = Pakistan
+iso2 = PK
+capital_region = PAK_main
+
+[country]
+id = PAN
+name = Panama
+iso2 = PA
+capital_region = PAN_main
+
+[country]
+id = PER
+name = Peru
+iso2 = PE
+capital_region = PER_main
+
+[country]
+id = PHL
+name = Philippines
+iso2 = PH
+capital_region = PHL_main
+
+[country]
+id = PLW
+name = Palau
+iso2 = PW
+capital_region = PLW_main
+
+[country]
+id = PNG
+name = Papua New Guinea
+iso2 = PG
+capital_region = PNG_main
+
+[country]
+id = POL
+name = Poland
+iso2 = PL
+capital_region = POL_main
+
+[country]
+id = PRK
+name = Democratic People's Republic of Korea
+iso2 = KP
+capital_region = PRK_main
+
+[country]
+id = PRT
+name = Portugal
+iso2 = PT
+capital_region = PRT_main
+
+[country]
+id = PRY
+name = Paraguay
+iso2 = PY
+capital_region = PRY_main
+
+[country]
+id = PSE
+name = State of Palestine
+iso2 = PS
+capital_region = PSE_main
+
+[country]
+id = QAT
+name = Qatar
+iso2 = QA
+capital_region = QAT_main
+
+[country]
+id = ROU
+name = Romania
+iso2 = RO
+capital_region = ROU_main
+
+[country]
+id = RUS
+name = Russian Federation
+iso2 = RU
+capital_region = RUS_main
+
+[country]
+id = RWA
+name = Rwanda
+iso2 = RW
+capital_region = RWA_main
+
+[country]
+id = SAU
+name = Saudi Arabia
+iso2 = SA
+capital_region = SAU_main
+
+[country]
+id = SDN
+name = Sudan
+iso2 = SD
+capital_region = SDN_main
+
+[country]
+id = SEN
+name = Senegal
+iso2 = SN
+capital_region = SEN_main
+
+[country]
+id = SGP
+name = Singapore
+iso2 = SG
+capital_region = SGP_main
+
+[country]
+id = SLB
+name = Solomon Islands
+iso2 = SB
+capital_region = SLB_main
+
+[country]
+id = SLE
+name = Sierra Leone
+iso2 = SL
+capital_region = SLE_main
+
+[country]
+id = SLV
+name = El Salvador
+iso2 = SV
+capital_region = SLV_main
+
+[country]
+id = SMR
+name = San Marino
+iso2 = SM
+capital_region = SMR_main
+
+[country]
+id = SOM
+name = Somalia
+iso2 = SO
+capital_region = SOM_main
+
+[country]
+id = SRB
+name = Serbia
+iso2 = RS
+capital_region = SRB_main
+
+[country]
+id = SSD
+name = South Sudan
+iso2 = SS
+capital_region = SSD_main
+
+[country]
+id = STP
+name = Sao Tome and Principe
+iso2 = ST
+capital_region = STP_main
+
+[country]
+id = SUR
+name = Suriname
+iso2 = SR
+capital_region = SUR_main
+
+[country]
+id = SVK
+name = Slovakia
+iso2 = SK
+capital_region = SVK_main
+
+[country]
+id = SVN
+name = Slovenia
+iso2 = SI
+capital_region = SVN_main
+
+[country]
+id = SWE
+name = Sweden
+iso2 = SE
+capital_region = SWE_main
+
+[country]
+id = SWZ
+name = Eswatini
+iso2 = SZ
+capital_region = SWZ_main
+
+[country]
+id = SYC
+name = Seychelles
+iso2 = SC
+capital_region = SYC_main
+
+[country]
+id = SYR
+name = Syrian Arab Republic
+iso2 = SY
+capital_region = SYR_main
+
+[country]
+id = TCD
+name = Chad
+iso2 = TD
+capital_region = TCD_main
+
+[country]
+id = TGO
+name = Togo
+iso2 = TG
+capital_region = TGO_main
+
+[country]
+id = THA
+name = Thailand
+iso2 = TH
+capital_region = THA_main
+
+[country]
+id = TJK
+name = Tajikistan
+iso2 = TJ
+capital_region = TJK_main
+
+[country]
+id = TKM
+name = Turkmenistan
+iso2 = TM
+capital_region = TKM_main
+
+[country]
+id = TLS
+name = Timor-Leste
+iso2 = TL
+capital_region = TLS_main
+
+[country]
+id = TON
+name = Tonga
+iso2 = TO
+capital_region = TON_main
+
+[country]
+id = TTO
+name = Trinidad and Tobago
+iso2 = TT
+capital_region = TTO_main
+
+[country]
+id = TUN
+name = Tunisia
+iso2 = TN
+capital_region = TUN_main
+
+[country]
+id = TUR
+name = Türkiye
+iso2 = TR
+capital_region = TUR_main
+
+[country]
+id = TUV
+name = Tuvalu
+iso2 = TV
+capital_region = TUV_main
+
+[country]
+id = TZA
+name = United Republic of Tanzania
+iso2 = TZ
+capital_region = TZA_main
+
+[country]
+id = UGA
+name = Uganda
+iso2 = UG
+capital_region = UGA_main
+
+[country]
+id = UKR
+name = Ukraine
+iso2 = UA
+capital_region = UKR_main
+
+[country]
+id = URY
+name = Uruguay
+iso2 = UY
+capital_region = URY_main
+
+[country]
+id = USA
+name = United States of America
+iso2 = US
+capital_region = USA_main
+
+[country]
+id = UZB
+name = Uzbekistan
+iso2 = UZ
+capital_region = UZB_main
+
+[country]
+id = VAT
+name = Holy See
+iso2 = VA
+capital_region = VAT_main
+
+[country]
+id = VCT
+name = Saint Vincent and the Grenadines
+iso2 = VC
+capital_region = VCT_main
+
+[country]
+id = VEN
+name = Venezuela (Bolivarian Republic of)
+iso2 = VE
+capital_region = VEN_main
+
+[country]
+id = VNM
+name = Viet Nam
+iso2 = VN
+capital_region = VNM_main
+
+[country]
+id = VUT
+name = Vanuatu
+iso2 = VU
+capital_region = VUT_main
+
+[country]
+id = WSM
+name = Samoa
+iso2 = WS
+capital_region = WSM_main
+
+[country]
+id = YEM
+name = Yemen
+iso2 = YE
+capital_region = YEM_main
+
+[country]
+id = ZAF
+name = South Africa
+iso2 = ZA
+capital_region = ZAF_main
+
+[country]
+id = ZMB
+name = Zambia
+iso2 = ZM
+capital_region = ZMB_main
+
+[country]
+id = ZWE
+name = Zimbabwe
+iso2 = ZW
+capital_region = ZWE_main
+

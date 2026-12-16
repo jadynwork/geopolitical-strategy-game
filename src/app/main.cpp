@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 namespace {
 
 #ifndef GSG_DEFAULT_WORLD_DIR
-#define GSG_DEFAULT_WORLD_DIR "data/world/example"
+#define GSG_DEFAULT_WORLD_DIR "data/world/roster"
 #endif
 
 void print_usage(const char* argv0) {
@@ -292,19 +292,19 @@ int main(int argc, char** argv) {
             << " regions=" << sim.world().region_count()
             << " rng=" << sim.rng().state() << '\n';
 
-  if (const auto* usa = sim.world().find_country("usa")) {
-    std::cout << "Treasury (PLACEHOLDER) usa=" << usa->treasury
-              << " spending_level=" << usa->spending_level << " tax_rate=" << usa->tax_rate
-              << " military_spending=" << usa->military_spending
-              << " army_strength=" << usa->army_strength
-              << " infrastructure_investment=" << usa->infrastructure_investment << '\n';
-  } else if (!sim.world().countries().empty()) {
-    const auto& c = sim.world().countries().front();
-    std::cout << "Treasury (PLACEHOLDER) " << c.id << '=' << c.treasury
-              << " spending_level=" << c.spending_level << " tax_rate=" << c.tax_rate
-              << " military_spending=" << c.military_spending
-              << " army_strength=" << c.army_strength
-              << " infrastructure_investment=" << c.infrastructure_investment << '\n';
+  const gsg::CountryState* sample = sim.world().find_country("USA");
+  if (sample == nullptr) {
+    sample = sim.world().find_country("usa");
+  }
+  if (sample == nullptr && !sim.world().countries().empty()) {
+    sample = &sim.world().countries().front();
+  }
+  if (sample != nullptr) {
+    std::cout << "Treasury (PLACEHOLDER) " << sample->id << '=' << sample->treasury
+              << " spending_level=" << sample->spending_level << " tax_rate=" << sample->tax_rate
+              << " military_spending=" << sample->military_spending
+              << " army_strength=" << sample->army_strength
+              << " infrastructure_investment=" << sample->infrastructure_investment << '\n';
   }
 
   if (!save_path.empty()) {
