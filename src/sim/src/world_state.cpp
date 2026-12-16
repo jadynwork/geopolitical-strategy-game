@@ -1,5 +1,7 @@
 #include "gsg/sim/world_state.hpp"
 
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace gsg {
@@ -103,6 +105,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.production = EconomyParams::k_placeholder_region_production;
     live.high_unrest_days = 0;
     live.rebelling = false;
+    live.rebelling_days = 0;
     live.population = r.population.has_value()
                           ? clamp_low_zero(*r.population)
                           : EconomyParams::k_default_region_population;
@@ -883,6 +886,140 @@ void WorldState::apply_gdp_day() noexcept {
   }
 }
 
+void WorldState::append_country_preserving_relations(CountryState country) {
+  const std::size_t old_n = countries_.size();
+  countries_.push_back(std::move(country));
+  const std::size_t n = countries_.size();
+  std::vector<double> new_relations(n < 2 ? 0 : (n * (n - 1)) / 2,
+                                    EconomyParams::k_default_relation);
+  std::vector<double> new_stances(n * n, EconomyParams::k_default_stance);
+  for (std::size_t i = 0; i < old_n; ++i) {
+    for (std::size_t j = i + 1; j < old_n; ++j) {
+      const std::size_t old_idx = pair_index(i, j, old_n);
+      const std::size_t new_idx = pair_index(i, j, n);
+      if (old_idx < relations_.size() && new_idx < new_relations.size()) {
+        new_relations[new_idx] = relations_[old_idx];
+      }
+    }
+  }
+  if (stances_.size() == old_n * old_n) {
+    for (std::size_t from = 0; from < old_n; ++from) {
+      for (std::size_t toward = 0; toward < old_n; ++toward) {
+        if (from == toward) {
+          continue;
+        }
+        new_stances[from * n + toward] = stances_[from * old_n + toward];
+      }
+    }
+  }
+  relations_ = std::move(new_relations);
+  stances_ = std::move(new_stances);
+}
+
+std::string WorldState::make_breakaway_country_id(const RegionState& region) const {
+  std::string id = "s_";
+  id += region.id;
+  if (find_country(id) == nullptr) {
+    return id;
+  }
+  // Extremely unlikely collision: append a deterministic numeric suffix.
+  for (std::uint32_t n = 2;; ++n) {
+    const std::string candidate = id + "_" + std::to_string(n);
+    if (find_country(candidate) == nullptr) {
+      return candidate;
+    }
+  }
+}
+
+std::string WorldState::make_breakaway_iso2() const {
+  // Prefer X0–X9, Y0–Y9, Z0–Z9 — not used by ISO alpha-2 in the roster.
+  static constexpr char letters[] = {'X', 'Y', 'Z'};
+  for (char letter : letters) {
+    for (char digit = '0'; digit <= '9'; ++digit) {
+      const std::string iso2{letter, digit};
+      bool used = false;
+      for (const auto& c : countries_) {
+        if (c.iso2 == iso2) {
+          used = true;
+          break;
+        }
+      }
+      if (!used) {
+        return iso2;
+      }
+    }
+  }
+  // Fallback if somehow exhausted: grow longer codes (still deterministic).
+  for (std::uint32_t n = 0;; ++n) {
+    const std::string iso2 = "X" + std::to_string(n);
+    bool used = false;
+    for (const auto& c : countries_) {
+      if (c.iso2 == iso2) {
+        used = true;
+        break;
+      }
+    }
+    if (!used) {
+      return iso2;
+    }
+  }
+}
+
+void WorldState::secede_region_at(std::size_t region_index) {
+  if (region_index >= regions_.size()) {
+    return;
+  }
+  auto& region = regions_[region_index];
+  const std::string parent_id = region.country;
+  auto* parent = find_country(parent_id);
+  if (parent == nullptr) {
+    return;
+  }
+
+  double parent_gdp_sum = 0.0;
+  std::size_t owned = 0;
+  for (const auto& r : regions_) {
+    if (r.country != parent_id) {
+      continue;
+    }
+    ++owned;
+    parent_gdp_sum += clamp_low_zero(r.gdp);
+  }
+  double share = 0.0;
+  if (parent_gdp_sum > 0.0) {
+    share = clamp_low_zero(region.gdp) / parent_gdp_sum;
+  } else if (owned > 0) {
+    share = 1.0 / static_cast<double>(owned);
+  }
+  if (share > 1.0) {
+    share = 1.0;
+  }
+
+  const double move_treasury = parent->treasury * share;
+  const double move_debt = parent->debt * share;
+  parent->treasury = clamp_low_zero(parent->treasury - move_treasury);
+  parent->debt = clamp_low_zero(parent->debt - move_debt);
+
+  CountryState brk;
+  brk.id = make_breakaway_country_id(region);
+  brk.name = region.name + " Free State";
+  brk.iso2 = make_breakaway_iso2();
+  brk.capital_region = region.id;
+  brk.treasury = move_treasury;
+  brk.debt = move_debt;
+  brk.seceded_from = parent_id;
+  // Spending / tax / army use CountryState defaults (placeholder).
+  append_country_preserving_relations(std::move(brk));
+
+  region.country = countries_.back().id;
+  region.rebelling = false;
+  region.rebelling_days = 0;
+  region.high_unrest_days = 0;
+
+  set_relation(parent_id, countries_.back().id,
+               EconomyParams::k_relation_hostile_threshold);
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     const double unrest = clamp01(region.unrest);
@@ -896,6 +1033,9 @@ void WorldState::apply_rebellion_day() noexcept {
     }
     if (unrest < EconomyParams::k_rebellion_end_unrest) {
       region.rebelling = false;
+      region.rebelling_days = 0;
+    } else if (region.rebelling) {
+      ++region.rebelling_days;
     }
   }
 
@@ -928,6 +1068,26 @@ void WorldState::apply_rebellion_day() noexcept {
     country.approval = clamp01(
         country.approval -
         EconomyParams::k_rebellion_approval_penalty * static_cast<double>(rebelling));
+  }
+
+  // Secession after sustained rebellion (deterministic region order). Collect
+  // indices first so newly appended countries do not shift the scan.
+  std::vector<std::size_t> seceding;
+  for (std::size_t i = 0; i < regions_.size(); ++i) {
+    if (regions_[i].rebelling &&
+        regions_[i].rebelling_days >=
+            EconomyParams::k_secession_rebelling_days_required) {
+      seceding.push_back(i);
+    }
+  }
+  for (const std::size_t idx : seceding) {
+    // Re-check: a prior secession same day cannot remove this region's flag
+    // except by seceding it; still guard if unrest ended somehow.
+    if (idx < regions_.size() && regions_[idx].rebelling &&
+        regions_[idx].rebelling_days >=
+            EconomyParams::k_secession_rebelling_days_required) {
+      secede_region_at(idx);
+    }
   }
 }
 

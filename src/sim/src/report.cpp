@@ -61,6 +61,12 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.energy_imported = country->last_energy_imported;
   report.materials_exported = country->last_materials_exported;
   report.materials_imported = country->last_materials_imported;
+  report.seceded_from = country->seceded_from;
+  for (const auto& other : world.countries()) {
+    if (other.seceded_from == country->id) {
+      report.breakaway_countries.push_back(other.id);
+    }
+  }
   for (const auto& other : world.countries()) {
     if (other.id == country->id) {
       continue;
@@ -164,6 +170,15 @@ std::string format_country_report(const CountryReport& report) {
       << "  unrest=" << report.unrest << '\n'
       << "  rebelling_regions=" << report.rebelling_regions << '\n'
       << "  rebelling_gdp_lost=" << report.rebelling_gdp_lost << '\n'
+      << "  seceded_from=" << report.seceded_from << '\n'
+      << "  breakaway_countries=";
+  for (std::size_t i = 0; i < report.breakaway_countries.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << report.breakaway_countries[i];
+  }
+  out << '\n'
       << "  unemployment=" << report.unemployment << '\n'
       << "  education=" << report.education << '\n'
       << "  healthcare=" << report.healthcare << '\n'

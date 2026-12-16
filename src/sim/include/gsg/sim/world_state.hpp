@@ -274,18 +274,30 @@ namespace gsg {
 ///   inflation, treasury, debt, unemployment, energy, or materials
 ///   (tax income uses national_gdp derived from current gdp; see Tax above)
 ///
-/// Rebellion (after gdp; placeholder — no battles / ownership change):
+/// Rebellion (after gdp; placeholder — no battles):
 ///   if unrest >= k_rebellion_unrest_threshold (0.75): high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required (30): rebelling = true
-///   if unrest < k_rebellion_end_unrest (0.40): rebelling = false
+///   if unrest < k_rebellion_end_unrest (0.40):
+///     rebelling = false; rebelling_days = 0
 ///   while rebelling: region GDP is excluded from national_gdp; unrest does not
-///     drift down in the stability step (no ownership change / no battles)
+///     drift down in the stability step; rebelling_days += 1 each day
 ///   after flags update: each rebelling region adds k_rebellion_spread_unrest
 ///     to every other region with the same country id (not across countries);
 ///     unrest clamped to [0, 1]
 ///   each country: approval -= k_rebellion_approval_penalty * (owned rebelling
 ///     region count); clamp to [0, 1]; no rebelling regions → unchanged
+///   secession (deterministic region order; no battles):
+///     if rebelling_days >= k_secession_rebelling_days_required (60):
+///       region becomes a new country (id "s_" + region.id; unique iso2)
+///       ownership moves; parent no longer owns the region
+///       treasury/debt split by region.gdp / sum(parent owned regional gdp)
+///         (conserved; if parent gdp sum is 0, share = 1/owned_count)
+///       breakaway starts with default spending/tax/army; inherits region stocks,
+///         population, unrest, gdp; seceded_from = parent id
+///       relation(parent, breakaway) = k_relation_hostile_threshold
+///       region clears rebelling / rebelling_days / high_unrest_days
+///       completed secession is not reversed if unrest later falls
 ///
 /// Population (after rebellion; PLACEHOLDER — not real statistics):
 ///   default starting population when .gsd omits it: k_default_region_population
@@ -372,6 +384,9 @@ struct EconomyParams {
   static constexpr double k_rebellion_unrest_threshold = 0.75;
   static constexpr double k_rebellion_end_unrest = 0.40;
   static constexpr std::uint32_t k_rebellion_days_required = 30;
+  /// Further consecutive days spent rebelling before secession (after the
+  /// 30-day start threshold has already made the region rebelling).
+  static constexpr std::uint32_t k_secession_rebelling_days_required = 60;
   static constexpr double k_rebellion_spread_unrest = 0.002;
   static constexpr double k_rebellion_approval_penalty = 0.001;
   static constexpr double k_default_region_population = 1000000.0;
@@ -557,6 +572,8 @@ struct CountryState {
   double approval{EconomyParams::k_default_approval};
   double inflation{EconomyParams::k_default_inflation};
   double interest_rate{EconomyParams::k_default_interest_rate};
+  /// Parent country id if this country was created by secession; else empty.
+  std::string seceded_from;
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -577,7 +594,8 @@ struct CountryState {
            a.energy_spending == b.energy_spending &&
            a.materials_spending == b.materials_spending &&
            a.corruption == b.corruption && a.approval == b.approval &&
-           a.inflation == b.inflation && a.interest_rate == b.interest_rate;
+           a.inflation == b.inflation && a.interest_rate == b.interest_rate &&
+           a.seceded_from == b.seceded_from;
   }
 };
 
@@ -590,6 +608,8 @@ struct RegionState {
   double production{EconomyParams::k_placeholder_region_production};
   std::uint32_t high_unrest_days{0};
   bool rebelling{false};
+  /// Consecutive days spent rebelling (resets when rebellion ends).
+  std::uint32_t rebelling_days{0};
   double population{EconomyParams::k_default_region_population};
   double infrastructure{EconomyParams::k_default_infrastructure};
   double unemployment{EconomyParams::k_default_unemployment};
@@ -605,6 +625,7 @@ struct RegionState {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
            a.baseline_unrest == b.baseline_unrest && a.production == b.production &&
            a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling &&
+           a.rebelling_days == b.rebelling_days &&
            a.population == b.population && a.infrastructure == b.infrastructure &&
            a.unemployment == b.unemployment && a.food == b.food && a.energy == b.energy &&
            a.materials == b.materials && a.education == b.education &&
@@ -701,6 +722,10 @@ public:
 
 private:
   void rebuild_relations() noexcept;
+  void append_country_preserving_relations(CountryState country);
+  void secede_region_at(std::size_t region_index);
+  [[nodiscard]] std::string make_breakaway_country_id(const RegionState& region) const;
+  [[nodiscard]] std::string make_breakaway_iso2() const;
   [[nodiscard]] std::size_t find_country_index(std::string_view id) const noexcept;
   [[nodiscard]] static std::size_t pair_index(std::size_t i, std::size_t j,
                                              std::size_t n) noexcept;

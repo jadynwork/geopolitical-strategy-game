@@ -45,6 +45,10 @@ struct CountryReport {
   double unrest{0.0};       // mean unrest over owned regions (0 if none)
   std::size_t rebelling_regions{0};
   double rebelling_gdp_lost{0.0}; // GDP rebelling owned regions would have contributed that day
+  /// Parent id if this country is a breakaway; empty otherwise.
+  std::string seceded_from;
+  /// Country ids that list this country as seceded_from (deterministic order).
+  std::vector<std::string> breakaway_countries;
   double unemployment{0.0}; // mean unemployment over owned regions (0 if none)
   double education{0.0};    // mean education over owned regions (0 if none)
   double healthcare{0.0};   // mean healthcare over owned regions (0 if none)

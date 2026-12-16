@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 35;
+constexpr int k_format_version = 36;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -161,6 +161,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "approval") << '=' << c.approval << '\n';
     out << key_for("country", i, "inflation") << '=' << c.inflation << '\n';
     out << key_for("country", i, "interest_rate") << '=' << c.interest_rate << '\n';
+    out << key_for("country", i, "seceded_from") << '=' << c.seceded_from << '\n';
   }
 
   // Bilateral relations (unordered pairs) and directed stances. Deterministic
@@ -209,6 +210,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "production") << '=' << r.production << '\n';
     out << key_for("region", i, "high_unrest_days") << '=' << r.high_unrest_days << '\n';
     out << key_for("region", i, "rebelling") << '=' << (r.rebelling ? 1 : 0) << '\n';
+    out << key_for("region", i, "rebelling_days") << '=' << r.rebelling_days << '\n';
     out << key_for("region", i, "population") << '=' << r.population << '\n';
     out << key_for("region", i, "infrastructure") << '=' << r.infrastructure << '\n';
     out << key_for("region", i, "unemployment") << '=' << r.unemployment << '\n';
@@ -484,6 +486,11 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       c.interest_rate = EconomyParams::k_default_interest_rate;
     }
+    if (version >= 36) {
+      c.seceded_from = require_key(map, key_for("country", idx, "seceded_from"));
+    } else {
+      c.seceded_from.clear();
+    }
     countries.push_back(std::move(c));
   }
 
@@ -526,6 +533,13 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       r.high_unrest_days = 0;
       r.rebelling = false;
+    }
+    if (version >= 36) {
+      const auto rd_key = key_for("region", idx, "rebelling_days");
+      r.rebelling_days =
+          static_cast<std::uint32_t>(parse_u64(require_key(map, rd_key), rd_key.c_str()));
+    } else {
+      r.rebelling_days = 0;
     }
     if (version >= 9) {
       const auto pop_key = key_for("region", idx, "population");

@@ -162,7 +162,7 @@ GSG_TEST(stability_spend_save_load_preserves_level) {
   GSG_EXPECT(original.world().set_stability_spending("gbr", 0.55));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=35") != std::string::npos);
+  GSG_EXPECT(text.find("version=36") != std::string::npos);
   GSG_EXPECT(text.find("stability_spending") != std::string::npos);
 
   gsg::Simulation restored{};

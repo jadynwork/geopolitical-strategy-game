@@ -71,6 +71,8 @@ GSG_TEST(report_includes_required_fields_for_known_country) {
   GSG_EXPECT(text.find("unrest=") != std::string::npos);
   GSG_EXPECT(text.find("rebelling_regions=") != std::string::npos);
   GSG_EXPECT(text.find("rebelling_gdp_lost=") != std::string::npos);
+  GSG_EXPECT(text.find("seceded_from=") != std::string::npos);
+  GSG_EXPECT(text.find("breakaway_countries=") != std::string::npos);
   GSG_EXPECT(text.find("unemployment=") != std::string::npos);
   GSG_EXPECT(text.find("education=") != std::string::npos);
   GSG_EXPECT(text.find("healthcare=") != std::string::npos);

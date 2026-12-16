@@ -78,7 +78,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 ## Simulation notes
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. Default start is **2026-01-01** (saves keep their stored date). `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
-- **Headless report:** `--report ISO` prints date, treasury, debt, debt_interest (interest charged on the last economy day; 0 if debt was 0), trade_balance and per-resource export/import quantities from the last international trade day, hostile_partners / friendly_partners (relation scores at/below −0.5 or at/above 0.5), GDP, population, food, energy, materials, unrest, rebelling_regions, rebelling_gdp_lost, unemployment, education, healthcare, approval, corruption, military, stability_spending (default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
+- **Headless report:** `--report ISO` prints date, treasury, debt, debt_interest (interest charged on the last economy day; 0 if debt was 0), trade_balance and per-resource export/import quantities from the last international trade day, hostile_partners / friendly_partners (relation scores at/below −0.5 or at/above 0.5), seceded_from / breakaway_countries, GDP, population, food, energy, materials, unrest, rebelling_regions, rebelling_gdp_lost, unemployment, education, healthcare, approval, corruption, military, stability_spending (default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**
@@ -143,13 +143,20 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `treasury == 0`: owned regions `unrest += 0.01`
   - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005` (rebelling regions do not drift unrest downward)
   - unrest always clamped to **`[0, 1]`**
-- **Placeholder rebellion (no battles / ownership change):** after GDP, using final unrest:
+- **Placeholder rebellion / secession (no battles):** after GDP, using final unrest:
   - if `unrest >= 0.75`: `high_unrest_days += 1`; else `high_unrest_days = 0`
   - if `high_unrest_days >= 30`: `rebelling = true`
-  - if `unrest < 0.40`: `rebelling = false`
+  - if `unrest < 0.40`: `rebelling = false` and `rebelling_days = 0`; else while rebelling: `rebelling_days += 1`
   - while rebelling: region GDP is excluded from `national_gdp` that day; unrest does not drift down in the stability step
   - after flags update: each rebelling region adds `0.002` unrest to every other region with the same country (clamped to `[0, 1]`; no cross-country spread)
   - each day: country `approval -= 0.001 * (owned rebelling region count)` (clamped to `[0, 1]`; no rebelling regions → unchanged)
+  - if `rebelling_days >= 60`: region secedes into a new country (`id` = `s_` + region id; unique `iso2` like `X0`)
+    - ownership moves; parent treasury/debt split by `region.gdp / sum(parent owned gdp)` (conserved)
+    - breakaway uses default spending/tax/army; inherits region stocks/population/unrest/gdp; `seceded_from` = parent
+    - relation(parent, breakaway) = `−0.5` (hostile; no trade by default)
+    - completed secession is not reversed if unrest later falls
+  - default new game has no rebellions → no secession
+  - saved since GSGSAVE v36 (`rebelling_days`, `seceded_from`); older saves load with no secessions
 - **Placeholder population (not real statistics):** after rebellion, using final unrest:
   - default start `1_000_000` when `.gsd` omits `population`
   - `population += population * 0.00005 * (1 - unrest)`; clamp at **`≥ 0`**
@@ -257,7 +264,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `unrest > 0.5`: also `gdp -= gdp * 0.0003 * (unrest - 0.5)` (in addition to the base unrest term)
   - energy/materials empty+shortage GDP penalties apply later in the resources step (after produce/consume/share/trade) using same-day stocks: empty `gdp -= gdp * 0.0002`; partial `gdp -= gdp * 0.0001 * severity`; clamp at **`≥ 0`**
   - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, unemployment, energy, or materials
-- **Save format:** `GSGSAVE` **v35** (adds bilateral relations + stances). **v2–v34 still load** with defaults for missing fields. **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v36** (adds secession fields `rebelling_days` / `seceded_from`). **v2–v35 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI
