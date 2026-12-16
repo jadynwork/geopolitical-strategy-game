@@ -35,7 +35,8 @@ void print_usage(const char* argv0) {
       << "       [--stance FROM TO LEVEL] [--aid FROM TO AMOUNT]\n"
       << "       [--sanction FROM TO] [--unsanction FROM TO]\n"
       << "       [--war FROM TO] [--peace FROM TO]\n"
-      << "       [--report ISO] [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
+      << "       [--player COUNTRY] [--summary [ISO]] [--report ISO]\n"
+      << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
       << "  --tax ID R       Set tax_rate in [0,1] (default 0.5)\n"
@@ -58,7 +59,9 @@ void print_usage(const char* argv0) {
       << "  --unsanction A B A lifts sanctions on B\n"
       << "  --war A B        A and B enter mutual war (political state only)\n"
       << "  --peace A B      A and B make peace\n"
-      << "  --report ISO     After days, print country report (id or iso2)\n"
+      << "  --player ID      Set the player-controlled country (id or iso2; empty clears)\n"
+      << "  --summary [ISO]  Print compact country summary (defaults to --player)\n"
+      << "  --report ISO     After days, print full country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
 }
 
@@ -142,6 +145,9 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, std::string>> unsanction_decision;
   std::optional<std::pair<std::string, std::string>> war_decision;
   std::optional<std::pair<std::string, std::string>> peace_decision;
+  std::optional<std::string> player_country;
+  bool summary_requested = false;
+  std::optional<std::string> summary_iso;
   std::optional<std::string> report_iso;
 
   for (int i = 1; i < argc; ++i) {
@@ -391,6 +397,20 @@ int main(int argc, char** argv) {
       const auto a = std::string{need_value("--peace")};
       const auto b = std::string{need_value("--peace other")};
       peace_decision = std::make_pair(a, b);
+      continue;
+    }
+    if (arg == "--player") {
+      player_country = std::string{need_value("--player")};
+      continue;
+    }
+    if (arg == "--summary") {
+      summary_requested = true;
+      if (i + 1 < argc) {
+        const std::string_view next = argv[i + 1];
+        if (!next.empty() && next.front() != '-') {
+          summary_iso = std::string{need_value("--summary")};
+        }
+      }
       continue;
     }
     if (arg == "--report") {
@@ -665,6 +685,13 @@ int main(int argc, char** argv) {
     }
     std::cout << "Decision: peace " << a << "<->" << b << '\n';
   }
+  if (player_country) {
+    if (!sim.world().set_player_country(*player_country)) {
+      std::cerr << "Unknown country for --player: " << *player_country << '\n';
+      return 1;
+    }
+    std::cout << "Decision: player_country=" << sim.world().player_country() << '\n';
+  }
 
   std::cout << "Start " << sim.clock().current_date().to_string()
             << " day_index=" << sim.clock().day_index()
@@ -717,6 +744,26 @@ int main(int argc, char** argv) {
               << " agriculture_spending=" << sample->agriculture_spending
               << " energy_spending=" << sample->energy_spending
               << " materials_spending=" << sample->materials_spending << '\n';
+  }
+
+  if (summary_requested) {
+    std::string iso;
+    if (summary_iso && !summary_iso->empty()) {
+      iso = *summary_iso;
+    } else {
+      iso = sim.world().player_country();
+    }
+    if (iso.empty()) {
+      std::cerr << "Missing country for --summary (pass ISO or set --player)\n";
+      return 1;
+    }
+    const auto summary =
+        gsg::make_country_summary(sim.world(), sim.clock().current_date(), iso);
+    if (!summary) {
+      std::cerr << "Unknown country for --summary: " << iso << '\n';
+      return 1;
+    }
+    std::cout << gsg::format_country_summary(*summary);
   }
 
   if (report_iso) {

@@ -35,6 +35,7 @@ add_executable(gsg_tests
   test_aid.cpp
   test_sanctions.cpp
   test_war.cpp
+  test_player_summary.cpp
   test_secession.cpp
   test_education.cpp
   test_healthcare.cpp

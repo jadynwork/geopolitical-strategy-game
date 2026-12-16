@@ -249,4 +249,69 @@ std::string format_country_report(const CountryReport& report) {
   return out.str();
 }
 
+std::optional<CountrySummary> make_country_summary(const WorldState& world,
+                                                   CalendarDate date,
+                                                   std::string_view iso) {
+  const auto report = make_country_report(world, date, iso);
+  if (!report) {
+    return std::nullopt;
+  }
+  CountrySummary summary;
+  summary.id = report->id;
+  summary.iso2 = report->iso2;
+  summary.name = report->name;
+  summary.date = report->date;
+  summary.treasury = report->treasury;
+  summary.debt = report->debt;
+  summary.gdp = report->gdp;
+  summary.unrest = report->unrest;
+  summary.rebelling_regions = report->rebelling_regions;
+  summary.allies = report->allies;
+  summary.wars = report->wars;
+  summary.sanctioning = report->sanctioning;
+  summary.sanctioned_by = report->sanctioned_by;
+  return summary;
+}
+
+std::string format_country_summary(const CountrySummary& summary) {
+  std::ostringstream out;
+  out << "Summary " << summary.iso2 << " (" << summary.id << ") " << summary.name << '\n'
+      << "  date=" << summary.date.to_string() << '\n'
+      << "  treasury=" << summary.treasury << '\n'
+      << "  debt=" << summary.debt << '\n'
+      << "  gdp=" << summary.gdp << '\n'
+      << "  unrest=" << summary.unrest << '\n'
+      << "  rebelling_regions=" << summary.rebelling_regions << '\n'
+      << "  allies=";
+  for (std::size_t i = 0; i < summary.allies.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << summary.allies[i];
+  }
+  out << '\n' << "  wars=";
+  for (std::size_t i = 0; i < summary.wars.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << summary.wars[i];
+  }
+  out << '\n' << "  sanctioning=";
+  for (std::size_t i = 0; i < summary.sanctioning.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << summary.sanctioning[i];
+  }
+  out << '\n' << "  sanctioned_by=";
+  for (std::size_t i = 0; i < summary.sanctioned_by.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << summary.sanctioned_by[i];
+  }
+  out << '\n';
+  return out.str();
+}
+
 } // namespace gsg

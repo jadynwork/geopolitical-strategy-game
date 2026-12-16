@@ -1,5 +1,6 @@
 #include "gsg/sim/world_state.hpp"
 
+#include <cctype>
 #include <string>
 #include <utility>
 #include <vector>
@@ -177,6 +178,35 @@ CountryState* WorldState::find_country(std::string_view id) noexcept {
     }
   }
   return nullptr;
+}
+
+bool WorldState::set_player_country(std::string_view id_or_iso2) noexcept {
+  if (id_or_iso2.empty()) {
+    player_country_id_.clear();
+    return true;
+  }
+  auto ascii_lower = [](char c) noexcept {
+    const auto uc = static_cast<unsigned char>(c);
+    return static_cast<char>(std::tolower(uc));
+  };
+  auto iequals = [&](std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size()) {
+      return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      if (ascii_lower(a[i]) != ascii_lower(b[i])) {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (const auto& c : countries_) {
+    if (iequals(c.id, id_or_iso2) || iequals(c.iso2, id_or_iso2)) {
+      player_country_id_ = c.id;
+      return true;
+    }
+  }
+  return false;
 }
 
 bool WorldState::set_spending_level(std::string_view country_id, double level) noexcept {

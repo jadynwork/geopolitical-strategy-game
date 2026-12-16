@@ -96,4 +96,28 @@ make_country_report(const WorldState& world, CalendarDate date, std::string_view
 /// Format a country report for stdout (includes required field names).
 [[nodiscard]] std::string format_country_report(const CountryReport& report);
 
+/// Compact read-only summary for menus / in-game view (existing sim values only).
+struct CountrySummary {
+  std::string id;
+  std::string iso2;
+  std::string name;
+  CalendarDate date{};
+  double treasury{0.0};
+  double debt{0.0};
+  double gdp{0.0};
+  double unrest{0.0}; // mean unrest over owned regions
+  std::size_t rebelling_regions{0};
+  std::vector<std::string> allies;
+  std::vector<std::string> wars;
+  std::vector<std::string> sanctioning;
+  std::vector<std::string> sanctioned_by;
+};
+
+/// Build a summary for `iso` on `date`. Returns nullopt if ISO is unknown.
+[[nodiscard]] std::optional<CountrySummary>
+make_country_summary(const WorldState& world, CalendarDate date, std::string_view iso);
+
+/// Format a country summary for stdout / UI binding.
+[[nodiscard]] std::string format_country_summary(const CountrySummary& summary);
+
 } // namespace gsg

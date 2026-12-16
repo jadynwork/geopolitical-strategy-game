@@ -272,7 +272,9 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `unrest > 0.5`: also `gdp -= gdp * 0.0003 * (unrest - 0.5)` (in addition to the base unrest term)
   - energy/materials empty+shortage GDP penalties apply later in the resources step (after produce/consume/share/trade) using same-day stocks: empty `gdp -= gdp * 0.0002`; partial `gdp -= gdp * 0.0001 * severity`; clamp at **`≥ 0`**
   - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, unemployment, energy, or materials
-- **Save format:** `GSGSAVE` **v39** (adds `war_count` / mutual war pairs). **v2–v38 still load** with defaults for missing fields (at peace). **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v40** (adds `player_country`). **v2–v39 still load** with no player country. **v1 is not supported.**
+- **Player country:** optional controlled country id (`--player ID`); empty = none (default new game / older saves). Persisted in saves.
+- **Country summary:** compact read-only view (`--summary [ISO]`, defaults to `--player`): date, treasury, debt, gdp, unrest, rebelling_regions, allies, wars, sanctioning, sanctioned_by.
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

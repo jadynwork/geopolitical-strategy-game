@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 39;
+constexpr int k_format_version = 40;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -118,6 +118,7 @@ std::string serialize_simulation(const Simulation& sim) {
   out << "paused=" << (clock.paused() ? 1 : 0) << '\n';
   out << "speed=" << clock.speed() << '\n';
   out << "rng_state=" << sim.rng().state() << '\n';
+  out << "player_country=" << world.player_country() << '\n';
 
   out << "country_count=" << world.country_count() << '\n';
   out << std::hexfloat << std::setprecision(13);
@@ -774,6 +775,17 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v38 leave at peace
+
+  if (version >= 40) {
+    const auto player = require_key(map, "player_country");
+    if (!player.empty()) {
+      if (!world.set_player_country(player)) {
+        // Unknown id in a v40+ save: treat as no player country.
+        world.set_player_country("");
+      }
+    }
+  }
+  // else: v2–v39 leave no player country
 
   sim.replace_state(std::move(clock), std::move(rng), std::move(world));
 }

@@ -711,6 +711,13 @@ public:
   [[nodiscard]] const CountryState* find_country(std::string_view id) const noexcept;
   [[nodiscard]] CountryState* find_country(std::string_view id) noexcept;
 
+  /// Country the player controls (`id`); empty means none. Accepts `id` or `iso2`.
+  /// Pass empty to clear. Returns false if a non-empty id/iso2 is unknown.
+  bool set_player_country(std::string_view id_or_iso2) noexcept;
+  [[nodiscard]] const std::string& player_country() const noexcept {
+    return player_country_id_;
+  }
+
   bool set_spending_level(std::string_view country_id, double level) noexcept;
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;
   bool set_military_spending(std::string_view country_id, double level) noexcept;
@@ -777,6 +784,7 @@ public:
     alliances_.clear();
     sanctions_.clear();
     wars_.clear();
+    player_country_id_.clear();
   }
 
   void set_countries(std::vector<CountryState> countries) {
@@ -808,7 +816,7 @@ public:
     return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
            a.relations_ == b.relations_ && a.stances_ == b.stances_ &&
            a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
-           a.wars_ == b.wars_;
+           a.wars_ == b.wars_ && a.player_country_id_ == b.player_country_id_;
   }
 
 private:
@@ -829,6 +837,8 @@ private:
   std::vector<char> alliances_; // 0/1; same pair order as relations_
   std::vector<char> sanctions_; // 0/1; from * n + toward
   std::vector<char> wars_;      // 0/1; same pair order as relations_
+  /// Empty = no player country (default new game / older saves).
+  std::string player_country_id_;
 };
 
 } // namespace gsg
