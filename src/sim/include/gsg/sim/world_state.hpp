@@ -90,10 +90,14 @@ namespace gsg {
 ///   stability_cost(C) = k_stability_cost_per_region * St * owned
 ///   each owned region: unrest -= k_stability_unrest_reduction * St  (clamped to [0, 1])
 ///
+/// Agriculture spending (Ag in [0, 1], default 0):
+///   agriculture_cost(C) = k_agriculture_cost_per_region * Ag * owned
+///   each owned region: food += k_agriculture_food_gain * Ag  (clamped to >= 0; no upper cap)
+///
 /// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
 ///   costs = upkeep + public_spend + military_cost + invest_cost + educate_cost
 ///           + healthcare_invest_cost + anti_corruption_cost + policing_cost
-///           + welfare_cost + research_cost + stability_cost
+///           + welfare_cost + research_cost + stability_cost + agriculture_cost
 ///   available = treasury + income
 ///   if costs <= available: treasury = available - costs
 ///   else: unpaid = costs - available; treasury = 0; debt += unpaid
@@ -240,6 +244,7 @@ namespace gsg {
 /// Regional resources (after population; PLACEHOLDER — not real statistics):
 ///   each region stores food, energy, materials >= 0 (default k_default_resource_stock)
 ///   optional .gsd fields food / energy / materials
+///   (agriculture spending food gain is applied earlier in economy; see above)
 ///   each day: stock += production * k_resource_production_rate
 ///             stock -= population / k_resource_population_divisor
 ///             stock = max(0, stock)
@@ -289,6 +294,9 @@ struct EconomyParams {
   static constexpr double k_default_stability_spending = 0.0;
   static constexpr double k_placeholder_stability_cost_per_region = 3.0;
   static constexpr double k_placeholder_stability_unrest_reduction = 0.002;
+  static constexpr double k_default_agriculture_spending = 0.0;
+  static constexpr double k_placeholder_agriculture_cost_per_region = 3.0;
+  static constexpr double k_placeholder_agriculture_food_gain = 1.0;
   static constexpr double k_default_unemployment = 0.05;
   static constexpr double k_unemployment_unrest_weight = 0.25;
   static constexpr double k_unemployment_adjust_step = 0.002;
@@ -376,6 +384,7 @@ struct CountryState {
   double welfare_spending{EconomyParams::k_default_welfare_spending};
   double research_spending{EconomyParams::k_default_research_spending};
   double stability_spending{EconomyParams::k_default_stability_spending};
+  double agriculture_spending{EconomyParams::k_default_agriculture_spending};
   double corruption{EconomyParams::k_default_corruption};
   double approval{EconomyParams::k_default_approval};
   double inflation{EconomyParams::k_default_inflation};
@@ -395,6 +404,7 @@ struct CountryState {
            a.welfare_spending == b.welfare_spending &&
            a.research_spending == b.research_spending &&
            a.stability_spending == b.stability_spending &&
+           a.agriculture_spending == b.agriculture_spending &&
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate;
   }
@@ -459,6 +469,7 @@ public:
   bool set_welfare_spending(std::string_view country_id, double level) noexcept;
   bool set_research_spending(std::string_view country_id, double level) noexcept;
   bool set_stability_spending(std::string_view country_id, double level) noexcept;
+  bool set_agriculture_spending(std::string_view country_id, double level) noexcept;
   bool set_debt_repayment(std::string_view country_id, double level) noexcept;
 
   void clear() noexcept {
