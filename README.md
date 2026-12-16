@@ -78,7 +78,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 ## Simulation notes
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. Default start is **2026-01-01** (saves keep their stored date). `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
-- **Headless report:** `--report ISO` prints date, treasury, debt, debt_interest (interest charged on the last economy day; 0 if debt was 0), trade_balance and per-resource export/import quantities from the last international trade day, hostile_partners / friendly_partners (relation scores at/below −0.5 or at/above 0.5), seceded_from / breakaway_countries, GDP, population, food, energy, materials, unrest, rebelling_regions, rebelling_gdp_lost, unemployment, education, healthcare, approval, corruption, military, stability_spending (default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
+- **Headless report:** `--report ISO` prints date, treasury, debt, debt_interest (interest charged on the last economy day; 0 if debt was 0), trade_balance and per-resource export/import quantities from the last international trade day, hostile_partners / friendly_partners (relation scores at/below −0.5 or at/above 0.5), seceded_from / breakaway_countries, GDP, population, food, energy, materials, unrest, rebelling_regions, rebelling_gdp_lost, unemployment, education, healthcare, approval, corruption, military, army_strength, army_tied_down, stability_spending (default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**
@@ -150,9 +150,11 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - while rebelling: region GDP is excluded from `national_gdp` that day; unrest does not drift down in the stability step
   - after flags update: each rebelling region adds `0.002` unrest to every other region with the same country (clamped to `[0, 1]`; no cross-country spread)
   - each day: country `approval -= 0.001 * (owned rebelling region count)` (clamped to `[0, 1]`; no rebelling regions → unchanged)
+  - each owned rebelling region ties down `0.05` army that day (before secession; clamp ≥ 0); `--report` `army_tied_down`
   - if `rebelling_days >= 60`: region secedes into a new country (`id` = `s_` + region id; unique `iso2` like `X0`)
-    - ownership moves; parent treasury/debt split by `region.gdp / sum(parent owned gdp)` (conserved)
-    - breakaway uses default spending/tax/army; inherits region stocks/population/unrest/gdp; `seceded_from` = parent
+    - ownership moves; parent treasury/debt/army split by `region.gdp / sum(parent owned gdp)` (conserved)
+    - breakaway uses default spending/tax; army is only its GDP share (no default starting army on top)
+    - inherits region stocks/population/unrest/gdp; `seceded_from` = parent
     - relation(parent, breakaway) = `−0.5` (hostile; no trade by default)
     - completed secession is not reversed if unrest later falls
   - default new game has no rebellions → no secession

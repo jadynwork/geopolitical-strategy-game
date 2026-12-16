@@ -56,6 +56,7 @@ struct CountryReport {
   double corruption{0.0};
   double military{0.0};  // military_spending
   double army_strength{0.0};
+  double army_tied_down{0.0}; // army reduced by rebelling regions on the last rebellion day
   double stability_spending{0.0};
 
   // Current spending / decision levels

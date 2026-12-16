@@ -79,6 +79,8 @@ GSG_TEST(report_includes_required_fields_for_known_country) {
   GSG_EXPECT(text.find("approval=") != std::string::npos);
   GSG_EXPECT(text.find("corruption=") != std::string::npos);
   GSG_EXPECT(text.find("military=") != std::string::npos);
+  GSG_EXPECT(text.find("army_strength=") != std::string::npos);
+  GSG_EXPECT(text.find("army_tied_down=") != std::string::npos);
   GSG_EXPECT(text.find("stability_spending=") != std::string::npos);
   GSG_EXPECT(text.find("spending_level=") != std::string::npos);
   GSG_EXPECT(text.find("tax_rate=") != std::string::npos);

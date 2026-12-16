@@ -291,13 +291,17 @@ namespace gsg {
 ///     if rebelling_days >= k_secession_rebelling_days_required (60):
 ///       region becomes a new country (id "s_" + region.id; unique iso2)
 ///       ownership moves; parent no longer owns the region
-///       treasury/debt split by region.gdp / sum(parent owned regional gdp)
-///         (conserved; if parent gdp sum is 0, share = 1/owned_count)
-///       breakaway starts with default spending/tax/army; inherits region stocks,
-///         population, unrest, gdp; seceded_from = parent id
+///       treasury/debt/army_strength split by region.gdp / sum(parent owned
+///         regional gdp) (conserved; if parent gdp sum is 0, share = 1/owned_count)
+///       breakaway starts with default spending/tax; army is only the GDP share
+///         (no default starting army on top); inherits region stocks, population,
+///         unrest, gdp; seceded_from = parent id
 ///       relation(parent, breakaway) = k_relation_hostile_threshold
 ///       region clears rebelling / rebelling_days / high_unrest_days
 ///       completed secession is not reversed if unrest later falls
+///   each owned rebelling region (before same-day secession) ties down
+///     k_rebellion_army_tie_down_per_region army from the owner (clamp ≥ 0);
+///     last_army_tied_down records that day's total (ephemeral; --report)
 ///
 /// Population (after rebellion; PLACEHOLDER — not real statistics):
 ///   default starting population when .gsd omits it: k_default_region_population
@@ -389,6 +393,8 @@ struct EconomyParams {
   static constexpr std::uint32_t k_secession_rebelling_days_required = 60;
   static constexpr double k_rebellion_spread_unrest = 0.002;
   static constexpr double k_rebellion_approval_penalty = 0.001;
+  /// PLACEHOLDER army tied down per owned rebelling region each day.
+  static constexpr double k_rebellion_army_tie_down_per_region = 0.05;
   static constexpr double k_default_region_population = 1000000.0;
   static constexpr double k_population_growth_rate = 0.00005;
   static constexpr double k_default_infrastructure = 0.5;
@@ -552,6 +558,9 @@ struct CountryState {
   double last_energy_imported{0.0};
   double last_materials_exported{0.0};
   double last_materials_imported{0.0};
+  /// Army strength reduced by rebelling regions on the most recent rebellion day.
+  /// Ephemeral for `--report` (not saved; omitted from equality).
+  double last_army_tied_down{0.0};
   double spending_level{EconomyParams::k_default_spending_level};
   double tax_rate{EconomyParams::k_default_tax_rate};
   double military_spending{EconomyParams::k_default_military_spending};

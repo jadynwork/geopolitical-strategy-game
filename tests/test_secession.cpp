@@ -115,17 +115,21 @@ GSG_TEST(secession_on_documented_day_not_before) {
   GSG_EXPECT(world.countries()[1].capital_region == "leave");
 }
 
-GSG_TEST(secession_conserves_treasury_and_debt) {
+GSG_TEST(secession_conserves_treasury_debt_and_army) {
   auto world = make_two_region_parent();
+  world.countries()[0].army_strength = 20.0;
   const double cash_before =
       world.countries()[0].treasury - world.countries()[0].debt;
   force_rebelling(world.regions()[1],
                   gsg::EconomyParams::k_secession_rebelling_days_required - 1);
   world.regions()[1].unrest = 0.80;
+  // Same-day tie-down happens before the split.
+  const double army_after_tie =
+      20.0 - gsg::EconomyParams::k_rebellion_army_tie_down_per_region;
   world.apply_rebellion_day();
 
   GSG_EXPECT(world.country_count() == 2);
-  // Equal GDP → half treasury/debt each.
+  // Equal GDP → half treasury/debt/army each (army after tie-down).
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 50.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].debt, 20.0));
   GSG_EXPECT(nearly_equal(world.countries()[1].treasury, 50.0));
@@ -133,19 +137,94 @@ GSG_TEST(secession_conserves_treasury_and_debt) {
   const double cash_after = (world.countries()[0].treasury - world.countries()[0].debt) +
                             (world.countries()[1].treasury - world.countries()[1].debt);
   GSG_EXPECT(nearly_equal(cash_after, cash_before));
+  GSG_EXPECT(nearly_equal(world.countries()[0].army_strength, army_after_tie * 0.5));
+  GSG_EXPECT(nearly_equal(world.countries()[1].army_strength, army_after_tie * 0.5));
+  GSG_EXPECT(nearly_equal(world.countries()[0].army_strength +
+                              world.countries()[1].army_strength,
+                          army_after_tie));
+  // Breakaway does not also receive the default starting army.
+  GSG_EXPECT(!nearly_equal(world.countries()[1].army_strength,
+                           gsg::EconomyParams::k_placeholder_initial_army_strength));
+  GSG_EXPECT(nearly_equal(world.countries()[1].spending_level,
+                          gsg::EconomyParams::k_default_spending_level));
+  GSG_EXPECT(nearly_equal(world.countries()[1].tax_rate,
+                          gsg::EconomyParams::k_default_tax_rate));
 
   // Stocks inherited.
   GSG_EXPECT(nearly_equal(world.regions()[1].food, 500.0));
   GSG_EXPECT(nearly_equal(world.regions()[1].energy, 600.0));
   GSG_EXPECT(nearly_equal(world.regions()[1].materials, 700.0));
   GSG_EXPECT(nearly_equal(world.regions()[1].gdp, 1000.0));
-  // Breakaway uses default army/spending.
-  GSG_EXPECT(nearly_equal(world.countries()[1].army_strength,
-                          gsg::EconomyParams::k_placeholder_initial_army_strength));
-  GSG_EXPECT(nearly_equal(world.countries()[1].spending_level,
-                          gsg::EconomyParams::k_default_spending_level));
-  GSG_EXPECT(nearly_equal(world.countries()[1].tax_rate,
-                          gsg::EconomyParams::k_default_tax_rate));
+}
+
+GSG_TEST(secession_two_same_day_conserves_army) {
+  gsg::WorldState world;
+  gsg::CountryState parent;
+  parent.id = "parent";
+  parent.name = "Parent";
+  parent.iso2 = "PA";
+  parent.capital_region = "keep";
+  parent.treasury = 90.0;
+  parent.debt = 30.0;
+  parent.army_strength = 30.0;
+
+  auto mk = [](const char* id, double unrest) {
+    gsg::RegionState r;
+    r.id = id;
+    r.country = "parent";
+    r.name = id;
+    r.unrest = unrest;
+    r.baseline_unrest = unrest;
+    r.gdp = 1000.0;
+    r.population = gsg::EconomyParams::k_default_region_population;
+    r.food = 1000.0;
+    r.energy = 1000.0;
+    r.materials = 1000.0;
+    return r;
+  };
+  world.set_countries({parent});
+  world.set_regions({mk("keep", 0.10), mk("leave_a", 0.80), mk("leave_b", 0.80)});
+  force_rebelling(world.regions()[1],
+                  gsg::EconomyParams::k_secession_rebelling_days_required - 1);
+  force_rebelling(world.regions()[2],
+                  gsg::EconomyParams::k_secession_rebelling_days_required - 1);
+
+  const double army_after_tie =
+      30.0 - 2.0 * gsg::EconomyParams::k_rebellion_army_tie_down_per_region;
+  world.apply_rebellion_day();
+  GSG_EXPECT(world.country_count() == 3);
+  double army_sum = 0.0;
+  for (const auto& c : world.countries()) {
+    army_sum += c.army_strength;
+  }
+  GSG_EXPECT(nearly_equal(army_sum, army_after_tie));
+}
+
+GSG_TEST(rebellion_ties_down_army_calm_unchanged) {
+  auto calm = make_two_region_parent();
+  calm.countries()[0].army_strength = 10.0;
+  calm.regions()[0].unrest = 0.10;
+  calm.regions()[1].unrest = 0.10;
+  calm.apply_rebellion_day();
+  GSG_EXPECT(nearly_equal(calm.countries()[0].army_strength, 10.0));
+  GSG_EXPECT(nearly_equal(calm.countries()[0].last_army_tied_down, 0.0));
+
+  auto rebel = make_two_region_parent();
+  rebel.countries()[0].army_strength = 10.0;
+  force_rebelling(rebel.regions()[1], 1);
+  rebel.regions()[1].unrest = 0.80;
+  rebel.apply_rebellion_day();
+  GSG_EXPECT(nearly_equal(rebel.countries()[0].last_army_tied_down,
+                          gsg::EconomyParams::k_rebellion_army_tie_down_per_region));
+  GSG_EXPECT(nearly_equal(rebel.countries()[0].army_strength,
+                          10.0 - gsg::EconomyParams::k_rebellion_army_tie_down_per_region));
+  // Floored at zero.
+  auto tiny = make_two_region_parent();
+  tiny.countries()[0].army_strength = 0.01;
+  force_rebelling(tiny.regions()[1], 1);
+  tiny.regions()[1].unrest = 0.80;
+  tiny.apply_rebellion_day();
+  GSG_EXPECT(nearly_equal(tiny.countries()[0].army_strength, 0.0));
 }
 
 GSG_TEST(secession_hostile_blocks_trade) {
@@ -325,4 +404,5 @@ GSG_TEST(secession_report_fields) {
   const auto text = gsg::format_country_report(*parent_report);
   GSG_EXPECT(text.find("seceded_from=") != std::string::npos);
   GSG_EXPECT(text.find("breakaway_countries=s_leave") != std::string::npos);
+  GSG_EXPECT(text.find("army_tied_down=") != std::string::npos);
 }

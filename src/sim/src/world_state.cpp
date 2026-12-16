@@ -997,8 +997,10 @@ void WorldState::secede_region_at(std::size_t region_index) {
 
   const double move_treasury = parent->treasury * share;
   const double move_debt = parent->debt * share;
+  const double move_army = clamp_low_zero(parent->army_strength) * share;
   parent->treasury = clamp_low_zero(parent->treasury - move_treasury);
   parent->debt = clamp_low_zero(parent->debt - move_debt);
+  parent->army_strength = clamp_low_zero(parent->army_strength - move_army);
 
   CountryState brk;
   brk.id = make_breakaway_country_id(region);
@@ -1007,8 +1009,10 @@ void WorldState::secede_region_at(std::size_t region_index) {
   brk.capital_region = region.id;
   brk.treasury = move_treasury;
   brk.debt = move_debt;
+  // Army is only the GDP share — do not also grant the default starting army.
+  brk.army_strength = move_army;
   brk.seceded_from = parent_id;
-  // Spending / tax / army use CountryState defaults (placeholder).
+  // Spending / tax use CountryState defaults (placeholder).
   append_country_preserving_relations(std::move(brk));
 
   region.country = countries_.back().id;
@@ -1054,13 +1058,20 @@ void WorldState::apply_rebellion_day() noexcept {
     }
   }
 
-  // Approval hit: -k_rebellion_approval_penalty per owned rebelling region.
+  // Approval hit + army tied down by rebelling regions (before same-day secession).
   for (auto& country : countries_) {
     std::size_t rebelling = 0;
     for (const auto& region : regions_) {
       if (region.country == country.id && region.rebelling) {
         ++rebelling;
       }
+    }
+    const double tied =
+        EconomyParams::k_rebellion_army_tie_down_per_region *
+        static_cast<double>(rebelling);
+    country.last_army_tied_down = tied;
+    if (tied > 0.0) {
+      country.army_strength = clamp_low_zero(country.army_strength - tied);
     }
     if (rebelling == 0) {
       continue;

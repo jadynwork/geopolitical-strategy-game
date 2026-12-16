@@ -84,6 +84,7 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.corruption = country->corruption;
   report.military = country->military_spending;
   report.army_strength = country->army_strength;
+  report.army_tied_down = country->last_army_tied_down;
   report.stability_spending = country->stability_spending;
   report.spending_level = country->spending_level;
   report.tax_rate = country->tax_rate;
@@ -186,6 +187,7 @@ std::string format_country_report(const CountryReport& report) {
       << "  corruption=" << report.corruption << '\n'
       << "  military=" << report.military << '\n'
       << "  army_strength=" << report.army_strength << '\n'
+      << "  army_tied_down=" << report.army_tied_down << '\n'
       << "  stability_spending=" << report.stability_spending << '\n'
       << "  spending_level=" << report.spending_level << '\n'
       << "  tax_rate=" << report.tax_rate << '\n'
