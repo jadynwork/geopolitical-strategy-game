@@ -512,6 +512,23 @@ namespace gsg {
 ///         (a high price cuts real growth; a low price eases it)
 ///       measured on post-trade stocks, so an import that refills the reserve
 ///       removes that good's domestic price pressure the same day
+///   country goods trade (ephemeral; not saved; save version stays v40),
+///     after those prices, on the same post-trade stocks:
+///       position is 0 on a one-day reserve, approaches +1 in a deep surplus,
+///       and is -(1 - coverage) in a shortage
+///       exports scale the producing sector: agriculture output times a food
+///       surplus, and half of industry output for an energy or materials surplus
+///       imports scale the anchor share of GDP (agriculture 0.20; industry
+///       split in half across energy and materials) times the shortage, so a
+///       collapsed sector still buys what it is short
+///       services are not traded
+///       default sector sliders and stocks on the reserve export and import
+///       nothing, so GDP and the treasury stay put; a surplus or shortage in
+///       the data is what moves them
+///       net = exports − imports
+///       gdp += k_net_export_rate * net (then floored at 0)
+///       treasury += k_net_export_rate * net the same day; an unpaid import
+///       bill becomes debt. Both are the "net_exports" contribution
 ///   unrest clamped to [0, 1]
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
@@ -726,6 +743,9 @@ struct EconomyParams {
   static constexpr double k_sector_spend_weight = 1.0;
   /// Real GDP change per unit the spend-weighted sector index sits away from 1.
   static constexpr double k_gdp_sector_rate = 0.0002;
+  /// GDP and treasury change per unit of net goods exports (exports − imports).
+  /// The same small rate on both, so a reserve-neutral country does not move.
+  static constexpr double k_net_export_rate = 0.0002;
   /// Anchor unit prices for international resource trade (treasury per unit).
   /// Not real-world quotes. trade_unit_price scales them per deal.
   static constexpr double k_trade_food_price = 0.10;
@@ -806,6 +826,12 @@ struct EconomyPeriod {
   double gdp_debt{0.0};
   double gdp_programs{0.0};
   double gdp_sectors{0.0};
+  /// Real GDP change from net goods exports. Ephemeral.
+  double gdp_net_exports{0.0};
+  /// Treasury cash from net goods exports (negative when imports are paid).
+  double net_exports{0.0};
+  /// Import bill that could not be paid and was added to debt.
+  double net_exports_borrowing{0.0};
   double gdp_energy{0.0};
   double gdp_materials{0.0};
   double gdp_food_price{0.0};
@@ -836,6 +862,10 @@ struct CountryState {
   double last_energy_imported{0.0};
   double last_materials_exported{0.0};
   double last_materials_imported{0.0};
+  /// Goods exports and imports from sector output and stock gaps, in output
+  /// units (not the bilateral resource deals above). Ephemeral; not saved.
+  double goods_exports{0.0};
+  double goods_imports{0.0};
   /// Population-weighted domestic prices after the latest resource day.
   /// 1 is neutral (stock at a one-day reserve). Ephemeral; not saved.
   double domestic_food_price{1.0};
@@ -943,6 +973,19 @@ struct RegionState {
 /// Domestic price level for one good. 1 when `stock` equals `reserve`.
 /// Above 1 in a shortage, below 1 in a surplus. Not the international trade price.
 [[nodiscard]] double domestic_price_factor(double stock, double reserve) noexcept;
+
+/// One region's goods trade in output units. Exports and imports are both >= 0.
+/// `net` is exports − imports. Zero when food, energy, and materials sit on a
+/// one-day reserve. Rebelling regions trade nothing. Services are not traded.
+struct GoodsTrade {
+  double exports{0.0};
+  double imports{0.0};
+
+  [[nodiscard]] double net() const noexcept { return exports - imports; }
+};
+
+[[nodiscard]] GoodsTrade region_goods_trade(const RegionState& region,
+                                           const CountryState* owner) noexcept;
 
 /// Unit price for one international trade deal. `buyer_stock` and `seller_stock`
 /// are the resource being traded. Neutral relation and reference production

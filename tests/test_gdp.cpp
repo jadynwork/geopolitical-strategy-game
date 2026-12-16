@@ -286,10 +286,11 @@ GSG_TEST(gdp_empty_energy_reduces_gdp) {
   const double reserve = gsg::EconomyParams::k_default_region_population *
                          gsg::EconomyParams::k_energy_consumption_per_population;
   const double price = gsg::domestic_price_factor(0.0, reserve);
+  const double priced =
+      after_empty + after_empty * gsg::EconomyParams::k_gdp_domestic_price_rate * (1.0 - price);
   GSG_EXPECT(nearly_equal(world.regions()[0].gdp,
-                          after_empty + after_empty *
-                                            gsg::EconomyParams::k_gdp_domestic_price_rate *
-                                            (1.0 - price)));
+                          priced + world.countries()[0].period.gdp_net_exports));
+  GSG_EXPECT(world.countries()[0].period.gdp_net_exports < 0.0);
   GSG_EXPECT(nearly_equal(world.countries()[0].domestic_energy_price, price));
   GSG_EXPECT(nearly_equal(world.regions()[0].energy, 0.0));
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.0));
@@ -317,10 +318,11 @@ GSG_TEST(gdp_empty_materials_reduces_gdp) {
   const double reserve = gsg::EconomyParams::k_default_region_population *
                          gsg::EconomyParams::k_materials_consumption_per_population;
   const double price = gsg::domestic_price_factor(0.0, reserve);
+  const double priced =
+      after_empty + after_empty * gsg::EconomyParams::k_gdp_domestic_price_rate * (1.0 - price);
   GSG_EXPECT(nearly_equal(world.regions()[0].gdp,
-                          after_empty + after_empty *
-                                            gsg::EconomyParams::k_gdp_domestic_price_rate *
-                                            (1.0 - price)));
+                          priced + world.countries()[0].period.gdp_net_exports));
+  GSG_EXPECT(world.countries()[0].period.gdp_net_exports < 0.0);
   GSG_EXPECT(nearly_equal(world.countries()[0].domestic_materials_price, price));
   GSG_EXPECT(nearly_equal(world.regions()[0].materials, 0.0));
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.0));

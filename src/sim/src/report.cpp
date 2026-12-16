@@ -61,6 +61,9 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.energy_imported = country->last_energy_imported;
   report.materials_exported = country->last_materials_exported;
   report.materials_imported = country->last_materials_imported;
+  report.goods_exports = country->goods_exports;
+  report.goods_imports = country->goods_imports;
+  report.net_exports = country->goods_exports - country->goods_imports;
   report.aid_sent = country->last_aid_sent;
   report.aid_received = country->last_aid_received;
   report.seceded_from = country->seceded_from;
@@ -165,6 +168,9 @@ std::string format_country_report(const CountryReport& report) {
       << "  energy_imported=" << report.energy_imported << '\n'
       << "  materials_exported=" << report.materials_exported << '\n'
       << "  materials_imported=" << report.materials_imported << '\n'
+      << "  goods_exports=" << report.goods_exports << '\n'
+      << "  goods_imports=" << report.goods_imports << '\n'
+      << "  net_exports=" << report.net_exports << '\n'
       << "  aid_sent=" << report.aid_sent << '\n'
       << "  aid_received=" << report.aid_received << '\n'
       << "  hostile_partners=";
@@ -360,11 +366,13 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.treasury, "debt_repayment", -period.debt_repayment);
   push_if(out.treasury, "borrowing", period.borrowing);
   push_if(out.treasury, "trade", period.trade);
+  push_if(out.treasury, "net_exports", period.net_exports);
 
   push_if(out.debt, "borrowing", period.borrowing);
   push_if(out.debt, "interest", period.interest_unpaid);
   push_if(out.debt, "debt_repayment", -period.debt_repayment);
   push_if(out.debt, "trade", period.trade_borrowing);
+  push_if(out.debt, "net_exports", period.net_exports_borrowing);
 
   push_if(out.gdp, "infrastructure", period.gdp_infrastructure);
   push_if(out.gdp, "education", period.gdp_education);
@@ -379,6 +387,7 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.gdp, "debt", period.gdp_debt);
   push_if(out.gdp, "programs", period.gdp_programs);
   push_if(out.gdp, "sectors", period.gdp_sectors);
+  push_if(out.gdp, "net_exports", period.gdp_net_exports);
   push_if(out.gdp, "energy", period.gdp_energy);
   push_if(out.gdp, "materials", period.gdp_materials);
   push_if(out.gdp, "food_price", period.gdp_food_price);

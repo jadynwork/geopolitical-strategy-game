@@ -33,6 +33,10 @@ struct CountryReport {
   double energy_imported{0.0};
   double materials_exported{0.0};
   double materials_imported{0.0};
+  /// Sector-and-stock goods trade in output units (not the bilateral cash above).
+  double goods_exports{0.0};
+  double goods_imports{0.0};
+  double net_exports{0.0}; // goods_exports − goods_imports
   double aid_sent{0.0};
   double aid_received{0.0};
   /// Partners with relation <= hostile threshold (deterministic country order).

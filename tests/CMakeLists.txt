@@ -47,6 +47,7 @@ add_executable(gsg_tests
   test_crime.cpp
   test_gdp.cpp
   test_sectors.cpp
+  test_goods_trade.cpp
   test_report.cpp
 )
 

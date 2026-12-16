@@ -177,6 +177,62 @@ void write_sector_output(RegionState& region, const CountryState* owner) noexcep
   region.services_output = gdp * mix.services;
 }
 
+/// 0 on a one-day reserve, in (0, 1) for a surplus, in [-1, 0) for a shortage.
+[[nodiscard]] double stock_position(double stock, double reserve) noexcept {
+  if (!(reserve > 0.0)) {
+    return 0.0;
+  }
+  const double coverage = clamp_low_zero(stock) / reserve;
+  if (coverage > 1.0) {
+    const double extra = coverage - 1.0;
+    return extra / (1.0 + extra);
+  }
+  if (coverage < 1.0) {
+    return coverage - 1.0;
+  }
+  return 0.0;
+}
+
+[[nodiscard]] GoodsTrade compute_goods_trade(const RegionState& region,
+                                            const CountryState* owner) noexcept {
+  GoodsTrade trade;
+  if (region.rebelling) {
+    return trade;
+  }
+  const double gdp = clamp_low_zero(region.gdp);
+  const SectorMix mix = sector_mix(region, owner);
+  const double agriculture = gdp * mix.agriculture;
+  const double industry = gdp * mix.industry;
+  const double days = EconomyParams::k_resource_shortage_coverage_days;
+  const double food_pos = stock_position(
+      region.food, region.population * EconomyParams::k_food_consumption_per_population * days);
+  const double energy_pos = stock_position(
+      region.energy,
+      region.population * EconomyParams::k_energy_consumption_per_population * days);
+  const double materials_pos = stock_position(
+      region.materials,
+      region.population * EconomyParams::k_materials_consumption_per_population * days);
+
+  const auto add_export = [&trade](double volume, double position) noexcept {
+    if (position > 0.0 && volume > 0.0) {
+      trade.exports += volume * position;
+    }
+  };
+  const auto add_import = [&trade](double volume, double position) noexcept {
+    if (position < 0.0 && volume > 0.0) {
+      trade.imports += volume * (-position);
+    }
+  };
+
+  add_export(agriculture, food_pos);
+  add_import(gdp * EconomyParams::k_sector_agriculture_share, food_pos);
+  add_export(0.5 * industry, energy_pos);
+  add_import(gdp * EconomyParams::k_sector_industry_share * 0.5, energy_pos);
+  add_export(0.5 * industry, materials_pos);
+  add_import(gdp * EconomyParams::k_sector_industry_share * 0.5, materials_pos);
+  return trade;
+}
+
 [[nodiscard]] double national_gdp_of(const std::vector<RegionState>& regions,
                                      std::string_view country_id) noexcept {
   double gdp = 0.0;
@@ -201,6 +257,11 @@ void write_sector_output(RegionState& region, const CountryState* owner) noexcep
 }
 
 } // namespace
+
+GoodsTrade region_goods_trade(const RegionState& region,
+                             const CountryState* owner) noexcept {
+  return compute_goods_trade(region, owner);
+}
 
 WorldState WorldState::from_world_data(const data::WorldData& data) {
   WorldState world;
@@ -2162,6 +2223,11 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
     country.period.gdp_food_price = 0.0;
     country.period.gdp_energy_price = 0.0;
     country.period.gdp_materials_price = 0.0;
+    country.period.gdp_net_exports = 0.0;
+    country.period.net_exports = 0.0;
+    country.period.net_exports_borrowing = 0.0;
+    country.goods_exports = 0.0;
+    country.goods_imports = 0.0;
     country.domestic_food_price = 0.0;
     country.domestic_energy_price = 0.0;
     country.domestic_materials_price = 0.0;
@@ -2235,11 +2301,23 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
       materials_delta *= scale;
     }
     region.gdp = priced;
+
+    CountryState* owner = find_country(region.country);
+    const GoodsTrade trade = compute_goods_trade(region, owner);
+    double trade_delta = EconomyParams::k_net_export_rate * trade.net();
+    const double traded = clamp_low_zero(region.gdp + trade_delta);
+    const double actual_trade = traded - region.gdp;
+    if (actual_trade != trade_delta) {
+      trade_delta = actual_trade;
+    }
+    region.gdp = traded;
     if (region.gdp_at_day_start > 0.0) {
       note_gdp_drop(region);
     }
-    if (auto* owner = find_country(region.country)) {
-      write_sector_output(region, owner);
+    if (owner != nullptr) {
+      owner->goods_exports += trade.exports;
+      owner->goods_imports += trade.imports;
+      owner->period.gdp_net_exports += trade_delta;
       owner->period.gdp_food_price += food_delta;
       owner->period.gdp_energy_price += energy_delta;
       owner->period.gdp_materials_price += materials_delta;
@@ -2247,8 +2325,27 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
       owner->domestic_food_price += food_price * weight;
       owner->domestic_energy_price += energy_price * weight;
       owner->domestic_materials_price += materials_price * weight;
-    } else {
-      write_sector_output(region, nullptr);
+    }
+    write_sector_output(region, owner);
+  }
+  for (auto& country : countries_) {
+    const double cash =
+        EconomyParams::k_net_export_rate * (country.goods_exports - country.goods_imports);
+    if (cash > 0.0) {
+      country.treasury += cash;
+      country.period.net_exports = cash;
+    } else if (cash < 0.0) {
+      const double bill = -cash;
+      if (country.treasury >= bill) {
+        country.treasury -= bill;
+        country.period.net_exports = -bill;
+      } else {
+        const double paid = country.treasury > 0.0 ? country.treasury : 0.0;
+        country.period.net_exports = -paid;
+        country.period.net_exports_borrowing = bill - paid;
+        country.debt = clamp_low_zero(country.debt + country.period.net_exports_borrowing);
+        country.treasury = 0.0;
+      }
     }
   }
   for (auto& country : countries_) {

@@ -365,9 +365,14 @@ GSG_TEST(economy_pass_partial_shortage_less_than_empty_gdp) {
     return after + after * rate * ((1.0 - food_price) + (1.0 - energy_price) +
                                    (1.0 - materials_price));
   };
-  GSG_EXPECT(nearly_equal(empty.regions()[0].gdp, priced(0.0, grown)));
-  GSG_EXPECT(nearly_equal(partial.regions()[0].gdp, priced(50.0, grown)));
-  GSG_EXPECT(nearly_equal(full.regions()[0].gdp, priced(1000.0, grown)));
+  GSG_EXPECT(nearly_equal(empty.regions()[0].gdp,
+                          priced(0.0, grown) + empty.countries()[0].period.gdp_net_exports));
+  GSG_EXPECT(nearly_equal(partial.regions()[0].gdp,
+                          priced(50.0, grown) + partial.countries()[0].period.gdp_net_exports));
+  GSG_EXPECT(nearly_equal(full.regions()[0].gdp,
+                          priced(1000.0, grown) + full.countries()[0].period.gdp_net_exports));
+  GSG_EXPECT(empty.countries()[0].goods_imports > partial.countries()[0].goods_imports);
+  GSG_EXPECT(full.countries()[0].goods_exports > empty.countries()[0].goods_exports);
   GSG_EXPECT(empty.countries()[0].domestic_energy_price >
              partial.countries()[0].domestic_energy_price);
   GSG_EXPECT(partial.countries()[0].domestic_energy_price >

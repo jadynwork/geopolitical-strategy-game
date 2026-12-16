@@ -344,8 +344,14 @@ GSG_TEST(trade_resources_day_runs_after_domestic_share) {
   GSG_EXPECT(nearly_equal(world.regions()[1].food, 100.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].last_trade_balance, 0.0));
   GSG_EXPECT(nearly_equal(world.countries()[1].last_trade_balance, 0.0));
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, treasury_a));
-  GSG_EXPECT(nearly_equal(world.countries()[1].treasury, treasury_b));
+  // No bilateral deal. Surplus stocks still settle the country goods balance.
+  const double rate = gsg::EconomyParams::k_net_export_rate;
+  GSG_EXPECT(nearly_equal(
+      world.countries()[0].treasury,
+      treasury_a + rate * (world.countries()[0].goods_exports - world.countries()[0].goods_imports)));
+  GSG_EXPECT(nearly_equal(
+      world.countries()[1].treasury,
+      treasury_b + rate * (world.countries()[1].goods_exports - world.countries()[1].goods_imports)));
 }
 
 [[nodiscard]] double per_unit(const gsg::WorldState& before, const gsg::WorldState& after) {
@@ -515,8 +521,14 @@ GSG_TEST(domestic_shortage_cuts_real_gdp_and_surplus_eases_it) {
   const auto* surplus_food = find_key(surplus_lines->gdp, "food_price");
   GSG_EXPECT(short_food != nullptr && short_food->amount < 0.0);
   GSG_EXPECT(surplus_food != nullptr && surplus_food->amount > 0.0);
-  GSG_EXPECT(nearly_equal(short_food->amount, shortage.regions()[0].gdp - 1000.0));
-  GSG_EXPECT(nearly_equal(surplus_food->amount, surplus.regions()[0].gdp - 1000.0));
+  const auto* short_net = find_key(short_lines->gdp, "net_exports");
+  const auto* surplus_net = find_key(surplus_lines->gdp, "net_exports");
+  GSG_EXPECT(short_net != nullptr && short_net->amount < 0.0);
+  GSG_EXPECT(surplus_net != nullptr && surplus_net->amount > 0.0);
+  GSG_EXPECT(nearly_equal(short_food->amount + short_net->amount,
+                          shortage.regions()[0].gdp - 1000.0));
+  GSG_EXPECT(nearly_equal(surplus_food->amount + surplus_net->amount,
+                          surplus.regions()[0].gdp - 1000.0));
   GSG_EXPECT(find_key(short_lines->gdp, "energy_price") == nullptr);
 }
 
@@ -548,8 +560,11 @@ GSG_TEST(imports_relieve_a_domestic_food_shortage) {
 
   const auto lines = gsg::make_period_contributions(blocked, "buy");
   const auto* food_price = find_key(lines->gdp, "food_price");
+  const auto* net_exports = find_key(lines->gdp, "net_exports");
   GSG_EXPECT(food_price != nullptr);
-  GSG_EXPECT(nearly_equal(food_price->amount, blocked.regions()[0].gdp - 1000.0));
+  GSG_EXPECT(net_exports != nullptr && net_exports->amount < 0.0);
+  GSG_EXPECT(nearly_equal(food_price->amount + net_exports->amount,
+                          blocked.regions()[0].gdp - 1000.0));
 
   gsg::Simulation saved;
   saved.world() = blocked;
