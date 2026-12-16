@@ -116,6 +116,8 @@ KeyFrame Window::consume_keys() {
   frame.speed_30 = pending_speed_30_;
   frame.speed_faster = pending_speed_faster_;
   frame.speed_slower = pending_speed_slower_;
+  frame.toggle_legend = pending_toggle_legend_;
+  frame.quit = pending_quit_;
   key_event_ = false;
   pending_toggle_adm1_ = false;
   pending_toggle_pause_ = false;
@@ -124,7 +126,17 @@ KeyFrame Window::consume_keys() {
   pending_speed_30_ = false;
   pending_speed_faster_ = false;
   pending_speed_slower_ = false;
+  pending_toggle_legend_ = false;
+  pending_quit_ = false;
   return frame;
+}
+
+void Window::request_close() {
+  if (hwnd_) {
+    PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+  } else {
+    should_close_ = true;
+  }
 }
 
 LRESULT CALLBACK Window::wnd_proc(HWND hwnd, UINT msg, WPARAM wparam,
@@ -237,7 +249,18 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
                  wparam == '-') {
         pending_speed_slower_ = true;
         key_event_ = true;
+      } else if (wparam == 'H' || wparam == 'h') {
+        pending_toggle_legend_ = true;
+        key_event_ = true;
+      } else if (wparam == 'X' || wparam == 'x') {
+        pending_quit_ = true;
+        key_event_ = true;
       }
+      return 0;
+    }
+    case WM_CLOSE: {
+      should_close_ = true;
+      DestroyWindow(hwnd_);
       return 0;
     }
     case WM_CAPTURECHANGED: {

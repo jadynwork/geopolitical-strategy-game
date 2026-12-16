@@ -24,4 +24,8 @@ void paint_ui(Image& image, const gsg::ui::Ui& ui,
 void paint_demo_scene(Image& image, const gsg::ui::PointerInput& pointer,
                       const UiTheme& theme = {});
 
+/// Status panel (top-left) + controls legend (bottom-right) for samples.
+void paint_controls_legend_scene(Image& image, bool legend_visible = true,
+                                 const UiTheme& theme = {});
+
 }  // namespace gsg::draw

@@ -1,5 +1,6 @@
 #include "gsg/text/font.hpp"
 #include "gsg/text/raster.hpp"
+#include "gsg/ui/controls_legend.hpp"
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
 
@@ -105,6 +106,60 @@ void test_overlapping_topmost() {
   expect(ui.hit_test(205, 205) != low, "later lower z is not topmost");
 }
 
+void test_controls_legend_toggle() {
+  gsg::ui::Ui ui;
+  gsg::ui::ControlsLegend legend;
+  gsg::ui::build_controls_legend(ui, legend, /*width=*/640, /*height=*/360);
+
+  expect(legend.panel != gsg::ui::k_invalid_id, "legend panel created");
+  expect(!legend.labels.empty(), "legend has label lines");
+  expect(legend.hint != gsg::ui::k_invalid_id, "legend hint created");
+  expect(legend.visible, "legend starts visible");
+
+  const auto* panel = ui.find(legend.panel);
+  expect(panel != nullptr && panel->visible, "panel visible when shown");
+  const auto* first = ui.find(legend.labels.front());
+  expect(first != nullptr && first->visible, "first label visible when shown");
+  const auto* hint = ui.find(legend.hint);
+  expect(hint != nullptr && !hint->visible, "hint hidden while legend shown");
+
+  // Bottom-right placement: away from the top-left status panel area.
+  expect(panel->bounds.x > 280, "legend panel is right of status width");
+  expect(panel->bounds.y > 92, "legend panel is below status height");
+
+  const bool after_hide = gsg::ui::toggle_controls_legend(ui, legend);
+  expect(!after_hide, "toggle hides the legend");
+  expect(!legend.visible, "legend.visible is false after hide");
+  panel = ui.find(legend.panel);
+  first = ui.find(legend.labels.front());
+  hint = ui.find(legend.hint);
+  expect(panel && !panel->visible, "panel hidden after toggle");
+  expect(first && !first->visible, "labels hidden after toggle");
+  expect(hint && hint->visible, "H hint visible while legend hidden");
+
+  const bool after_show = gsg::ui::toggle_controls_legend(ui, legend);
+  expect(after_show && legend.visible, "toggle shows the legend again");
+  panel = ui.find(legend.panel);
+  hint = ui.find(legend.hint);
+  expect(panel && panel->visible, "panel visible after second toggle");
+  expect(hint && !hint->visible, "hint hidden again when legend shown");
+
+  const auto lines = gsg::ui::controls_legend_lines();
+  expect(lines.size() == legend.labels.size(), "one label per legend line");
+  bool mentions_h = false;
+  bool mentions_x = false;
+  for (const auto& line : lines) {
+    if (line.find('H') != std::string::npos) {
+      mentions_h = true;
+    }
+    if (line.find('X') != std::string::npos) {
+      mentions_x = true;
+    }
+  }
+  expect(mentions_h, "legend lists H");
+  expect(mentions_x, "legend lists X");
+}
+
 void test_sim_time_starts_paused() {
   gsg::ui::SimTimeController sim;
   expect(sim.clock().paused(), "sim time starts paused");
@@ -181,6 +236,7 @@ int main() {
   test_hover_and_press();
   test_label_size_follows_text();
   test_overlapping_topmost();
+  test_controls_legend_toggle();
   test_sim_time_starts_paused();
   test_sim_time_resume_and_speed();
   test_sim_time_speed_cycle_and_toggle();

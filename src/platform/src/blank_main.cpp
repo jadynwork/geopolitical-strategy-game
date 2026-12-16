@@ -11,6 +11,7 @@
 #include "gsg/globe/shade.hpp"
 #include "gsg/platform/window.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/ui/controls_legend.hpp"
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
 
@@ -311,6 +312,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const auto time_label =
         status_ui.add_label(16, 76, sim_time.status_line(), /*z=*/11);
 
+    gsg::ui::ControlsLegend legend;
+    gsg::ui::build_controls_legend(status_ui, legend, window.width(),
+                                   window.height());
+
     std::optional<PlaceSelection> selection;
 
     gsg::draw::Image framebuffer(window.width(), window.height());
@@ -343,12 +348,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       if (window.consume_resize() && !window.is_minimized()) {
         renderer.resize(window.width(), window.height());
         framebuffer = gsg::draw::Image(window.width(), window.height());
+        gsg::ui::layout_controls_legend(status_ui, legend, window.width(),
+                                        window.height());
         dirty = true;
         borders_need_refresh = true;
       }
 
       const auto keys = window.consume_keys();
       if (keys.had_input) {
+        if (keys.quit) {
+          window.request_close();
+        }
+        if (keys.toggle_legend) {
+          (void)gsg::ui::toggle_controls_legend(status_ui, legend);
+          dirty = true;
+        }
         if (keys.toggle_adm1) {
           show_adm1 = !show_adm1;
           borders_need_refresh = true;

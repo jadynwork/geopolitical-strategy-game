@@ -54,6 +54,10 @@ struct KeyFrame {
   /// + / = — next faster preset; - / _ — next slower.
   bool speed_faster = false;
   bool speed_slower = false;
+  /// H — show / hide the on-screen controls legend.
+  bool toggle_legend = false;
+  /// X — request application exit.
+  bool quit = false;
 };
 
 /// Minimal Win32 window: create, pump messages, track client size, close cleanly.
@@ -86,6 +90,9 @@ public:
 
   /// Snapshot and clear key edges from `pump_events`.
   [[nodiscard]] KeyFrame consume_keys();
+
+  /// Ask the window to close (posts WM_CLOSE). Used by the X key.
+  void request_close();
 
 private:
   static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam,
@@ -124,6 +131,8 @@ private:
   bool pending_speed_30_ = false;
   bool pending_speed_faster_ = false;
   bool pending_speed_slower_ = false;
+  bool pending_toggle_legend_ = false;
+  bool pending_quit_ = false;
 };
 
 }  // namespace gsg::platform

@@ -80,6 +80,29 @@ void test_text_drawing_changes_pixels() {
   expect(changed > 0, "text blit changes pixels");
 }
 
+void test_controls_legend_scene_paints() {
+  gsg::draw::Image shown(320, 200);
+  gsg::draw::Image hidden(320, 200);
+  gsg::draw::UiTheme theme{};
+  theme.panel = {28, 32, 38, 255};
+  theme.label = {230, 230, 230, 255};
+  theme.background = {12, 14, 18, 255};
+
+  gsg::draw::paint_controls_legend_scene(shown, /*legend_visible=*/true, theme);
+  gsg::draw::paint_controls_legend_scene(hidden, /*legend_visible=*/false,
+                                         theme);
+
+  expect(shown.get(10, 10) == theme.panel, "status panel paints top-left");
+  // Bottom-right should be legend panel when visible, not plain background.
+  const auto br_shown = shown.get(shown.width() - 12, shown.height() - 12);
+  const auto br_hidden = hidden.get(hidden.width() - 12, hidden.height() - 12);
+  expect(br_shown == theme.panel, "legend panel paints bottom-right when shown");
+  expect(br_hidden != theme.panel,
+         "full legend panel absent at corner when hidden");
+  expect(shown.bytes() != hidden.bytes(),
+         "show vs hide legend changes the framebuffer");
+}
+
 void test_button_states_differ() {
   auto paint_button = [](gsg::ui::PointerInput pointer) {
     gsg::draw::Image img(80, 40);
@@ -151,6 +174,7 @@ int main() {
   test_clear_color();
   test_fill_rect_bounds_and_clip();
   test_text_drawing_changes_pixels();
+  test_controls_legend_scene_paints();
   test_button_states_differ();
   test_ppm_roundtrip();
 

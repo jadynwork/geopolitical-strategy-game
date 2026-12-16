@@ -2,6 +2,7 @@
 
 #include "gsg/text/font.hpp"
 #include "gsg/text/raster.hpp"
+#include "gsg/ui/controls_legend.hpp"
 
 #include <algorithm>
 #include <vector>
@@ -89,6 +90,25 @@ void paint_demo_scene(Image& image, const gsg::ui::PointerInput& pointer,
   (void)ui.add_label(16, 16, "Demo UI", /*z=*/1);
   (void)ui.add_button({16, 40, 72, 20}, "Start", /*z=*/2);
   ui.update(pointer);
+  paint_ui(image, ui, theme);
+}
+
+void paint_controls_legend_scene(Image& image, bool legend_visible,
+                                 const UiTheme& theme) {
+  image.clear(theme.background);
+
+  gsg::ui::Ui ui;
+  // Match the live window: status top-left, legend bottom-right.
+  (void)ui.add_panel({8, 8, 280, 92}, /*z=*/10);
+  (void)ui.add_label(16, 12, "No selection", /*z=*/11);
+  (void)ui.add_label(16, 28, "—", /*z=*/11);
+  (void)ui.add_label(16, 44, "—", /*z=*/11);
+  (void)ui.add_label(16, 60, "Regions OFF (R)", /*z=*/11);
+  (void)ui.add_label(16, 76, "PAUSED  2000-01-01  1d/s", /*z=*/11);
+
+  gsg::ui::ControlsLegend legend;
+  gsg::ui::build_controls_legend(ui, legend, image.width(), image.height());
+  gsg::ui::set_controls_legend_visible(ui, legend, legend_visible);
   paint_ui(image, ui, theme);
 }
 
