@@ -69,14 +69,16 @@ GSG_TEST(debt_interest_paid_from_treasury) {
   world.set_regions({a});
   world.apply_economy_day();
 
-  // income=10; costs=2+1.5+1+army_upkeep1=5.5 → treasury 104.5
-  // interest = 1000 * 0.04/365 paid from treasury
+  // income=10; costs=5.5; interest paid from treasury.
+  // surplus = 4.5 - interest pays debt; the prior treasury of 100 stays.
   const double interest =
       1000.0 * (gsg::EconomyParams::k_default_interest_rate /
                 gsg::EconomyParams::k_interest_rate_days_per_year);
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 104.5 - interest));
-  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 1000.0));
+  const double surplus = 4.5 - interest;
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 100.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 1000.0 - surplus));
   GSG_EXPECT(nearly_equal(world.countries()[0].last_debt_interest, interest));
+  GSG_EXPECT(nearly_equal(world.countries()[0].period.debt_repayment, surplus));
 }
 
 GSG_TEST(debt_unpaid_interest_added_to_debt) {

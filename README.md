@@ -129,6 +129,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - `costs = upkeep + public_spend + military_cost + invest_cost + educate_cost + healthcare_invest_cost + anti_corruption_cost + policing_cost + welfare_cost + research_cost + stability_cost + agriculture_cost + energy_cost + materials_cost + army_upkeep`
     - if `costs <= treasury + income`: `treasury = treasury + income - costs`; else unpaid → `debt`, `treasury = 0`
     - interest = `debt * interest_rate / 365` (single daily charge; also `last_debt_interest` / `--report debt_interest`); paid from treasury when possible, else unpaid interest → `debt`
+    - a primary surplus `max(0, income - costs - interest paid)` pays debt and is part of the `debt_repayment` contribution. The treasury that was already on hand stays, unless the player repayment slider spends it
     - after interest: `payment = min(debt, treasury, 10 * R * budget_scale)`; subtract from treasury and debt
     - `make_period_contributions` exposes the current period's treasury, debt, and GDP flows (tax, each spend, interest, repayment, borrowing, trade, and GDP drivers). Ephemeral; not saved; save version stays **v40**
     - owned regions: `infrastructure -= 0.0001`, then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
@@ -271,7 +272,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - GDP still falls when inflation is above `0.02` (real output). The rate does not change debt, corruption, or population
 - **Placeholder interest rate:** after inflation,
   - each country stores yearly `interest_rate` in `[0, 1]`, default **`0.04`** (optional `.gsd` field)
-  - each day moves toward `clamp(0.02 + inflation, 0, 1)` by at most `0.0002`
+  - each day moves toward `clamp(0.02 + inflation + 0.02 * debt/national GDP, 0, 1)` by at most `0.0002`. Debt of 0 and inflation of `0.02` leave the target at the default `0.04`. When both ease, the extra terms drop and the rate steps back toward that baseline. Very high debt still raises unrest only through the existing stability cap (`min(0.02, 0.01 * debt/GDP)`)
   - does **not** accrue debt here (interest is charged once in the economy step)
   - does **not** change inflation, income, treasury, debt, approval, corruption, or population
 - **Placeholder crime:** after interest rate,

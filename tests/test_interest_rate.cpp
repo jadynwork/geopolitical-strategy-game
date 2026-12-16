@@ -75,6 +75,17 @@ GSG_TEST(interest_rate_moves_toward_target_by_at_most_step) {
   auto down = make_ir_world(0.04, -0.05, 0.0);
   down.apply_interest_rate_day();
   GSG_EXPECT(nearly_equal(down.countries()[0].interest_rate, 0.0398));
+
+  // debt/GDP = 1, inflation at baseline → target = 0.04 + 0.02. One step up.
+  auto debt_up = make_ir_world(0.04, 0.02, 1000.0);
+  debt_up.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(debt_up.countries()[0].interest_rate, 0.0402));
+
+  // Debt cleared and inflation at baseline: a high rate steps back toward 0.04.
+  auto eased = make_ir_world(0.06, 0.02, 0.0);
+  eased.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(eased.countries()[0].interest_rate, 0.0598));
+  GSG_EXPECT(nearly_equal(eased.regions()[0].unrest, 0.0));
 }
 
 GSG_TEST(interest_rate_clamped_to_unit_interval) {
@@ -102,7 +113,8 @@ GSG_TEST(interest_rate_day_does_not_accrue_debt) {
   const double treasury_before = world.countries()[0].treasury;
   const double inflation_before = world.countries()[0].inflation;
   world.apply_interest_rate_day();
-  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.04));
+  // debt/GDP = 365/1000; target = 0.04 + 0.02*0.365, one step up. Debt itself unchanged.
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.0402));
   GSG_EXPECT(nearly_equal(world.countries()[0].debt, 365.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, treasury_before));
   GSG_EXPECT(nearly_equal(world.countries()[0].inflation, inflation_before));
@@ -130,7 +142,9 @@ GSG_TEST(interest_charged_once_via_economy_not_rate_day) {
 
   world.apply_interest_rate_day();
   GSG_EXPECT(nearly_equal(world.countries()[0].debt, 365.04));
-  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.04));
+  // No GDP, so the ratio uses the 1000 scale: 365.04/1000. One step above 0.04.
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate,
+                          0.04 + gsg::EconomyParams::k_interest_rate_adjust_step));
 }
 
 GSG_TEST(interest_rate_no_interest_when_debt_is_zero) {

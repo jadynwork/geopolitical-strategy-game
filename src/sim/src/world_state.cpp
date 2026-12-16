@@ -865,7 +865,22 @@ void WorldState::apply_economy_day() noexcept {
       }
     }
 
-    // Debt repayment after interest: min(debt, treasury, 10 * R).
+    // A primary surplus pays debt before the player slider spends the cash buffer.
+    const double operating = income - costs - country.period.interest_paid;
+    if (operating > 0.0 && country.debt > 0.0 && country.treasury > 0.0) {
+      double surplus_pay = operating;
+      if (surplus_pay > country.debt) {
+        surplus_pay = country.debt;
+      }
+      if (surplus_pay > country.treasury) {
+        surplus_pay = country.treasury;
+      }
+      country.period.debt_repayment += surplus_pay;
+      country.treasury = clamp_low_zero(country.treasury - surplus_pay);
+      country.debt = clamp_low_zero(country.debt - surplus_pay);
+    }
+
+    // Optional extra repayment: min(debt, treasury, 10 * R).
     const double repay_level = clamp01(country.debt_repayment);
     const double repay_cap =
         EconomyParams::k_debt_repayment_scale * repay_level * budget_scale;
@@ -876,8 +891,9 @@ void WorldState::apply_economy_day() noexcept {
     if (repay_cap < payment) {
       payment = repay_cap;
     }
+
     if (payment > 0.0) {
-      country.period.debt_repayment = payment;
+      country.period.debt_repayment += payment;
       country.treasury = clamp_low_zero(country.treasury - payment);
       country.debt = clamp_low_zero(country.debt - payment);
     }
@@ -1253,8 +1269,11 @@ void WorldState::apply_inflation_day() noexcept {
 
 void WorldState::apply_interest_rate_day() noexcept {
   for (auto& country : countries_) {
-    const double target =
-        clamp01(EconomyParams::k_interest_rate_base + country.inflation);
+    const double debt_term =
+        EconomyParams::k_interest_debt_weight *
+        debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+    const double target = clamp01(EconomyParams::k_interest_rate_base +
+                                  country.inflation + debt_term);
 
     double rate = clamp01(country.interest_rate);
     const double step = EconomyParams::k_interest_rate_adjust_step;

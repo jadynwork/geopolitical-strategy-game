@@ -159,6 +159,9 @@ namespace gsg {
 ///     (single daily charge; last_debt_interest stores it for --report)
 ///   if treasury >= interest: treasury -= interest
 ///   else: unpaid_interest = interest - treasury; treasury = 0; debt += unpaid_interest
+///   surplus = max(0, income - costs - interest paid in cash)
+///     pays debt, limited by remaining treasury (the prior cash buffer stays;
+///     included in the debt_repayment contribution)
 ///
 /// Debt repayment (debt_repayment R in [0, 1], default 0; after interest):
 ///   payment = min(debt, treasury, k_debt_repayment_scale * R * budget_scale)
@@ -279,7 +282,11 @@ namespace gsg {
 /// Interest rate (after inflation; PLACEHOLDER — yearly rate, not real statistics):
 ///   each country stores interest_rate in [0, 1] (default k_default_interest_rate)
 ///   optional .gsd field interest_rate
-///   target = clamp(k_interest_rate_base + inflation, 0, 1)
+///   debt_ratio as in Stability (0 when debt is 0)
+///   target = clamp(k_interest_rate_base + inflation
+///                  + k_interest_debt_weight * debt_ratio, 0, 1)
+///     (debt 0 and inflation at its default leave the target at the stored
+///      default rate; easing both drops the extra terms back toward the base)
 ///   interest_rate moves toward target by ≤ k_interest_rate_adjust_step
 ///   does not accrue debt interest here (charged once in economy; see National debt)
 ///   does not change inflation, income, treasury, debt, approval, corruption, or population
@@ -656,6 +663,8 @@ struct EconomyParams {
   static constexpr double k_default_interest_rate = 0.04;
   static constexpr double k_interest_rate_base = 0.02;
   static constexpr double k_interest_rate_adjust_step = 0.0002;
+  /// Extra yearly rate per unit of debt / national GDP.
+  static constexpr double k_interest_debt_weight = 0.02;
   static constexpr double k_interest_rate_days_per_year = 365.0;
   static constexpr double k_default_crime = 0.3;
   static constexpr double k_crime_base = 0.2;
