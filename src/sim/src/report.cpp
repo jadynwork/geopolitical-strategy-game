@@ -314,4 +314,48 @@ std::string format_country_summary(const CountrySummary& summary) {
   return out.str();
 }
 
+std::optional<PlayerBudgetReadout> make_player_budget_readout(const WorldState& world,
+                                                              CalendarDate date,
+                                                              std::string_view iso) {
+  const auto* country = find_country_iso(world, iso);
+  if (country == nullptr) {
+    return std::nullopt;
+  }
+  PlayerBudgetReadout readout;
+  readout.id = country->id;
+  readout.iso2 = country->iso2;
+  readout.name = country->name;
+  readout.date = date;
+  readout.agriculture_spending = country->agriculture_spending;
+  readout.energy_spending = country->energy_spending;
+  readout.materials_spending = country->materials_spending;
+  readout.research_spending = country->research_spending;
+  readout.military_spending = country->military_spending;
+  readout.food_delta = country->last_agriculture_food_gain;
+  readout.energy_delta = country->last_energy_stock_gain;
+  readout.materials_delta = country->last_materials_stock_gain;
+  readout.research_level_delta = country->last_research_level_delta;
+  readout.army_strength_delta = country->last_army_strength_delta;
+  readout.budget_treasury_cost = country->last_budget_treasury_cost;
+  return readout;
+}
+
+std::string format_player_budget_readout(const PlayerBudgetReadout& readout) {
+  std::ostringstream out;
+  out << "Budget " << readout.iso2 << " (" << readout.id << ") " << readout.name << '\n'
+      << "  date=" << readout.date.to_string() << '\n'
+      << "  agriculture_spending=" << readout.agriculture_spending << '\n'
+      << "  energy_spending=" << readout.energy_spending << '\n'
+      << "  materials_spending=" << readout.materials_spending << '\n'
+      << "  research_spending=" << readout.research_spending << '\n'
+      << "  military_spending=" << readout.military_spending << '\n'
+      << "  food_delta=" << readout.food_delta << " (PLACEHOLDER)\n"
+      << "  energy_delta=" << readout.energy_delta << " (PLACEHOLDER)\n"
+      << "  materials_delta=" << readout.materials_delta << " (PLACEHOLDER)\n"
+      << "  research_level_delta=" << readout.research_level_delta << " (PLACEHOLDER)\n"
+      << "  army_strength_delta=" << readout.army_strength_delta << " (PLACEHOLDER)\n"
+      << "  budget_treasury_cost=" << readout.budget_treasury_cost << " (PLACEHOLDER)\n";
+  return out.str();
+}
+
 } // namespace gsg

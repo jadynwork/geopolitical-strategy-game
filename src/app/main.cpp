@@ -37,7 +37,7 @@ void print_usage(const char* argv0) {
       << "       [--war FROM TO] [--peace FROM TO]\n"
       << "       [--player COUNTRY] [--player-action ACTION TARGET [AMOUNT]]\n"
       << "       [--player-budget AG EN MAT RS MIL]\n"
-      << "       [--summary [ISO]] [--report ISO]\n"
+      << "       [--budget-readout [ISO]] [--summary [ISO]] [--report ISO]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
@@ -68,6 +68,9 @@ void print_usage(const char* argv0) {
       << "  --player-budget AG EN MAT RS MIL\n"
       << "                   set_domestic_budget for --player: agriculture, energy,\n"
       << "                   materials, research, military (each in [0,1])\n"
+      << "  --budget-readout [ISO]\n"
+      << "                   Print domestic budget levels + PLACEHOLDER daily deltas\n"
+      << "                   (defaults to --player)\n"
       << "  --summary [ISO]  Print compact country summary (defaults to --player)\n"
       << "  --report ISO     After days, print full country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
@@ -177,6 +180,8 @@ int main(int argc, char** argv) {
   std::optional<std::tuple<gsg::WorldState::PlayerAction, std::string, double>>
       player_action_decision;
   std::optional<gsg::WorldState::PlayerDomesticBudget> player_budget_decision;
+  bool budget_readout_requested = false;
+  std::optional<std::string> budget_readout_iso;
   bool summary_requested = false;
   std::optional<std::string> summary_iso;
   std::optional<std::string> report_iso;
@@ -470,6 +475,16 @@ int main(int argc, char** argv) {
         return 2;
       }
       player_budget_decision = budget;
+      continue;
+    }
+    if (arg == "--budget-readout") {
+      budget_readout_requested = true;
+      if (i + 1 < argc) {
+        const std::string_view next = argv[i + 1];
+        if (!next.empty() && next.front() != '-') {
+          budget_readout_iso = std::string{need_value("--budget-readout")};
+        }
+      }
       continue;
     }
     if (arg == "--summary") {
@@ -837,6 +852,26 @@ int main(int argc, char** argv) {
               << " agriculture_spending=" << sample->agriculture_spending
               << " energy_spending=" << sample->energy_spending
               << " materials_spending=" << sample->materials_spending << '\n';
+  }
+
+  if (budget_readout_requested) {
+    std::string iso;
+    if (budget_readout_iso && !budget_readout_iso->empty()) {
+      iso = *budget_readout_iso;
+    } else {
+      iso = sim.world().player_country();
+    }
+    if (iso.empty()) {
+      std::cerr << "Missing country for --budget-readout (pass ISO or set --player)\n";
+      return 1;
+    }
+    const auto readout =
+        gsg::make_player_budget_readout(sim.world(), sim.clock().current_date(), iso);
+    if (!readout) {
+      std::cerr << "Unknown country for --budget-readout: " << iso << '\n';
+      return 1;
+    }
+    std::cout << gsg::format_player_budget_readout(*readout);
   }
 
   if (summary_requested) {

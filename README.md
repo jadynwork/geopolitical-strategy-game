@@ -276,6 +276,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Player country:** optional controlled country id (`--player ID`); empty = none (default new game / older saves). New games may set it; persisted in saves.
 - **Player actions:** `apply_player_action` from the player country toward a target — `impose_sanction`, `lift_sanction`, `send_aid`, `declare_war`, `make_peace` (reuses existing helpers; rejects no player / missing target / self). Headless: `--player-action ACTION TARGET [AMOUNT]`.
 - **Domestic budget:** `apply_player_domestic_budget` (`set_domestic_budget`) sets the player country's agriculture, energy, materials, research, and military spending in `[0, 1]` via existing levers (atomic; rejects no player / out-of-range). No save-format bump (fields already persisted). Headless: `--player-budget AG EN MAT RS MIL`.
+- **Budget readout:** `make_player_budget_readout` / `--budget-readout [ISO]` shows those spend levels plus PLACEHOLDER daily effects from the last economy day: `food_delta`, `energy_delta`, `materials_delta`, `research_level_delta`, `army_strength_delta`, `budget_treasury_cost` (ephemeral; not saved).
 - **Country summary:** compact read-only view (`--summary [ISO]`, defaults to `--player`): date, treasury, debt, gdp, unrest, rebelling_regions, allies, wars, sanctioning, sanctioned_by.
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 

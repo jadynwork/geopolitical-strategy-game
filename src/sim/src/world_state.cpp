@@ -709,10 +709,12 @@ void WorldState::apply_economy_day() noexcept {
     const double military_cost =
         EconomyParams::k_placeholder_military_cost_per_region * military * owned_d;
 
+    const double army_before = country.army_strength;
     country.army_strength = clamp_low_zero(
         country.army_strength +
         EconomyParams::k_placeholder_army_growth_per_region *
             (military - EconomyParams::k_default_military_spending) * owned_d);
+    country.last_army_strength_delta = country.army_strength - army_before;
 
     const double invest = clamp01(country.infrastructure_investment);
     const double invest_cost =
@@ -742,10 +744,12 @@ void WorldState::apply_economy_day() noexcept {
     const double research = clamp01(country.research_spending);
     const double research_cost =
         EconomyParams::k_placeholder_research_cost_per_region * research * owned_d;
+    const double research_before = country.research_level;
     country.research_level = clamp_low_zero(
         country.research_level +
         EconomyParams::k_research_level_gain * research -
         EconomyParams::k_research_level_decay);
+    country.last_research_level_delta = country.research_level - research_before;
 
     const double stability_spend = clamp01(country.stability_spending);
     const double stability_cost =
@@ -847,6 +851,14 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_energy_stock_gain * energy_spend;
     const double materials_gain =
         EconomyParams::k_placeholder_materials_stock_gain * materials_spend;
+
+    // PLACEHOLDER domestic-budget daily effects (ephemeral readout fields).
+    country.last_agriculture_food_gain = food_gain * owned_d;
+    country.last_energy_stock_gain = energy_gain * owned_d;
+    country.last_materials_stock_gain = materials_gain * owned_d;
+    country.last_budget_treasury_cost = agriculture_cost + energy_cost +
+                                        materials_cost + research_cost +
+                                        military_cost;
 
     for (auto& region : regions_) {
       if (region.country != country.id) {
@@ -1727,6 +1739,12 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   for (auto& country : countries_) {
     country.last_aid_sent = 0.0;
     country.last_aid_received = 0.0;
+    country.last_agriculture_food_gain = 0.0;
+    country.last_energy_stock_gain = 0.0;
+    country.last_materials_stock_gain = 0.0;
+    country.last_research_level_delta = 0.0;
+    country.last_army_strength_delta = 0.0;
+    country.last_budget_treasury_cost = 0.0;
   }
   constexpr double k_span = 0.002;
   for (auto& region : regions_) {

@@ -392,6 +392,10 @@ namespace gsg {
 ///     agriculture / energy / materials / research / military spending levels
 ///     (each in [0, 1]) via existing setters; reject missing player or any
 ///     invalid level (atomic); no new economy rules; no save-format bump
+///   domestic budget readout (ephemeral last_* fields / --budget-readout):
+///     PLACEHOLDER daily effects already applied in economy — food/energy/
+///     materials stock gains, research_level delta, army_strength delta, and
+///     the sum of those five spend costs (not saved)
 ///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
@@ -623,6 +627,15 @@ struct CountryState {
   /// Treasury aid sent/received since the last advance_day clear (ephemeral).
   double last_aid_sent{0.0};
   double last_aid_received{0.0};
+  /// PLACEHOLDER domestic-budget effects from the most recent economy day
+  /// (ephemeral; not saved; omitted from equality).
+  double last_agriculture_food_gain{0.0};   // sum food added to owned regions
+  double last_energy_stock_gain{0.0};       // sum energy added to owned regions
+  double last_materials_stock_gain{0.0};    // sum materials added to owned regions
+  double last_research_level_delta{0.0};    // research_level after − before
+  double last_army_strength_delta{0.0};     // army_strength after − before
+  /// Sum of PLACEHOLDER agri+energy+materials+research+military spend costs.
+  double last_budget_treasury_cost{0.0};
   double spending_level{EconomyParams::k_default_spending_level};
   double tax_rate{EconomyParams::k_default_tax_rate};
   double military_spending{EconomyParams::k_default_military_spending};

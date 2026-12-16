@@ -120,4 +120,32 @@ make_country_summary(const WorldState& world, CalendarDate date, std::string_vie
 /// Format a country summary for stdout / UI binding.
 [[nodiscard]] std::string format_country_summary(const CountrySummary& summary);
 
+/// Compact player-facing domestic budget readout: current spend levels plus
+/// PLACEHOLDER daily effects from the last economy day (ephemeral; not saved).
+struct PlayerBudgetReadout {
+  std::string id;
+  std::string iso2;
+  std::string name;
+  CalendarDate date{};
+  double agriculture_spending{0.0};
+  double energy_spending{0.0};
+  double materials_spending{0.0};
+  double research_spending{0.0};
+  double military_spending{0.0};
+  double food_delta{0.0};            // PLACEHOLDER agri food gain (owned sum)
+  double energy_delta{0.0};          // PLACEHOLDER energy stock gain (owned sum)
+  double materials_delta{0.0};       // PLACEHOLDER materials stock gain (owned sum)
+  double research_level_delta{0.0};  // PLACEHOLDER research_level change
+  double army_strength_delta{0.0};   // PLACEHOLDER army_strength change
+  double budget_treasury_cost{0.0};  // PLACEHOLDER sum of five spend costs
+};
+
+/// Build a budget readout for `iso` on `date`. Returns nullopt if unknown.
+[[nodiscard]] std::optional<PlayerBudgetReadout>
+make_player_budget_readout(const WorldState& world, CalendarDate date,
+                           std::string_view iso);
+
+/// Format a budget readout for stdout / UI binding (PLACEHOLDER labels).
+[[nodiscard]] std::string format_player_budget_readout(const PlayerBudgetReadout& readout);
+
 } // namespace gsg
