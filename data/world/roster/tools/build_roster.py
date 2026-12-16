@@ -1196,6 +1196,30 @@ def main() -> None:
     }
     (observed / "scale.json").write_text(json.dumps(scale, indent=2) + "\n", encoding="utf-8")
 
+    economy_path = observed / "economy.json"
+    if economy_path.exists():
+        economy = json.loads(economy_path.read_text(encoding="utf-8"))["countries"]
+        econ_keys = (
+            "debt_to_gdp_percent",
+            "debt_to_gdp_year",
+            "debt_to_gdp_source",
+            "debt_basis",
+            "debt_game",
+            "inflation_percent",
+            "inflation_year",
+            "inflation_source",
+            "inflation_game",
+            "tax_revenue_percent",
+            "tax_revenue_year",
+            "tax_revenue_source",
+            "tax_revenue_share",
+        )
+        for row in observed_rows:
+            extra = economy.get(row["iso3"], {})
+            for key in econ_keys:
+                value = extra.get(key, "")
+                row[key] = "" if value is None else value
+
     with (observed / "national_statistics.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(observed_rows[0].keys()))
         writer.writeheader()
@@ -1213,12 +1237,14 @@ def main() -> None:
         "# Real-country roster: 193 UN Member States + 2 UN observer States (195).",
         "# Identifiers are unchanged (UN membership + ISO 3166-1 alpha-2/alpha-3).",
         "# Numeric fields that are present are real statistics or a documented",
-        "# conversion of them. See SOURCES.md. Fields that are absent have no",
-        "# usable open source and keep the simulation placeholder.",
+        "# conversion of them. See SOURCES.md.",
         "#",
         "# corruption = (100 - Transparency International CPI 2025 score) / 100.",
         "# CPI 100 is 'very clean'; this field rises as perceived corruption rises.",
         "# Countries with no CPI score omit corruption.",
+        "#",
+        "# debt, inflation, and tax_revenue_share are kept from the previous",
+        "# countries.gsd. They are filled from observed/economy.json. See SOURCES.md.",
         "",
     ]
     for country in countries:
@@ -1231,6 +1257,9 @@ def main() -> None:
         corruption = national[iso]["corruption"]
         if corruption is not None:
             country_lines.append(f"corruption = {fmt(corruption, 4)}")
+        for key in ("debt", "inflation", "tax_revenue_share"):
+            if country.get(key):
+                country_lines.append(f"{key} = {country[key]}")
         country_lines.append("")
     (ROSTER / "countries.gsd").write_text("\n".join(country_lines).rstrip() + "\n", encoding="utf-8")
 
@@ -1273,19 +1302,24 @@ def main() -> None:
     (ROSTER / "regions.gsd").write_text("\n".join(region_lines).rstrip() + "\n", encoding="utf-8")
 
     # Machine-readable gap list for the README writer / review.
+    # The economy block is maintained with observed/economy.json, not recomputed here.
+    gaps_path = observed / "gaps.json"
+    previous_economy = None
+    if gaps_path.exists():
+        previous_economy = json.loads(gaps_path.read_text(encoding="utf-8")).get("economy")
+    gap_payload = {
+        "no_adm1": no_adm1,
+        "area_fallback": area_fallback,
+        "area_gap": area_gap,
+        "gaps": gaps,
+        "region_count": region_count,
+        "allocated_people": people_sum,
+        "ghsl_cell_sum": pop_total,
+    }
+    if previous_economy is not None:
+        gap_payload["economy"] = previous_economy
     (observed / "gaps.json").write_text(
-        json.dumps(
-            {
-                "no_adm1": no_adm1,
-                "area_fallback": area_fallback,
-                "area_gap": area_gap,
-                "gaps": gaps,
-                "region_count": region_count,
-                "allocated_people": people_sum,
-                "ghsl_cell_sum": pop_total,
-            },
-            indent=2,
-        )
+        json.dumps(gap_payload, indent=2)
         + "\n",
         encoding="utf-8",
     )

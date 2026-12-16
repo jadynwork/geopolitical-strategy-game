@@ -7,7 +7,7 @@ observer States** (**195** total), split into **1121** sim regions.
 
 | File | Contents |
 |------|----------|
-| `countries.gsd` | One `[country]` per roster entry. `id` is ISO 3166-1 alpha-3, `iso2` is alpha-2, `capital_region` is a region in `regions.gsd`. `corruption` is set where a CPI 2025 score exists. |
+| `countries.gsd` | One `[country]` per roster entry. `id` is ISO 3166-1 alpha-3, `iso2` is alpha-2, `capital_region` is a region in `regions.gsd`. `corruption`, `debt`, `inflation`, and `tax_revenue_share` are set for every country. |
 | `regions.gsd` | Sim regions grouped from geoBoundaries ADM1 units. `population`, `gdp`, `unemployment`, and `healthcare` are set where a source exists. `unrest` is 0.10 on every region and is not a statistic. |
 | `SOURCES.md` | Each dataset, its license, the retrieval date (2026-12-16), the grouping rule, and the fields that were not imported. |
 | `observed/` | National figures before the game-unit conversion, ADM1 membership, and the list of gaps. |
@@ -18,14 +18,16 @@ observer States** (**195** total), split into **1121** sim regions.
 ## What is real, and what is still the simulation default
 
 Real, or a documented conversion of a real series: population, GDP (as a
-per-capita index, not raw dollars), unemployment, healthcare, and corruption.
-See `SOURCES.md` for the formula and the countries that lack a value.
+per-capita index, not raw dollars), unemployment, healthcare, corruption,
+government debt (as debt/GDP times game GDP), inflation, and central-government
+tax revenue as a share of GDP. See `SOURCES.md` for the formula, the median
+fallback, and the one inflation value that is clamped.
 
 Not imported, because no usable open license or no open global series exists:
-army strength, debt, inflation, interest rate, approval, infrastructure,
-education, crime, and food / energy / materials stocks. Those keys are absent
-and the simulation defaults apply. Army strength stays 10. Do not invent a
-number for them.
+army strength, interest rate, approval, infrastructure, education, crime, and
+food / energy / materials stocks. Those keys are absent and the simulation
+defaults apply. Army strength stays 10. The tax-rate slider stays 0.5;
+`tax_revenue_share` is data only. Do not invent a number for the omitted fields.
 
 ## Grouping
 

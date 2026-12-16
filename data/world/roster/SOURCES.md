@@ -3,7 +3,8 @@
 Retrieved **2026-12-16**. The roster is 193 UN member states plus the Holy See
 and the State of Palestine (195). Identifiers are ISO 3166-1 alpha-2 / alpha-3.
 Numeric fields below are copied from the named dataset or produced by the
-stated conversion. Nothing else is filled in.
+stated conversion. Interest rate, approval, army strength, infrastructure,
+education, and crime are still not filled in.
 
 `tools/build_roster.py` is the conversion. It reads a local cache and the
 border packs already in `data/borders/`. It does not download. The cache is
@@ -23,6 +24,9 @@ Two runs that load this roster with the same seed follow the same ticks.
 | `unemployment` | National ILO modelled rate as a fraction in `[0, 1]`, copied onto each region. | World Bank `SL.UEM.TOTL.ZS` (ILOEST). |
 | `healthcare` | 2023 UHC service coverage index / 100. | WHO GHO `UHC_INDEX_REPORTED`. |
 | `corruption` | `(100 − CPI 2025 score) / 100`. CPI 100 is “very clean”; this field rises as perceived corruption rises. | Transparency International CPI 2025. |
+| `debt` | Government debt/GDP times the country’s game GDP. Game GDP is the sum of regional `gdp`. Where regional `gdp` is omitted (ERI, PRK, SSD, VAT), each region counts as the neutral `1000`, so the ratio against the simulation default still matches the published debt/GDP. | IMF WEO `GGXWDG_NGDP` (general government gross debt, % of GDP). World Bank `GC.DOD.TOTL.GD.ZS` (central government) only when it is the newer year or the IMF has no 2018–2026 value. |
+| `inflation` | Yearly CPI inflation as a fraction. Clamped to the loader range `[-0.05, 1]`. | The newer of IMF WEO `PCPIPCH` and World Bank `FP.CPI.TOTL.ZG` in 2018–2026. The same year prefers the World Bank CPI. |
+| `tax_revenue_share` | Central-government tax revenue / GDP, as a fraction in `[0, 1]`. This does not change the live `tax_rate` (still 0.5) and is not written into the save format. | World Bank `GC.TAX.TOTL.GD.ZS`. |
 
 Raw national figures, years, and the game conversion are in
 `observed/national_statistics.csv`. The reference GDP per capita
@@ -43,13 +47,14 @@ region is **0.10**. That is a uniform stand-in, not a measurement.
 ## Fields that stay at the simulation default
 
 These were checked and not imported. Omitted keys keep the defaults in
-`src/sim` (army 10, debt 0, approval 0.5, inflation 0.02, interest 0.04,
-infrastructure 0.5, education 0.4, crime 0.3).
+`src/sim` (army 10, approval 0.5, interest 0.04, infrastructure 0.5,
+education 0.4, crime 0.3). Debt and inflation are now seeded from the table
+above. `tax_revenue_share` is stored on the country record only.
 
 | Field | Why it is not filled |
 |-------|----------------------|
 | Army / military | World Bank `MS.MIL.TOTL.P1` is the IISS Military Balance, which is proprietary. SIPRI military expenditure allows only a small non-commercial excerpt; republishing the series is outside that. Correlates of War National Material Capabilities forbids commercial use and redistribution without permission. A partial list (for example NATO only) would leave other powers at the placeholder army of 10. |
-| Inflation, interest rate, government debt | World Bank `FP.CPI.TOTL.ZG`, `FR.INR.LEND`, and `GC.DOD.TOTL.GD.ZS` are IMF IFS/GFS series. IMF allows redistribution with attribution, and commercial reuse needs permission from copyright@imf.org. Not imported. |
+| Interest rate | World Bank `FR.INR.LEND` is an IMF IFS lending rate and is a poor stand-in for the policy rate. Not imported. The simulation default 0.04 remains. |
 | Approval | No open global series of government approval. |
 | Infrastructure | No current open global 0–1 capital stock. The World Bank Logistics Performance Index is a 1–5 score for a subset of countries and was not rescaled into this field. |
 | Education | UNESCO UIS adult literacy (`SE.ADT.LITR.ZS`) is CC BY-SA 4.0, and it is systematically missing for high-income countries (the United States, Germany, Japan, the United Kingdom, France, Canada, and Australia have no recent value). Using it would leave those countries at the placeholder 0.4. |
@@ -72,6 +77,31 @@ Counts are roster members only.
 Where population exists but GDP does not (Eritrea, DPRK, South Sudan),
 population is still stored and `gdp` is omitted. Holy See has neither, so
 `VAT_main` has no population and no `gdp`.
+
+## Debt, inflation, and tax revenue
+
+Retrieved **2026-12-16**. The newest observation in **2018–2026** is used.
+An older print (Japan’s tax revenue stops in 1993, Syria’s debt in 2010) is
+treated as missing. A missing value is the median of the roster countries
+that do have a 2018–2026 observation. Medians, and the country lists, are in
+`observed/gaps.json` (`economy`) and `observed/economy.json`.
+
+| Series | Sourced | Median fallback | Fallback countries |
+|--------|---------|-----------------|--------------------|
+| Inflation, percent | 191 | 3.9 | CUB, MCO, PRK, VAT |
+| General-government debt, % of GDP | 188 | 53.0 | CUB, MCO, PRK, SYR, VAT, VEN, YEM |
+| Central-government tax revenue, % of GDP | 142 | 16.805859 | 53 countries, listed in `observed/gaps.json` |
+
+IMF code `WBG` (West Bank and Gaza) is stored on `PSE`. Venezuela’s 2026
+WEO inflation is 467.9 percent. The loader accepts at most 1.0, so `VEN`
+stores `inflation = 1.0000`. The unclamped percent stays in
+`observed/national_statistics.csv` (`inflation_percent`). No other roster
+inflation in this vintage falls outside `[-0.05, 1]`.
+
+`debt` in `countries.gsd` is not dollars. It is `(debt/GDP) × Σ regional gdp`,
+which keeps `debt / national game GDP` equal to the published ratio. The raw
+percent, year, and source tag are the `debt_to_gdp_*` columns of
+`observed/national_statistics.csv`.
 
 ## Population allocation
 
@@ -155,6 +185,10 @@ copied here.
 | World Bank WDI `SP.POP.TOTL` | National population. Underlying series is UN World Population Prospects plus national statistical offices and Eurostat. | The [World Bank Data Catalog](https://datacatalog.worldbank.org/public-licenses) licenses its own open datasets CC BY 4.0 unless the dataset is labeled otherwise. These three indicators carry no stricter license in their metadata. UN WPP is CC BY 3.0 IGO. Cite the World Bank and the United Nations Population Division. API `date=2018:2026`, accessed 2026-12-16. | 2026-12-16 |
 | World Bank WDI `NY.GDP.MKTP.CD` | National GDP, current US$. Indicator metadata: national statistical offices, OECD national accounts, and World Bank staff estimates. | CC BY 4.0, same catalog default. Same API window. | 2026-12-16 |
 | World Bank WDI `SL.UEM.TOTL.ZS` | ILO modelled unemployment. Metadata: ILO ILOEST, accessed by the World Bank 17 January 2026. | ILOSTAT databases published on or after 3 May 2023 are [CC BY 4.0](https://www.ilo.org/rights-and-permissions). That access date is after the open-access start. Cite the International Labour Organization and the World Bank redistribution. | 2026-12-16 |
+| World Bank WDI `FP.CPI.TOTL.ZG` | CPI inflation when it is newer than, or tied with, the WEO inflation print. | CC BY 4.0, same catalog default. Underlying source is IMF IFS. API `mrnev=1`, catalog `lastupdated` 2026-11-11, accessed 2026-12-16. | 2026-12-16 |
+| World Bank WDI `GC.DOD.TOTL.GD.ZS` | Central-government debt, % of GDP, only where it is the debt observation actually stored (newer than WEO, or WEO has no 2018–2026 value). | CC BY 4.0, same catalog default. Underlying source is IMF GFS. Same API access. | 2026-12-16 |
+| World Bank WDI `GC.TAX.TOTL.GD.ZS` | Central-government tax revenue, % of GDP. This is not general-government tax take (the United States is about 11 percent on this series, not the OECD total near 25 percent). | CC BY 4.0, same catalog default. Underlying source is IMF GFS. Same API access. | 2026-12-16 |
+| IMF World Economic Outlook datamapper `GGXWDG_NGDP`, `PCPIPCH` | General-government gross debt, % of GDP, and average consumer-price inflation. Latest year ≤ 2026. `WBG` is mapped to `PSE`. | Published WEO figures, copied with attribution. Cite the International Monetary Fund, World Economic Outlook, accessed 2026-12-16. IMF copyright terms: https://www.imf.org/external/terms.htm | 2026-12-16 |
 | WHO Global Health Observatory `UHC_INDEX_REPORTED`, year 2023 | UHC service coverage index, divided by 100. Direct WHO API (`https://ghoapi.azureedge.net/api/UHC_INDEX_REPORTED`). The World Bank indicator `SH.UHC.SRVS.CV.XD` is no longer published. | [CC BY 4.0](https://www.who.int/about/policies/publishing/copyright). Cite World Health Organization, 2023, data.who.int, UHC service coverage index, accessed 2026-12-16. No WHO endorsement is implied. | 2026-12-16 |
 | European Commission JRC GHSL `GHS_POP_E2025_GLOBE_R2023A_4326_30ss` V1.0 | Weights only. The raster is not committed. | [CC BY 4.0](https://data.jrc.ec.europa.eu/collection/ghsl). Schiavina, Freire, Carioli, MacManus (2023), GHS-POP R2023A, doi:10.2905/2FF68A52-5B5B-4A22-8F40-C41DA8332CFE. Epoch 2025 is the release closest to the campaign start (2026-01-01). Derived from CIESIN GPWv4.11; the published GHSL product is CC BY 4.0. © European Union, 1995–2026. | 2026-12-16 |
 | Transparency International Corruption Perceptions Index 2025 | Scores only, then inverted as above. Workbook `CPI2025_Results.xlsx` from transparencycdn.org. The workbook’s embargo date was 10 February 2026. | Transparency International’s general site content is CC BY-ND 4.0. The [copyright FAQ](https://www.transparency.org/en/copyright-enquiries) licenses the CPI and other datasets separately under CC BY 4.0, which allows a change if the change is indicated and does not make the data untrue. The change here is `(100 − score) / 100`. The published scores are unchanged in `observed/national_statistics.csv` (`cpi_2025`). Cite “Corruption Perceptions Index (2025) by Transparency International is licensed under CC BY 4.0”. | 2026-12-16 |
@@ -168,6 +202,7 @@ copied here.
 | IISS Military Balance via World Bank `MS.MIL.TOTL.P1` | Proprietary. No redistribution. |
 | SIPRI military expenditure via World Bank `MS.MIL.XPND.CD` | Non-commercial excerpt only. A full national table for this game is not that excerpt. |
 | Correlates of War NMC | No commercial use or redistribution without written permission. |
-| IMF IFS / GFS (inflation, lending rate, central-government debt) | Commercial reuse requires IMF permission. |
+| IMF IFS lending rate via World Bank `FR.INR.LEND` | Not used. The policy rate and the lending rate are different, and the simulation interest rate stays 0.04. |
+| IMF WEO debt and inflation | Used, with attribution, as the debt and inflation rows above. |
 | UNESCO UIS literacy `SE.ADT.LITR.ZS` | CC BY-SA 4.0, and missing for most high-income countries. |
 | World Bank UHC indicator `SH.UHC.SRVS.CV.XD` | The API reports the indicator was not found. WHO is used instead. |

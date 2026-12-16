@@ -24,7 +24,7 @@ unrest = 0.10
 
 | Block | Required fields | Notes |
 |-------|-----------------|-------|
-| `country` | `id`, `name`, `iso2`, `capital_region` | `iso2` is two letters (identifier). `capital_region` must be a region id owned by this country. Optional `debt` (≥ 0) → `0`. Optional `corruption` in `[0, 1]` → `0.3`. Optional `approval` in `[0, 1]` → `0.5`. Optional `inflation` in `[-0.05, 1]` → `0.02`. Optional `interest_rate` in `[0, 1]` → `0.04`. |
+| `country` | `id`, `name`, `iso2`, `capital_region` | `iso2` is two letters (identifier). `capital_region` must be a region id owned by this country. Optional `debt` (≥ 0) → `0`. Optional `corruption` in `[0, 1]` → `0.3`. Optional `approval` in `[0, 1]` → `0.5`. Optional `inflation` in `[-0.05, 1]` → `0.02`. Optional `interest_rate` in `[0, 1]` → `0.04`. Optional `tax_revenue_share` in `[0, 1]` is central-government tax revenue / GDP. It is not the live `tax_rate` (that stays `0.5`). |
 | `region` | `id`, `country`, `name`, `unrest` | `unrest` in `[0, 1]`. Optional `population` (≥ 0) → `1_000_000`. Optional `infrastructure` / `unemployment` / `education` / `healthcare` / `crime` in `[0, 1]` → `0.5` / `0.05` / `0.4` / `0.4` / `0.3`. Optional `food` / `energy` / `materials` / `gdp` (≥ 0) → `100` / `100` / `100` / `1000`. |
 
 Ids use letters, digits, `_`, and `-`. Duplicate ids and unknown references are
@@ -45,9 +45,11 @@ hand-editable.
 
 Country **identifiers** in the roster are real (UN membership + ISO 3166 codes).
 The roster now also stores open-data population, a GDP-per-capita index,
-unemployment, healthcare, and corruption, and groups geoBoundaries ADM1 units
-into sim regions. Fields with no usable open source are left absent so the
-simulation default applies. Do not invent military, debt, or approval figures.
+unemployment, healthcare, corruption, debt, inflation, and tax revenue share,
+and groups geoBoundaries ADM1 units into sim regions. Fields with no usable
+open source are left absent so the simulation default applies. Do not invent
+military or approval figures. Debt is the published debt-to-GDP ratio times
+game GDP, not a raw dollar stock. `tax_revenue_share` does not replace `tax_rate`.
 `data/world/example/` stays placeholder-only.
 
 ## Loader

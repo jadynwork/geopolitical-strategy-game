@@ -34,7 +34,7 @@ Menu: **New Game** (pick a country), then the globe and live simulation. **Load 
 | `src/sim/` | Simulation library (`gsg::sim`) — clock, RNG, live world state, save/load |
 | `src/data/` | World content loader (`gsg::data`) — `.gsd` countries/regions |
 | `src/app/` | Headless executable: loads world data, advances day ticks |
-| `data/world/roster/` | **Default** world: 195 real countries and 1121 regions. Population, GDP, unemployment, healthcare, and corruption are sourced; see `data/world/roster/SOURCES.md` |
+| `data/world/roster/` | **Default** world: 195 real countries and 1121 regions. Population, GDP, unemployment, healthcare, corruption, debt, inflation, and tax revenue share are sourced; see `data/world/roster/SOURCES.md` |
 | `data/world/example/` | Small **placeholder** sample world (kept for tests / `--world`) |
 | `tests/` | Sim tests (home-grown harness + CTest) |
 | `tests/data/` | Data loader tests |
@@ -293,7 +293,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Save format:** `GSGSAVE` **v40** (adds `player_country`). **v2–v39 still load** with no player country. **v1 is not supported.**
 - **Player country:** optional controlled country id (`--player ID`); empty = none (default new game / older saves). Persisted in saves.
 - **Country summary:** compact read-only view (`--summary [ISO]`, defaults to `--player`): date, treasury, debt, gdp, unrest, rebelling_regions, allies, wars, sanctioning, sanctioned_by.
-- **World data:** default pack is `data/world/roster/` (195 UN members + observers; 1121 regions; ISO alpha-3 ids). Population, a GDP-per-capita index, unemployment, healthcare, and corruption are open-data values where a source exists. Army strength, debt, inflation, interest, approval, infrastructure, education, and crime stay at the simulation defaults; the reasons are in `data/world/roster/SOURCES.md`. `data/world/example/` remains a small placeholder pack. Save format is unchanged (`GSGSAVE` v40).
+- **World data:** default pack is `data/world/roster/` (195 UN members + observers; 1121 regions; ISO alpha-3 ids). Population, a GDP-per-capita index, unemployment, healthcare, corruption, debt (debt-to-GDP times game GDP), inflation, and central-government tax revenue share are open-data values where a source exists. Army strength, interest, approval, infrastructure, education, and crime stay at the simulation defaults; the reasons are in `data/world/roster/SOURCES.md`. Tax revenue share does not change the tax-rate slider. `data/world/example/` remains a small placeholder pack. Save format is unchanged (`GSGSAVE` v40).
 
 ## CI
 

@@ -163,6 +163,82 @@ void test_roster_load() {
   expect(usa_people > 300000000.0 && usa_people < 360000000.0, "USA population is a real national total");
   expect(!vat_has_population, "Holy See has no invented population");
   expect(people > 8000000000.0 && people < 8300000000.0, "roster population is a world total");
+
+  for (const auto& c : result.world->countries) {
+    expect(c.debt.has_value(), "debt set for " + c.id);
+    expect(c.inflation.has_value(), "inflation set for " + c.id);
+    expect(c.tax_revenue_share.has_value(), "tax revenue share set for " + c.id);
+  }
+
+  // Published orders of magnitude for the 2026 start. Tax is central-government
+  // tax revenue / GDP (World Bank), which is lower than general-government tax
+  // take. Debt ratio is country.debt / sum of regional game GDP.
+  struct Known {
+    const char* id;
+    double pop_lo, pop_hi;
+    double gdp_lo, gdp_hi;
+    double u_lo, u_hi;
+    double inf_lo, inf_hi;
+    double debt_lo, debt_hi;
+    double tax_lo, tax_hi;
+  };
+  const Known known[] = {
+      {"USA", 3.2e8, 3.6e8, 4000, 9000, 0.03, 0.07, 0.01, 0.06, 1.00, 1.50, 0.08, 0.16},
+      {"CHN", 1.35e9, 1.45e9, 500, 2000, 0.03, 0.08, 0.00, 0.04, 0.70, 1.30, 0.04, 0.15},
+      {"IND", 1.35e9, 1.55e9, 80, 400, 0.02, 0.08, 0.02, 0.08, 0.60, 1.10, 0.04, 0.15},
+      {"DEU", 7.5e7, 9.0e7, 2500, 6000, 0.02, 0.07, 0.01, 0.05, 0.45, 0.90, 0.08, 0.20},
+      {"BRA", 1.9e8, 2.3e8, 400, 1500, 0.04, 0.12, 0.02, 0.08, 0.70, 1.20, 0.10, 0.25},
+  };
+  for (const auto& expect_country : known) {
+    const gsg::data::Country* country = nullptr;
+    for (const auto& c : result.world->countries) {
+      if (c.id == expect_country.id) {
+        country = &c;
+      }
+    }
+    expect(country != nullptr, std::string(expect_country.id) + " present for economy check");
+    if (country == nullptr) {
+      continue;
+    }
+    double pop = 0.0;
+    double gdp_sum = 0.0;
+    int n = 0;
+    bool gdp_ok = true;
+    bool u_ok = true;
+    for (const auto& r : result.world->regions) {
+      if (r.country != expect_country.id) {
+        continue;
+      }
+      ++n;
+      if (r.population) {
+        pop += *r.population;
+      }
+      if (!r.gdp || *r.gdp < expect_country.gdp_lo || *r.gdp > expect_country.gdp_hi) {
+        gdp_ok = false;
+      } else {
+        gdp_sum += *r.gdp;
+      }
+      if (!r.unemployment || *r.unemployment < expect_country.u_lo ||
+          *r.unemployment > expect_country.u_hi) {
+        u_ok = false;
+      }
+    }
+    const std::string id = expect_country.id;
+    expect(n > 0, id + " has regions");
+    expect(pop > expect_country.pop_lo && pop < expect_country.pop_hi, id + " population range");
+    expect(gdp_ok, id + " regional GDP index range");
+    expect(u_ok, id + " unemployment range");
+    expect(country->inflation && *country->inflation >= expect_country.inf_lo &&
+               *country->inflation <= expect_country.inf_hi,
+           id + " inflation range");
+    const double ratio = (gdp_sum > 0.0 && country->debt) ? *country->debt / gdp_sum : -1.0;
+    expect(ratio >= expect_country.debt_lo && ratio <= expect_country.debt_hi,
+           id + " debt/GDP range");
+    expect(country->tax_revenue_share &&
+               *country->tax_revenue_share >= expect_country.tax_lo &&
+               *country->tax_revenue_share <= expect_country.tax_hi,
+           id + " tax revenue share range");
+  }
 }
 
 void test_optional_population(const fs::path& tmp) {
@@ -244,6 +320,34 @@ unrest = 0.1
   expect(result.world->countries[0].debt.has_value(), "debt present");
   expect(result.world->countries[0].debt && *result.world->countries[0].debt == 77.5,
          "debt value 77.5");
+}
+
+void test_optional_tax_revenue_share(const fs::path& tmp) {
+  const auto countries = write_temp(tmp, "tax_country.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+tax_revenue_share = 0.25
+)");
+  const auto regions = write_temp(tmp, "tax_region.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 0.1
+)");
+  const auto result = load_world(countries.string(), regions.string());
+  expect(result.ok(), "optional tax_revenue_share loads");
+  if (!result.world || result.world->countries.empty()) {
+    return;
+  }
+  expect(result.world->countries[0].tax_revenue_share.has_value(),
+         "tax_revenue_share present");
+  expect(result.world->countries[0].tax_revenue_share &&
+             *result.world->countries[0].tax_revenue_share == 0.25,
+         "tax_revenue_share value 0.25");
 }
 
 void test_optional_unemployment(const fs::path& tmp) {
@@ -418,6 +522,7 @@ int main() {
   test_optional_population(tmp);
   test_optional_infrastructure(tmp);
   test_optional_debt(tmp);
+  test_optional_tax_revenue_share(tmp);
   test_optional_unemployment(tmp);
   test_missing_fields(tmp);
   test_bad_values(tmp);

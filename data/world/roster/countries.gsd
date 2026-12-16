@@ -1,12 +1,18 @@
 # Real-country roster: 193 UN Member States + 2 UN observer States (195).
 # Identifiers are unchanged (UN membership + ISO 3166-1 alpha-2/alpha-3).
 # Numeric fields that are present are real statistics or a documented
-# conversion of them. See SOURCES.md. Fields that are absent have no
-# usable open source and keep the simulation placeholder.
+# conversion of them. See SOURCES.md.
 #
 # corruption = (100 - Transparency International CPI 2025 score) / 100.
 # CPI 100 is 'very clean'; this field rises as perceived corruption rises.
 # Countries with no CPI score omit corruption.
+#
+# debt is general-government gross debt / GDP (IMF WEO) times the country's
+# game GDP (sum of regional gdp, or 1000 per region when gdp is omitted).
+# inflation is the yearly CPI change as a fraction, clamped to [-0.05, 1].
+# tax_revenue_share is central-government tax revenue / GDP (World Bank).
+# It does not change the simulation tax_rate, which stays 0.5.
+# A missing 2018-2026 observation uses the roster median. See SOURCES.md.
 
 [country]
 id = AFG
@@ -14,6 +20,9 @@ name = Afghanistan
 iso2 = AF
 capital_region = AFG_kabul
 corruption = 0.8400
+debt = 17.6548
+inflation = 0.0360
+tax_revenue_share = 0.1681
 
 [country]
 id = AGO
@@ -21,6 +30,9 @@ name = Angola
 iso2 = AO
 capital_region = AGO_luanda
 corruption = 0.6800
+debt = 898.1033
+inflation = 0.1060
+tax_revenue_share = 0.0759
 
 [country]
 id = ALB
@@ -28,12 +40,18 @@ name = Albania
 iso2 = AL
 capital_region = ALB_tirane
 corruption = 0.6100
+debt = 2699.8926
+inflation = 0.0320
+tax_revenue_share = 0.1802
 
 [country]
 id = AND
 name = Andorra
 iso2 = AD
 capital_region = AND_andorra_la_vella
+debt = 1051.3178
+inflation = 0.0400
+tax_revenue_share = 0.1557
 
 [country]
 id = ARE
@@ -41,6 +59,9 @@ name = United Arab Emirates
 iso2 = AE
 capital_region = ARE_abu_dhabi
 corruption = 0.3100
+debt = 6891.6260
+inflation = 0.0450
+tax_revenue_share = 0.0065
 
 [country]
 id = ARG
@@ -48,6 +69,9 @@ name = Argentina
 iso2 = AR
 capital_region = ARG_ciudad_autonoma_de_buenos_aires
 corruption = 0.6400
+debt = 6472.3750
+inflation = 0.3250
+tax_revenue_share = 0.1043
 
 [country]
 id = ARM
@@ -55,12 +79,18 @@ name = Armenia
 iso2 = AM
 capital_region = ARM_yerevan
 corruption = 0.5400
+debt = 1904.5305
+inflation = 0.0460
+tax_revenue_share = 0.2237
 
 [country]
 id = ATG
 name = Antigua and Barbuda
 iso2 = AG
 capital_region = ATG_saint_john
+debt = 1154.8416
+inflation = 0.0360
+tax_revenue_share = 0.1681
 
 [country]
 id = AUS
@@ -68,6 +98,9 @@ name = Australia
 iso2 = AU
 capital_region = AUS_australian_capital_territory
 corruption = 0.2400
+debt = 21476.5670
+inflation = 0.0390
+tax_revenue_share = 0.2356
 
 [country]
 id = AUT
@@ -75,6 +108,9 @@ name = Austria
 iso2 = AT
 capital_region = AUT_wien
 corruption = 0.3100
+debt = 21671.7416
+inflation = 0.0310
+tax_revenue_share = 0.2578
 
 [country]
 id = AZE
@@ -82,6 +118,9 @@ name = Azerbaijan
 iso2 = AZ
 capital_region = AZE_contiguous_azerbaijan
 corruption = 0.7000
+debt = 170.3460
+inflation = 0.0580
+tax_revenue_share = 0.1730
 
 [country]
 id = BDI
@@ -89,6 +128,9 @@ name = Burundi
 iso2 = BI
 capital_region = BDI_bujumbura_mairie
 corruption = 0.8300
+debt = 39.4800
+inflation = 0.1050
+tax_revenue_share = 0.1267
 
 [country]
 id = BEL
@@ -96,6 +138,9 @@ name = Belgium
 iso2 = BE
 capital_region = BEL_brussels_hoofdstedelijk
 corruption = 0.3100
+debt = 13938.9227
+inflation = 0.0380
+tax_revenue_share = 0.2296
 
 [country]
 id = BEN
@@ -103,6 +148,9 @@ name = Benin
 iso2 = BJ
 capital_region = BEN_oueme
 corruption = 0.5500
+debt = 402.6622
+inflation = 0.0080
+tax_revenue_share = 0.1681
 
 [country]
 id = BFA
@@ -110,6 +158,9 @@ name = Burkina Faso
 iso2 = BF
 capital_region = BFA_centre
 corruption = 0.6000
+debt = 285.3680
+inflation = 0.0210
+tax_revenue_share = 0.1868
 
 [country]
 id = BGD
@@ -117,6 +168,9 @@ name = Bangladesh
 iso2 = BD
 capital_region = BGD_dhaka
 corruption = 0.7600
+debt = 439.6358
+inflation = 0.0870
+tax_revenue_share = 0.0764
 
 [country]
 id = BGR
@@ -124,6 +178,9 @@ name = Bulgaria
 iso2 = BG
 capital_region = BGR_sofia_city
 corruption = 0.6000
+debt = 3260.9905
+inflation = 0.0490
+tax_revenue_share = 0.2067
 
 [country]
 id = BHR
@@ -131,6 +188,9 @@ name = Bahrain
 iso2 = BH
 capital_region = BHR_capital_governorate
 corruption = 0.5000
+debt = 6939.2838
+inflation = 0.0220
+tax_revenue_share = 0.0282
 
 [country]
 id = BHS
@@ -138,6 +198,9 @@ name = Bahamas
 iso2 = BS
 capital_region = BHS_new_providence
 corruption = 0.3600
+debt = 5787.9225
+inflation = 0.0380
+tax_revenue_share = 0.1728
 
 [country]
 id = BIH
@@ -145,6 +208,9 @@ name = Bosnia and Herzegovina
 iso2 = BA
 capital_region = BIH_federation_of_bosnia_and_herzegovina
 corruption = 0.6600
+debt = 681.2129
+inflation = 0.0500
+tax_revenue_share = 0.2022
 
 [country]
 id = BLR
@@ -152,6 +218,9 @@ name = Belarus
 iso2 = BY
 capital_region = BLR_minsk_city
 corruption = 0.6900
+debt = 1336.0744
+inflation = 0.0510
+tax_revenue_share = 0.1304
 
 [country]
 id = BLZ
@@ -159,6 +228,9 @@ name = Belize
 iso2 = BZ
 capital_region = BLZ_cayo
 corruption = 0.6400
+debt = 1061.7844
+inflation = 0.0350
+tax_revenue_share = 0.1681
 
 [country]
 id = BOL
@@ -166,6 +238,9 @@ name = Bolivia (Plurinational State of)
 iso2 = BO
 capital_region = BOL_la_paz
 corruption = 0.7200
+debt = 2515.0447
+inflation = 0.1270
+tax_revenue_share = 0.1681
 
 [country]
 id = BRA
@@ -173,6 +248,9 @@ name = Brazil
 iso2 = BR
 capital_region = BRA_distrito_federal
 corruption = 0.6500
+debt = 7238.5536
+inflation = 0.0440
+tax_revenue_share = 0.1541
 
 [country]
 id = BRB
@@ -180,6 +258,9 @@ name = Barbados
 iso2 = BB
 capital_region = BRB_saint_michael
 corruption = 0.3200
+debt = 1853.2765
+inflation = 0.0260
+tax_revenue_share = 0.1681
 
 [country]
 id = BRN
@@ -187,6 +268,9 @@ name = Brunei Darussalam
 iso2 = BN
 capital_region = BRN_brunei_muara
 corruption = 0.3700
+debt = 87.5679
+inflation = 0.0080
+tax_revenue_share = 0.1681
 
 [country]
 id = BTN
@@ -194,6 +278,9 @@ name = Bhutan
 iso2 = BT
 capital_region = BTN_thimpu
 corruption = 0.2900
+debt = 2181.8772
+inflation = 0.0560
+tax_revenue_share = 0.1228
 
 [country]
 id = BWA
@@ -201,6 +288,9 @@ name = Botswana
 iso2 = BW
 capital_region = BWA_south_east_district
 corruption = 0.4200
+debt = 1528.3923
+inflation = 0.0720
+tax_revenue_share = 0.2242
 
 [country]
 id = CAF
@@ -208,6 +298,9 @@ name = Central African Republic
 iso2 = CF
 capital_region = CAF_bangui
 corruption = 0.7600
+debt = 134.8075
+inflation = 0.0350
+tax_revenue_share = 0.0821
 
 [country]
 id = CAN
@@ -215,6 +308,9 @@ name = Canada
 iso2 = CA
 capital_region = CAN_ontario
 corruption = 0.2500
+debt = 40364.0468
+inflation = 0.0280
+tax_revenue_share = 0.1371
 
 [country]
 id = CHE
@@ -222,6 +318,9 @@ name = Switzerland
 iso2 = CH
 capital_region = CHE_bern
 corruption = 0.2000
+debt = 18370.9682
+inflation = 0.0070
+tax_revenue_share = 0.0945
 
 [country]
 id = CHL
@@ -229,6 +328,9 @@ name = Chile
 iso2 = CL
 capital_region = CHL_regia3n_metropolitana_de_santiago
 corruption = 0.3700
+debt = 4291.7372
+inflation = 0.0370
+tax_revenue_share = 0.1826
 
 [country]
 id = CHN
@@ -236,6 +338,9 @@ name = China
 iso2 = CN
 capital_region = CHN_beijing_municipality
 corruption = 0.5700
+debt = 10080.5177
+inflation = 0.0100
+tax_revenue_share = 0.0702
 
 [country]
 id = CIV
@@ -243,6 +348,9 @@ name = Côte D'Ivoire
 iso2 = CI
 capital_region = CIV_district_autonome_d_abidjan
 corruption = 0.5700
+debt = 859.6024
+inflation = 0.0220
+tax_revenue_share = 0.1304
 
 [country]
 id = CMR
@@ -250,6 +358,9 @@ name = Cameroon
 iso2 = CM
 capital_region = CMR_centre
 corruption = 0.7400
+debt = 385.6477
+inflation = 0.0340
+tax_revenue_share = 0.1134
 
 [country]
 id = COD
@@ -257,6 +368,9 @@ name = Democratic Republic of the Congo
 iso2 = CD
 capital_region = COD_kinshasa
 corruption = 0.8000
+debt = 119.8674
+inflation = 0.0430
+tax_revenue_share = 0.1066
 
 [country]
 id = COG
@@ -264,6 +378,9 @@ name = Congo
 iso2 = CG
 capital_region = COG_brazzaville
 corruption = 0.7700
+debt = 987.0595
+inflation = 0.0400
+tax_revenue_share = 0.0651
 
 [country]
 id = COL
@@ -271,6 +388,9 @@ name = Colombia
 iso2 = CO
 capital_region = COL_distrito_capital_de_bogota
 corruption = 0.6300
+debt = 3193.5436
+inflation = 0.0600
+tax_revenue_share = 0.1522
 
 [country]
 id = COM
@@ -278,6 +398,9 @@ name = Comoros
 iso2 = KM
 capital_region = COM_grande_comore
 corruption = 0.8000
+debt = 99.3777
+inflation = 0.0400
+tax_revenue_share = 0.1681
 
 [country]
 id = CPV
@@ -285,6 +408,9 @@ name = Cabo Verde
 iso2 = CV
 capital_region = CPV_praia
 corruption = 0.3800
+debt = 887.4601
+inflation = 0.0120
+tax_revenue_share = 0.1839
 
 [country]
 id = CRI
@@ -292,6 +418,9 @@ name = Costa Rica
 iso2 = CR
 capital_region = CRI_provincia_san_jose
 corruption = 0.4400
+debt = 5157.9523
+inflation = -0.0080
+tax_revenue_share = 0.1346
 
 [country]
 id = CUB
@@ -299,6 +428,9 @@ name = Cuba
 iso2 = CU
 capital_region = CUB_havana
 corruption = 0.6000
+debt = 2482.2258
+inflation = 0.0390
+tax_revenue_share = 0.1681
 
 [country]
 id = CYP
@@ -306,6 +438,9 @@ name = Cyprus
 iso2 = CY
 capital_region = CYP_nicosia
 corruption = 0.4500
+debt = 3230.3620
+inflation = 0.0370
+tax_revenue_share = 0.2394
 
 [country]
 id = CZE
@@ -313,6 +448,9 @@ name = Czechia
 iso2 = CZ
 capital_region = CZE_hlavni_mesto_praha
 corruption = 0.4100
+debt = 6875.0752
+inflation = 0.0210
+tax_revenue_share = 0.1865
 
 [country]
 id = DEU
@@ -320,6 +458,9 @@ name = Germany
 iso2 = DE
 capital_region = DEU_berlin
 corruption = 0.2300
+debt = 19055.3846
+inflation = 0.0270
+tax_revenue_share = 0.1089
 
 [country]
 id = DJI
@@ -327,6 +468,9 @@ name = Djibouti
 iso2 = DJ
 capital_region = DJI_djibouti
 corruption = 0.6900
+debt = 234.2334
+inflation = 0.0230
+tax_revenue_share = 0.1681
 
 [country]
 id = DMA
@@ -334,6 +478,9 @@ name = Dominica
 iso2 = DM
 capital_region = DMA_saint_george
 corruption = 0.4000
+debt = 1526.3088
+inflation = 0.0270
+tax_revenue_share = 0.1681
 
 [country]
 id = DNK
@@ -341,6 +488,9 @@ name = Denmark
 iso2 = DK
 capital_region = DNK_hovedstaden
 corruption = 0.1100
+debt = 7077.0728
+inflation = 0.0180
+tax_revenue_share = 0.3336
 
 [country]
 id = DOM
@@ -348,6 +498,9 @@ name = Dominican Republic
 iso2 = DO
 capital_region = DOM_distrito_nacional
 corruption = 0.6300
+debt = 3084.4340
+inflation = 0.0510
+tax_revenue_share = 0.1470
 
 [country]
 id = DZA
@@ -355,6 +508,9 @@ name = Algeria
 iso2 = DZ
 capital_region = DZA_algiers
 corruption = 0.6600
+debt = 2183.3056
+inflation = 0.0620
+tax_revenue_share = 0.1681
 
 [country]
 id = ECU
@@ -362,6 +518,9 @@ name = Ecuador
 iso2 = EC
 capital_region = ECU_pichincha
 corruption = 0.6700
+debt = 1893.4490
+inflation = 0.0200
+tax_revenue_share = 0.1309
 
 [country]
 id = EGY
@@ -369,6 +528,9 @@ name = Egypt
 iso2 = EG
 capital_region = EGY_cairo_governorate
 corruption = 0.7000
+debt = 1444.4264
+inflation = 0.1330
+tax_revenue_share = 0.1681
 
 [country]
 id = ERI
@@ -376,6 +538,9 @@ name = Eritrea
 iso2 = ER
 capital_region = ERI_maekel_region
 corruption = 0.8700
+debt = 15624.0000
+inflation = 0.0130
+tax_revenue_share = 0.1681
 
 [country]
 id = ESP
@@ -383,6 +548,9 @@ name = Spain
 iso2 = ES
 capital_region = ESP_comunidad_de_madrid
 corruption = 0.4500
+debt = 21008.3015
+inflation = 0.0370
+tax_revenue_share = 0.1493
 
 [country]
 id = EST
@@ -390,6 +558,9 @@ name = Estonia
 iso2 = EE
 capital_region = EST_harju_maakond
 corruption = 0.2400
+debt = 3955.6905
+inflation = 0.0300
+tax_revenue_share = 0.2267
 
 [country]
 id = ETH
@@ -397,6 +568,9 @@ name = Ethiopia
 iso2 = ET
 capital_region = ETH_addis_ababa
 corruption = 0.6200
+debt = 158.6568
+inflation = 0.1170
+tax_revenue_share = 0.0340
 
 [country]
 id = FIN
@@ -404,6 +578,9 @@ name = Finland
 iso2 = FI
 capital_region = FIN_uusimaa
 corruption = 0.1200
+debt = 24804.0387
+inflation = 0.0240
+tax_revenue_share = 0.2533
 
 [country]
 id = FJI
@@ -411,6 +588,9 @@ name = Fiji
 iso2 = FJ
 capital_region = FJI_central
 corruption = 0.4500
+debt = 1095.1026
+inflation = 0.0420
+tax_revenue_share = 0.2395
 
 [country]
 id = FRA
@@ -418,12 +598,18 @@ name = France
 iso2 = FR
 capital_region = FRA_ile_de_france
 corruption = 0.3400
+debt = 28303.7095
+inflation = 0.0240
+tax_revenue_share = 0.2278
 
 [country]
 id = FSM
 name = Micronesia (Federated States of)
 iso2 = FM
 capital_region = FSM_pohnpei
+debt = 47.3490
+inflation = 0.0320
+tax_revenue_share = 0.0703
 
 [country]
 id = GAB
@@ -431,6 +617,9 @@ name = Gabon
 iso2 = GA
 capital_region = GAB_estuaire
 corruption = 0.7100
+debt = 3372.2547
+inflation = 0.0080
+tax_revenue_share = 0.0949
 
 [country]
 id = GBR
@@ -438,6 +627,9 @@ name = United Kingdom of Great Britain and Northern Ireland
 iso2 = GB
 capital_region = GBR_england
 corruption = 0.3000
+debt = 16370.2314
+inflation = 0.0330
+tax_revenue_share = 0.2689
 
 [country]
 id = GEO
@@ -445,6 +637,9 @@ name = Georgia
 iso2 = GE
 capital_region = GEO_tbilisi
 corruption = 0.5000
+debt = 1340.6925
+inflation = 0.0540
+tax_revenue_share = 0.2426
 
 [country]
 id = GHA
@@ -452,6 +647,9 @@ name = Ghana
 iso2 = GH
 capital_region = GHA_greater_accra_region
 corruption = 0.5700
+debt = 821.0789
+inflation = 0.0480
+tax_revenue_share = 0.1239
 
 [country]
 id = GIN
@@ -459,6 +657,9 @@ name = Guinea
 iso2 = GN
 capital_region = GIN_conakry
 corruption = 0.7400
+debt = 318.5354
+inflation = 0.0630
+tax_revenue_share = 0.1681
 
 [country]
 id = GMB
@@ -466,6 +667,9 @@ name = Gambia
 iso2 = GM
 capital_region = GMB_banjul
 corruption = 0.6300
+debt = 129.4442
+inflation = 0.0700
+tax_revenue_share = 0.1681
 
 [country]
 id = GNB
@@ -473,6 +677,9 @@ name = Guinea-Bissau
 iso2 = GW
 capital_region = GNB_bissau
 corruption = 0.7900
+debt = 347.0797
+inflation = 0.0250
+tax_revenue_share = 0.0830
 
 [country]
 id = GNQ
@@ -480,6 +687,9 @@ name = Equatorial Guinea
 iso2 = GQ
 capital_region = GNQ_bioko_norte
 corruption = 0.8500
+debt = 758.0009
+inflation = 0.0330
+tax_revenue_share = 0.0660
 
 [country]
 id = GRC
@@ -487,6 +697,9 @@ name = Greece
 iso2 = GR
 capital_region = GRC_attica
 corruption = 0.5000
+debt = 15317.0168
+inflation = 0.0420
+tax_revenue_share = 0.2738
 
 [country]
 id = GRD
@@ -494,6 +707,9 @@ name = Grenada
 iso2 = GD
 capital_region = GRD_saint_george
 corruption = 0.4400
+debt = 563.3341
+inflation = 0.0170
+tax_revenue_share = 0.1681
 
 [country]
 id = GTM
@@ -501,6 +717,9 @@ name = Guatemala
 iso2 = GT
 capital_region = GTM_guatemala
 corruption = 0.7400
+debt = 884.7331
+inflation = 0.0300
+tax_revenue_share = 0.1163
 
 [country]
 id = GUY
@@ -508,6 +727,9 @@ name = Guyana
 iso2 = GY
 capital_region = GUY_demerara_mahaica
 corruption = 0.6000
+debt = 3998.5800
+inflation = 0.0410
+tax_revenue_share = 0.1681
 
 [country]
 id = HND
@@ -515,6 +737,9 @@ name = Honduras
 iso2 = HN
 capital_region = HND_francisco_morazan
 corruption = 0.7800
+debt = 771.9606
+inflation = 0.0560
+tax_revenue_share = 0.1507
 
 [country]
 id = HRV
@@ -522,6 +747,9 @@ name = Croatia
 iso2 = HR
 capital_region = HRV_city_of_zagreb
 corruption = 0.5300
+debt = 6377.4784
+inflation = 0.0450
+tax_revenue_share = 0.2118
 
 [country]
 id = HTI
@@ -529,6 +757,9 @@ name = Haiti
 iso2 = HT
 capital_region = HTI_departement_de_l_ouest
 corruption = 0.8400
+debt = 98.5246
+inflation = 0.2150
+tax_revenue_share = 0.1681
 
 [country]
 id = HUN
@@ -536,6 +767,9 @@ name = Hungary
 iso2 = HU
 capital_region = HUN_pest
 corruption = 0.6000
+debt = 9941.5757
+inflation = 0.0190
+tax_revenue_share = 0.2274
 
 [country]
 id = IDN
@@ -543,6 +777,9 @@ name = Indonesia
 iso2 = ID
 capital_region = IDN_jakarta_special_capital_region
 corruption = 0.6600
+debt = 1322.6787
+inflation = 0.0330
+tax_revenue_share = 0.1681
 
 [country]
 id = IND
@@ -550,6 +787,9 @@ name = India
 iso2 = IN
 capital_region = IND_delhi
 corruption = 0.6100
+debt = 1564.3030
+inflation = 0.0500
+tax_revenue_share = 0.0693
 
 [country]
 id = IRL
@@ -557,6 +797,9 @@ name = Ireland
 iso2 = IE
 capital_region = IRL_dublin
 corruption = 0.2400
+debt = 21494.6926
+inflation = 0.0340
+tax_revenue_share = 0.1794
 
 [country]
 id = IRN
@@ -564,6 +807,9 @@ name = Iran (Islamic Republic of)
 iso2 = IR
 capital_region = IRN_tehran
 corruption = 0.7700
+debt = 961.9394
+inflation = 0.7860
+tax_revenue_share = 0.1681
 
 [country]
 id = IRQ
@@ -571,6 +817,9 @@ name = Iraq
 iso2 = IQ
 capital_region = IRQ_baghdad
 corruption = 0.7200
+debt = 1875.4112
+inflation = 0.0350
+tax_revenue_share = 0.0134
 
 [country]
 id = ISL
@@ -578,6 +827,9 @@ name = Iceland
 iso2 = IS
 capital_region = ISL_capital_region
 corruption = 0.2300
+debt = 22436.6769
+inflation = 0.0560
+tax_revenue_share = 0.2316
 
 [country]
 id = ISR
@@ -585,6 +837,9 @@ name = Israel
 iso2 = IL
 capital_region = ISR_tel_aviv
 corruption = 0.3800
+debt = 8674.6046
+inflation = 0.0180
+tax_revenue_share = 0.2324
 
 [country]
 id = ITA
@@ -592,6 +847,9 @@ name = Italy
 iso2 = IT
 capital_region = ITA_centro
 corruption = 0.4700
+debt = 20800.1371
+inflation = 0.0330
+tax_revenue_share = 0.2560
 
 [country]
 id = JAM
@@ -599,6 +857,9 @@ name = Jamaica
 iso2 = JM
 capital_region = JAM_kingston
 corruption = 0.5600
+debt = 1075.3210
+inflation = 0.0590
+tax_revenue_share = 0.2367
 
 [country]
 id = JOR
@@ -606,6 +867,9 @@ name = Jordan
 iso2 = JO
 capital_region = JOR_amman
 corruption = 0.5000
+debt = 1843.8937
+inflation = 0.0250
+tax_revenue_share = 0.1552
 
 [country]
 id = JPN
@@ -613,6 +877,9 @@ name = Japan
 iso2 = JP
 capital_region = JPN_tokyo
 corruption = 0.2900
+debt = 44940.3612
+inflation = 0.0200
+tax_revenue_share = 0.1681
 
 [country]
 id = KAZ
@@ -620,6 +887,9 @@ name = Kazakhstan
 iso2 = KZ
 capital_region = KAZ_astana
 corruption = 0.6200
+debt = 1948.5393
+inflation = 0.1030
+tax_revenue_share = 0.1189
 
 [country]
 id = KEN
@@ -627,6 +897,9 @@ name = Kenya
 iso2 = KE
 capital_region = KEN_nairobi
 corruption = 0.7000
+debt = 1079.8553
+inflation = 0.0600
+tax_revenue_share = 0.1406
 
 [country]
 id = KGZ
@@ -634,6 +907,9 @@ name = Kyrgyzstan
 iso2 = KG
 capital_region = KGZ_chuy_region
 corruption = 0.7400
+debt = 437.7991
+inflation = 0.1270
+tax_revenue_share = 0.1962
 
 [country]
 id = KHM
@@ -641,18 +917,27 @@ name = Cambodia
 iso2 = KH
 capital_region = KHM_phnom_penh
 corruption = 0.8000
+debt = 351.5430
+inflation = 0.0560
+tax_revenue_share = 0.1220
 
 [country]
 id = KIR
 name = Kiribati
 iso2 = KI
 capital_region = KIR_gilbert_islands
+debt = 27.4468
+inflation = 0.0450
+tax_revenue_share = 0.1753
 
 [country]
 id = KNA
 name = Saint Kitts and Nevis
 iso2 = KN
 capital_region = KNA_saint_george_basseterre
+debt = 1143.7617
+inflation = 0.0360
+tax_revenue_share = 0.1504
 
 [country]
 id = KOR
@@ -660,6 +945,9 @@ name = Republic of Korea
 iso2 = KR
 capital_region = KOR_seoul
 corruption = 0.3700
+debt = 8355.0399
+inflation = 0.0270
+tax_revenue_share = 0.1329
 
 [country]
 id = KWT
@@ -667,6 +955,9 @@ name = Kuwait
 iso2 = KW
 capital_region = KWT_al_asimah
 corruption = 0.5400
+debt = 1796.0909
+inflation = 0.0220
+tax_revenue_share = 0.1681
 
 [country]
 id = LAO
@@ -674,6 +965,9 @@ name = Lao People's Democratic Republic
 iso2 = LA
 capital_region = LAO_vientiane_capital
 corruption = 0.6600
+debt = 904.5594
+inflation = 0.0920
+tax_revenue_share = 0.1211
 
 [country]
 id = LBN
@@ -681,6 +975,9 @@ name = Lebanon
 iso2 = LB
 capital_region = LBN_beyrouth
 corruption = 0.7700
+debt = 1303.0667
+inflation = 0.1460
+tax_revenue_share = 0.1114
 
 [country]
 id = LBR
@@ -688,6 +985,9 @@ name = Liberia
 iso2 = LR
 capital_region = LBR_montserrado
 corruption = 0.7200
+debt = 206.5759
+inflation = 0.0590
+tax_revenue_share = 0.1681
 
 [country]
 id = LBY
@@ -695,6 +995,9 @@ name = Libya
 iso2 = LY
 capital_region = LBY_tajura_wa_an_nawahi_al_arba
 corruption = 0.8700
+debt = 5061.5642
+inflation = 0.1410
+tax_revenue_share = 0.1681
 
 [country]
 id = LCA
@@ -702,12 +1005,18 @@ name = Saint Lucia
 iso2 = LC
 capital_region = LCA_castries
 corruption = 0.4100
+debt = 1604.3802
+inflation = 0.0290
+tax_revenue_share = 0.1681
 
 [country]
 id = LIE
 name = Liechtenstein
 iso2 = LI
 capital_region = LIE_vaduz
+debt = 76.6796
+inflation = 0.0070
+tax_revenue_share = 0.1681
 
 [country]
 id = LKA
@@ -715,6 +1024,9 @@ name = Sri Lanka
 iso2 = LK
 capital_region = LKA_western_province
 corruption = 0.6500
+debt = 1990.1973
+inflation = 0.0530
+tax_revenue_share = 0.0988
 
 [country]
 id = LSO
@@ -722,6 +1034,9 @@ name = Lesotho
 iso2 = LS
 capital_region = LSO_maseru_district
 corruption = 0.6300
+debt = 216.1799
+inflation = 0.0460
+tax_revenue_share = 0.3542
 
 [country]
 id = LTU
@@ -729,6 +1044,9 @@ name = Lithuania
 iso2 = LT
 capital_region = LTU_vilnius_county
 corruption = 0.3500
+debt = 6157.2365
+inflation = 0.0540
+tax_revenue_share = 0.2187
 
 [country]
 id = LUX
@@ -736,6 +1054,9 @@ name = Luxembourg
 iso2 = LU
 capital_region = LUX_canton_luxembourg
 corruption = 0.2200
+debt = 5846.4732
+inflation = 0.0300
+tax_revenue_share = 0.2864
 
 [country]
 id = LVA
@@ -743,6 +1064,9 @@ name = Latvia
 iso2 = LV
 capital_region = LVA_riga
 corruption = 0.4000
+debt = 6029.8525
+inflation = 0.0360
+tax_revenue_share = 0.1765
 
 [country]
 id = MAR
@@ -750,12 +1074,18 @@ name = Morocco
 iso2 = MA
 capital_region = MAR_rabat_sale_kenitra
 corruption = 0.6100
+debt = 1541.0406
+inflation = 0.0090
+tax_revenue_share = 0.2268
 
 [country]
 id = MCO
 name = Monaco
 iso2 = MC
 capital_region = MCO_monaco
+debt = 10632.3217
+inflation = 0.0390
+tax_revenue_share = 0.1681
 
 [country]
 id = MDA
@@ -763,6 +1093,9 @@ name = Republic of Moldova
 iso2 = MD
 capital_region = MDA_chisinau
 corruption = 0.5800
+debt = 1757.2173
+inflation = 0.0740
+tax_revenue_share = 0.1879
 
 [country]
 id = MDG
@@ -770,6 +1103,9 @@ name = Madagascar
 iso2 = MG
 capital_region = MDG_analamanga
 corruption = 0.7500
+debt = 166.3014
+inflation = 0.0840
+tax_revenue_share = 0.1094
 
 [country]
 id = MDV
@@ -777,6 +1113,9 @@ name = Maldives
 iso2 = MV
 capital_region = MDV_male
 corruption = 0.6100
+debt = 7983.1583
+inflation = 0.0400
+tax_revenue_share = 0.1945
 
 [country]
 id = MEX
@@ -784,12 +1123,18 @@ name = Mexico
 iso2 = MX
 capital_region = MEX_distrito_federal
 corruption = 0.7300
+debt = 5407.1670
+inflation = 0.0380
+tax_revenue_share = 0.1482
 
 [country]
 id = MHL
 name = Marshall Islands
 iso2 = MH
 capital_region = MHL_majuro
+debt = 246.5772
+inflation = 0.0860
+tax_revenue_share = 0.1716
 
 [country]
 id = MKD
@@ -797,6 +1142,9 @@ name = North Macedonia
 iso2 = MK
 capital_region = MKD_northeast
 corruption = 0.6000
+debt = 786.2163
+inflation = 0.0400
+tax_revenue_share = 0.1876
 
 [country]
 id = MLI
@@ -804,6 +1152,9 @@ name = Mali
 iso2 = ML
 capital_region = MLI_bamako
 corruption = 0.7200
+debt = 263.9847
+inflation = 0.0300
+tax_revenue_share = 0.1195
 
 [country]
 id = MLT
@@ -811,6 +1162,9 @@ name = Malta
 iso2 = MT
 capital_region = MLT_valletta
 corruption = 0.5100
+debt = 1548.3653
+inflation = 0.0240
+tax_revenue_share = 0.2408
 
 [country]
 id = MMR
@@ -818,6 +1172,9 @@ name = Myanmar
 iso2 = MM
 capital_region = MMR_yangon
 corruption = 0.8400
+debt = 386.9376
+inflation = 0.2000
+tax_revenue_share = 0.0602
 
 [country]
 id = MNE
@@ -825,6 +1182,9 @@ name = Montenegro
 iso2 = ME
 capital_region = MNE_podgorica_municipality
 corruption = 0.5400
+debt = 2068.2862
+inflation = 0.0350
+tax_revenue_share = 0.1681
 
 [country]
 id = MNG
@@ -832,6 +1192,9 @@ name = Mongolia
 iso2 = MN
 capital_region = MNG_ulaanbaatar
 corruption = 0.6900
+debt = 1746.8164
+inflation = 0.1100
+tax_revenue_share = 0.1685
 
 [country]
 id = MOZ
@@ -839,6 +1202,9 @@ name = Mozambique
 iso2 = MZ
 capital_region = MOZ_maputo
 corruption = 0.7900
+debt = 278.1667
+inflation = 0.0560
+tax_revenue_share = 0.2185
 
 [country]
 id = MRT
@@ -846,6 +1212,9 @@ name = Mauritania
 iso2 = MR
 capital_region = MRT_nouakchott
 corruption = 0.7000
+debt = 469.0046
+inflation = 0.0800
+tax_revenue_share = 0.1681
 
 [country]
 id = MUS
@@ -853,6 +1222,9 @@ name = Mauritius
 iso2 = MU
 capital_region = MUS_port_louis
 corruption = 0.5200
+debt = 1585.4183
+inflation = 0.0470
+tax_revenue_share = 0.2053
 
 [country]
 id = MWI
@@ -860,6 +1232,9 @@ name = Malawi
 iso2 = MW
 capital_region = MWI_central_region
 corruption = 0.6600
+debt = 109.4520
+inflation = 0.2190
+tax_revenue_share = 0.1560
 
 [country]
 id = MYS
@@ -867,6 +1242,9 @@ name = Malaysia
 iso2 = MY
 capital_region = MYS_kuala_lumpur
 corruption = 0.4800
+debt = 4428.3926
+inflation = 0.0220
+tax_revenue_share = 0.1243
 
 [country]
 id = NAM
@@ -874,6 +1252,9 @@ name = Namibia
 iso2 = NA
 capital_region = NAM_khomas
 corruption = 0.5400
+debt = 1834.0375
+inflation = 0.0410
+tax_revenue_share = 0.3387
 
 [country]
 id = NER
@@ -881,6 +1262,9 @@ name = Niger
 iso2 = NE
 capital_region = NER_niamey
 corruption = 0.6900
+debt = 150.0339
+inflation = -0.0190
+tax_revenue_share = 0.1681
 
 [country]
 id = NGA
@@ -888,6 +1272,9 @@ name = Nigeria
 iso2 = NG
 capital_region = NGA_lagos
 corruption = 0.7400
+debt = 265.5508
+inflation = 0.1560
+tax_revenue_share = 0.1681
 
 [country]
 id = NIC
@@ -895,6 +1282,9 @@ name = Nicaragua
 iso2 = NI
 capital_region = NIC_managua
 corruption = 0.8600
+debt = 420.4207
+inflation = 0.0350
+tax_revenue_share = 0.2009
 
 [country]
 id = NLD
@@ -902,6 +1292,9 @@ name = Netherlands
 iso2 = NL
 capital_region = NLD_zuid_holland
 corruption = 0.2200
+debt = 13980.9662
+inflation = 0.0290
+tax_revenue_share = 0.2528
 
 [country]
 id = NOR
@@ -909,6 +1302,9 @@ name = Norway
 iso2 = NO
 capital_region = NOR_oslo
 corruption = 0.1900
+debt = 18449.2997
+inflation = 0.0320
+tax_revenue_share = 0.2454
 
 [country]
 id = NPL
@@ -916,12 +1312,18 @@ name = Nepal
 iso2 = NP
 capital_region = NPL_bagmati
 corruption = 0.6600
+debt = 317.0971
+inflation = 0.0310
+tax_revenue_share = 0.1394
 
 [country]
 id = NRU
 name = Nauru
 iso2 = NR
 capital_region = NRU_meneng
+debt = 26.5129
+inflation = 0.0570
+tax_revenue_share = 0.2142
 
 [country]
 id = NZL
@@ -929,6 +1331,9 @@ name = New Zealand
 iso2 = NZ
 capital_region = NZL_wellington_region
 corruption = 0.1900
+debt = 13806.8545
+inflation = 0.0410
+tax_revenue_share = 0.2952
 
 [country]
 id = OMN
@@ -936,6 +1341,9 @@ name = Oman
 iso2 = OM
 capital_region = OMN_muscat
 corruption = 0.4800
+debt = 3024.8374
+inflation = 0.0320
+tax_revenue_share = 0.1681
 
 [country]
 id = PAK
@@ -943,6 +1351,9 @@ name = Pakistan
 iso2 = PK
 capital_region = PAK_islamabad_capital_territory
 corruption = 0.7200
+debt = 543.1490
+inflation = 0.0710
+tax_revenue_share = 0.1681
 
 [country]
 id = PAN
@@ -950,6 +1361,9 @@ name = Panama
 iso2 = PA
 capital_region = PAN_provincia_de_panama
 corruption = 0.6700
+debt = 4664.7419
+inflation = 0.0180
+tax_revenue_share = 0.0718
 
 [country]
 id = PER
@@ -957,6 +1371,9 @@ name = Peru
 iso2 = PE
 capital_region = PER_municipalidad_metropolitana_de_lima
 corruption = 0.7000
+debt = 1736.3576
+inflation = 0.0380
+tax_revenue_share = 0.1592
 
 [country]
 id = PHL
@@ -964,12 +1381,18 @@ name = Philippines
 iso2 = PH
 capital_region = PHL_ncr
 corruption = 0.6800
+debt = 1230.3316
+inflation = 0.0560
+tax_revenue_share = 0.1437
 
 [country]
 id = PLW
 name = Palau
 iso2 = PW
 capital_region = PLW_melekeok
+debt = 1463.9434
+inflation = 0.0170
+tax_revenue_share = 0.1808
 
 [country]
 id = PNG
@@ -977,6 +1400,9 @@ name = Papua New Guinea
 iso2 = PG
 capital_region = PNG_national_capital_district
 corruption = 0.7400
+debt = 787.4676
+inflation = 0.0480
+tax_revenue_share = 0.1554
 
 [country]
 id = POL
@@ -984,6 +1410,9 @@ name = Poland
 iso2 = PL
 capital_region = POL_masovian_voivodeship
 corruption = 0.4700
+debt = 9228.8432
+inflation = 0.0320
+tax_revenue_share = 0.1739
 
 [country]
 id = PRK
@@ -991,6 +1420,9 @@ name = Democratic People's Republic of Korea
 iso2 = KP
 capital_region = PRK_pyongyang
 corruption = 0.8500
+debt = 3180.0000
+inflation = 0.0390
+tax_revenue_share = 0.1681
 
 [country]
 id = PRT
@@ -998,6 +1430,9 @@ name = Portugal
 iso2 = PT
 capital_region = PRT_lisboa
 corruption = 0.4400
+debt = 13312.0165
+inflation = 0.0320
+tax_revenue_share = 0.2235
 
 [country]
 id = PRY
@@ -1005,12 +1440,18 @@ name = Paraguay
 iso2 = PY
 capital_region = PRY_asuncion
 corruption = 0.7600
+debt = 1253.9578
+inflation = 0.0310
+tax_revenue_share = 0.1133
 
 [country]
 id = PSE
 name = State of Palestine
 iso2 = PS
 capital_region = PSE_west_bank
+debt = 246.9507
+inflation = 0.0981
+tax_revenue_share = 0.1681
 
 [country]
 id = QAT
@@ -1018,6 +1459,9 @@ name = Qatar
 iso2 = QA
 capital_region = QAT_doha
 corruption = 0.4200
+debt = 7032.0798
+inflation = 0.0360
+tax_revenue_share = 0.1681
 
 [country]
 id = ROU
@@ -1025,6 +1469,9 @@ name = Romania
 iso2 = RO
 capital_region = ROU_bucuresti
 corruption = 0.5500
+debt = 7862.0567
+inflation = 0.0820
+tax_revenue_share = 0.1621
 
 [country]
 id = RUS
@@ -1032,6 +1479,9 @@ name = Russian Federation
 iso2 = RU
 capital_region = RUS_moscow
 corruption = 0.7800
+debt = 2879.1605
+inflation = 0.0610
+tax_revenue_share = 0.1087
 
 [country]
 id = RWA
@@ -1039,6 +1489,9 @@ name = Rwanda
 iso2 = RW
 capital_region = RWA_city_of_kigali
 corruption = 0.4200
+debt = 248.1316
+inflation = 0.1230
+tax_revenue_share = 0.1269
 
 [country]
 id = SAU
@@ -1046,6 +1499,9 @@ name = Saudi Arabia
 iso2 = SA
 capital_region = SAU_riyadh_region
 corruption = 0.4300
+debt = 6812.8826
+inflation = 0.0190
+tax_revenue_share = 0.0809
 
 [country]
 id = SDN
@@ -1053,6 +1509,9 @@ name = Sudan
 iso2 = SD
 capital_region = SDN_khartoum
 corruption = 0.8600
+debt = 2170.0414
+inflation = 0.4130
+tax_revenue_share = 0.1681
 
 [country]
 id = SEN
@@ -1060,6 +1519,9 @@ name = Senegal
 iso2 = SN
 capital_region = SEN_dakar
 corruption = 0.5400
+debt = 1217.1078
+inflation = 0.0146
+tax_revenue_share = 0.1954
 
 [country]
 id = SGP
@@ -1067,6 +1529,9 @@ name = Singapore
 iso2 = SG
 capital_region = SGP_central_region
 corruption = 0.1600
+debt = 22906.5182
+inflation = 0.0230
+tax_revenue_share = 0.1356
 
 [country]
 id = SLB
@@ -1074,6 +1539,9 @@ name = Solomon Islands
 iso2 = SB
 capital_region = SLB_capital_territory_honiara
 corruption = 0.5600
+debt = 233.2310
+inflation = 0.0510
+tax_revenue_share = 0.2327
 
 [country]
 id = SLE
@@ -1081,6 +1549,9 @@ name = Sierra Leone
 iso2 = SL
 capital_region = SLE_western_area
 corruption = 0.6600
+debt = 118.1347
+inflation = 0.1380
+tax_revenue_share = 0.1681
 
 [country]
 id = SLV
@@ -1088,12 +1559,18 @@ name = El Salvador
 iso2 = SV
 capital_region = SLV_departamento_de_san_salvador
 corruption = 0.6800
+debt = 1024.2993
+inflation = 0.0270
+tax_revenue_share = 0.2180
 
 [country]
 id = SMR
 name = San Marino
 iso2 = SM
 capital_region = SMR_citta_di_san_marino
+debt = 2368.7794
+inflation = 0.0280
+tax_revenue_share = 0.1727
 
 [country]
 id = SOM
@@ -1101,6 +1578,9 @@ name = Somalia
 iso2 = SO
 capital_region = SOM_banadir
 corruption = 0.9100
+debt = 46.6542
+inflation = 0.0630
+tax_revenue_share = 0.0224
 
 [country]
 id = SRB
@@ -1108,6 +1588,9 @@ name = Serbia
 iso2 = RS
 capital_region = SRB_belgrade
 corruption = 0.6700
+debt = 3192.4601
+inflation = 0.0310
+tax_revenue_share = 0.2389
 
 [country]
 id = SSD
@@ -1115,6 +1598,9 @@ name = South Sudan
 iso2 = SS
 capital_region = SSD_central_equatoria
 corruption = 0.9100
+debt = 3024.0000
+inflation = 0.2760
+tax_revenue_share = 0.1681
 
 [country]
 id = STP
@@ -1122,6 +1608,9 @@ name = Sao Tome and Principe
 iso2 = ST
 capital_region = STP_sao_tome_province
 corruption = 0.5500
+debt = 318.0735
+inflation = 0.1100
+tax_revenue_share = 0.1681
 
 [country]
 id = SUR
@@ -1129,6 +1618,9 @@ name = Suriname
 iso2 = SR
 capital_region = SUR_paramaribo
 corruption = 0.6200
+debt = 2514.4891
+inflation = 0.1050
+tax_revenue_share = 0.1681
 
 [country]
 id = SVK
@@ -1136,6 +1628,9 @@ name = Slovakia
 iso2 = SK
 capital_region = SVK_region_of_bratislava
 corruption = 0.5200
+debt = 7420.0828
+inflation = 0.0360
+tax_revenue_share = 0.1914
 
 [country]
 id = SVN
@@ -1143,6 +1638,9 @@ name = Slovenia
 iso2 = SI
 capital_region = SVN_zahodna_slovenija
 corruption = 0.4200
+debt = 3306.4084
+inflation = 0.0350
+tax_revenue_share = 0.2099
 
 [country]
 id = SWE
@@ -1150,6 +1648,9 @@ name = Sweden
 iso2 = SE
 capital_region = SWE_stockholms_lan
 corruption = 0.2000
+debt = 12348.4478
+inflation = 0.0110
+tax_revenue_share = 0.2723
 
 [country]
 id = SWZ
@@ -1157,6 +1658,9 @@ name = Eswatini
 iso2 = SZ
 capital_region = SWZ_hhohho
 corruption = 0.7700
+debt = 450.7078
+inflation = 0.0290
+tax_revenue_share = 0.2435
 
 [country]
 id = SYC
@@ -1164,6 +1668,9 @@ name = Seychelles
 iso2 = SC
 capital_region = SYC_mont_buxton
 corruption = 0.3200
+debt = 713.9599
+inflation = 0.0090
+tax_revenue_share = 0.1681
 
 [country]
 id = SYR
@@ -1171,6 +1678,9 @@ name = Syrian Arab Republic
 iso2 = SY
 capital_region = SYR_damascus
 corruption = 0.8500
+debt = 273.0970
+inflation = 0.1342
+tax_revenue_share = 0.1681
 
 [country]
 id = TCD
@@ -1178,6 +1688,9 @@ name = Chad
 iso2 = TD
 capital_region = TCD_ville_de_ndjamena
 corruption = 0.7800
+debt = 177.1745
+inflation = -0.0070
+tax_revenue_share = 0.1681
 
 [country]
 id = TGO
@@ -1185,6 +1698,9 @@ name = Togo
 iso2 = TG
 capital_region = TGO_maritime_region
 corruption = 0.6800
+debt = 311.8432
+inflation = 0.0110
+tax_revenue_share = 0.1392
 
 [country]
 id = THA
@@ -1192,6 +1708,9 @@ name = Thailand
 iso2 = TH
 capital_region = THA_bangkok
 corruption = 0.6700
+debt = 3771.1733
+inflation = 0.0210
+tax_revenue_share = 0.1518
 
 [country]
 id = TJK
@@ -1199,6 +1718,9 @@ name = Tajikistan
 iso2 = TJ
 capital_region = TJK_dushanbe
 corruption = 0.8100
+debt = 104.3505
+inflation = 0.0410
+tax_revenue_share = 0.1071
 
 [country]
 id = TKM
@@ -1206,6 +1728,9 @@ name = Turkmenistan
 iso2 = TM
 capital_region = TKM_ahai
 corruption = 0.8300
+debt = 66.0564
+inflation = 0.0560
+tax_revenue_share = 0.1681
 
 [country]
 id = TLS
@@ -1213,12 +1738,18 @@ name = Timor-Leste
 iso2 = TL
 capital_region = TLS_dili
 corruption = 0.5600
+debt = 38.9503
+inflation = 0.0210
+tax_revenue_share = 0.2164
 
 [country]
 id = TON
 name = Tonga
 iso2 = TO
 capital_region = TON_tongatapu
+debt = 218.9038
+inflation = 0.0380
+tax_revenue_share = 0.2045
 
 [country]
 id = TTO
@@ -1226,6 +1757,9 @@ name = Trinidad and Tobago
 iso2 = TT
 capital_region = TTO_port_of_spain
 corruption = 0.5900
+debt = 3353.1566
+inflation = 0.0080
+tax_revenue_share = 0.1676
 
 [country]
 id = TUN
@@ -1233,6 +1767,9 @@ name = Tunisia
 iso2 = TN
 capital_region = TUN_tunis
 corruption = 0.6100
+debt = 1954.9293
+inflation = 0.0550
+tax_revenue_share = 0.1681
 
 [country]
 id = TUR
@@ -1240,12 +1777,18 @@ name = Türkiye
 iso2 = TR
 capital_region = TUR_ankara
 corruption = 0.6900
+debt = 2915.0084
+inflation = 0.3120
+tax_revenue_share = 0.1762
 
 [country]
 id = TUV
 name = Tuvalu
 iso2 = TV
 capital_region = TUV_funafuti
+debt = 10.5206
+inflation = 0.0430
+tax_revenue_share = 0.1681
 
 [country]
 id = TZA
@@ -1253,6 +1796,9 @@ name = United Republic of Tanzania
 iso2 = TZ
 capital_region = TZA_dar_es_salaam
 corruption = 0.6000
+debt = 385.3078
+inflation = 0.0400
+tax_revenue_share = 0.1226
 
 [country]
 id = UGA
@@ -1260,6 +1806,9 @@ name = Uganda
 iso2 = UG
 capital_region = UGA_central_region
 corruption = 0.7500
+debt = 185.1936
+inflation = 0.0420
+tax_revenue_share = 0.1263
 
 [country]
 id = UKR
@@ -1267,6 +1816,9 @@ name = Ukraine
 iso2 = UA
 capital_region = UKR_kyiv
 corruption = 0.6400
+debt = 3423.9716
+inflation = 0.0890
+tax_revenue_share = 0.2102
 
 [country]
 id = URY
@@ -1274,6 +1826,9 @@ name = Uruguay
 iso2 = UY
 capital_region = URY_montevideo
 corruption = 0.2700
+debt = 8323.7159
+inflation = 0.0400
+tax_revenue_share = 0.1786
 
 [country]
 id = USA
@@ -1281,6 +1836,9 @@ name = United States of America
 iso2 = US
 capital_region = USA_district_of_columbia
 corruption = 0.3600
+debt = 87466.0997
+inflation = 0.0360
+tax_revenue_share = 0.1077
 
 [country]
 id = UZB
@@ -1288,12 +1846,18 @@ name = Uzbekistan
 iso2 = UZ
 capital_region = UZB_tashkent
 corruption = 0.6900
+debt = 534.0303
+inflation = 0.0690
+tax_revenue_share = 0.1101
 
 [country]
 id = VAT
 name = Holy See
 iso2 = VA
 capital_region = VAT_main
+debt = 530.0000
+inflation = 0.0390
+tax_revenue_share = 0.1681
 
 [country]
 id = VCT
@@ -1301,6 +1865,9 @@ name = Saint Vincent and the Grenadines
 iso2 = VC
 capital_region = VCT_saint_george
 corruption = 0.3700
+debt = 976.5003
+inflation = 0.0270
+tax_revenue_share = 0.1681
 
 [country]
 id = VEN
@@ -1308,6 +1875,9 @@ name = Venezuela (Bolivarian Republic of)
 iso2 = VE
 capital_region = VEN_distrito_capital
 corruption = 0.9000
+debt = 1032.1606
+inflation = 1.0000
+tax_revenue_share = 0.1681
 
 [country]
 id = VNM
@@ -1315,6 +1885,9 @@ name = Viet Nam
 iso2 = VN
 capital_region = VNM_ha_noi
 corruption = 0.5900
+debt = 898.7745
+inflation = 0.0470
+tax_revenue_share = 0.1681
 
 [country]
 id = VUT
@@ -1322,12 +1895,18 @@ name = Vanuatu
 iso2 = VU
 capital_region = VUT_shefa_province
 corruption = 0.5300
+debt = 308.8909
+inflation = 0.0280
+tax_revenue_share = 0.1650
 
 [country]
 id = WSM
 name = Samoa
 iso2 = WS
 capital_region = WSM_tuamasaga
+debt = 152.1753
+inflation = 0.0140
+tax_revenue_share = 0.2396
 
 [country]
 id = YEM
@@ -1335,6 +1914,9 @@ name = Yemen
 iso2 = YE
 capital_region = YEM_san_a
 corruption = 0.8700
+debt = 187.2127
+inflation = 0.0500
+tax_revenue_share = 0.1681
 
 [country]
 id = ZAF
@@ -1342,6 +1924,9 @@ name = South Africa
 iso2 = ZA
 capital_region = ZAF_gauteng
 corruption = 0.5900
+debt = 2867.7117
+inflation = 0.0440
+tax_revenue_share = 0.2588
 
 [country]
 id = ZMB
@@ -1349,6 +1934,9 @@ name = Zambia
 iso2 = ZM
 capital_region = ZMB_lusaka
 corruption = 0.6300
+debt = 527.5622
+inflation = 0.0800
+tax_revenue_share = 0.1883
 
 [country]
 id = ZWE
@@ -1356,3 +1944,6 @@ name = Zimbabwe
 iso2 = ZW
 capital_region = ZWE_harare
 corruption = 0.7800
+debt = 493.5291
+inflation = 0.0400
+tax_revenue_share = 0.0721

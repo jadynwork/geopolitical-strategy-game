@@ -11,8 +11,9 @@ namespace gsg::data {
 /// Optional national seeds for live sim state.
 /// When absent the simulation uses its placeholder: debt → 0; corruption → 0.3;
 /// approval → 0.5; inflation → 0.02; interest_rate → 0.04.
-/// The roster sets corruption from an open index where a score exists.
-/// Debt, approval, inflation, and interest rate stay absent there.
+/// The roster sets corruption, debt, and inflation where a source exists.
+/// `tax_revenue_share` is loaded for the roster and is not a live sim field.
+/// Approval and interest rate stay absent there.
 struct Country {
   std::string id;              ///< Stable modder id, e.g. "usa"
   std::string name;            ///< Display name
@@ -23,6 +24,9 @@ struct Country {
   std::optional<double> approval;      ///< Optional approval in [0, 1]
   std::optional<double> inflation;     ///< Optional yearly inflation in [-0.05, 1]
   std::optional<double> interest_rate; ///< Optional yearly interest rate in [0, 1]
+  /// Central-government tax revenue divided by GDP, in [0, 1].
+  /// Not copied into the live tax rate (that slider stays at its default).
+  std::optional<double> tax_revenue_share;
 };
 
 /// A subnational region. Regions are the unit of unrest / regional mood.

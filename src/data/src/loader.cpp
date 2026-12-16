@@ -25,6 +25,7 @@ struct RawCountry {
   std::optional<double> approval;
   std::optional<double> inflation;
   std::optional<double> interest_rate;
+  std::optional<double> tax_revenue_share;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -236,6 +237,17 @@ bool parse_file_into_raw(const std::string& path,
                      "interest_rate must be in [0, 1], got '" + value + "'");
         } else {
           country->interest_rate = parsed;
+        }
+      } else if (key == "tax_revenue_share") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "tax_revenue_share must be a number, got '" + value + "'");
+        } else if (parsed < 0.0 || parsed > 1.0) {
+          push_error(errors, path, line_no,
+                     "tax_revenue_share must be in [0, 1], got '" + value + "'");
+        } else {
+          country->tax_revenue_share = parsed;
         }
       } else {
         push_error(errors, path, line_no,
@@ -456,6 +468,9 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.interest_rate.has_value()) {
       country.interest_rate = *raw.interest_rate;
+    }
+    if (raw.tax_revenue_share.has_value()) {
+      country.tax_revenue_share = *raw.tax_revenue_share;
     }
     world.countries.push_back(std::move(country));
   }
