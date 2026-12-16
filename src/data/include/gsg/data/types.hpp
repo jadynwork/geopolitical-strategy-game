@@ -8,17 +8,19 @@ namespace gsg::data {
 
 /// A sovereign country entry loaded from world data.
 ///
-/// Optional `debt` / `corruption` / `approval` / `inflation` seed live national state
-/// (PLACEHOLDER). When absent: debt → 0; corruption → 0.3; approval → 0.5; inflation → 0.02.
+/// Optional national seeds for live sim state (PLACEHOLDER).
+/// When absent: debt → 0; corruption → 0.3; approval → 0.5; inflation → 0.02;
+/// interest_rate → 0.04.
 struct Country {
   std::string id;              ///< Stable modder id, e.g. "usa"
   std::string name;            ///< Display name
   std::string iso2;            ///< ISO-3166-1 alpha-2 style code (identifier)
   std::string capital_region;  ///< Region id of the capital
-  std::optional<double> debt;       ///< Optional PLACEHOLDER national debt ≥ 0
-  std::optional<double> corruption; ///< Optional PLACEHOLDER corruption in [0, 1]
-  std::optional<double> approval;   ///< Optional PLACEHOLDER approval in [0, 1]
-  std::optional<double> inflation;  ///< Optional PLACEHOLDER yearly inflation in [-0.05, 1]
+  std::optional<double> debt;          ///< Optional PLACEHOLDER national debt ≥ 0
+  std::optional<double> corruption;    ///< Optional PLACEHOLDER corruption in [0, 1]
+  std::optional<double> approval;      ///< Optional PLACEHOLDER approval in [0, 1]
+  std::optional<double> inflation;     ///< Optional PLACEHOLDER yearly inflation in [-0.05, 1]
+  std::optional<double> interest_rate; ///< Optional PLACEHOLDER yearly interest rate in [0, 1]
 };
 
 /// A subnational region. Regions are the unit of unrest / regional mood.

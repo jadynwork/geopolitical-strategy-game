@@ -52,6 +52,8 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                                            : EconomyParams::k_default_approval;
     live.inflation = c.inflation.has_value() ? clamp_inflation(*c.inflation)
                                              : EconomyParams::k_default_inflation;
+    live.interest_rate = c.interest_rate.has_value() ? clamp01(*c.interest_rate)
+                                                     : EconomyParams::k_default_interest_rate;
     world.countries_.push_back(std::move(live));
   }
 
@@ -440,6 +442,29 @@ void WorldState::apply_inflation_day() noexcept {
   }
 }
 
+void WorldState::apply_interest_rate_day() noexcept {
+  for (auto& country : countries_) {
+    const double target =
+        clamp01(EconomyParams::k_interest_rate_base + country.inflation);
+
+    double rate = clamp01(country.interest_rate);
+    const double step = EconomyParams::k_interest_rate_adjust_step;
+    const double delta = target - rate;
+    if (delta > 0.0) {
+      rate = clamp01(rate + (delta < step ? delta : step));
+    } else if (delta < 0.0) {
+      const double down = -delta;
+      rate = clamp01(rate - (down < step ? down : step));
+    }
+    country.interest_rate = rate;
+
+    if (country.debt > 0.0) {
+      country.debt +=
+          country.debt * country.interest_rate / EconomyParams::k_interest_rate_days_per_year;
+    }
+  }
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     if (clamp01(region.unrest) >= EconomyParams::k_rebellion_unrest_threshold) {
@@ -496,6 +521,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_corruption_day();
   apply_approval_day();
   apply_inflation_day();
+  apply_interest_rate_day();
   apply_rebellion_day();
   apply_population_day();
   apply_resources_day();

@@ -1,0 +1,222 @@
+#include "gsg/data/loader.hpp"
+#include "gsg/sim/save.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "gsg/sim/world_state.hpp"
+#include "test_harness.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+[[nodiscard]] bool nearly_equal(double a, double b, double eps = 1e-12) {
+  return std::fabs(a - b) < eps;
+}
+
+gsg::WorldState make_ir_world(double interest_rate, double inflation, double debt,
+                              double treasury = 100.0) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "aaa";
+  country.name = "Alpha";
+  country.iso2 = "AA";
+  country.capital_region = "aaa_cap";
+  country.treasury = treasury;
+  country.debt = debt;
+  country.inflation = inflation;
+  country.interest_rate = interest_rate;
+
+  gsg::RegionState a;
+  a.id = "aaa_cap";
+  a.country = "aaa";
+  a.name = "Cap";
+  a.unrest = 0.0;
+  a.baseline_unrest = 0.0;
+  a.education = 0.5;
+  a.healthcare = 0.5;
+
+  world.set_countries({country});
+  world.set_regions({a});
+  return world;
+}
+
+} // namespace
+
+GSG_TEST(interest_rate_defaults_to_0_04) {
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    const fs::path root = fs::path(env) / "world" / "example";
+    const auto result = gsg::data::load_world((root / "countries.gsd").string(),
+                                              (root / "regions.gsd").string());
+    GSG_EXPECT(result.ok());
+    const auto world = gsg::WorldState::from_world_data(*result.world);
+    for (const auto& c : world.countries()) {
+      GSG_EXPECT(nearly_equal(c.interest_rate, gsg::EconomyParams::k_default_interest_rate));
+    }
+  }
+}
+
+GSG_TEST(interest_rate_moves_toward_target_by_at_most_step) {
+  // inflation=0.02 → target = clamp(0.02+0.02)=0.04; already there → unchanged
+  auto at_target = make_ir_world(0.04, 0.02, 0.0);
+  at_target.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(at_target.countries()[0].interest_rate, 0.04));
+
+  // inflation=0.10 → target=0.12; start 0.04 → +0.0002 → 0.0402
+  auto up = make_ir_world(0.04, 0.10, 0.0);
+  up.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(up.countries()[0].interest_rate, 0.0402));
+
+  // inflation=-0.05 → target=clamp(-0.03)=0; start 0.04 → -0.0002 → 0.0398
+  auto down = make_ir_world(0.04, -0.05, 0.0);
+  down.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(down.countries()[0].interest_rate, 0.0398));
+}
+
+GSG_TEST(interest_rate_clamped_to_unit_interval) {
+  // Near target with exact delta: inflation=0.02 → target 0.04; start 0.0401 → 0.04
+  auto near = make_ir_world(0.0401, 0.02, 0.0);
+  near.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(near.countries()[0].interest_rate, 0.04));
+
+  // From 1.0 toward 0.04 → 0.9998
+  auto from_high = make_ir_world(1.0, 0.02, 0.0);
+  from_high.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(from_high.countries()[0].interest_rate, 0.9998));
+  GSG_EXPECT(from_high.countries()[0].interest_rate <= 1.0);
+
+  // From 0.0 toward 0.04 → 0.0002
+  auto from_zero = make_ir_world(0.0, 0.02, 0.0);
+  from_zero.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(from_zero.countries()[0].interest_rate, 0.0002));
+  GSG_EXPECT(from_zero.countries()[0].interest_rate >= 0.0);
+}
+
+GSG_TEST(interest_rate_adds_daily_interest_to_debt) {
+  // inflation=0.02 → rate stays 0.04; debt=365 → interest = 365*0.04/365 = 0.04
+  auto world = make_ir_world(0.04, 0.02, 365.0, 50.0);
+  const double treasury_before = world.countries()[0].treasury;
+  const double inflation_before = world.countries()[0].inflation;
+  world.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.04));
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 365.0 + 0.04));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, treasury_before));
+  GSG_EXPECT(nearly_equal(world.countries()[0].inflation, inflation_before));
+}
+
+GSG_TEST(interest_rate_no_interest_when_debt_is_zero) {
+  auto world = make_ir_world(0.04, 0.10, 0.0, 50.0);
+  const double treasury_before = world.countries()[0].treasury;
+  world.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 0.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, treasury_before));
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.0402));
+}
+
+GSG_TEST(interest_rate_optional_gsd_field) {
+  const fs::path tmp = fs::temp_directory_path() / "gsg_interest_rate_test";
+  fs::create_directories(tmp);
+  {
+    std::ofstream((tmp / "countries.gsd").string()) << R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+interest_rate = 0.055
+)";
+    std::ofstream((tmp / "regions.gsd").string()) << R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 0.0
+)";
+  }
+  const auto result = gsg::data::load_world((tmp / "countries.gsd").string(),
+                                            (tmp / "regions.gsd").string());
+  GSG_EXPECT(result.ok());
+  GSG_EXPECT(result.world->countries[0].interest_rate.has_value());
+  GSG_EXPECT(*result.world->countries[0].interest_rate == 0.055);
+
+  const auto world = gsg::WorldState::from_world_data(*result.world);
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.055));
+
+  std::error_code ec;
+  fs::remove_all(tmp, ec);
+}
+
+GSG_TEST(interest_rate_older_save_loads_with_default) {
+  const std::string v20 = R"(GSGSAVE
+version=20
+start_year=2000
+start_month=1
+start_day=1
+current_year=2000
+current_month=1
+current_day=1
+day_index=0
+paused=0
+speed=1
+rng_state=1
+country_count=1
+country0_id=aaa
+country0_name=Alpha
+country0_iso2=AA
+country0_capital_region=aaa_cap
+country0_treasury=0x1.9p+6
+country0_debt=0x0p+0
+country0_debt_repayment=0x0p+0
+country0_spending_level=0x1p-1
+country0_tax_rate=0x1p-1
+country0_military_spending=0x1p-2
+country0_army_strength=0x1.4p+3
+country0_infrastructure_investment=0x0p+0
+country0_corruption=0x1.3333333333333p-2
+country0_approval=0x1p-1
+country0_inflation=0x1.47ae147ae147bp-6
+region_count=1
+region0_id=aaa_cap
+region0_country=aaa
+region0_name=Cap
+region0_unrest=0x1.999999999999ap-4
+region0_baseline_unrest=0x1.999999999999ap-4
+region0_production=0x1.4p+3
+region0_high_unrest_days=0
+region0_rebelling=0
+region0_population=0x1.e848p+19
+region0_infrastructure=0x1p-1
+region0_unemployment=0x1.999999999999ap-5
+region0_food=0x1.9p+6
+region0_energy=0x1.9p+6
+region0_materials=0x1.9p+6
+region0_education=0x1.999999999999ap-2
+region0_healthcare=0x1.999999999999ap-2
+)";
+
+  gsg::Simulation restored{};
+  gsg::deserialize_simulation(restored, v20);
+  GSG_EXPECT(nearly_equal(restored.world().countries()[0].interest_rate, 0.04));
+
+  const auto text = gsg::serialize_simulation(restored);
+  GSG_EXPECT(text.find("version=21") != std::string::npos);
+  GSG_EXPECT(text.find("interest_rate") != std::string::npos);
+}
+
+GSG_TEST(interest_rate_save_load_preserves_value) {
+  gsg::Simulation original{};
+  auto world = make_ir_world(0.065, 0.03, 10.0);
+  original.world() = world;
+
+  const auto text = gsg::serialize_simulation(original);
+  GSG_EXPECT(text.find("version=21") != std::string::npos);
+
+  gsg::Simulation restored{};
+  gsg::deserialize_simulation(restored, text);
+  GSG_EXPECT(restored == original);
+  GSG_EXPECT(nearly_equal(restored.world().countries()[0].interest_rate, 0.065));
+}

@@ -23,16 +23,17 @@ namespace gsg {
 ///   7) national corruption drift from spending + high-corruption unrest
 ///   8) national approval drift from unrest + spending + low-approval unrest
 ///   9) national inflation drift from debt + spending + high-inflation unrest
-///  10) rebellion tracking from unrest
-///  11) population growth from unrest (halved when healthcare is low)
-///  12) regional resource stocks (food/energy/materials) + scarcity unrest
+///  10) national interest rate drift from inflation + debt accrual
+///  11) rebellion tracking from unrest
+///  12) population growth from unrest (halved when healthcare is low)
+///  13) regional resource stocks (food/energy/materials) + scarcity unrest
 ///
 /// Gross regional output (population not in income yet):
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
-///   (resource stocks, education, healthcare, corruption, approval, and inflation
-///    do not change income)
+///   (resource stocks, education, healthcare, corruption, approval, inflation,
+///    and interest_rate do not change income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -137,7 +138,15 @@ namespace gsg {
 ///     each owned region: unrest += k_inflation_high_unrest
 ///   does not change income, treasury, debt, approval, corruption, or population
 ///
-/// Rebellion (after inflation; placeholder — no battles / ownership change):
+/// Interest rate (after inflation; PLACEHOLDER — yearly rate, not real statistics):
+///   each country stores interest_rate in [0, 1] (default k_default_interest_rate)
+///   optional .gsd field interest_rate
+///   target = clamp(k_interest_rate_base + inflation, 0, 1)
+///   interest_rate moves toward target by ≤ k_interest_rate_adjust_step
+///   if debt > 0: debt += debt * interest_rate / k_interest_rate_days_per_year
+///   does not change inflation, income, treasury, approval, corruption, or population
+///
+/// Rebellion (after interest rate; placeholder — no battles / ownership change):
 ///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
@@ -220,6 +229,10 @@ struct EconomyParams {
   static constexpr double k_inflation_adjust_step = 0.0002;
   static constexpr double k_inflation_high_threshold = 0.10;
   static constexpr double k_inflation_high_unrest = 0.001;
+  static constexpr double k_default_interest_rate = 0.04;
+  static constexpr double k_interest_rate_base = 0.02;
+  static constexpr double k_interest_rate_adjust_step = 0.0002;
+  static constexpr double k_interest_rate_days_per_year = 365.0;
 };
 
 /// Live country entity.
@@ -239,6 +252,7 @@ struct CountryState {
   double corruption{EconomyParams::k_default_corruption};
   double approval{EconomyParams::k_default_approval};
   double inflation{EconomyParams::k_default_inflation};
+  double interest_rate{EconomyParams::k_default_interest_rate};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -248,7 +262,7 @@ struct CountryState {
            a.army_strength == b.army_strength &&
            a.infrastructure_investment == b.infrastructure_investment &&
            a.corruption == b.corruption && a.approval == b.approval &&
-           a.inflation == b.inflation;
+           a.inflation == b.inflation && a.interest_rate == b.interest_rate;
   }
 };
 
@@ -320,6 +334,7 @@ public:
   void apply_corruption_day() noexcept;
   void apply_approval_day() noexcept;
   void apply_inflation_day() noexcept;
+  void apply_interest_rate_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void apply_resources_day() noexcept;
