@@ -1,4 +1,5 @@
 #include "gsg/borders/borders.hpp"
+#include "gsg/borders/lookup.hpp"
 #include "gsg/draw/ppm.hpp"
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
@@ -18,7 +19,8 @@ namespace {
 
 constexpr gsg::draw::Rgba k_adm0_color{230, 235, 245, 255};
 constexpr gsg::draw::Rgba k_adm1_color{130, 145, 160, 255};
-constexpr gsg::draw::Rgba k_highlight_color{255, 196, 64, 255};
+constexpr gsg::draw::Rgba k_country_hl_color{255, 196, 64, 255};
+constexpr gsg::draw::Rgba k_region_hl_color{64, 210, 230, 255};
 
 [[nodiscard]] gsg::globe::LatLonRing ring_to_latlon(
     const gsg::borders::Ring& ring) {
@@ -68,20 +70,46 @@ constexpr gsg::draw::Rgba k_highlight_color{255, 196, 64, 255};
   return rings;
 }
 
+[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm1_rings_for_region(
+    const gsg::borders::Dataset& dataset, const std::string& iso,
+    const std::string& region_id) {
+  std::vector<gsg::globe::LatLonRing> rings;
+  const auto* country = gsg::borders::find_country(dataset, iso);
+  if (!country) {
+    return rings;
+  }
+  for (const auto& region : country->regions) {
+    if (region.id != region_id) {
+      continue;
+    }
+    for (const auto& ring : region.rings) {
+      rings.push_back(ring_to_latlon(ring));
+    }
+    break;
+  }
+  return rings;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Defaults / path suffixes:
-  //   globe_adm1.ppm       — ADM0 + ADM1
-  //   globe_borders.ppm    — ADM0 only
-  //   globe_highlight.ppm  — ADM0 + amber USA highlight (faces North America)
+  // Path suffixes:
+  //   globe_adm1.ppm            — ADM0 + ADM1
+  //   globe_borders.ppm         — ADM0 only
+  //   globe_highlight.ppm       — ADM0 + amber USA
+  //   globe_region_highlight.ppm — ADM0 + amber USA + cyan Kansas
   const std::string path =
       (argc > 1) ? argv[1]
-                 : std::string("src/globe/samples/globe_highlight.ppm");
-  const bool with_adm1 = path.find("globe_borders.ppm") == std::string::npos &&
-                         path.find("globe_highlight.ppm") == std::string::npos;
-  const bool with_highlight =
-      path.find("globe_highlight.ppm") != std::string::npos;
+                 : std::string("src/globe/samples/globe_region_highlight.ppm");
+  const bool with_adm1 =
+      path.find("globe_borders.ppm") == std::string::npos &&
+      path.find("globe_highlight.ppm") == std::string::npos &&
+      path.find("globe_region_highlight.ppm") == std::string::npos;
+  const bool with_country_hl =
+      path.find("globe_highlight.ppm") != std::string::npos ||
+      path.find("globe_region_highlight.ppm") != std::string::npos;
+  const bool with_region_hl =
+      path.find("globe_region_highlight.ppm") != std::string::npos;
 
   constexpr int k_lat = 16;
   constexpr int k_lon = 24;
@@ -89,8 +117,7 @@ int main(int argc, char** argv) {
 
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
-  if (with_highlight) {
-    // Face roughly the contiguous United States (lon ≈ −98°).
+  if (with_country_hl) {
     camera.yaw_radians = 1.570796327f + 1.71f;
     camera.pitch_radians = 0.35f;
   }
@@ -122,16 +149,36 @@ int main(int argc, char** argv) {
                                      k_adm0_color, 1.f, /*stroke_width=*/2);
   gsg::globe::blit_border_overlay(image, adm0_cache.overlay);
 
-  if (with_highlight) {
+  if (with_country_hl) {
     const auto usa = gsg::globe::build_border_geometry(
         adm0_rings_for_iso(dataset, "USA"), 1.f);
     gsg::globe::BorderOverlayCache hl;
     gsg::globe::project_border_overlay(hl, usa, camera, image.width(),
-                                       image.height(), k_highlight_color, 1.f,
+                                       image.height(), k_country_hl_color, 1.f,
                                        /*stroke_width=*/3);
     gsg::globe::blit_border_overlay(image, hl.overlay);
-    std::cout << "highlight USA verts=" << usa.vertex_count
+    std::cout << "country highlight USA verts=" << usa.vertex_count
               << " project_ms=" << hl.last_project_ms << '\n';
+  }
+
+  if (with_region_hl) {
+    // Kansas / geographic-center-ish point used by lookup tests.
+    const gsg::borders::BorderIndex index(dataset);
+    const auto hit = index.query(/*lat=*/39.0, /*lon=*/-98.0);
+    if (!hit.found || !hit.has_region) {
+      std::cerr << "Failed to resolve Kansas region for sample\n";
+      return 1;
+    }
+    const auto region = gsg::globe::build_border_geometry(
+        adm1_rings_for_region(dataset, hit.iso, hit.region_id), 1.f);
+    gsg::globe::BorderOverlayCache rhl;
+    gsg::globe::project_border_overlay(rhl, region, camera, image.width(),
+                                       image.height(), k_region_hl_color, 1.f,
+                                       /*stroke_width=*/2);
+    gsg::globe::blit_border_overlay(image, rhl.overlay);
+    std::cout << "region highlight " << hit.region_name << " (" << hit.region_id
+              << ") verts=" << region.vertex_count
+              << " project_ms=" << rhl.last_project_ms << '\n';
   }
 
   if (!gsg::draw::write_ppm(image, path)) {

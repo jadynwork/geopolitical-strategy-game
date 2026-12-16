@@ -619,6 +619,144 @@ void test_selected_country_highlight() {
 #endif
 }
 
+void test_selected_region_highlight() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  const gsg::borders::BorderIndex index(dataset);
+  const auto hit = index.query(/*lat=*/39.0, /*lon=*/-98.0);
+  expect(hit.found && hit.iso == "USA", "Kansas point is in USA");
+  expect(hit.has_region && !hit.region_id.empty(),
+         "Kansas point has an ADM1 region");
+  if (!hit.has_region) {
+    return;
+  }
+
+  const auto* usa = gsg::borders::find_country(dataset, "USA");
+  expect(usa != nullptr, "USA country present");
+  const gsg::borders::Region* region = nullptr;
+  if (usa) {
+    for (const auto& r : usa->regions) {
+      if (r.id == hit.region_id) {
+        region = &r;
+        break;
+      }
+    }
+  }
+  expect(region != nullptr, "region id resolves in USA");
+  if (!region) {
+    return;
+  }
+
+  std::vector<gsg::globe::LatLonRing> country_rings;
+  for (const auto& ring : usa->rings) {
+    gsg::globe::LatLonRing out;
+    for (const auto& p : ring.points) {
+      out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                              static_cast<float>(p.lon)});
+    }
+    country_rings.push_back(std::move(out));
+  }
+  std::vector<gsg::globe::LatLonRing> region_rings;
+  for (const auto& ring : region->rings) {
+    gsg::globe::LatLonRing out;
+    for (const auto& p : ring.points) {
+      out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                              static_cast<float>(p.lon)});
+    }
+    region_rings.push_back(std::move(out));
+  }
+
+  const auto country_geom =
+      gsg::globe::build_border_geometry(country_rings, 1.f);
+  const auto region_geom = gsg::globe::build_border_geometry(region_rings, 1.f);
+  expect(region_geom.vertex_count > 10, "region highlight keeps vertices");
+  expect(region_geom.vertex_count < country_geom.vertex_count,
+         "region outline is smaller than country");
+
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  camera.yaw_radians = 1.570796327f + 1.71f;
+  camera.pitch_radians = 0.35f;
+
+  constexpr int w = 320;
+  constexpr int h = 240;
+  constexpr gsg::draw::Rgba country_hl{255, 196, 64, 255};
+  constexpr gsg::draw::Rgba region_hl{64, 210, 230, 255};
+  constexpr gsg::draw::Rgba normal_adm1{130, 145, 160, 255};
+
+  expect(region_hl.r != country_hl.r || region_hl.g != country_hl.g ||
+             region_hl.b != country_hl.b,
+         "region highlight color differs from country amber");
+  expect(region_hl.r != normal_adm1.r || region_hl.g != normal_adm1.g ||
+             region_hl.b != normal_adm1.b,
+         "region highlight color differs from normal ADM1");
+
+  gsg::draw::Image image(w, h);
+  gsg::globe::draw_shaded_globe(image, camera);
+
+  gsg::globe::BorderOverlayCache country_cache;
+  gsg::globe::project_border_overlay(country_cache, country_geom, camera, w, h,
+                                     country_hl, 1.f, 3);
+  gsg::globe::blit_border_overlay(image, country_cache.overlay);
+
+  // Selected region drawn even when the full ADM1 layer is not.
+  gsg::globe::BorderOverlayCache region_cache;
+  gsg::globe::project_border_overlay(region_cache, region_geom, camera, w, h,
+                                     region_hl, 1.f, 2);
+  expect(region_cache.valid, "region highlight overlay valid");
+  int region_px = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const auto c = region_cache.overlay.get(x, y);
+      if (c.a != 0 && c.r == region_hl.r && c.g == region_hl.g &&
+          c.b == region_hl.b) {
+        ++region_px;
+      }
+    }
+  }
+  expect(region_px > 10, "region highlight paints cyan pixels");
+
+  gsg::globe::blit_border_overlay(image, region_cache.overlay);
+  int both = 0;
+  int cyan = 0;
+  int amber = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const auto c = image.get(x, y);
+      if (c.r == region_hl.r && c.g == region_hl.g && c.b == region_hl.b) {
+        ++cyan;
+      }
+      if (c.r == country_hl.r && c.g == country_hl.g && c.b == country_hl.b) {
+        ++amber;
+      }
+    }
+  }
+  both = cyan + amber;
+  expect(cyan > 10, "composite keeps cyan region strokes");
+  expect(amber > 10, "composite keeps amber country strokes");
+  expect(both > 20, "both highlights visible together");
+
+  // Ocean / clear → empty region overlay.
+  gsg::globe::BorderGeometry empty;
+  gsg::globe::BorderOverlayCache cleared;
+  gsg::globe::project_border_overlay(cleared, empty, camera, w, h, region_hl,
+                                     1.f, 2);
+  int cleared_px = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (cleared.overlay.get(x, y).a != 0) {
+        ++cleared_px;
+      }
+    }
+  }
+  expect(cleared_px == 0, "cleared region highlight has no strokes");
+  std::cout << "  region highlight " << hit.region_name << " cyan_px=" << cyan
+            << " amber_px=" << amber << '\n';
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for region highlight tests");
+#endif
+}
+
 void test_lookup_land_and_ocean_clicks() {
 #ifdef GSG_BORDERS_MANIFEST
   const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
@@ -692,6 +830,7 @@ int main() {
   test_controls_zoom_clamp();
   test_border_overlay_cache_and_draw();
   test_selected_country_highlight();
+  test_selected_region_highlight();
   test_lookup_land_and_ocean_clicks();
 
   if (g_failed != 0) {

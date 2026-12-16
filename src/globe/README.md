@@ -91,11 +91,13 @@ false`) and the border overlay draw on top.
 | `samples/globe_borders.ppm` | Shaded globe + full-res ADM0 country borders |
 | `samples/globe_adm1.ppm` | Shaded globe + ADM1 regions under ADM0 |
 | `samples/globe_highlight.ppm` | ADM0 + amber highlight on USA |
+| `samples/globe_region_highlight.ppm` | Amber USA + cyan Kansas region |
 
 ```bash
 cmake -S src/globe -B build/globe -DCMAKE_CXX_COMPILER=g++
 cmake --build build/globe
 ctest --test-dir build/globe --output-on-failure
+./build/globe/gsg_globe_sample src/globe/samples/globe_region_highlight.ppm
 ./build/globe/gsg_globe_sample src/globe/samples/globe_highlight.ppm
 ./build/globe/gsg_globe_sample src/globe/samples/globe_adm1.ppm
 ./build/globe/gsg_globe_sample src/globe/samples/globe_borders.ppm
