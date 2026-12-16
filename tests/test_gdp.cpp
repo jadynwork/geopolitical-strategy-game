@@ -223,3 +223,87 @@ GSG_TEST(gdp_save_load_preserves_value) {
   GSG_EXPECT(restored == original);
   GSG_EXPECT(nearly_equal(restored.world().regions()[0].gdp, 1750.0));
 }
+
+namespace {
+
+gsg::WorldState make_income_gdp_world(double gdp_a, double gdp_b) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "testland";
+  country.name = "Testland";
+  country.iso2 = "TL";
+  country.capital_region = "test_a";
+  country.treasury = 100.0;
+  country.spending_level = gsg::EconomyParams::k_default_spending_level;
+  country.tax_rate = gsg::EconomyParams::k_default_tax_rate;
+
+  gsg::RegionState a;
+  a.id = "test_a";
+  a.country = "testland";
+  a.name = "A";
+  a.unrest = 0.10;
+  a.baseline_unrest = 0.10;
+  a.production = 10.0;
+  a.gdp = gdp_a;
+
+  gsg::RegionState b;
+  b.id = "test_b";
+  b.country = "testland";
+  b.name = "B";
+  b.unrest = 0.20;
+  b.baseline_unrest = 0.20;
+  b.production = 10.0;
+  b.gdp = gdp_b;
+
+  world.set_countries({country});
+  world.set_regions({a, b});
+  return world;
+}
+
+} // namespace
+
+GSG_TEST(gdp_default_income_matches_prior_behavior) {
+  // Same setup as economy_one_day_matches_documented_formula with default GDP:
+  // base/income = 17; costs = 4+3+2 = 9; treasury = 100+17-9 = 108
+  auto world = make_income_gdp_world(1000.0, 1000.0);
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 108.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(world.regions()[1].gdp, 1000.0));
+}
+
+GSG_TEST(gdp_higher_raises_tax_income) {
+  // national_gdp = 4000; scale = 4000/(1000*2) = 2 → income = 34
+  // treasury = 100 + 34 - 9 = 125
+  auto world = make_income_gdp_world(2000.0, 2000.0);
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 125.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 2000.0));
+}
+
+GSG_TEST(gdp_lower_lowers_tax_income) {
+  // national_gdp = 1000; scale = 0.5 → income = 8.5
+  // treasury = 100 + 8.5 - 9 = 99.5
+  auto world = make_income_gdp_world(500.0, 500.0);
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 99.5));
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 500.0));
+}
+
+GSG_TEST(gdp_no_owned_regions_leaves_income_unchanged) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "empty";
+  country.name = "Empty";
+  country.iso2 = "EM";
+  country.capital_region = "missing";
+  country.treasury = 100.0;
+  country.debt = 0.0;
+  world.set_countries({country});
+  world.set_regions({});
+
+  world.apply_economy_day();
+  // owned=0 → income stays 0 (no GDP scale); costs 0 → treasury unchanged
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 100.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 0.0));
+}

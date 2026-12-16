@@ -88,7 +88,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - Player **debt repayment** `R` in `[0, 1]`, default `0` (`--repay COUNTRY LEVEL`)
   - Each day, after RNG unrest churn, for each country in stable order:
     - `base = Σ production * (0.5 + infrastructure) * (1 - unrest)`
-    - `income = base * (T / 0.5)` — at default tax, income equals the prior base formula
+    - `national_gdp = Σ gdp` over owned regions (derived; not stored)
+    - `income = base * (T / 0.5)`; if `owned > 0`, multiply by `national_gdp / (1000 * owned)` — default gdp on every owned region leaves prior income unchanged
     - `upkeep = 2 * owned`
     - `public_spend = 3 * S * owned`
     - `military_cost = 4 * M * owned`
@@ -165,7 +166,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Placeholder GDP:** after crime,
   - each region stores `gdp` ≥ 0, default **`1000`** (optional `.gsd` field)
   - each day: `gdp += gdp * (0.0001 * infrastructure + 0.00005 * education - 0.0002 * unemployment - 0.0001 * unrest)` (clamped at 0)
-  - does **not** change income, treasury, debt, crime, unemployment, or population
+  - national GDP (sum of owned regional GDP) scales tax income; does **not** change treasury rules, debt, crime, unemployment, or population
 - **Save format:** `GSGSAVE` **v23** (adds region `gdp`). **v2–v22 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 

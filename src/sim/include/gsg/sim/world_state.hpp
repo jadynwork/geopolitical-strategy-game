@@ -34,12 +34,16 @@ namespace gsg {
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
-///   (resource stocks, education, healthcare, crime, gdp, corruption, approval,
-///    inflation, and interest_rate do not change income)
+///   national_gdp(C) = Σ_{owned R} R.gdp  (derived; not stored)
+///   (resource stocks, education, healthcare, crime, corruption, approval,
+///    inflation, and interest_rate do not change income; gdp scales tax income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
-///     so at the default T=0.5, income equals base (prior behavior).
+///   if owned > 0:
+///     income *= national_gdp(C) / (k_default_region_gdp * owned)
+///     so every owned region at default gdp leaves prior income unchanged.
+///   if owned == 0: income unchanged (no gdp scale; base is already 0)
 ///   tax_pressure = k_tax_unrest_pressure * (T - k_default_tax_rate)
 ///     applied to each owned region (higher tax → more unrest; lower → less).
 ///
@@ -165,7 +169,8 @@ namespace gsg {
 ///                 - k_gdp_unemployment_rate * unemployment
 ///                 - k_gdp_unrest_rate * unrest)
 ///   gdp = max(0, gdp)
-///   does not change income, treasury, debt, crime, unemployment, or population
+///   does not change treasury, debt, crime, unemployment, or population
+///   (tax income uses national_gdp derived from current gdp; see Tax above)
 ///
 /// Rebellion (after gdp; placeholder — no battles / ownership change):
 ///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1

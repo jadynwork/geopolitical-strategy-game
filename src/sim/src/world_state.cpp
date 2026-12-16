@@ -160,12 +160,14 @@ bool WorldState::set_debt_repayment(std::string_view country_id, double level) n
 void WorldState::apply_economy_day() noexcept {
   for (auto& country : countries_) {
     double base = 0.0;
+    double national_gdp = 0.0;
     std::size_t owned = 0;
     for (const auto& region : regions_) {
       if (region.country != country.id) {
         continue;
       }
       ++owned;
+      national_gdp += clamp_low_zero(region.gdp);
       const double infra = clamp01(region.infrastructure);
       const double effective_production =
           region.production * (0.5 + infra);
@@ -174,9 +176,14 @@ void WorldState::apply_economy_day() noexcept {
 
     const double tax = clamp01(country.tax_rate);
     // income scales relative to default tax so T=0.5 preserves prior base income.
-    const double income = base * (tax / EconomyParams::k_default_tax_rate);
-
+    double income = base * (tax / EconomyParams::k_default_tax_rate);
+    // GDP scale: national_gdp / (default_gdp * owned). Default gdp on every
+    // owned region leaves income unchanged. No regions → leave income as-is.
     const double owned_d = static_cast<double>(owned);
+    if (owned > 0) {
+      income *= national_gdp / (EconomyParams::k_default_region_gdp * owned_d);
+    }
+
     const double upkeep = EconomyParams::k_placeholder_upkeep_per_region * owned_d;
     const double spend_level = clamp01(country.spending_level);
     const double public_spend =
