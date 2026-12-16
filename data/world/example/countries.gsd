@@ -1,0 +1,27 @@
+# PLACEHOLDER / EXAMPLE DATA — not real statistics.
+# Country names and ISO-style codes are identifiers only.
+# Numeric gameplay fields will be added later; do not invent real figures here.
+
+[country]
+id = usa
+name = United States of America
+iso2 = US
+capital_region = usa_dc
+
+[country]
+id = can
+name = Canada
+iso2 = CA
+capital_region = can_on
+
+[country]
+id = mex
+name = Mexico
+iso2 = MX
+capital_region = mex_cmx
+
+[country]
+id = gbr
+name = United Kingdom
+iso2 = GB
+capital_region = gbr_eng
