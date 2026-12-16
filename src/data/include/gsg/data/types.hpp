@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -8,7 +9,7 @@ namespace gsg::data {
 /// A sovereign country entry loaded from world data.
 ///
 /// First playable slice will also need (not loaded yet as live systems):
-/// population, economy strength, budget, and national approval.
+/// economy strength, budget, and national approval.
 struct Country {
   std::string id;              ///< Stable modder id, e.g. "usa"
   std::string name;            ///< Display name
@@ -18,13 +19,14 @@ struct Country {
 
 /// A subnational region. Regions are the unit of unrest / regional mood.
 ///
-/// First playable slice will also need regional mood (and later population /
-/// local economy hooks). `unrest` is the placeholder seed for that mood axis.
+/// Optional `population` seeds live sim state; when absent the sim starts at
+/// 1,000,000 (PLACEHOLDER — not real statistics).
 struct Region {
   std::string id;       ///< Stable modder id, e.g. "usa_dc"
   std::string country;  ///< Owning country id
   std::string name;     ///< Display name
   double unrest = 0.0;  ///< Placeholder unrest in [0, 1]
+  std::optional<double> population;  ///< Optional PLACEHOLDER population seed
 };
 
 /// Full world content snapshot produced by the loader.

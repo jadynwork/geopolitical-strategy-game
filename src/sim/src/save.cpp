@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 8;
+constexpr int k_format_version = 9;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -145,6 +145,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "production") << '=' << r.production << '\n';
     out << key_for("region", i, "high_unrest_days") << '=' << r.high_unrest_days << '\n';
     out << key_for("region", i, "rebelling") << '=' << (r.rebelling ? 1 : 0) << '\n';
+    out << key_for("region", i, "population") << '=' << r.population << '\n';
   }
   return out.str();
 }
@@ -280,6 +281,15 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       r.high_unrest_days = 0;
       r.rebelling = false;
+    }
+    if (version >= 9) {
+      const auto pop_key = key_for("region", idx, "population");
+      r.population = parse_f64(require_key(map, pop_key), pop_key.c_str());
+      if (r.population < 0.0) {
+        throw SaveError("region population out of range");
+      }
+    } else {
+      r.population = EconomyParams::k_default_region_population;
     }
     regions.push_back(std::move(r));
   }

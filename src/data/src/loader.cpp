@@ -29,6 +29,7 @@ struct RawRegion {
   std::optional<std::string> country;
   std::optional<std::string> name;
   std::optional<double> unrest;
+  std::optional<double> population;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -198,6 +199,17 @@ bool parse_file_into_raw(const std::string& path,
         } else {
           region->unrest = parsed;
         }
+      } else if (key == "population") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "population must be a number, got '" + value + "'");
+        } else if (parsed < 0.0) {
+          push_error(errors, path, line_no,
+                     "population must be >= 0, got '" + value + "'");
+        } else {
+          region->population = parsed;
+        }
       } else {
         push_error(errors, path, line_no,
                    "unknown region field '" + key + "'");
@@ -348,8 +360,11 @@ LoadResult load_world(std::string_view countries_path,
 
     region_ids.insert(*raw.id);
     region_id_line[*raw.id] = raw.start_line;
-    world.regions.push_back(
-        Region{*raw.id, *raw.country, *raw.name, *raw.unrest});
+    Region region{*raw.id, *raw.country, *raw.name, *raw.unrest, std::nullopt};
+    if (raw.population.has_value()) {
+      region.population = *raw.population;
+    }
+    world.regions.push_back(std::move(region));
   }
 
   // Cross-check capital regions after both lists are known.

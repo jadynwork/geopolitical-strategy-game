@@ -47,6 +47,9 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.production = EconomyParams::k_placeholder_region_production;
     live.high_unrest_days = 0;
     live.rebelling = false;
+    live.population = r.population.has_value()
+                          ? clamp_low_zero(*r.population)
+                          : EconomyParams::k_default_region_population;
     world.regions_.push_back(std::move(live));
   }
   return world;
@@ -187,6 +190,15 @@ void WorldState::apply_rebellion_day() noexcept {
   }
 }
 
+void WorldState::apply_population_day() noexcept {
+  for (auto& region : regions_) {
+    const double unrest = clamp01(region.unrest);
+    const double growth =
+        region.population * EconomyParams::k_population_growth_rate * (1.0 - unrest);
+    region.population = clamp_low_zero(region.population + growth);
+  }
+}
+
 void WorldState::advance_day(DeterministicRng& rng) noexcept {
   constexpr double k_span = 0.002;
   for (auto& region : regions_) {
@@ -197,6 +209,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_economy_day();
   apply_stability_day();
   apply_rebellion_day();
+  apply_population_day();
 }
 
 } // namespace gsg

@@ -18,8 +18,9 @@ namespace gsg {
 ///   2) economy + tax + public spending + military (see below)
 ///   3) stability link from treasury → unrest
 ///   4) rebellion tracking from final unrest
+///   5) population growth from final unrest
 ///
-/// Gross regional output (unchanged base):
+/// Gross regional output (unchanged base; income does not use population yet):
 ///   base(C) = Σ_{owned R} R.production * (1.0 - R.unrest)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
@@ -49,6 +50,11 @@ namespace gsg {
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
 ///   once rebelling, stays rebelling (no end path yet)
+///
+/// Population (after rebellion; PLACEHOLDER — not real statistics):
+///   default starting population when .gsd omits it: k_default_region_population
+///   population += population * k_population_growth_rate * (1 - unrest)
+///   population = max(0, population)
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
   static constexpr double k_placeholder_region_production = 10.0;
@@ -66,6 +72,8 @@ struct EconomyParams {
   static constexpr double k_placeholder_initial_army_strength = 10.0;
   static constexpr double k_rebellion_unrest_threshold = 0.8;
   static constexpr std::uint32_t k_rebellion_days_required = 30;
+  static constexpr double k_default_region_population = 1000000.0;
+  static constexpr double k_population_growth_rate = 0.00005;
 };
 
 /// Live country entity.
@@ -97,11 +105,13 @@ struct RegionState {
   double production{EconomyParams::k_placeholder_region_production};
   std::uint32_t high_unrest_days{0};
   bool rebelling{false};
+  double population{EconomyParams::k_default_region_population};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
            a.baseline_unrest == b.baseline_unrest && a.production == b.production &&
-           a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling;
+           a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling &&
+           a.population == b.population;
   }
 };
 
@@ -137,6 +147,7 @@ public:
   void apply_economy_day() noexcept;
   void apply_stability_day() noexcept;
   void apply_rebellion_day() noexcept;
+  void apply_population_day() noexcept;
   void advance_day(DeterministicRng& rng) noexcept;
 
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
