@@ -1,0 +1,163 @@
+#include "gsg/draw/image.hpp"
+#include "gsg/draw/paint.hpp"
+#include "gsg/draw/ppm.hpp"
+#include "gsg/text/raster.hpp"
+#include "gsg/ui/ui.hpp"
+
+#include <filesystem>
+#include <iostream>
+#include <string>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+int g_failed = 0;
+
+void expect(bool cond, const std::string& label) {
+  if (!cond) {
+    std::cerr << "FAIL: " << label << '\n';
+    ++g_failed;
+  } else {
+    std::cout << "ok: " << label << '\n';
+  }
+}
+
+void test_clear_color() {
+  gsg::draw::Image img(4, 3);
+  const gsg::draw::Rgba c{10, 20, 30, 255};
+  img.clear(c);
+  bool all = true;
+  for (int y = 0; y < 3; ++y) {
+    for (int x = 0; x < 4; ++x) {
+      all = all && (img.get(x, y) == c);
+    }
+  }
+  expect(all, "clear fills every pixel");
+}
+
+void test_fill_rect_bounds_and_clip() {
+  gsg::draw::Image img(8, 8, gsg::draw::Rgba{0, 0, 0, 255});
+  const gsg::draw::Rgba red{255, 0, 0, 255};
+  img.fill_rect(2, 2, 3, 2, red);
+
+  expect(img.get(2, 2) == red, "rect top-left filled");
+  expect(img.get(4, 3) == red, "rect bottom-right filled");
+  expect(img.get(1, 2) != red, "left of rect unchanged");
+  expect(img.get(5, 2) != red, "right of rect unchanged");
+  expect(img.get(2, 4) != red, "below rect unchanged");
+
+  // Clip at edges: oversized rect must not write outside or crash.
+  img.fill_rect(-4, -4, 6, 6, red);
+  expect(img.get(0, 0) == red, "clipped rect paints in-bounds corner");
+  expect(img.get(1, 1) == red, "clipped rect paints inside overlap");
+
+  gsg::draw::Image edge(4, 4, gsg::draw::Rgba{1, 2, 3, 255});
+  edge.fill_rect(3, 3, 10, 10, red);
+  expect(edge.get(3, 3) == red, "clip at bottom-right pixel");
+  expect(edge.get(2, 3) != red, "pixel left of clipped fill stays");
+  int outside_changed = 0;
+  // Conceptual: only in-bounds indices exist; size stays 4x4.
+  expect(edge.width() == 4 && edge.height() == 4, "image size unchanged");
+  (void)outside_changed;
+}
+
+void test_text_drawing_changes_pixels() {
+  gsg::draw::Image img(40, 12, gsg::draw::Rgba{0, 0, 0, 255});
+  gsg::text::CoverageBuffer cov(40, 12, 0);
+  gsg::text::rasterize("A", cov, 0, 0, 255);
+  img.blit_coverage(0, 0, cov.width, cov.height, cov.pixels.data(),
+                    gsg::draw::Rgba{255, 255, 255, 255});
+
+  int changed = 0;
+  for (int y = 0; y < img.height(); ++y) {
+    for (int x = 0; x < img.width(); ++x) {
+      if (img.get(x, y) != gsg::draw::Rgba{0, 0, 0, 255}) {
+        ++changed;
+      }
+    }
+  }
+  expect(changed > 0, "text blit changes pixels");
+}
+
+void test_button_states_differ() {
+  auto paint_button = [](gsg::ui::PointerInput pointer) {
+    gsg::draw::Image img(80, 40);
+    gsg::draw::UiTheme theme{};
+    img.clear(theme.background);
+    gsg::ui::Ui ui;
+    (void)ui.add_button({10, 10, 40, 16}, "Go", 0);
+    ui.update(pointer);
+    gsg::draw::paint_ui(img, ui, theme);
+    return img;
+  };
+
+  gsg::ui::PointerInput normal{};
+  normal.x = -1;
+  normal.y = -1;
+  normal.primary_down = false;
+
+  gsg::ui::PointerInput hover{};
+  hover.x = 12;
+  hover.y = 12;
+  hover.primary_down = false;
+
+  gsg::ui::PointerInput pressed = hover;
+  pressed.primary_down = true;
+
+  const auto n = paint_button(normal);
+  const auto h = paint_button(hover);
+  const auto p = paint_button(pressed);
+
+  const auto sample = [](const gsg::draw::Image& img) {
+    return img.get(12, 12);  // inside button face
+  };
+
+  expect(sample(n) != sample(h), "hover color differs from normal");
+  expect(sample(h) != sample(p), "pressed color differs from hover");
+  expect(sample(n) != sample(p), "pressed color differs from normal");
+
+  expect(sample(n) == gsg::draw::UiTheme{}.button_normal,
+         "normal uses button_normal");
+  expect(sample(h) == gsg::draw::UiTheme{}.button_hover,
+         "hover uses button_hover");
+  expect(sample(p) == gsg::draw::UiTheme{}.button_pressed,
+         "pressed uses button_pressed");
+}
+
+void test_ppm_roundtrip() {
+  gsg::draw::Image img(3, 2);
+  img.set(0, 0, {255, 0, 0, 255});
+  img.set(1, 0, {0, 255, 0, 255});
+  img.set(2, 0, {0, 0, 255, 255});
+  img.set(0, 1, {1, 2, 3, 255});
+  img.set(1, 1, {4, 5, 6, 255});
+  img.set(2, 1, {7, 8, 9, 255});
+
+  const fs::path path =
+      fs::temp_directory_path() / "gsg_draw_test.ppm";
+  expect(gsg::draw::write_ppm(img, path.string()), "write_ppm succeeds");
+
+  gsg::draw::Image loaded;
+  expect(gsg::draw::read_ppm(path.string(), loaded), "read_ppm succeeds");
+  expect(loaded.width() == 3 && loaded.height() == 2, "ppm size matches");
+  expect(loaded.get(0, 0) == gsg::draw::Rgba{255, 0, 0, 255}, "ppm rgb 0,0");
+  expect(loaded.get(2, 1) == gsg::draw::Rgba{7, 8, 9, 255}, "ppm rgb 2,1");
+}
+
+}  // namespace
+
+int main() {
+  test_clear_color();
+  test_fill_rect_bounds_and_clip();
+  test_text_drawing_changes_pixels();
+  test_button_states_differ();
+  test_ppm_roundtrip();
+
+  if (g_failed != 0) {
+    std::cerr << g_failed << " assertion(s) failed\n";
+    return 1;
+  }
+  std::cout << "all draw tests passed\n";
+  return 0;
+}
