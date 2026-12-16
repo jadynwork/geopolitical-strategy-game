@@ -5,6 +5,7 @@
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <string>
 
@@ -122,7 +123,10 @@ void test_controls_legend_toggle() {
   const auto* first = ui.find(legend.labels.front());
   expect(first != nullptr && first->visible, "first label visible when shown");
   const auto* hint = ui.find(legend.hint);
+  const auto* hint_panel = ui.find(legend.hint_panel);
   expect(hint != nullptr && !hint->visible, "hint hidden while legend shown");
+  expect(hint_panel && !hint_panel->visible,
+         "hint panel hidden while legend shown");
 
   // Bottom-right placement: away from the top-left status panel area.
   expect(panel->bounds.x > 280, "legend panel is right of status width");
@@ -137,6 +141,14 @@ void test_controls_legend_toggle() {
   expect(panel && !panel->visible, "panel hidden after toggle");
   expect(first && !first->visible, "labels hidden after toggle");
   expect(hint && hint->visible, "H hint visible while legend hidden");
+  hint_panel = ui.find(legend.hint_panel);
+  expect(hint_panel && hint_panel->visible,
+         "hint panel visible while legend hidden");
+  expect(hint_panel &&
+             hint_panel->bounds.contains(hint->bounds.x, hint->bounds.y) &&
+             hint_panel->bounds.contains(hint->bounds.x + hint->bounds.width - 1,
+                                         hint->bounds.y + hint->bounds.height - 1),
+         "H hint sits inside its solid panel");
 
   const bool after_show = gsg::ui::toggle_controls_legend(ui, legend);
   expect(after_show && legend.visible, "toggle shows the legend again");
@@ -252,6 +264,177 @@ void test_play_hud_layout() {
   expect(still_top && still_top->visible, "top bar stays when policy closes");
 }
 
+[[nodiscard]] bool rects_overlap(gsg::ui::Rect a, gsg::ui::Rect b) {
+  return a.width > 0 && b.width > 0 && a.height > 0 && b.height > 0 &&
+         a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&
+         b.y < a.y + a.height;
+}
+
+[[nodiscard]] bool rect_inside(gsg::ui::Rect outer, gsg::ui::Rect inner) {
+  return inner.x >= outer.x && inner.y >= outer.y &&
+         inner.x + inner.width <= outer.x + outer.width &&
+         inner.y + inner.height <= outer.y + outer.height;
+}
+
+void expect_inside(const gsg::ui::Widget* panel, const gsg::ui::Widget* child,
+                   const std::string& label) {
+  expect(panel && child && rect_inside(panel->bounds, child->bounds), label);
+}
+
+void expect_clear(const gsg::ui::Widget* a, const gsg::ui::Widget* b,
+                  const std::string& label) {
+  expect(a && b && !rects_overlap(a->bounds, b->bounds), label);
+}
+
+void test_left_panels_and_legend_at_1280() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  gsg::ui::ControlsLegend legend;
+  gsg::ui::build_controls_legend(hud.ui, legend, 1280, 720);
+
+  auto set_line = [&](gsg::ui::WidgetId id, const char* name,
+                      const std::string& value) {
+    std::string line = std::string(name) + "    " + value;
+    if (line.size() > 50) {
+      line.resize(50);
+    }
+    (void)hud.ui.set_label_text(id, std::move(line));
+  };
+  set_line(hud.insp_name, "Name", "Democratic Republic of the Congo");
+  set_line(hud.insp_iso, "ISO", "COD");
+  set_line(hud.insp_region, "Region", "Cuvette-Ouest");
+  set_line(hud.insp_coords, "Coords", "+1.23, +15.28");
+  set_line(hud.insp_treasury, "Treasury", "100.0");
+  set_line(hud.insp_gdp, "GDP", "1000.0");
+  set_line(hud.insp_debt, "Debt", "0.0");
+  set_line(hud.insp_unrest, "Unrest", "0.100");
+  set_line(hud.insp_army, "Army", "10.0");
+  set_line(hud.insp_pop, "Population", "unavailable");
+  (void)hud.ui.set_label_text(hud.policy_title, "National policy  ABCDEFGH");
+  set_line(hud.policy_treasury, "Treasury", "100000.0");
+  for (const auto& row : hud.rows) {
+    (void)hud.ui.set_label_text(row.value, "0.00");
+  }
+  set_line(hud.diplo_target, "Target", "Democratic Republic of the Congo");
+  (void)hud.ui.set_label_text(hud.diplo_status, "Sanctions off   War off");
+  (void)hud.ui.set_label_text(hud.date_label, "2026-01-01");
+  (void)hud.ui.set_label_text(hud.state_label, "PAUSED");
+  (void)hud.ui.set_label_text(hud.adm1_label, "Regions OFF (R)");
+  (void)hud.ui.set_label_text(hud.frame_label, "GPU frame 2.6 ms");
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+
+  const auto* top = hud.ui.find(hud.top_panel);
+  const auto* inspector = hud.ui.find(hud.inspector_panel);
+  const auto* policy = hud.ui.find(hud.policy_panel);
+  const auto* diplo = hud.ui.find(hud.diplo_panel);
+  int min_x = 0;
+  for (const auto* panel : {inspector, policy, diplo}) {
+    if (panel) {
+      min_x = std::max(min_x, panel->bounds.x + panel->bounds.width);
+    }
+  }
+  const int min_y = top ? top->bounds.y + top->bounds.height : 0;
+  gsg::ui::layout_controls_legend_clear(hud.ui, legend, 1280, 720, min_x + 12,
+                                        min_y + 8);
+
+  const gsg::ui::WidgetId insp_ids[] = {
+      hud.insp_title,    hud.insp_name,     hud.insp_iso,   hud.insp_region,
+      hud.insp_coords,   hud.insp_treasury, hud.insp_gdp,   hud.insp_debt,
+      hud.insp_unrest,   hud.insp_army,     hud.insp_pop};
+  for (std::size_t i = 0; i < std::size(insp_ids); ++i) {
+    expect_inside(inspector, hud.ui.find(insp_ids[i]),
+                  "inspector line stays inside the panel");
+    if (i > 0) {
+      expect_clear(hud.ui.find(insp_ids[i - 1]), hud.ui.find(insp_ids[i]),
+                   "inspector lines do not overlap");
+    }
+  }
+
+  expect_inside(policy, hud.ui.find(hud.policy_title),
+                "policy title stays inside the panel");
+  expect_inside(policy, hud.ui.find(hud.policy_treasury),
+                "policy treasury stays inside the panel");
+  expect_clear(hud.ui.find(hud.policy_title), hud.ui.find(hud.policy_treasury),
+               "policy title does not run into treasury");
+  const gsg::ui::Widget* previous_row = nullptr;
+  for (const auto& row : hud.rows) {
+    const auto* name = hud.ui.find(row.name);
+    const auto* value = hud.ui.find(row.value);
+    const auto* minus = hud.ui.find(row.minus);
+    const auto* plus = hud.ui.find(row.plus);
+    expect_inside(policy, name, "policy name stays inside the panel");
+    expect_inside(policy, value, "policy value stays inside the panel");
+    expect_inside(policy, minus, "policy minus stays inside the panel");
+    expect_inside(policy, plus, "policy plus stays inside the panel");
+    expect_clear(name, value, "policy name does not overlap its value");
+    expect_clear(value, minus, "policy value does not overlap minus");
+    expect_clear(minus, plus, "policy minus does not overlap plus");
+    const int minus_text = gsg::text::measure(minus->text).width;
+    const int plus_text = gsg::text::measure(plus->text).width;
+    expect(minus_text <= minus->bounds.width && plus_text <= plus->bounds.width,
+           "policy button text fits the button");
+    if (previous_row) {
+      expect_clear(previous_row, name, "policy rows do not overlap");
+    }
+    previous_row = name;
+  }
+
+  const gsg::ui::WidgetId diplo_ids[] = {
+      hud.diplo_title, hud.diplo_target, hud.diplo_status, hud.sanction_btn,
+      hud.lift_btn,    hud.aid_btn,      hud.war_btn,      hud.peace_btn};
+  for (const auto id : diplo_ids) {
+    expect_inside(diplo, hud.ui.find(id), "diplomacy control stays inside");
+  }
+  expect_clear(hud.ui.find(hud.diplo_status), hud.ui.find(hud.sanction_btn),
+               "diplomacy status does not overlap the buttons");
+  expect_clear(hud.ui.find(hud.sanction_btn), hud.ui.find(hud.war_btn),
+               "diplomacy button rows do not overlap");
+  expect_clear(hud.ui.find(hud.sanction_btn), hud.ui.find(hud.lift_btn),
+               "sanction does not overlap lift");
+  expect_clear(hud.ui.find(hud.lift_btn), hud.ui.find(hud.aid_btn),
+               "lift does not overlap send aid");
+  expect_clear(hud.ui.find(hud.war_btn), hud.ui.find(hud.peace_btn),
+               "war does not overlap peace");
+  for (const auto id : {hud.sanction_btn, hud.lift_btn, hud.aid_btn, hud.war_btn,
+                        hud.peace_btn}) {
+    const auto* button = hud.ui.find(id);
+    expect(button && gsg::text::measure(button->text).width <= button->bounds.width,
+           "diplomacy button text fits the button");
+  }
+
+  const auto* legend_panel = hud.ui.find(legend.panel);
+  expect(legend_panel && legend_panel->bounds.x >= min_x + 12,
+         "legend sits to the right of the left panels");
+  expect(legend_panel && legend_panel->bounds.y >= min_y + 8,
+         "legend sits below the top bar");
+  expect(legend_panel &&
+             legend_panel->bounds.x + legend_panel->bounds.width <= 1280 &&
+             legend_panel->bounds.y + legend_panel->bounds.height <= 720,
+         "legend stays inside 1280x720");
+  expect_clear(legend_panel, inspector, "legend does not cover the inspector");
+  expect_clear(legend_panel, policy, "legend does not cover policy");
+  expect_clear(legend_panel, diplo, "legend does not cover diplomacy");
+  expect_clear(legend_panel, top, "legend does not cover the top bar");
+  const gsg::ui::Widget* previous = nullptr;
+  for (const auto id : legend.labels) {
+    const auto* line = hud.ui.find(id);
+    expect_inside(legend_panel, line, "legend line stays inside its panel");
+    if (previous) {
+      expect_clear(previous, line, "legend lines do not overlap");
+    }
+    previous = line;
+  }
+  expect(legend.labels.size() >= 2 &&
+             hud.ui.find(legend.labels[0])->text.find('H') == std::string::npos,
+         "legend keeps a title");
+  bool mentions_h = false;
+  for (const auto& line : gsg::ui::controls_legend_lines()) {
+    if (line.size() > 0 && line[0] == 'H') {
+      mentions_h = true;
+    }
+  }
+  expect(mentions_h, "H still toggles the legend");
+}
+
 void test_sim_time_starts_paused() {
   gsg::ui::SimTimeController sim;
   expect(sim.clock().paused(), "sim time starts paused");
@@ -330,6 +513,7 @@ int main() {
   test_overlapping_topmost();
   test_controls_legend_toggle();
   test_play_hud_layout();
+  test_left_panels_and_legend_at_1280();
   test_sim_time_starts_paused();
   test_sim_time_resume_and_speed();
   test_sim_time_speed_cycle_and_toggle();

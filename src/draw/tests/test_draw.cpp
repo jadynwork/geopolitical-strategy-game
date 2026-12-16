@@ -94,12 +94,15 @@ void test_controls_legend_scene_paints() {
                                          theme);
 
   expect(shown.get(10, 10) == theme.panel, "status panel paints top-left");
-  // Bottom-right should be legend panel when visible, not plain background.
-  const auto br_shown = shown.get(shown.width() - 12, shown.height() - 12);
-  const auto br_hidden = hidden.get(hidden.width() - 12, hidden.height() - 12);
-  expect(br_shown == theme.panel, "legend panel paints bottom-right when shown");
-  expect(br_hidden != theme.panel,
-         "full legend panel absent at corner when hidden");
+  // The full legend is taller than the H chip. Sample above the chip.
+  const int sx = shown.width() - 20;
+  const int sy = shown.height() - 48;
+  expect(shown.get(sx, sy) == theme.panel,
+         "legend panel paints when shown");
+  expect(hidden.get(sx, sy) != theme.panel,
+         "full legend panel absent when hidden");
+  expect(hidden.get(hidden.width() - 12, hidden.height() - 12) == theme.panel,
+         "H hint keeps a solid panel");
   expect(shown.bytes() != hidden.bytes(),
          "show vs hide legend changes the framebuffer");
 }

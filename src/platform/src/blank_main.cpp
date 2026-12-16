@@ -671,6 +671,25 @@ void mark_speed_buttons(gsg::ui::PlayHud& hud, std::uint32_t speed) {
                   speed == 30 ? "[30d/s]" : "30d/s");
 }
 
+/// Solid controls panel beside the left column, below the top bar.
+/// The open globe to the right stays clear. H still toggles the panel.
+void layout_playing_legend(gsg::ui::PlayHud& hud, gsg::ui::ControlsLegend& legend,
+                           int width, int height) {
+  int min_x = 0;
+  for (const gsg::ui::WidgetId id :
+       {hud.inspector_panel, hud.policy_panel, hud.diplo_panel}) {
+    if (const auto* panel = hud.ui.find(id)) {
+      min_x = std::max(min_x, panel->bounds.x + panel->bounds.width);
+    }
+  }
+  int min_y = 0;
+  if (const auto* top = hud.ui.find(hud.top_panel)) {
+    min_y = top->bounds.y + top->bounds.height;
+  }
+  gsg::ui::layout_controls_legend_clear(hud.ui, legend, width, height,
+                                        min_x + 12, min_y + 8);
+}
+
 void refresh_top_bar(gsg::ui::PlayHud& hud,
                      const gsg::ui::SimTimeController& sim_time, bool show_adm1,
                      const char* frame_text) {
@@ -1013,6 +1032,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::ui::ControlsLegend legend;
     gsg::ui::build_controls_legend(hud.ui, legend, window.width(),
                                    window.height());
+    layout_playing_legend(hud, legend, window.width(), window.height());
 
     std::optional<PlaceSelection> selection;
 
@@ -1238,8 +1258,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           refresh_country_page(country_select, country_choices, country_page);
         }
         gsg::ui::layout_play_hud(hud, window.width(), window.height());
-        gsg::ui::layout_controls_legend(hud.ui, legend, window.width(),
-                                        window.height());
+        layout_playing_legend(hud, legend, window.width(), window.height());
         dirty = true;
         borders_need_refresh = true;
       }

@@ -97,7 +97,7 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   }
 
   const int col_x = k_margin;
-  // Leave the bottom-right legend a column of its own.
+  // Leave a gap to the right of this column for the controls legend.
   const int col_w =
       std::min(k_col_w, std::max(220, width - k_margin * 2 - 160));
   int y = bar_y + k_top_h + 8;
