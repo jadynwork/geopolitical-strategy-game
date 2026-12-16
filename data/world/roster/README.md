@@ -1,7 +1,7 @@
 # World roster (`data/world/roster/`)
 
 Real-country starting map: **193 UN Member States** plus **2 UN non-member
-observer States** (**195** total), split into **1756** sim regions.
+observer States** (**195** total), split into **1121** sim regions.
 
 ## Contents
 
@@ -29,9 +29,10 @@ number for them.
 
 ## Grouping
 
-Countries with 20 or fewer first-level units keep each unit. Countries with
-more are grouped into `k = min(12, max(4, round-half-up(sqrt(N))))` regions
-by farthest-point seeds among populous units. Membership is
+Every country is grouped. Small countries (under 25,000 km²) have 1–3
+regions. Larger countries scale with land area and ADM1 count, up to 12.
+Each unit joins the nearest populous seed, so a group stays a clump.
+Membership is
 `observed/region_members.csv`. The full rule is in `SOURCES.md`.
 
 ## Saves

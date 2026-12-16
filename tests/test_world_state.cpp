@@ -147,7 +147,7 @@ GSG_TEST(roster_world_ticks_and_saves_deterministically) {
   GSG_EXPECT(result.world.has_value());
   const auto& data = *result.world;
   GSG_EXPECT(data.countries.size() == 195);
-  GSG_EXPECT(data.regions.size() == 1756);
+  GSG_EXPECT(data.regions.size() == 1121);
 
   gsg::SimulationConfig cfg{};
   cfg.rng_seed = 1;
@@ -185,7 +185,7 @@ GSG_TEST(roster_world_ticks_and_saves_deterministically) {
   const auto text = gsg::serialize_simulation(a);
   GSG_EXPECT(text.find("version=40") != std::string::npos);
   GSG_EXPECT(text.find("country_count=195") != std::string::npos);
-  GSG_EXPECT(text.find("region_count=1756") != std::string::npos);
+  GSG_EXPECT(text.find("region_count=1121") != std::string::npos);
 
   gsg::Simulation restored{cfg};
   restored.rng().set_state(1);

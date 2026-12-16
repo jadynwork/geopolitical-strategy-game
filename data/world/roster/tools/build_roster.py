@@ -46,18 +46,37 @@ def round_half_up(value: float) -> int:
     return int(math.floor(value + 0.5))
 
 
-# ADM1 layers with this many units or fewer are already the large map
-# (French régions, German Länder, Spanish communities, Canadian provinces).
-KEEP_ADM1_MAX = 20
+def target_count(n: int, area_km2: float) -> int:
+    """Largest practical group count for one country. Cap is 12.
 
-
-def target_count(n: int) -> int:
-    """Group only crowded ADM1 layers. Otherwise keep each first-level unit."""
-    if n <= KEEP_ADM1_MAX:
-        return n
-    k = round_half_up(math.sqrt(n))
-    if k < 4:
-        k = 4
+    Land area and the ADM1 count both raise the count. A country under
+    25,000 km² stays in the 1–3 band no matter how many tiny units it has.
+    """
+    if n <= 1:
+        return 1
+    area = area_km2 if area_km2 > 1.0 else 1.0
+    # 10 km² → 0, 10 million km² → 1.
+    area_score = (math.log10(area) - 1.0) / 6.0
+    if area_score < 0.0:
+        area_score = 0.0
+    if area_score > 1.0:
+        area_score = 1.0
+    unit_score = math.sqrt(n) / math.sqrt(80.0)
+    if unit_score > 1.0:
+        unit_score = 1.0
+    # Area leads. Unit count can only fill the area band, not override it.
+    score = area_score * (0.55 + 0.45 * unit_score)
+    k = round_half_up(1.0 + 11.0 * score)
+    if area < 500.0:
+        k = 1
+    elif area < 5000.0:
+        if k > 2:
+            k = 2
+    elif area < 25000.0:
+        if k > 3:
+            k = 3
+    if k < 1:
+        k = 1
     if k > 12:
         k = 12
     if k > n:
@@ -364,7 +383,7 @@ def cluster_country(units: list[dict], weight_of) -> list[dict]:
     are eligible instead. Every remaining unit, including islands below the
     share, joins the nearest seed. Ties break on ADM1 id.
     """
-    k = target_count(len(units))
+    k = target_count(len(units), sum(unit["area"] for unit in units))
     ordered = sorted(units, key=lambda unit: unit["id"])
     if k >= len(ordered):
         return [
@@ -485,6 +504,38 @@ def unit_contains(unit: dict, lon: float, lat: float) -> bool:
         if pip(lon, lat, ring):
             return True
     return False
+
+
+def choose_capital_unit(groups: list[dict], lon: float, lat: float):
+    """Return (member, method) for the ADM1 unit that holds the capital.
+
+    A simplified ring can cover a neighbour, so a point-in-polygon hit is
+    kept only when that unit is the nearest centroid or its centroid is
+    within 100 km of the capital. Otherwise the nearest centroid is used.
+    """
+    nearest = None
+    hits = []
+    for group in groups:
+        for member in group["members"]:
+            candidates = [member, *member.get("absorbed", [])]
+            for candidate in candidates:
+                dist = hav(lon, lat, candidate["lon"], candidate["lat"])
+                key = (dist, candidate["id"])
+                if nearest is None or key < nearest[0]:
+                    nearest = (key, member)
+                if unit_contains(candidate, lon, lat):
+                    hits.append((dist, candidate["id"], member))
+    if nearest is None:
+        return None, "none"
+    if hits:
+        hits.sort()
+        hit_dist, _hit_id, hit_member = hits[0]
+        near_dist = nearest[0][0]
+        if hit_member["id"] == nearest[1]["id"] or hit_dist <= 100.0:
+            return hit_member, "capital_polygon"
+        if hit_dist <= near_dist + 100.0:
+            return hit_member, "capital_polygon"
+    return nearest[1], "nearest_centroid"
 
 
 # --- statistics -----------------------------------------------------------
@@ -846,6 +897,8 @@ def main() -> None:
     # Build sim regions.
     sim_regions: dict[str, list[dict]] = {}
     member_rows = []
+    capital_member: dict[str, str] = {}
+    capital_method: dict[str, str] = {}
     no_adm1 = []
     area_fallback = []
     area_gap = []
@@ -863,6 +916,12 @@ def main() -> None:
                 }
             ]
             continue
+        point = capitals.get(iso)
+        if point is not None:
+            member, method = choose_capital_unit(groups, point[0], point[1])
+            if member is not None:
+                capital_member[iso] = member["id"]
+                capital_method[iso] = method
         built = []
         for group in groups:
             weight = 0.0
@@ -881,10 +940,17 @@ def main() -> None:
                         "pop_weight": f"{weight_by_idx.get(member['idx'], 0.0):.3f}",
                     }
                 )
-            # Name from the member with the largest grid weight, then area, then id.
+            # Name from the capital's own ADM1 when this group contains it,
+            # otherwise the member with the largest grid weight.
+            cap_id = capital_member.get(iso)
             named = sorted(
                 group["members"],
-                key=lambda m: (-weight_by_idx.get(m["idx"], 0.0), -m["area"], m["id"]),
+                key=lambda m, cap_id=cap_id: (
+                    0 if m["id"] == cap_id else 1,
+                    -weight_by_idx.get(m["idx"], 0.0),
+                    -m["area"],
+                    m["id"],
+                ),
             )
             built.append(
                 {
@@ -950,47 +1016,21 @@ def main() -> None:
                 row["region_id"] = id_of_member[row["adm1_id"]]
         sim_regions[iso] = built
 
-    # Capitals.
+    # Capitals. The region id is the group that contains the capital's ADM1.
     capital_of = {}
-    capital_method = {}
     for iso in roster_ids:
         regions = sim_regions[iso]
-        point = capitals.get(iso)
+        member_id = capital_member.get(iso)
         chosen = None
-        method = "largest_population"
-        if point is not None and grouped[iso]:
-            lon, lat, _name = point
-            hits = []
-            for group in grouped[iso]:
-                for member in group["members"]:
-                    candidates = [member, *member.get("absorbed", [])]
-                    for candidate in candidates:
-                        if unit_contains(candidate, lon, lat):
-                            hits.append(member)
-            if hits:
-                hits.sort(key=lambda m: (m["area"], m["id"]))
-                chosen = next(r["id"] for r in regions if any(m["id"] == hits[0]["id"] for m in r["members"]))
-                method = "natural_earth_capital"
-            else:
-                # Nearest ADM1 centroid, then its group.
-                best = None
-                for group in grouped[iso]:
-                    for member in group["members"]:
-                        candidates = [member, *member.get("absorbed", [])]
-                        for candidate in candidates:
-                            dist = hav(lon, lat, candidate["lon"], candidate["lat"])
-                            key = (dist, candidate["id"])
-                            if best is None or key < best[0]:
-                                best = (key, member)
-                if best is not None:
-                    member = best[1]
-                    chosen = next(r["id"] for r in regions if any(m["id"] == member["id"] for m in r["members"]))
-                    method = "nearest_adm1"
+        if member_id is not None:
+            for region in regions:
+                if any(member["id"] == member_id for member in region["members"]):
+                    chosen = region["id"]
+                    break
         if chosen is None:
             chosen = regions[0]["id"]
-            method = "single_region" if len(regions) == 1 else "first_region"
+            capital_method[iso] = "single_region" if len(regions) == 1 else "first_region"
         capital_of[iso] = chosen
-        capital_method[iso] = method
 
     # Population allocation and game fields.
     gaps = {
@@ -1149,12 +1189,9 @@ def main() -> None:
         "reference_gdp_current_usd": ref_gdp,
         "sim_region_count": region_count,
         "grouping_rule": (
-            "If N <= 20, each geoBoundaries ADM1 unit is one sim region. "
-            "If N > 20, k = min(12, max(4, round_half_up(sqrt(N)))). "
-            "Seeds are farthest-point among units whose GHS-POP weight is at least "
-            "2% of the country total (or the k heaviest units if fewer qualify). "
-            "Every other unit joins the nearest seed. Ties break on ADM1 id. "
-            "A unit whose ring area is under 0.01 km2 is attached to the nearest sibling."
+            "Every country is grouped. k scales with log land area and sqrt(ADM1 count), "
+            "capped at 12. Area under 500 km2 → 1; under 5,000 → at most 2; under 25,000 → at most 3. "
+            "Seeds are farthest-point among populous units. Each other unit joins the nearest seed."
         ),
     }
     (observed / "scale.json").write_text(json.dumps(scale, indent=2) + "\n", encoding="utf-8")

@@ -112,7 +112,7 @@ void test_roster_load() {
     return;
   }
   expect(result.world->countries.size() == 195, "roster has 195 countries");
-  expect(result.world->regions.size() == 1756, "roster has 1756 grouped regions");
+  expect(result.world->regions.size() == 1121, "roster has 1121 grouped regions");
 
   std::unordered_set<std::string> ids;
   std::unordered_set<std::string> iso2s;
@@ -153,7 +153,12 @@ void test_roster_load() {
   for (const auto& [id, capital] : capital_of) {
     expect(region_ids.count(capital) == 1, "capital_region exists for " + id);
   }
+  expect(capital_of["USA"] == "USA_district_of_columbia", "USA capital group contains Washington, D.C.");
+  expect(capital_of["CHN"] == "CHN_beijing_municipality", "China capital group contains Beijing");
+  expect(capital_of["IND"] == "IND_delhi", "India capital group contains Delhi");
   expect(regions_by_country["USA"] > 1, "USA has more than one region");
+  expect(regions_by_country["MLT"] <= 3, "Malta is grouped into at most 3 regions");
+  expect(regions_by_country["NRU"] <= 3, "Nauru is grouped into at most 3 regions");
   expect(usa_has_population, "USA population is sourced");
   expect(usa_people > 300000000.0 && usa_people < 360000000.0, "USA population is a real national total");
   expect(!vat_has_population, "Holy See has no invented population");

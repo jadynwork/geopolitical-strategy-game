@@ -112,39 +112,37 @@ Sim regions are groups of the ADM1 units already stored in `data/borders/`
 Geometries are not copied into the roster. Membership is
 `observed/region_members.csv`.
 
-The world has **1756** sim regions.
+The world has **1121** sim regions.
 
 1. A country with no ADM1 unit gets one region, `{ISO3}_main`, named for the
    country. Only the Holy See.
-2. A country with **20 or fewer** ADM1 units keeps each unit as its own
-   region. That covers layers that are already the large map: French régions
-   (13), German Länder (16), Spanish communities (19), Canadian provinces,
-   Australian states, the four UK countries, and the same kind of list
-   elsewhere.
-3. A country with more than 20 units is grouped into
-   `k = min(12, max(4, round(sqrt(N) + 1/2)))` regions, where the round is
-   half-up (not banker’s round). Examples: United States 56 → 7, China 34 → 6,
-   India 36 → 6, Brazil 27 → 5, Russia 83 → 9, Japan 47 → 7, Turkey 81 → 9,
-   Malta 68 → 8. Twenty units stay 20. Twenty-one becomes 5.
-4. Seeds are farthest-point, weighted by the GHS-POP sums. The first seed is
+2. Every other country is grouped. The group count `k` rises with land area
+   and with the square root of the ADM1 count, and it never exceeds 12 or the
+   number of units. Half-up rounding is used. Area under 500 km² is one
+   region (Nauru, Malta). Area under 5,000 km² is at most 2 (Palau). Area
+   under 25,000 km² is at most 3. Larger countries scale up: Portugal 7,
+   United States 11, China 10, India 10, Russia 12.
+3. Seeds are farthest-point, weighted by the GHS-POP sums. The first seed is
    the unit with the greatest weight (tie: larger area, then smaller id).
    Each next seed is the eligible unit farthest from the seeds already chosen
    (haversine on centroids; tie: smaller id). A unit is eligible when its
    weight is at least 2% of the country total. If fewer than `k` units
    qualify, the `k` heaviest units are eligible instead. Every other unit
-   joins the nearest seed (tie: smaller seed id). Distant islands with little
-   population therefore join a populous region instead of using up a slot and
-   collapsing the mainland into one region.
-5. The region is named for the member with the greatest GHS-POP weight
-   (tie: larger area, then smaller id), not necessarily the seed. If two
+   joins the nearest seed (tie: smaller seed id), so a group is a clump
+   around its seed. Islands and other units that do not touch that clump
+   still join the nearest seed.
+4. The region is named for the member with the greatest GHS-POP weight
+   (tie: larger area, then smaller id), unless the group contains the
+   country's capital ADM1, in which case it is named for that unit. If two
    groups in one country would show the same name, the second is
    `name / {next member}`. The id is `{ISO3}_{ascii slug}`.
-6. The capital is the ADM1 polygon that contains the Natural Earth capital
-   point, else the nearest ADM1 centroid, else the only region. The capital
-   can sit in a region named for a larger neighbour. Beijing is inside the
-   region named Henan Province; Delhi is inside the region named Punjab;
-   Washington, D.C. is inside the region named North Carolina. `capital_region`
-   is that region’s id.
+5. `capital_region` is the group that contains the capital's own ADM1 unit.
+   The Natural Earth 1:110m admin-0 capital point is tested against the
+   simplified rings. A hit is kept when that unit is the nearest centroid,
+   or its centroid is within 100 km of the point. A hit farther away is a
+   simplified ring covering a neighbour and is discarded in favour of the
+   nearest centroid. Washington, D.C. is `USA_district_of_columbia`, Beijing
+   is `CHN_beijing_municipality`, and Delhi is `IND_delhi`.
 
 ## Licenses
 

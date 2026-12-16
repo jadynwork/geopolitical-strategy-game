@@ -46,7 +46,7 @@ corruption = 0.3100
 id = ARG
 name = Argentina
 iso2 = AR
-capital_region = ARG_entre_rios
+capital_region = ARG_ciudad_autonoma_de_buenos_aires
 corruption = 0.6400
 
 [country]
@@ -171,7 +171,7 @@ corruption = 0.7200
 id = BRA
 name = Brazil
 iso2 = BR
-capital_region = BRA_sao_paulo
+capital_region = BRA_distrito_federal
 corruption = 0.6500
 
 [country]
@@ -234,7 +234,7 @@ corruption = 0.3700
 id = CHN
 name = China
 iso2 = CN
-capital_region = CHN_henan_province
+capital_region = CHN_beijing_municipality
 corruption = 0.5700
 
 [country]
@@ -283,7 +283,7 @@ corruption = 0.8000
 id = CPV
 name = Cabo Verde
 iso2 = CV
-capital_region = CPV_ribeira_grande_de_santiago
+capital_region = CPV_praia
 corruption = 0.3800
 
 [country]
@@ -346,7 +346,7 @@ corruption = 0.1100
 id = DOM
 name = Dominican Republic
 iso2 = DO
-capital_region = DOM_santo_domingo
+capital_region = DOM_distrito_nacional
 corruption = 0.6300
 
 [country]
@@ -367,7 +367,7 @@ corruption = 0.6700
 id = EGY
 name = Egypt
 iso2 = EG
-capital_region = EGY_qalyubia_governorate
+capital_region = EGY_cairo_governorate
 corruption = 0.7000
 
 [country]
@@ -541,14 +541,14 @@ corruption = 0.6000
 id = IDN
 name = Indonesia
 iso2 = ID
-capital_region = IDN_west_java
+capital_region = IDN_jakarta_special_capital_region
 corruption = 0.6600
 
 [country]
 id = IND
 name = India
 iso2 = IN
-capital_region = IND_punjab
+capital_region = IND_delhi
 corruption = 0.6100
 
 [country]
@@ -775,21 +775,21 @@ corruption = 0.7500
 id = MDV
 name = Maldives
 iso2 = MV
-capital_region = MDV_lhaviyani
+capital_region = MDV_male
 corruption = 0.6100
 
 [country]
 id = MEX
 name = Mexico
 iso2 = MX
-capital_region = MEX_mexico
+capital_region = MEX_distrito_federal
 corruption = 0.7300
 
 [country]
 id = MHL
 name = Marshall Islands
 iso2 = MH
-capital_region = MHL_mili
+capital_region = MHL_majuro
 
 [country]
 id = MKD
@@ -809,7 +809,7 @@ corruption = 0.7200
 id = MLT
 name = Malta
 iso2 = MT
-capital_region = MLT_marsaskala
+capital_region = MLT_valletta
 corruption = 0.5100
 
 [country]
@@ -921,7 +921,7 @@ corruption = 0.6600
 id = NRU
 name = Nauru
 iso2 = NR
-capital_region = NRU_anabar
+capital_region = NRU_meneng
 
 [country]
 id = NZL
@@ -1162,7 +1162,7 @@ corruption = 0.7700
 id = SYC
 name = Seychelles
 iso2 = SC
-capital_region = SYC_bel_air
+capital_region = SYC_mont_buxton
 corruption = 0.3200
 
 [country]
@@ -1279,7 +1279,7 @@ corruption = 0.2700
 id = USA
 name = United States of America
 iso2 = US
-capital_region = USA_north_carolina
+capital_region = USA_district_of_columbia
 corruption = 0.3600
 
 [country]
@@ -1306,7 +1306,7 @@ corruption = 0.3700
 id = VEN
 name = Venezuela (Bolivarian Republic of)
 iso2 = VE
-capital_region = VEN_miranda
+capital_region = VEN_distrito_capital
 corruption = 0.9000
 
 [country]

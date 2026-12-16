@@ -5,6 +5,6 @@
   "reference_definition": "Sum of World Bank GDP (current US$) divided by sum of population, over roster countries that have both values in the same latest year from 2018 through 2026.",
   "reference_population": 8122482407.0,
   "reference_gdp_current_usd": 116608820417129.88,
-  "sim_region_count": 1756,
-  "grouping_rule": "If N <= 20, each geoBoundaries ADM1 unit is one sim region. If N > 20, k = min(12, max(4, round_half_up(sqrt(N)))). Seeds are farthest-point among units whose GHS-POP weight is at least 2% of the country total (or the k heaviest units if fewer qualify). Every other unit joins the nearest seed. Ties break on ADM1 id. A unit whose ring area is under 0.01 km2 is attached to the nearest sibling."
+  "sim_region_count": 1121,
+  "grouping_rule": "Every country is grouped. k scales with log land area and sqrt(ADM1 count), capped at 12. Area under 500 km2 \u2192 1; under 5,000 \u2192 at most 2; under 25,000 \u2192 at most 3. Seeds are farthest-point among populous units. Each other unit joins the nearest seed."
 }

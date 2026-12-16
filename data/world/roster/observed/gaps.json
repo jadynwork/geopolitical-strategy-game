@@ -7,39 +7,7 @@
     "NRU"
   ],
   "area_gap": [
-    "AND",
-    "ATG",
-    "BHR",
-    "BRB",
-    "DMA",
-    "ESP",
-    "FSM",
-    "GMB",
-    "GRD",
-    "HND",
-    "JAM",
-    "KIR",
-    "KNA",
-    "KOR",
-    "KWT",
-    "LBN",
-    "LCA",
-    "LIE",
-    "MHL",
-    "MLT",
-    "MMR",
-    "MUS",
-    "MYS",
-    "PLW",
-    "SGP",
-    "SLB",
-    "SMR",
-    "STP",
-    "SYC",
-    "TON",
-    "TTO",
-    "TUV",
-    "VCT"
+    "STP"
   ],
   "gaps": {
     "population": [
@@ -92,7 +60,7 @@
       "WSM"
     ]
   },
-  "region_count": 1756,
+  "region_count": 1121,
   "allocated_people": 8164849234,
   "ghsl_cell_sum": 8191986080.480398
 }

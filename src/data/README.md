@@ -38,7 +38,7 @@ hand-editable.
 
 | Pack | Role |
 |------|------|
-| `data/world/roster/` | Default headless world: **195** real countries and **1756** regions. Sources, licenses, and the fields left at defaults are in that pack’s `SOURCES.md`. |
+| `data/world/roster/` | Default headless world: **195** real countries and **1121** regions. Sources, licenses, and the fields left at defaults are in that pack’s `SOURCES.md`. |
 | `data/world/example/` | Small placeholder pack kept for tests and `--world`. |
 
 ### Sample data policy
