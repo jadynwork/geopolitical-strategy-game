@@ -105,6 +105,45 @@ GSG_TEST(police_daily_cost_and_crime_reduction) {
   GSG_EXPECT(nearly_equal(none.regions()[0].crime, 0.3));
 }
 
+GSG_TEST(police_lowers_owned_region_unrest) {
+  auto world = make_two_region_country();
+  world.regions()[0].unrest = 0.50;
+  world.regions()[1].unrest = 0.40;
+  GSG_EXPECT(world.set_policing_spending("testland", 1.0));
+  world.apply_economy_day();
+  // Default tax/spend leave tax_pressure and spend_relief at 0; St default 0.
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest,
+                          0.50 - gsg::EconomyParams::k_placeholder_policing_unrest_reduction));
+  GSG_EXPECT(nearly_equal(world.regions()[1].unrest,
+                          0.40 - gsg::EconomyParams::k_placeholder_policing_unrest_reduction));
+}
+
+GSG_TEST(police_zero_does_not_reduce_unrest) {
+  auto world = make_two_region_country();
+  world.regions()[0].unrest = 0.50;
+  world.regions()[1].unrest = 0.40;
+  GSG_EXPECT(nearly_equal(world.countries()[0].policing_spending, 0.0));
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.50));
+  GSG_EXPECT(nearly_equal(world.regions()[1].unrest, 0.40));
+}
+
+GSG_TEST(police_can_end_rebellion_via_existing_unrest_threshold) {
+  // Existing end path: unrest < 0.40 clears rebelling. No second end rule.
+  auto world = make_two_region_country();
+  world.regions()[0].unrest = 0.401;
+  world.regions()[0].rebelling = true;
+  world.regions()[1].unrest = 0.20;
+  world.regions()[1].rebelling = false;
+  GSG_EXPECT(world.set_policing_spending("testland", 1.0));
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest,
+                          0.401 - gsg::EconomyParams::k_placeholder_policing_unrest_reduction));
+  GSG_EXPECT(world.regions()[0].unrest < gsg::EconomyParams::k_rebellion_end_unrest);
+  world.apply_rebellion_day();
+  GSG_EXPECT(!world.regions()[0].rebelling);
+}
+
 GSG_TEST(police_crime_clamped_at_zero) {
   auto world = make_two_region_country();
   world.regions()[0].crime = 0.001;

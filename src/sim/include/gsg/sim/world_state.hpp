@@ -77,6 +77,7 @@ namespace gsg {
 /// Policing spending (P in [0, 1], default 0):
 ///   policing_cost(C) = k_policing_cost_per_region * P * owned
 ///   each owned region: crime -= k_policing_crime_reduction * P  (clamped to [0, 1])
+///   each owned region: unrest -= k_policing_unrest_reduction * P  (clamped to [0, 1])
 ///
 /// Welfare spending (W in [0, 1], default 0):
 ///   welfare_cost(C) = k_welfare_cost_per_region * W * owned
@@ -320,6 +321,7 @@ struct EconomyParams {
   static constexpr double k_default_policing_spending = 0.0;
   static constexpr double k_placeholder_policing_cost_per_region = 3.0;
   static constexpr double k_placeholder_policing_crime_reduction = 0.002;
+  static constexpr double k_placeholder_policing_unrest_reduction = 0.002;
   static constexpr double k_default_welfare_spending = 0.0;
   static constexpr double k_placeholder_welfare_cost_per_region = 3.0;
   static constexpr double k_placeholder_welfare_unemployment_reduction = 0.002;

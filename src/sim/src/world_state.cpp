@@ -418,6 +418,8 @@ void WorldState::apply_economy_day() noexcept {
     country.corruption = clamp01(country.corruption - anti_reduction);
     const double police_reduction =
         EconomyParams::k_placeholder_policing_crime_reduction * police;
+    const double police_unrest_reduction =
+        EconomyParams::k_placeholder_policing_unrest_reduction * police;
     const double welfare_reduction =
         EconomyParams::k_placeholder_welfare_unemployment_reduction * welfare;
     const double stability_reduction =
@@ -433,8 +435,8 @@ void WorldState::apply_economy_day() noexcept {
       if (region.country != country.id) {
         continue;
       }
-      region.unrest =
-          clamp01(region.unrest + tax_pressure - spend_relief - stability_reduction);
+      region.unrest = clamp01(region.unrest + tax_pressure - spend_relief -
+                              stability_reduction - police_unrest_reduction);
       region.infrastructure = clamp01(region.infrastructure + infra_gain);
       region.education = clamp01(region.education + edu_gain + research_gain);
       region.healthcare = clamp01(region.healthcare + health_gain);

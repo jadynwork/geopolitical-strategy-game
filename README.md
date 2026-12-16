@@ -131,6 +131,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - unrest `+= 0.004 * (T - 0.5)` (higher tax raises unrest; lower tax reduces it)
     - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
     - owned regions: `unrest -= 0.002 * St` (clamped to `[0, 1]`)
+    - owned regions: `unrest -= 0.002 * P` (clamped to `[0, 1]`)
     - owned regions: `food += 1.0 * Ag` (clamped to `≥ 0`; no upper cap)
     - owned regions: `energy += 1.0 * En` (clamped to `≥ 0`; no upper cap)
     - owned regions: `materials += 1.0 * Mt` (clamped to `≥ 0`; no upper cap)
@@ -221,7 +222,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Placeholder crime:** after interest rate,
   - each region stores `crime` in `[0, 1]`, default **`0.3`** (optional `.gsd` field)
   - player **policing** `P` in `[0, 1]`, default `0` (`--police COUNTRY LEVEL`)
-  - each day in economy: `policing_cost = 3 * P * owned`; owned regions `crime -= 0.002 * P`
+  - each day in economy: `policing_cost = 3 * P * owned`; owned regions `crime -= 0.002 * P` and `unrest -= 0.002 * P` (clamped to `[0, 1]`)
   - each day moves toward `clamp(0.2 + 0.5 * unemployment, 0, 1)` by at most `0.0003`
   - if `crime > 0.6`: unrest `+= 0.001`
   - does **not** change unemployment, income, treasury, debt, interest, inflation, approval, corruption, or population
