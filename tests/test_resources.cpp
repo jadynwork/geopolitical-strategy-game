@@ -73,25 +73,43 @@ GSG_TEST(resources_spending_only_no_production_growth) {
 }
 
 GSG_TEST(resources_food_consumption_scales_with_population) {
-  // food -= population * 0.0001; energy/materials unchanged.
+  // food -= population * 0.0001; materials unchanged.
   auto small = make_resource_region(0.0, 100000.0, 50.0, 50.0, 50.0);
   auto large = make_resource_region(0.0, 200000.0, 50.0, 50.0, 50.0);
   small.apply_resources_day();
   large.apply_resources_day();
   GSG_EXPECT(nearly_equal(small.regions()[0].food, 40.0)); // 50 - 10
   GSG_EXPECT(nearly_equal(large.regions()[0].food, 30.0)); // 50 - 20
-  GSG_EXPECT(nearly_equal(small.regions()[0].energy, 50.0));
   GSG_EXPECT(nearly_equal(large.regions()[0].materials, 50.0));
   GSG_EXPECT(nearly_equal(large.regions()[0].food - small.regions()[0].food, -10.0));
 }
 
+GSG_TEST(resources_energy_consumption_scales_with_population) {
+  // energy -= population * 0.0001; materials unchanged.
+  auto small = make_resource_region(0.0, 100000.0, 50.0, 50.0, 50.0);
+  auto large = make_resource_region(0.0, 200000.0, 50.0, 50.0, 50.0);
+  small.apply_resources_day();
+  large.apply_resources_day();
+  GSG_EXPECT(nearly_equal(small.regions()[0].energy, 40.0)); // 50 - 10
+  GSG_EXPECT(nearly_equal(large.regions()[0].energy, 30.0)); // 50 - 20
+  GSG_EXPECT(nearly_equal(small.regions()[0].materials, 50.0));
+  GSG_EXPECT(nearly_equal(large.regions()[0].energy - small.regions()[0].energy, -10.0));
+}
+
 GSG_TEST(resources_food_clamped_at_zero) {
-  auto world = make_resource_region(0.0, 5000000.0, 1.0, 0.5, 2.0);
+  auto world = make_resource_region(0.0, 5000000.0, 1.0, 100.0, 2.0);
   world.apply_resources_day();
   GSG_EXPECT(nearly_equal(world.regions()[0].food, 0.0));
   GSG_EXPECT(world.regions()[0].food >= 0.0);
-  // energy/materials are not consumed by the food-use path
-  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 0.5));
+  // materials are not consumed by the food/energy use path
+  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 2.0));
+}
+
+GSG_TEST(resources_energy_clamped_at_zero) {
+  auto world = make_resource_region(0.0, 5000000.0, 100.0, 0.5, 2.0);
+  world.apply_resources_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 0.0));
+  GSG_EXPECT(world.regions()[0].energy >= 0.0);
   GSG_EXPECT(nearly_equal(world.regions()[0].materials, 2.0));
 }
 

@@ -272,6 +272,25 @@ GSG_TEST(gdp_high_crime_reduces_gdp) {
   GSG_EXPECT(nearly_equal(world.regions()[0].crime, 1.0));
 }
 
+GSG_TEST(gdp_empty_energy_reduces_gdp) {
+  // edu=0.5 → base +0.025; energy==0 → penalty = 0.0002 → -0.2
+  // gdp 1000 → 1000.025 - 0.2 = 999.825; energy itself unchanged; no unrest
+  auto world = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
+  world.regions()[0].energy = 0.0;
+  world.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.825));
+  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 0.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.0));
+}
+
+GSG_TEST(gdp_positive_energy_leaves_empty_penalty_off) {
+  // edu=0.5 → base +0.025; default energy 100 → no empty-energy penalty
+  auto world = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
+  GSG_EXPECT(world.regions()[0].energy > 0.0);
+  world.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 1000.025));
+}
+
 GSG_TEST(gdp_crime_at_or_below_threshold_leaves_penalty_off) {
   // edu=0.5 → base +0.025; crime == 0.6 → no crime penalty
   auto at_threshold = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
