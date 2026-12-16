@@ -26,6 +26,12 @@ struct CountryReport {
   double treasury{0.0};
   double debt{0.0};
   double debt_interest{0.0}; // interest charged on the last economy day (0 if debt was 0)
+  /// Collected tax by base for the last economy day (before the inflation haircut).
+  double income_tax{0.0};
+  double production_tax{0.0};
+  double consumption_tax{0.0};
+  /// Cash revenue − costs − interest charged on the last economy day.
+  double budget_balance{0.0};
   double trade_balance{0.0}; // net cash from last international trade day (exports − imports)
   double food_exported{0.0};
   double food_imported{0.0};

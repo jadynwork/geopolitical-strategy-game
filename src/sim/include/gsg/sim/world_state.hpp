@@ -64,6 +64,26 @@ namespace gsg {
 ///               * (inflation - k_default_inflation)
 ///     (real purchasing power of tax receipts; baseline inflation leaves
 ///      income unchanged; the loss is a treasury contribution)
+///   Revenue split (ephemeral; not saved; save version stays v40), after the
+///   approval haircut and before the inflation haircut. Statutory income
+///   splits into income tax (0.50), consumption tax (0.25), and production
+///   tax (the residual 0.25). At yield 1 the three parts sum to that income.
+///     income yield = 1 - k_revenue_unemployment_yield
+///                    * max(0, mean owned unemployment - k_default_unemployment)
+///       clamped to >= 0. Unemployment at or below the default leaves yield 1.
+///       The mean is the start of the economy day, before welfare.
+///     consumption yield = 1 - k_revenue_price_yield
+///                         * max(0, domestic price index - 1)
+///       clamped to >= 0. The index is the mean of the three domestic prices
+///       from the previous resource day (1 before any resource day). An index
+///       at or below 1 leaves yield 1.
+///     production yield stays 1, so the residual keeps the parts exact.
+///     The uncollected gap is a treasury contribution ("tax_base").
+///   budget_balance = cash revenue - costs - interest charged
+///     Cash revenue is statutory income after the tax-base gap and the
+///     inflation haircut. Debt repayment, borrowing, trade, and goods
+///     exports are financing or a later step, not part of this balance.
+///     The balance does not add a second inflation or unrest rule.
 ///   tax_pressure = k_tax_unrest_pressure * (T - k_default_tax_rate)
 ///     applied to each owned region (higher tax → more unrest; lower → less).
 ///
@@ -544,6 +564,14 @@ struct EconomyParams {
   static constexpr double k_placeholder_spend_unrest_relief = 0.004;
   static constexpr double k_default_tax_rate = 0.5;
   static constexpr double k_placeholder_tax_unrest_pressure = 0.004;
+  /// Share of statutory tax that is income tax. Exact in binary.
+  static constexpr double k_revenue_income_share = 0.5;
+  /// Share of statutory tax that is consumption tax. Production tax is the rest.
+  static constexpr double k_revenue_consumption_share = 0.25;
+  /// Income-tax yield lost per unit of unemployment above the default rate.
+  static constexpr double k_revenue_unemployment_yield = 0.5;
+  /// Consumption-tax yield lost per unit the domestic price index sits above 1.
+  static constexpr double k_revenue_price_yield = 0.5;
   static constexpr double k_default_military_spending = 0.25;
   static constexpr double k_placeholder_military_cost_per_region = 4.0;
   static constexpr double k_placeholder_army_growth_per_region = 0.5;
@@ -789,6 +817,16 @@ struct EconomyParams {
 /// change in the sum of owned regional GDP from each driver.
 struct EconomyPeriod {
   double tax_income{0.0};
+  /// Collected income tax (labor). Ephemeral. Yield is 1 at default unemployment.
+  double income_tax{0.0};
+  /// Collected production tax. Ephemeral. The residual share, yield 1.
+  double production_tax{0.0};
+  /// Collected consumption tax. Ephemeral. Yield is 1 when domestic prices are <= 1.
+  double consumption_tax{0.0};
+  /// Statutory tax not collected because an income or consumption yield was below 1.
+  double tax_base_loss{0.0};
+  /// Cash revenue minus costs minus interest charged. Ephemeral. Not a second cash flow.
+  double budget_balance{0.0};
   /// Tax income removed because inflation is above the baseline. Ephemeral.
   double purchasing_power{0.0};
   double upkeep{0.0};

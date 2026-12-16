@@ -813,6 +813,7 @@ void WorldState::apply_economy_day() noexcept {
     country.period = {};
     double base = 0.0;
     double national_gdp = 0.0;
+    double unemployment_sum = 0.0;
     std::size_t owned = 0;
     for (const auto& region : regions_) {
       if (region.country != country.id) {
@@ -832,6 +833,7 @@ void WorldState::apply_economy_day() noexcept {
       const double effective_production =
           region.production * (0.5 + infra) * research_mult;
       base += effective_production * (1.0 - clamp01(region.unrest));
+      unemployment_sum += clamp01(region.unemployment);
     }
 
     const double tax = clamp01(country.tax_rate);
@@ -853,6 +855,40 @@ void WorldState::apply_economy_day() noexcept {
       income -= income * EconomyParams::k_approval_low_income_penalty *
                 (EconomyParams::k_default_approval - approval);
     }
+    // Revenue split. Yield 1 at default unemployment and domestic prices <= 1,
+    // so the collected total stays equal to statutory income.
+    const double unemployment =
+        owned > 0 ? unemployment_sum / owned_d : EconomyParams::k_default_unemployment;
+    double unemployment_gap = unemployment - EconomyParams::k_default_unemployment;
+    if (unemployment_gap < 0.0) {
+      unemployment_gap = 0.0;
+    }
+    double income_yield =
+        1.0 - EconomyParams::k_revenue_unemployment_yield * unemployment_gap;
+    if (income_yield < 0.0) {
+      income_yield = 0.0;
+    }
+    const double price_index = (country.domestic_food_price + country.domestic_energy_price +
+                                country.domestic_materials_price) /
+                               3.0;
+    double price_gap = price_index - 1.0;
+    if (price_gap < 0.0) {
+      price_gap = 0.0;
+    }
+    double consumption_yield = 1.0 - EconomyParams::k_revenue_price_yield * price_gap;
+    if (consumption_yield < 0.0) {
+      consumption_yield = 0.0;
+    }
+    const double income_gross = income * EconomyParams::k_revenue_income_share;
+    const double consumption_gross = income * EconomyParams::k_revenue_consumption_share;
+    const double production_gross = income - income_gross - consumption_gross;
+    const double income_part = income_gross * income_yield;
+    const double consumption_part = consumption_gross * consumption_yield;
+    const double production_part = production_gross;
+    const double tax_base_loss =
+        (income_gross - income_part) + (consumption_gross - consumption_part);
+    income = income_part + production_part + consumption_part;
+
     const double inflation_gap =
         clamp_inflation(country.inflation) - EconomyParams::k_default_inflation;
     double purchasing_power_loss = 0.0;
@@ -951,7 +987,11 @@ void WorldState::apply_economy_day() noexcept {
                          educate_cost + health_invest_cost + anti_cost + police_cost +
                          welfare_cost + research_cost + stability_cost +
                          agriculture_cost + energy_cost + materials_cost + army_upkeep;
-    country.period.tax_income = income + purchasing_power_loss;
+    country.period.tax_income = income + purchasing_power_loss + tax_base_loss;
+    country.period.income_tax = income_part;
+    country.period.production_tax = production_part;
+    country.period.consumption_tax = consumption_part;
+    country.period.tax_base_loss = tax_base_loss;
     country.period.purchasing_power = purchasing_power_loss;
     country.period.upkeep = upkeep;
     country.period.public_spending = public_spend;
@@ -985,6 +1025,9 @@ void WorldState::apply_economy_day() noexcept {
         country.debt * clamp01(country.interest_rate) /
         EconomyParams::k_interest_rate_days_per_year;
     country.last_debt_interest = interest;
+    // Fiscal balance for this economy day. Financing (repayment, new borrowing)
+    // is already in the cash lines and is not added again here.
+    country.period.budget_balance = income - costs - interest;
     if (interest > 0.0) {
       if (country.treasury >= interest) {
         country.period.interest_paid = interest;

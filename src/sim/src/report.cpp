@@ -54,6 +54,10 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.treasury = country->treasury;
   report.debt = country->debt;
   report.debt_interest = country->last_debt_interest;
+  report.income_tax = country->period.income_tax;
+  report.production_tax = country->period.production_tax;
+  report.consumption_tax = country->period.consumption_tax;
+  report.budget_balance = country->period.budget_balance;
   report.trade_balance = country->last_trade_balance;
   report.food_exported = country->last_food_exported;
   report.food_imported = country->last_food_imported;
@@ -161,6 +165,10 @@ std::string format_country_report(const CountryReport& report) {
       << "  treasury=" << report.treasury << '\n'
       << "  debt=" << report.debt << '\n'
       << "  debt_interest=" << report.debt_interest << '\n'
+      << "  income_tax=" << report.income_tax << '\n'
+      << "  production_tax=" << report.production_tax << '\n'
+      << "  consumption_tax=" << report.consumption_tax << '\n'
+      << "  budget_balance=" << report.budget_balance << '\n'
       << "  trade_balance=" << report.trade_balance << '\n'
       << "  food_exported=" << report.food_exported << '\n'
       << "  food_imported=" << report.food_imported << '\n'
@@ -346,6 +354,7 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   PeriodContributions out;
   out.id = country->id;
   push_if(out.treasury, "tax", period.tax_income);
+  push_if(out.treasury, "tax_base", -period.tax_base_loss);
   push_if(out.treasury, "purchasing_power", -period.purchasing_power);
   push_if(out.treasury, "upkeep", -period.upkeep);
   push_if(out.treasury, "public_spending", -period.public_spending);
