@@ -278,6 +278,20 @@ bool WorldState::apply_player_stability_spending(double level) noexcept {
   return set_stability_spending(player_country_id_, level);
 }
 
+bool WorldState::apply_player_education_investment(double level) noexcept {
+  if (player_country_id_.empty() || level < 0.0 || level > 1.0) {
+    return false;
+  }
+  return set_education_investment(player_country_id_, level);
+}
+
+bool WorldState::apply_player_healthcare_investment(double level) noexcept {
+  if (player_country_id_.empty() || level < 0.0 || level > 1.0) {
+    return false;
+  }
+  return set_healthcare_investment(player_country_id_, level);
+}
+
 bool WorldState::set_spending_level(std::string_view country_id, double level) noexcept {
   auto* country = find_country(country_id);
   if (country == nullptr) {

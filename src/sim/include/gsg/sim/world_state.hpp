@@ -396,11 +396,15 @@ namespace gsg {
 ///     country's existing tax_rate / stability_spending in [0, 1]; reject
 ///     missing player or out-of-range (no change); daily unrest/treasury
 ///     effects unchanged; already persisted (no save bump)
+///   apply_player_education_investment / apply_player_healthcare_investment:
+///     set existing education_investment / healthcare_investment in [0, 1];
+///     reject missing player or out-of-range (no change); daily education/
+///     healthcare and treasury effects unchanged; already persisted (no bump)
 ///   domestic budget readout (ephemeral last_* fields / --budget-readout):
 ///     PLACEHOLDER daily effects already applied in economy — food/energy/
 ///     materials stock gains, research_level delta, army_strength delta, and
-///     the sum of those five spend costs (not saved); also shows tax_rate and
-///     stability_spending for menus
+///     the sum of those five spend costs (not saved); also shows tax_rate,
+///     stability_spending, education_investment, and healthcare_investment
 ///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
@@ -786,6 +790,16 @@ public:
   /// player or out-of-range values (no change). Reuses existing stability
   /// spending / daily unrest and treasury effects.
   bool apply_player_stability_spending(double level) noexcept;
+
+  /// Set the player country's education investment in [0, 1]. Rejects missing
+  /// player or out-of-range values (no change). Reuses existing education
+  /// investment / daily education and treasury effects.
+  bool apply_player_education_investment(double level) noexcept;
+
+  /// Set the player country's healthcare investment in [0, 1]. Rejects missing
+  /// player or out-of-range values (no change). Reuses existing healthcare
+  /// investment / daily healthcare and treasury effects.
+  bool apply_player_healthcare_investment(double level) noexcept;
 
   bool set_spending_level(std::string_view country_id, double level) noexcept;
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;

@@ -38,6 +38,7 @@ void print_usage(const char* argv0) {
       << "       [--player COUNTRY] [--player-action ACTION TARGET [AMOUNT]]\n"
       << "       [--player-budget AG EN MAT RS MIL]\n"
       << "       [--player-tax RATE] [--player-stability LEVEL]\n"
+      << "       [--player-education LEVEL] [--player-healthcare LEVEL]\n"
       << "       [--budget-readout [ISO]] [--summary [ISO]] [--report ISO]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
@@ -71,6 +72,8 @@ void print_usage(const char* argv0) {
       << "                   materials, research, military (each in [0,1])\n"
       << "  --player-tax RATE  Set player tax_rate in [0,1]\n"
       << "  --player-stability LEVEL  Set player stability_spending in [0,1]\n"
+      << "  --player-education LEVEL  Set player education_investment in [0,1]\n"
+      << "  --player-healthcare LEVEL  Set player healthcare_investment in [0,1]\n"
       << "  --budget-readout [ISO]\n"
       << "                   Print domestic budget levels + PLACEHOLDER daily deltas\n"
       << "                   (defaults to --player)\n"
@@ -185,6 +188,8 @@ int main(int argc, char** argv) {
   std::optional<gsg::WorldState::PlayerDomesticBudget> player_budget_decision;
   std::optional<double> player_tax_decision;
   std::optional<double> player_stability_decision;
+  std::optional<double> player_education_decision;
+  std::optional<double> player_healthcare_decision;
   bool budget_readout_requested = false;
   std::optional<std::string> budget_readout_iso;
   bool summary_requested = false;
@@ -499,6 +504,26 @@ int main(int argc, char** argv) {
         return 2;
       }
       player_stability_decision = level;
+      continue;
+    }
+    if (arg == "--player-education") {
+      double level = 0.0;
+      if (!parse_f64_arg(need_value("--player-education"), level) || level < 0.0 ||
+          level > 1.0) {
+        std::cerr << "Invalid --player-education (need LEVEL in [0,1])\n";
+        return 2;
+      }
+      player_education_decision = level;
+      continue;
+    }
+    if (arg == "--player-healthcare") {
+      double level = 0.0;
+      if (!parse_f64_arg(need_value("--player-healthcare"), level) || level < 0.0 ||
+          level > 1.0) {
+        std::cerr << "Invalid --player-healthcare (need LEVEL in [0,1])\n";
+        return 2;
+      }
+      player_healthcare_decision = level;
       continue;
     }
     if (arg == "--budget-readout") {
@@ -837,6 +862,22 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::cout << "Decision: player_stability_spending=" << *player_stability_decision
+              << '\n';
+  }
+  if (player_education_decision) {
+    if (!sim.world().apply_player_education_investment(*player_education_decision)) {
+      std::cerr << "Invalid --player-education (need --player and LEVEL in [0,1])\n";
+      return 1;
+    }
+    std::cout << "Decision: player_education_investment=" << *player_education_decision
+              << '\n';
+  }
+  if (player_healthcare_decision) {
+    if (!sim.world().apply_player_healthcare_investment(*player_healthcare_decision)) {
+      std::cerr << "Invalid --player-healthcare (need --player and LEVEL in [0,1])\n";
+      return 1;
+    }
+    std::cout << "Decision: player_healthcare_investment=" << *player_healthcare_decision
               << '\n';
   }
 

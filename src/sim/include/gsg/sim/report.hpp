@@ -109,6 +109,8 @@ struct CountrySummary {
   std::size_t rebelling_regions{0};
   double tax_rate{0.0};
   double stability_spending{0.0};
+  double education_investment{0.0};
+  double healthcare_investment{0.0};
   std::vector<std::string> allies;
   std::vector<std::string> wars;
   std::vector<std::string> sanctioning;
@@ -131,6 +133,8 @@ struct PlayerBudgetReadout {
   CalendarDate date{};
   double tax_rate{0.0};
   double stability_spending{0.0};
+  double education_investment{0.0};
+  double healthcare_investment{0.0};
   double agriculture_spending{0.0};
   double energy_spending{0.0};
   double materials_spending{0.0};

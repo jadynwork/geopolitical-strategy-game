@@ -268,6 +268,8 @@ std::optional<CountrySummary> make_country_summary(const WorldState& world,
   summary.rebelling_regions = report->rebelling_regions;
   summary.tax_rate = report->tax_rate;
   summary.stability_spending = report->stability_spending;
+  summary.education_investment = report->education_investment;
+  summary.healthcare_investment = report->healthcare_investment;
   summary.allies = report->allies;
   summary.wars = report->wars;
   summary.sanctioning = report->sanctioning;
@@ -286,6 +288,8 @@ std::string format_country_summary(const CountrySummary& summary) {
       << "  rebelling_regions=" << summary.rebelling_regions << '\n'
       << "  tax_rate=" << summary.tax_rate << '\n'
       << "  stability_spending=" << summary.stability_spending << '\n'
+      << "  education_investment=" << summary.education_investment << '\n'
+      << "  healthcare_investment=" << summary.healthcare_investment << '\n'
       << "  allies=";
   for (std::size_t i = 0; i < summary.allies.size(); ++i) {
     if (i > 0) {
@@ -332,6 +336,8 @@ std::optional<PlayerBudgetReadout> make_player_budget_readout(const WorldState& 
   readout.date = date;
   readout.tax_rate = country->tax_rate;
   readout.stability_spending = country->stability_spending;
+  readout.education_investment = country->education_investment;
+  readout.healthcare_investment = country->healthcare_investment;
   readout.agriculture_spending = country->agriculture_spending;
   readout.energy_spending = country->energy_spending;
   readout.materials_spending = country->materials_spending;
@@ -352,6 +358,8 @@ std::string format_player_budget_readout(const PlayerBudgetReadout& readout) {
       << "  date=" << readout.date.to_string() << '\n'
       << "  tax_rate=" << readout.tax_rate << '\n'
       << "  stability_spending=" << readout.stability_spending << '\n'
+      << "  education_investment=" << readout.education_investment << '\n'
+      << "  healthcare_investment=" << readout.healthcare_investment << '\n'
       << "  agriculture_spending=" << readout.agriculture_spending << '\n'
       << "  energy_spending=" << readout.energy_spending << '\n'
       << "  materials_spending=" << readout.materials_spending << '\n'
