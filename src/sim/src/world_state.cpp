@@ -901,6 +901,33 @@ void WorldState::apply_economy_day() noexcept {
       income -= purchasing_power_loss;
     }
 
+    // Same collection steps as `income`, starting from default tax. At the
+    // default tax rate this matches `income` bit for bit.
+    double neutral_income = base;
+    if (owned > 0) {
+      neutral_income *= budget_scale;
+    }
+    if (approval < EconomyParams::k_default_approval) {
+      neutral_income -= neutral_income * EconomyParams::k_approval_low_income_penalty *
+                        (EconomyParams::k_default_approval - approval);
+    }
+    const double neutral_income_gross =
+        neutral_income * EconomyParams::k_revenue_income_share;
+    const double neutral_consumption_gross =
+        neutral_income * EconomyParams::k_revenue_consumption_share;
+    const double neutral_production_gross =
+        neutral_income - neutral_income_gross - neutral_consumption_gross;
+    neutral_income = neutral_income_gross * income_yield + neutral_production_gross +
+                     neutral_consumption_gross * consumption_yield;
+    if (inflation_gap > 0.0 && neutral_income > 0.0) {
+      double neutral_loss =
+          neutral_income * EconomyParams::k_inflation_purchasing_power * inflation_gap;
+      if (neutral_loss > neutral_income) {
+        neutral_loss = neutral_income;
+      }
+      neutral_income -= neutral_loss;
+    }
+
     const double upkeep =
         EconomyParams::k_placeholder_upkeep_per_region * owned_d * budget_scale;
     const double spend_level = clamp01(country.spending_level);
@@ -1028,6 +1055,18 @@ void WorldState::apply_economy_day() noexcept {
     // Fiscal balance for this economy day. Financing (repayment, new borrowing)
     // is already in the cash lines and is not added again here.
     country.period.budget_balance = income - costs - interest;
+    // Default-slider costs: public spending and military at their defaults,
+    // program sliders at 0. Upkeep and army upkeep are not sliders.
+    const double neutral_public =
+        EconomyParams::k_placeholder_public_spend_per_region *
+        EconomyParams::k_default_spending_level * owned_d * budget_scale;
+    const double neutral_military =
+        EconomyParams::k_placeholder_military_cost_per_region *
+        EconomyParams::k_default_military_spending * owned_d * budget_scale;
+    const double neutral_costs =
+        upkeep + neutral_public + neutral_military + army_upkeep;
+    // Interest sits in the cash balance only. Debt load is a separate trend term.
+    country.period.fiscal_gap = (income - neutral_income) - (costs - neutral_costs);
     if (interest > 0.0) {
       if (country.treasury >= interest) {
         country.period.interest_paid = interest;
@@ -1525,6 +1564,7 @@ void WorldState::apply_gdp_day() noexcept {
     country.period.gdp_debt = 0.0;
     country.period.gdp_programs = 0.0;
     country.period.gdp_sectors = 0.0;
+    country.period.gdp_trend = 0.0;
     country.period.gdp_floor = 0.0;
   }
 
@@ -1621,9 +1661,34 @@ void WorldState::apply_gdp_day() noexcept {
     const double d_sector =
         base * EconomyParams::k_gdp_sector_rate * (mix.spend_index - 1.0);
 
+    double d_trend = 0.0;
+    if (owner != nullptr) {
+      const double investment = (clamp01(owner->research_spending) +
+                                 clamp01(owner->education_investment) +
+                                 clamp01(owner->infrastructure_investment)) /
+                                3.0;
+      double fiscal = 0.0;
+      double debt_load = 0.0;
+      if (national > 0.0) {
+        fiscal = owner->period.fiscal_gap / national;
+        if (debt > 0.0) {
+          debt_load = debt / national;
+        }
+      }
+      double trend = EconomyParams::k_gdp_trend_investment * investment +
+                     EconomyParams::k_gdp_trend_fiscal * fiscal -
+                     EconomyParams::k_gdp_trend_debt * debt_load;
+      if (trend > EconomyParams::k_gdp_trend_cap) {
+        trend = EconomyParams::k_gdp_trend_cap;
+      } else if (trend < -EconomyParams::k_gdp_trend_cap) {
+        trend = -EconomyParams::k_gdp_trend_cap;
+      }
+      d_trend = base * trend;
+    }
+
     double next = base + d_infra + d_edu + d_edu_gap + d_unemp + d_unrest + d_unrest_gap +
                   d_infl + d_corrupt + d_health + d_crime + d_tax + d_spend + d_debt +
-                  d_program + d_sector;
+                  d_program + d_sector + d_trend;
     double floor = 0.0;
     if (next < 0.0) {
       floor = -next;
@@ -1648,6 +1713,7 @@ void WorldState::apply_gdp_day() noexcept {
       owner->period.gdp_debt += d_debt;
       owner->period.gdp_programs += d_program;
       owner->period.gdp_sectors += d_sector;
+      owner->period.gdp_trend += d_trend;
       owner->period.gdp_floor += floor;
     }
   }

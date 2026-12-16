@@ -377,6 +377,21 @@ namespace gsg {
 ///       coverage, so it is 1 when those sliders are 0. A shortage still
 ///       changes the mix, and the existing energy/materials penalties still
 ///       change the level. Agriculture spending also remains inside `program`.
+///   trend real GDP growth (ephemeral; not saved; save version stays v40):
+///     investment = mean(research, education, infrastructure investment)
+///       (each default 0)
+///     fiscal = fiscal_gap / national_gdp (0 when national GDP is 0)
+///       fiscal_gap is this day's budget balance minus the balance the same
+///       base would post at default tax, public spending, military spending,
+///       and zero program sliders. Interest is omitted from the gap, so a
+///       default-slider day with no debt adds 0. The gap is 0 before an
+///       economy day, which leaves apply_gdp_day on its own unchanged.
+///     debt_load = debt / national_gdp when both are positive, else 0
+///     trend = clamp(k_gdp_trend_investment * investment
+///                   + k_gdp_trend_fiscal * fiscal
+///                   - k_gdp_trend_debt * debt_load,
+///                   -k_gdp_trend_cap, k_gdp_trend_cap)
+///     gdp += gdp * trend
 ///   gdp = max(0, gdp)
 ///   does not change unrest, crime, education, healthcare, corruption,
 ///   inflation, treasury, debt, unemployment, energy, or materials
@@ -785,6 +800,16 @@ struct EconomyParams {
   static constexpr double k_sector_spend_weight = 1.0;
   /// Real GDP change per unit the spend-weighted sector index sits away from 1.
   static constexpr double k_gdp_sector_rate = 0.0002;
+  /// Trend growth per unit of mean(research, education, infrastructure investment).
+  static constexpr double k_gdp_trend_investment = 0.00012;
+  /// Trend growth per unit of fiscal_gap / national GDP. A surplus above the
+  /// default-slider balance raises the trend; a deficit lowers it.
+  static constexpr double k_gdp_trend_fiscal = 0.02;
+  /// Trend drag per unit of debt / national GDP.
+  static constexpr double k_gdp_trend_debt = 0.00005;
+  /// Daily cap on the trend rate (about ±7% a year). Investment, fiscal stance,
+  /// and debt load cannot push a single day past this.
+  static constexpr double k_gdp_trend_cap = 0.0002;
   /// GDP and treasury change per unit of net goods exports (exports − imports).
   /// The same small rate on both, so a reserve-neutral country does not move.
   static constexpr double k_net_export_rate = 0.0002;
@@ -841,6 +866,9 @@ struct EconomyPeriod {
   double tax_base_loss{0.0};
   /// Cash revenue minus costs minus interest charged. Ephemeral. Not a second cash flow.
   double budget_balance{0.0};
+  /// Budget balance minus the default-slider balance on the same base.
+  /// Ephemeral. Interest is not part of the gap. 0 before an economy day.
+  double fiscal_gap{0.0};
   /// Tax income removed because inflation is above the baseline. Ephemeral.
   double purchasing_power{0.0};
   double upkeep{0.0};
@@ -878,6 +906,8 @@ struct EconomyPeriod {
   double gdp_debt{0.0};
   double gdp_programs{0.0};
   double gdp_sectors{0.0};
+  /// Real GDP change from the bounded trend rate. Ephemeral.
+  double gdp_trend{0.0};
   /// Real GDP change from net goods exports. Ephemeral.
   double gdp_net_exports{0.0};
   /// Treasury cash from net goods exports (negative when imports are paid).

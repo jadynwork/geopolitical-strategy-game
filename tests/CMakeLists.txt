@@ -47,6 +47,7 @@ add_executable(gsg_tests
   test_interest_rate.cpp
   test_crime.cpp
   test_gdp.cpp
+  test_trend_growth.cpp
   test_sectors.cpp
   test_goods_trade.cpp
   test_report.cpp
