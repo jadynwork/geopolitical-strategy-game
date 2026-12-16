@@ -32,7 +32,7 @@ Window::Window(const WindowDesc& desc) {
   wc.lpfnWndProc = &Window::wnd_proc;
   wc.hInstance = instance;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  wc.hbrBackground = nullptr;  // DX12 draws the client area
+  wc.hbrBackground = nullptr;
   wc.lpszClassName = k_window_class;
 
   const ATOM atom = RegisterClassExW(&wc);
@@ -84,6 +84,20 @@ bool Window::consume_resize() {
   return changed;
 }
 
+PointerFrame Window::consume_pointer() {
+  PointerFrame frame{};
+  frame.dx = accum_dx_;
+  frame.dy = accum_dy_;
+  frame.wheel_delta = accum_wheel_;
+  frame.primary_down = primary_down_;
+  frame.had_input = pointer_event_;
+  accum_dx_ = 0.f;
+  accum_dy_ = 0.f;
+  accum_wheel_ = 0.f;
+  pointer_event_ = false;
+  return frame;
+}
+
 LRESULT CALLBACK Window::wnd_proc(HWND hwnd, UINT msg, WPARAM wparam,
                                   LPARAM lparam) {
   Window* self = nullptr;
@@ -110,9 +124,52 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       resized_ = true;
       return 0;
     }
+    case WM_LBUTTONDOWN: {
+      primary_down_ = true;
+      pointer_event_ = true;
+      last_x_ = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+      last_y_ = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      have_last_pos_ = true;
+      SetCapture(hwnd_);
+      return 0;
+    }
+    case WM_LBUTTONUP: {
+      primary_down_ = false;
+      pointer_event_ = true;
+      have_last_pos_ = false;
+      ReleaseCapture();
+      return 0;
+    }
+    case WM_MOUSEMOVE: {
+      const int x = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+      const int y = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      if (primary_down_ && have_last_pos_) {
+        accum_dx_ += static_cast<float>(x - last_x_);
+        accum_dy_ += static_cast<float>(y - last_y_);
+        pointer_event_ = true;
+      }
+      last_x_ = x;
+      last_y_ = y;
+      have_last_pos_ = true;
+      return 0;
+    }
+    case WM_MOUSEWHEEL: {
+      const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
+      // WHEEL_DELTA (120) → ~1.0 step; positive = away/up = zoom in.
+      accum_wheel_ += static_cast<float>(delta) / static_cast<float>(WHEEL_DELTA);
+      pointer_event_ = true;
+      return 0;
+    }
+    case WM_CAPTURECHANGED: {
+      if (reinterpret_cast<HWND>(lparam) != hwnd_) {
+        primary_down_ = false;
+        have_last_pos_ = false;
+      }
+      return 0;
+    }
     case WM_DESTROY:
       should_close_ = true;
-      hwnd_ = nullptr;  // DestroyWindow already owns teardown
+      hwnd_ = nullptr;
       PostQuitMessage(0);
       return 0;
     default:

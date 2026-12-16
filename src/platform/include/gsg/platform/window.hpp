@@ -20,6 +20,15 @@ struct WindowDesc {
   int height = 720;
 };
 
+/// Accumulated pointer deltas since the last consume (plain values for controls).
+struct PointerFrame {
+  float dx = 0.f;            ///< + right
+  float dy = 0.f;            ///< + down
+  float wheel_delta = 0.f;   ///< + zoom in (wheel away / up)
+  bool primary_down = false; ///< Left button currently held
+  bool had_input = false;    ///< Any pointer/wheel event since last consume
+};
+
 /// Minimal Win32 window: create, pump messages, track client size, close cleanly.
 class Window {
 public:
@@ -45,6 +54,9 @@ public:
   /// True if client size changed since the last call; clears the flag.
   [[nodiscard]] bool consume_resize();
 
+  /// Snapshot and clear pointer deltas accumulated during `pump_events`.
+  [[nodiscard]] PointerFrame consume_pointer();
+
 private:
   static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam,
                                    LPARAM lparam);
@@ -55,6 +67,15 @@ private:
   int height_ = 0;
   bool should_close_ = false;
   bool resized_ = false;
+
+  bool primary_down_ = false;
+  bool have_last_pos_ = false;
+  int last_x_ = 0;
+  int last_y_ = 0;
+  float accum_dx_ = 0.f;
+  float accum_dy_ = 0.f;
+  float accum_wheel_ = 0.f;
+  bool pointer_event_ = false;
 };
 
 }  // namespace gsg::platform

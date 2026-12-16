@@ -7,15 +7,14 @@ with a small Windows executable `gsg_blank`. No UI, text, globe, or combat.
 
 1. Build with MSVC (see below).
 2. Run `gsg_blank.exe`.
-3. A normal overlapped window titled **Geopolitical Strategy Game — blank DX12**
-   opens at 1280×720.
-4. The client area is a flat sober charcoal clear (about RGB 23, 26, 28) —
-   no UI chrome inside the client.
-5. Resizing the window keeps the clear filling the client area.
-6. Closing via the title-bar **X** (or Alt+F4) exits cleanly with no hang.
+3. A window titled **Geopolitical Strategy Game** opens at 1280×720.
+4. The client shows the **CPU shaded globe** (with faint wireframe + yellow
+   test polyline), uploaded each frame as a DX12 texture copy — not a GPU
+   globe shader.
+5. **Drag** with the left mouse button to orbit; **mouse wheel** to zoom.
+6. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
 
-If no hardware DX12 adapter is present, the renderer falls back to WARP so the
-window can still clear.
+If no hardware DX12 adapter is present, the device falls back to WARP.
 
 ## Standalone build (this folder)
 
