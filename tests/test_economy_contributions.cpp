@@ -102,7 +102,7 @@ GSG_TEST(larger_gdp_raises_budget_with_income) {
   GSG_EXPECT(nearly_equal(large_spend->amount, small_spend->amount * 2.0));
 }
 
-GSG_TEST(larger_population_scales_budget) {
+GSG_TEST(population_alone_does_not_scale_the_budget) {
   auto small = make_country(1000.0, 500000.0);
   auto large = make_country(1000.0, 2000000.0);
   small.apply_economy_day();
@@ -111,7 +111,149 @@ GSG_TEST(larger_population_scales_budget) {
   const auto large_lines = gsg::make_period_contributions(large, "aaa");
   const auto* small_upkeep = find_line(small_lines->treasury, "upkeep");
   const auto* large_upkeep = find_line(large_lines->treasury, "upkeep");
-  GSG_EXPECT(std::fabs(large_upkeep->amount) > std::fabs(small_upkeep->amount));
+  const auto* small_tax = find_line(small_lines->treasury, "tax");
+  const auto* large_tax = find_line(large_lines->treasury, "tax");
+  GSG_EXPECT(nearly_equal(small_upkeep->amount, large_upkeep->amount));
+  GSG_EXPECT(nearly_equal(small_tax->amount, large_tax->amount));
+}
+
+GSG_TEST(real_magnitudes_keep_income_and_costs_in_proportion) {
+  // Tens of millions of people and trillions of GDP. Not a specific country.
+  constexpr double k_pop = 5.0e7;
+  constexpr double k_gdp = 2.0e12;
+  auto world = make_country(k_gdp, k_pop);
+  world.countries()[0].army_strength = 10.0;
+  auto same_gdp_small_pop = make_country(k_gdp, 1.0e6);
+  same_gdp_small_pop.countries()[0].army_strength = 10.0;
+
+  world.apply_economy_day();
+  same_gdp_small_pop.apply_economy_day();
+
+  const auto lines = gsg::make_period_contributions(world, "aaa");
+  const auto* tax = find_line(lines->treasury, "tax");
+  GSG_EXPECT(tax != nullptr);
+  double costs = 0.0;
+  for (const auto& line : lines->treasury) {
+    if (line.amount < 0.0) {
+      costs += -line.amount;
+    }
+  }
+  GSG_EXPECT(tax->amount > 0.0);
+  GSG_EXPECT(costs > 0.0);
+  // Default policy stays near the reference surplus (income about 10, costs about 5.5).
+  GSG_EXPECT(costs < tax->amount);
+  GSG_EXPECT(tax->amount < costs * 4.0);
+  GSG_EXPECT(world.countries()[0].debt == 0.0);
+  GSG_EXPECT(world.countries()[0].treasury > 100.0);
+
+  const auto other = gsg::make_period_contributions(same_gdp_small_pop, "aaa");
+  GSG_EXPECT(nearly_equal(find_line(other->treasury, "tax")->amount, tax->amount));
+  GSG_EXPECT(nearly_equal(find_line(other->treasury, "upkeep")->amount,
+                          find_line(lines->treasury, "upkeep")->amount));
+
+  // gdp_scale = 2e12 / 1000 = 2e9. Reference one-region income at unrest 0 is 10.
+  GSG_EXPECT(nearly_equal(tax->amount, 10.0 * (k_gdp / 1000.0)));
+}
+
+GSG_TEST(resource_spending_scales_with_population_and_production) {
+  auto fed = make_country(1000.0, 5.0e7);
+  auto idle = make_country(1000.0, 5.0e7);
+  auto weak = make_country(1000.0, 5.0e7);
+  fed.countries()[0].agriculture_spending = 1.0;
+  fed.countries()[0].energy_spending = 1.0;
+  fed.countries()[0].materials_spending = 1.0;
+  weak.countries()[0].agriculture_spending = 1.0;
+  weak.regions()[0].production = 0.0;
+  const double food_before = fed.regions()[0].food;
+  fed.apply_economy_day();
+  idle.apply_economy_day();
+  weak.apply_economy_day();
+
+  const double daily =
+      5.0e7 * gsg::EconomyParams::k_food_consumption_per_population;
+  const double reference =
+      gsg::EconomyParams::k_default_region_population *
+      gsg::EconomyParams::k_food_consumption_per_population;
+  const double expected = daily / reference; // prod factor 1 at reference infra
+  GSG_EXPECT(nearly_equal(fed.regions()[0].food - food_before, expected));
+  GSG_EXPECT(nearly_equal(fed.regions()[0].energy - idle.regions()[0].energy, expected));
+  GSG_EXPECT(nearly_equal(fed.regions()[0].materials - idle.regions()[0].materials, expected));
+  GSG_EXPECT(nearly_equal(weak.regions()[0].food, food_before));
+  GSG_EXPECT(expected > 1.0);
+}
+
+GSG_TEST(shortage_cuts_gdp_and_is_recorded) {
+  auto short_world = make_country(2.0e12, 5.0e7);
+  auto stocked = make_country(2.0e12, 5.0e7);
+  short_world.regions()[0].energy = 0.0;
+  short_world.regions()[0].materials = 0.0;
+  short_world.regions()[0].food = 0.0;
+  short_world.regions()[0].production = 0.0;
+  const double reserve =
+      5.0e7 * gsg::EconomyParams::k_food_consumption_per_population *
+      gsg::EconomyParams::k_resource_shortage_coverage_days;
+  stocked.regions()[0].energy = reserve * 10.0;
+  stocked.regions()[0].materials = reserve * 10.0;
+  stocked.regions()[0].food = reserve * 10.0;
+  stocked.countries()[0].agriculture_spending = 1.0;
+  stocked.countries()[0].energy_spending = 1.0;
+  stocked.countries()[0].materials_spending = 1.0;
+
+  short_world.apply_resources_day();
+  stocked.apply_economy_day();
+  stocked.apply_resources_day();
+
+  GSG_EXPECT(short_world.regions()[0].unrest > stocked.regions()[0].unrest);
+  GSG_EXPECT(short_world.regions()[0].gdp < stocked.regions()[0].gdp);
+  const auto lines = gsg::make_period_contributions(short_world, "aaa");
+  const auto* energy = find_line(lines->gdp, "energy");
+  const auto* materials = find_line(lines->gdp, "materials");
+  GSG_EXPECT(energy != nullptr && energy->amount < 0.0);
+  GSG_EXPECT(materials != nullptr && materials->amount < 0.0);
+}
+
+GSG_TEST(debt_and_empty_treasury_reduce_stability) {
+  auto healthy = make_country(1000.0, gsg::EconomyParams::k_default_region_population);
+  auto indebted = make_country(1000.0, gsg::EconomyParams::k_default_region_population);
+  auto broke = make_country(1000.0, gsg::EconomyParams::k_default_region_population);
+  healthy.regions()[0].unrest = 0.0;
+  healthy.regions()[0].baseline_unrest = 0.0;
+  indebted.regions()[0].unrest = 0.0;
+  indebted.regions()[0].baseline_unrest = 0.0;
+  indebted.countries()[0].debt = 2000.0; // debt/GDP = 2
+  broke.regions()[0].unrest = 0.0;
+  broke.regions()[0].baseline_unrest = 0.0;
+  broke.countries()[0].treasury = 0.0;
+
+  healthy.apply_stability_day();
+  indebted.apply_stability_day();
+  broke.apply_stability_day();
+  healthy.apply_approval_day();
+  indebted.apply_approval_day();
+  broke.apply_approval_day();
+
+  GSG_EXPECT(indebted.regions()[0].unrest > healthy.regions()[0].unrest);
+  GSG_EXPECT(broke.regions()[0].unrest > healthy.regions()[0].unrest);
+  GSG_EXPECT(indebted.countries()[0].approval < healthy.countries()[0].approval);
+  GSG_EXPECT(broke.countries()[0].approval < healthy.countries()[0].approval);
+
+  // Sustained debt pressure crosses the existing rebellion threshold.
+  indebted.regions()[0].unrest = 0.70;
+  indebted.regions()[0].baseline_unrest = 0.70;
+  for (int day = 0; day < 5; ++day) {
+    indebted.apply_stability_day();
+    indebted.apply_rebellion_day();
+  }
+  GSG_EXPECT(indebted.regions()[0].unrest >= gsg::EconomyParams::k_rebellion_unrest_threshold);
+  GSG_EXPECT(indebted.regions()[0].high_unrest_days > 0);
+  GSG_EXPECT(!indebted.regions()[0].rebelling);
+
+  indebted.apply_gdp_day();
+  const auto lines = gsg::make_period_contributions(indebted, "aaa");
+  const auto* debt = find_line(lines->gdp, "debt");
+  const auto* unrest = find_line(lines->gdp, "unrest");
+  GSG_EXPECT(debt != nullptr && debt->amount < 0.0);
+  GSG_EXPECT(unrest != nullptr && unrest->amount < 0.0);
 }
 
 GSG_TEST(borrowing_is_a_debt_contribution) {

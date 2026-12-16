@@ -35,15 +35,12 @@ namespace gsg {
 ///
 /// Gross regional output:
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
-///                             * (R.population / k_default_region_population)
 ///                             * (1 + k_research_production_factor
 ///                                  * owner.research_level)
-///     so default infrastructure 0.5, default population, and research_level 0
-///     leave prior income unchanged. Population scale uses a fixed reference
-///     (k_default_region_population) equal to the new-game start when .gsd omits
-///     population — not a stored per-region start population (avoids a save bump
-///     for that field). Regions with a non-default loaded population already
-///     scale on day 1.
+///     so default infrastructure 0.5 and research_level 0 leave prior income
+///     unchanged. Population is not a second multiplier on tax income: national
+///     GDP already measures economic size. Population scales resource use and
+///     the agriculture / energy / materials spending bonus instead.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
 ///   national_gdp(C) = Σ_{owned R, not rebelling} R.gdp  (derived; not stored)
 ///     rebelling regions contribute 0 GDP to the country that day
@@ -65,12 +62,13 @@ namespace gsg {
 ///     applied to each owned region (higher tax → more unrest; lower → less).
 ///
 /// Public spending (spending_level S in [0, 1], default 0.5):
-///   budget_scale(C) = gdp_scale * pop_scale
+///   budget_scale(C) = gdp_scale
 ///     gdp_scale = national_gdp / (k_default_region_gdp * owned)   (1 at reference GDP)
-///     pop_scale = owned_population / (k_default_region_population * owned)
-///     (1 at the reference population). owned == 0 → scale 1 (costs are already 0).
-///     Reads region gdp and population; reference constants only anchor the
-///     placeholder new-game so those saves keep the same day-1 budget.
+///     owned == 0 → scale 1 (costs are already 0).
+///     One scale only. GDP already grows with population, so multiplying by
+///     population again would make spending dwarf income once real figures load.
+///     The reference GDP anchors the placeholder new-game so those saves keep
+///     the same day-1 budget. Income uses the same gdp_scale.
 ///   upkeep(C)       = k_upkeep_per_region * owned * budget_scale
 ///   public_spend(C) = k_public_spend_per_region * S * owned * budget_scale
 ///   unrest_relief   = k_spend_unrest_relief * max(0, S - k_default_spending)
@@ -125,15 +123,23 @@ namespace gsg {
 ///
 /// Agriculture spending (Ag in [0, 1], default 0):
 ///   agriculture_cost(C) = k_agriculture_cost_per_region * Ag * owned * budget_scale
-///   each owned region: food += k_agriculture_food_gain * Ag  (clamped to >= 0; no upper cap)
+///   each owned region: food += k_agriculture_food_gain * Ag * stock_scale
+///     stock_scale = (population / k_default_region_population)
+///                   * (production / k_placeholder_region_production)
+///                   * (0.5 + infrastructure)
+///                   * (1 + k_research_production_factor * research_level)
+///     so reference population, production, and infrastructure keep the old +Ag
+///     gain. Larger population or stronger production yields more food.
 ///
 /// Energy spending (En in [0, 1], default 0):
 ///   energy_cost(C) = k_energy_cost_per_region * En * owned * budget_scale
-///   each owned region: energy += k_energy_stock_gain * En  (clamped to >= 0; no upper cap)
+///   each owned region: energy += k_energy_stock_gain * En * stock_scale
+///     (same stock_scale as agriculture; reference inputs keep the old +En gain)
 ///
 /// Materials spending (Mt in [0, 1], default 0):
 ///   materials_cost(C) = k_materials_cost_per_region * Mt * owned * budget_scale
-///   each owned region: materials += k_materials_stock_gain * Mt  (clamped to >= 0; no upper cap)
+///   each owned region: materials += k_materials_stock_gain * Mt * stock_scale
+///     (same stock_scale as agriculture; reference inputs keep the old +Mt gain)
 ///
 /// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
 ///   costs = upkeep + public_spend + military_cost + invest_cost + educate_cost
@@ -156,6 +162,9 @@ namespace gsg {
 ///   (stability spending unrest reduction is applied earlier in economy; see above)
 ///   if treasury == 0: unrest += k_broke_unrest_raise
 ///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
+///   debt_ratio = debt / national_gdp (or debt / k_inflation_debt_scale if GDP is 0)
+///   unrest += min(k_debt_unrest_cap, k_debt_unrest_rate * debt_ratio)
+///     (0 when debt is 0, so a solvent new game is unchanged)
 ///     rebelling regions do not drift unrest downward (recovery toward baseline)
 ///   unrest always clamped to [0, 1]
 ///
@@ -209,9 +218,13 @@ namespace gsg {
 ///   if country owns no regions: approval unchanged
 ///   else:
 ///     avg_unrest = mean unrest of owned regions
+///     fiscal = (treasury == 0 ? k_approval_broke_penalty : 0)
+///              + min(k_approval_debt_penalty_cap, k_approval_debt_weight * debt_ratio)
 ///     target = clamp(k_default_approval
 ///                    - k_approval_unrest_weight * avg_unrest
-///                    + k_approval_spend_weight * (S - k_default_spending_level), 0, 1)
+///                    + k_approval_spend_weight * (S - k_default_spending_level)
+///                    - fiscal, 0, 1)
+///     (fiscal is 0 when treasury > 0 and debt is 0)
 ///     approval moves toward target by ≤ k_approval_adjust_step
 ///   if approval < k_approval_low_threshold:
 ///     each owned region: unrest += k_approval_low_unrest
@@ -429,6 +442,9 @@ struct EconomyParams {
   static constexpr double k_placeholder_upkeep_per_region = 2.0;
   static constexpr double k_placeholder_broke_unrest_raise = 0.01;
   static constexpr double k_placeholder_stable_unrest_recover = 0.0005;
+  /// Unrest per unit of debt/GDP, capped so one day cannot skip the rebellion timer.
+  static constexpr double k_debt_unrest_rate = 0.01;
+  static constexpr double k_debt_unrest_cap = 0.02;
   static constexpr double k_default_spending_level = 0.5;
   static constexpr double k_placeholder_public_spend_per_region = 3.0;
   static constexpr double k_placeholder_spend_unrest_relief = 0.004;
@@ -539,6 +555,11 @@ struct EconomyParams {
   static constexpr double k_approval_low_threshold = 0.3;
   static constexpr double k_approval_low_unrest = 0.001;
   static constexpr double k_approval_low_income_penalty = 0.10;
+  /// Approval-target drop when the treasury is empty (0 when treasury > 0).
+  static constexpr double k_approval_broke_penalty = 0.25;
+  /// Approval-target drop per unit of debt/GDP, capped.
+  static constexpr double k_approval_debt_weight = 0.20;
+  static constexpr double k_approval_debt_penalty_cap = 0.30;
   static constexpr double k_default_inflation = 0.02;
   static constexpr double k_inflation_min = -0.05;
   static constexpr double k_inflation_max = 1.0;

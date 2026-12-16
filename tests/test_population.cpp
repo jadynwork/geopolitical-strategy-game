@@ -146,25 +146,21 @@ gsg::WorldState make_income_region(double population) {
   return world;
 }
 
-GSG_TEST(population_scales_regional_income_contribution) {
-  auto low = make_income_region(500000.0);   // scale 0.5
-  auto mid = make_income_region(
-      gsg::EconomyParams::k_default_region_population); // scale 1.0
-  auto high = make_income_region(2000000.0); // scale 2.0
+GSG_TEST(population_does_not_rescale_treasury_when_gdp_is_fixed) {
+  // GDP is the treasury size. Population changes resource use, not a second
+  // multiplier on tax income or spending, when GDP is held at the reference.
+  auto low = make_income_region(500000.0);
+  auto mid = make_income_region(gsg::EconomyParams::k_default_region_population);
+  auto high = make_income_region(2000000.0);
 
   low.apply_economy_day();
   mid.apply_economy_day();
   high.apply_economy_day();
 
-  GSG_EXPECT(low.countries()[0].treasury < mid.countries()[0].treasury);
-  GSG_EXPECT(high.countries()[0].treasury > mid.countries()[0].treasury);
-
-  // mid: income 10, costs 5.5 incl army upkeep → treasury 104.5 (scale 1)
+  // income 10, costs 5.5 incl army upkeep → treasury 104.5 at reference GDP
   GSG_EXPECT(nearly_equal(mid.countries()[0].treasury, 104.5));
-  // low: pop scale 0.5 → income 5, costs 2.75 → treasury 102.25
-  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, 102.25));
-  // high: pop scale 2 → income 20, costs 11 → treasury 109
-  GSG_EXPECT(nearly_equal(high.countries()[0].treasury, 109.0));
+  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, mid.countries()[0].treasury));
+  GSG_EXPECT(nearly_equal(high.countries()[0].treasury, mid.countries()[0].treasury));
 }
 
 GSG_TEST(population_default_first_day_matches_prior_income) {

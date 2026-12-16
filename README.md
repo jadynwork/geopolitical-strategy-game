@@ -118,11 +118,11 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - National **debt** ≥ `0`, default `0` (optional `.gsd` `debt`); daily interest = `debt * interest_rate / 365` (charged once)
   - Player **debt repayment** `R` in `[0, 1]`, default `0` (`--repay COUNTRY LEVEL`)
   - Each day, after RNG unrest churn, for each country in stable order:
-    - `base = Σ production * (0.5 + infrastructure) * (population / 1_000_000) * (1 - unrest)` — population scale uses fixed default start (not a stored per-region baseline; avoids save bump)
+    - `base = Σ production * (0.5 + infrastructure) * (1 - unrest)` — population is not a second multiplier on tax income
     - `national_gdp = Σ gdp` over owned non-rebelling regions (derived; not stored); rebelling regions contribute 0 that day
     - `income = base * (T / 0.5)`; if `owned > 0`, multiply by `national_gdp / (1000 * owned)` — default gdp on every owned region leaves prior income unchanged
     - if `approval < 0.5`: `income -= income * 0.10 * (0.5 - approval)` (does not change spending; default approval leaves income unchanged)
-    - `budget_scale = (national_gdp / (1000 * owned)) * (owned_population / (1_000_000 * owned))` when `owned > 0`, else `1`. Reference GDP and population keep the placeholder day-1 budget; loaded GDP and population scale the budget with the economy
+    - `budget_scale = national_gdp / (1000 * owned)` when `owned > 0`, else `1`. Income uses the same scale. Population is not multiplied again, so a real-sized GDP keeps spending on the same order as tax income. Reference GDP keeps the placeholder day-1 budget
     - each cost below is the old per-region amount times `budget_scale` (`upkeep = 2 * owned * budget_scale`, and the same for public, military, investment, education, healthcare, anti-corruption, policing, welfare, research, stability, agriculture, energy, materials)
     - `army_strength = max(0, army_strength + 0.5 * (M - 0.25) * owned)` (no combat)
     - `army_upkeep = army_strength * 0.1 * budget_scale` (paid with other costs; unpaid → debt)
@@ -141,13 +141,15 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
     - owned regions: `unrest -= 0.002 * St` (clamped to `[0, 1]`)
     - owned regions: `unrest -= 0.002 * P` (clamped to `[0, 1]`)
-    - owned regions: `food += 1.0 * Ag` (clamped to `≥ 0`; no upper cap)
+    - owned regions: food, energy, and materials spending gains scale with population, production, and infrastructure (reference inputs keep the old `+1 * level` gain)
     - owned regions: `energy += 1.0 * En` (clamped to `≥ 0`; no upper cap)
     - owned regions: `materials += 1.0 * Mt` (clamped to `≥ 0`; no upper cap)
 - **Placeholder stability:** after the economy step,
   - player **stability spending** `St` in `[0, 1]`, default `0` (`--stability COUNTRY LEVEL`)
   - each day in economy: `stability_cost = 3 * St * owned`; owned regions `unrest -= 0.002 * St`
   - if `treasury == 0`: owned regions `unrest += 0.01`
+  - debt pressure: `unrest += min(0.02, 0.01 * debt / national_gdp)` (0 when debt is 0)
+  - approval target also drops when `treasury == 0` or debt is large relative to GDP; the existing rebellion rules are unchanged
   - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005` (rebelling regions do not drift unrest downward)
   - unrest always clamped to **`[0, 1]`**
 - **Placeholder rebellion / secession (no battles):** after GDP, using final unrest:
@@ -169,10 +171,10 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Placeholder population (not real statistics):** after rebellion, using final unrest:
   - default start `1_000_000` when `.gsd` omits `population`
   - `population += population * 0.00005 * (1 - unrest)`; clamp at **`≥ 0`**
-  - scales effective production by `population / 1_000_000` (fixed reference = new-game default; no stored start population / no GSGSAVE bump)
+  - does **not** rescale tax income or the budget; national GDP is the treasury size
 - **Placeholder infrastructure:**
   - each region stores `infrastructure` in `[0, 1]`, default **`0.5`** (optional `.gsd` field)
-  - effective production = `production * (0.5 + infrastructure) * (population / 1_000_000)` — defaults leave prior income unchanged
+  - effective production = `production * (0.5 + infrastructure)` — defaults leave prior income unchanged
   - player **invest** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
   - each day after other costs: `invest_cost = 3 * I * owned`; `treasury = max(0, treasury - invest_cost)`
   - each owned region: `infrastructure -= 0.0001` (slow wear), then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
@@ -188,10 +190,9 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - player **agriculture** `Ag` in `[0, 1]`, default `0` (`--agriculture COUNTRY LEVEL`)
   - player **energy spending** `En` in `[0, 1]`, default `0` (`--energy COUNTRY LEVEL`)
   - player **materials spending** `Mt` in `[0, 1]`, default `0` (`--materials COUNTRY LEVEL`)
-  - each day in economy: `agriculture_cost = 3 * Ag * owned`; owned regions `food += 1.0 * Ag` (clamped to `≥ 0`)
-  - each day in economy: `energy_cost = 3 * En * owned`; owned regions `energy += 1.0 * En` (clamped to `≥ 0`)
-  - each day in economy: `materials_cost = 3 * Mt * owned`; owned regions `materials += 1.0 * Mt` (clamped to `≥ 0`)
-  - spending flat gains stay as above; each non-rebelling region also produces differentiated stocks:
+  - each day in economy: `agriculture_cost = 3 * Ag * owned * budget_scale`; food gain is `1.0 * Ag` at reference population, production, and infrastructure, and scales with those three (and research)
+  - energy and materials spending gains use the same scale (`1.0 * En` / `1.0 * Mt` at the reference)
+  - each non-rebelling region also produces differentiated stocks:
     - `base = daily_use * (production / 10) * (0.5 + infrastructure) * (1 + 0.5 * research_level)`
     - defaults match daily use so stocks hold roughly steady; spending multiplies output (primary boost 1.0 on the matching slider, secondary 0.1 on the others)
   - after consumption, same-country non-rebelling regions share surplus above a one-day reserve with short regions (conserved; no cross-country / no rebelling)

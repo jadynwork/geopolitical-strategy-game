@@ -42,6 +42,39 @@ namespace {
   return value;
 }
 
+[[nodiscard]] double debt_ratio_of(double debt, double national_gdp) noexcept {
+  if (debt <= 0.0) {
+    return 0.0;
+  }
+  if (national_gdp > 0.0) {
+    return debt / national_gdp;
+  }
+  return debt / EconomyParams::k_inflation_debt_scale;
+}
+
+/// Spending bonus for one resource. At reference population, production, and
+/// infrastructure this is `unit_gain * spending` (the old flat daily gain).
+[[nodiscard]] double resource_spend_gain(double population, double production,
+                                         double infrastructure, double research_level,
+                                         double spending, double consumption,
+                                         double unit_gain) noexcept {
+  if (spending == 0.0 || unit_gain == 0.0 || consumption <= 0.0) {
+    return 0.0;
+  }
+  const double reference = EconomyParams::k_default_region_population * consumption;
+  if (reference <= 0.0) {
+    return 0.0;
+  }
+  const double prod_factor =
+      (EconomyParams::k_placeholder_region_production > 0.0
+           ? clamp_low_zero(production) / EconomyParams::k_placeholder_region_production
+           : 0.0) *
+      (0.5 + clamp01(infrastructure)) *
+      (1.0 + EconomyParams::k_research_production_factor * clamp_low_zero(research_level));
+  const double daily = clamp_low_zero(population) * consumption;
+  return unit_gain * spending * (daily / reference) * prod_factor;
+}
+
 [[nodiscard]] double national_gdp_of(const std::vector<RegionState>& regions,
                                      std::string_view country_id) noexcept {
   double gdp = 0.0;
@@ -617,29 +650,24 @@ void WorldState::apply_economy_day() noexcept {
     country.period = {};
     double base = 0.0;
     double national_gdp = 0.0;
-    double population_sum = 0.0;
     std::size_t owned = 0;
     for (const auto& region : regions_) {
       if (region.country != country.id) {
         continue;
       }
       ++owned;
-      population_sum += clamp_low_zero(region.population);
       // Rebelling regions contribute no GDP to the country that day.
       if (!region.rebelling) {
         national_gdp += clamp_low_zero(region.gdp);
       }
       const double infra = clamp01(region.infrastructure);
-      // Population scale vs fixed new-game default (not a stored start pop).
-      const double pop_scale =
-          clamp_low_zero(region.population) /
-          EconomyParams::k_default_region_population;
       const double research_mult =
           1.0 +
           EconomyParams::k_research_production_factor *
               clamp_low_zero(country.research_level);
+      // Population is not applied here. GDP is the single size scale below.
       const double effective_production =
-          region.production * (0.5 + infra) * pop_scale * research_mult;
+          region.production * (0.5 + infra) * research_mult;
       base += effective_production * (1.0 - clamp01(region.unrest));
     }
 
@@ -649,16 +677,12 @@ void WorldState::apply_economy_day() noexcept {
     // GDP scale: national_gdp / (default_gdp * owned). Default gdp on every
     // owned region leaves income unchanged. No regions → leave income as-is.
     const double owned_d = static_cast<double>(owned);
-    // 1 at reference GDP and population. Larger loaded gdp/population scales
-    // both tax income (gdp only, above) and the budget (gdp and population).
+    // One size scale, shared by income and costs. 1 at reference GDP.
     double budget_scale = 1.0;
     if (owned > 0) {
-      const double gdp_scale =
+      budget_scale =
           national_gdp / (EconomyParams::k_default_region_gdp * owned_d);
-      income *= gdp_scale;
-      const double pop_scale =
-          population_sum / (EconomyParams::k_default_region_population * owned_d);
-      budget_scale = gdp_scale * pop_scale;
+      income *= budget_scale;
     }
     // Low approval reduces tax income only (spending costs unchanged).
     const double approval = clamp01(country.approval);
@@ -841,19 +865,16 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_welfare_unemployment_reduction * welfare;
     const double stability_reduction =
         EconomyParams::k_placeholder_stability_unrest_reduction * stability_spend;
-    const double food_gain =
-        EconomyParams::k_placeholder_agriculture_food_gain * agriculture;
-    const double energy_gain =
-        EconomyParams::k_placeholder_energy_stock_gain * energy_spend;
-    const double materials_gain =
-        EconomyParams::k_placeholder_materials_stock_gain * materials_spend;
-
+    const double research_for_output = clamp_low_zero(country.research_level);
     for (auto& region : regions_) {
       if (region.country != country.id) {
         continue;
       }
       region.unrest = clamp01(region.unrest + tax_pressure - spend_relief -
                               stability_reduction - police_unrest_reduction);
+      // Stock bonus uses infrastructure before today's wear so reference
+      // infrastructure 0.5 still yields the old unit gain exactly.
+      const double infra_for_output = region.infrastructure;
       region.infrastructure = clamp01(region.infrastructure -
                                       EconomyParams::k_placeholder_infra_decay +
                                       infra_gain);
@@ -861,6 +882,18 @@ void WorldState::apply_economy_day() noexcept {
       region.healthcare = clamp01(region.healthcare + health_gain);
       region.crime = clamp01(region.crime - police_reduction);
       region.unemployment = clamp01(region.unemployment - welfare_reduction);
+      const double food_gain = resource_spend_gain(
+          region.population, region.production, infra_for_output, research_for_output,
+          agriculture, EconomyParams::k_food_consumption_per_population,
+          EconomyParams::k_placeholder_agriculture_food_gain);
+      const double energy_gain = resource_spend_gain(
+          region.population, region.production, infra_for_output, research_for_output,
+          energy_spend, EconomyParams::k_energy_consumption_per_population,
+          EconomyParams::k_placeholder_energy_stock_gain);
+      const double materials_gain = resource_spend_gain(
+          region.population, region.production, infra_for_output, research_for_output,
+          materials_spend, EconomyParams::k_materials_consumption_per_population,
+          EconomyParams::k_placeholder_materials_stock_gain);
       region.food = clamp_low_zero(region.food + food_gain);
       region.energy = clamp_low_zero(region.energy + energy_gain);
       region.materials = clamp_low_zero(region.materials + materials_gain);
@@ -871,6 +904,12 @@ void WorldState::apply_economy_day() noexcept {
 void WorldState::apply_stability_day() noexcept {
   for (const auto& country : countries_) {
     const bool broke = country.treasury == 0.0;
+    const double debt_ratio =
+        debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+    double debt_unrest = EconomyParams::k_debt_unrest_rate * debt_ratio;
+    if (debt_unrest > EconomyParams::k_debt_unrest_cap) {
+      debt_unrest = EconomyParams::k_debt_unrest_cap;
+    }
     for (auto& region : regions_) {
       if (region.country != country.id) {
         continue;
@@ -889,6 +928,9 @@ void WorldState::apply_stability_day() noexcept {
           const double down = -delta;
           region.unrest = clamp01(region.unrest - (down < step ? down : step));
         }
+      }
+      if (debt_unrest > 0.0) {
+        region.unrest = clamp01(region.unrest + debt_unrest);
       }
     }
   }
@@ -997,11 +1039,20 @@ void WorldState::apply_approval_day() noexcept {
 
     const double avg_unrest = unrest_sum / static_cast<double>(owned);
     const double spend = clamp01(country.spending_level);
+    const double debt_ratio =
+        debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+    double fiscal = country.treasury == 0.0 ? EconomyParams::k_approval_broke_penalty : 0.0;
+    double debt_penalty = EconomyParams::k_approval_debt_weight * debt_ratio;
+    if (debt_penalty > EconomyParams::k_approval_debt_penalty_cap) {
+      debt_penalty = EconomyParams::k_approval_debt_penalty_cap;
+    }
+    fiscal += debt_penalty;
     const double target = clamp01(
         EconomyParams::k_default_approval -
         EconomyParams::k_approval_unrest_weight * avg_unrest +
         EconomyParams::k_approval_spend_weight *
-            (spend - EconomyParams::k_default_spending_level));
+            (spend - EconomyParams::k_default_spending_level) -
+        fiscal);
 
     double approval = clamp01(country.approval);
     const double step = EconomyParams::k_approval_adjust_step;
