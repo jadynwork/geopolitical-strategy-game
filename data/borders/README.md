@@ -21,6 +21,7 @@ Raw GeoJSON is **not** committed (several GB). The repo keeps:
 - `packs/borders_XXX.gsgb` — compact binary geometry packs (split for GitHub file limits)
 - `neighbors.txt` — ADM0/ADM1 land-neighbor graph (see `NEIGHBORS.md`)
 - `labels.txt` — interior label points for ADM0/ADM1 (see `LABELS.md`)
+- `lod1/`, `lod2/` — coarser GSGB packs (~1/4 and ~1/16 vertices; see `LOD.md`)
 - `ATTRIBUTION.md` — per-source ISO, level, source name, license, download URL
 - `ENTITIES.md` — territories / extras beyond UN member states
 - `FORMAT.md` — binary layout
@@ -29,8 +30,9 @@ Raw GeoJSON is **not** committed (several GB). The repo keeps:
 
 ### Compact form details (kept)
 
-- **Topology:** every ring/vertex from the full-resolution GeoJSON (no
-  Douglas–Peucker or other simplification).
+- **Topology:** full-resolution packs keep every ring/vertex from the source
+  GeoJSON. Separate `lod1/` / `lod2/` packs apply Visvalingam–Whyatt for
+  fewer draw points (see `LOD.md`); they do not replace the full packs.
 - **Coordinates:** WGS84 lon/lat stored as `int32` degrees × `1e7`
   (~1.1 cm), delta + zigzag + varint encoded per ring. Source GeoJSON values
   are typically float64 serialization noise around ~1e-15; quantizing to 1e-7

@@ -69,6 +69,19 @@ lat/lon for each ADM0 ISO and ADM1 `(iso, region_id)` (largest-polygon
 scanline midpoint; see `data/borders/LABELS.md`). Rebuild with
 `gsg_borders_build_labels`.
 
+## LOD packs
+
+```cpp
+#include "gsg/borders/lod.hpp"
+
+auto mid = gsg::borders::load_lod("data/borders", /*level=*/1);  // ~1/4 verts
+auto far = gsg::borders::load_lod("data/borders", /*level=*/2);  // ~1/16 verts
+```
+
+Level 0 is the full-resolution manifest. Rebuild with `gsg_borders_build_lod`
+(see `data/borders/LOD.md`). Existing `load_manifest` / `Dataset` API is
+unchanged.
+
 ## Data
 
 See `data/borders/README.md` and `data/borders/ATTRIBUTION.md`.

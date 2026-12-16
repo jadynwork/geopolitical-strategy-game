@@ -1,5 +1,6 @@
 #include "gsg/borders/borders.hpp"
 #include "gsg/borders/labels.hpp"
+#include "gsg/borders/lod.hpp"
 #include "gsg/borders/lookup.hpp"
 #include "gsg/borders/neighbors.hpp"
 
@@ -287,6 +288,82 @@ int main() {
                                       std::string::npos),
                "Kansas label inside Kansas");
       }
+    }
+
+    // --- LOD packs (coarser draw levels; full packs unchanged) ---
+    auto dataset_points = [](const gsg::borders::Dataset& ds) {
+      std::size_t n = 0;
+      for (const auto& c : ds.countries) {
+        n += total_points(c);
+      }
+      return n;
+    };
+    auto all_rings_closed = [](const gsg::borders::Dataset& ds) {
+      auto closed = [](const gsg::borders::Ring& ring) {
+        if (ring.points.size() < 2) {
+          return false;
+        }
+        const auto& a = ring.points.front();
+        const auto& b = ring.points.back();
+        return std::fabs(a.lon - b.lon) <= 1e-12 &&
+               std::fabs(a.lat - b.lat) <= 1e-12;
+      };
+      for (const auto& c : ds.countries) {
+        for (const auto& ring : c.rings) {
+          if (!closed(ring)) {
+            return false;
+          }
+        }
+        for (const auto& region : c.regions) {
+          for (const auto& ring : region.rings) {
+            if (!closed(ring)) {
+              return false;
+            }
+          }
+        }
+      }
+      return true;
+    };
+    auto has_washington = [](const gsg::borders::Country& usa) {
+      constexpr const char* kWashingtonId = "70603926B98555229882405";
+      for (const auto& region : usa.regions) {
+        if (region.id == kWashingtonId && !region.rings.empty()) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const std::size_t full_points = dataset_points(dataset);
+    expect(full_points > 1'000'000, "full LOD0 has substantial points");
+    expect(all_rings_closed(dataset), "LOD0 rings closed");
+
+    const auto lod1 = gsg::borders::load_lod(data_dir, 1);
+    const auto lod2 = gsg::borders::load_lod(data_dir, 2);
+    expect(lod1.countries.size() == 233, "LOD1 country count");
+    expect(lod2.countries.size() == 233, "LOD2 country count");
+    const std::size_t lod1_points = dataset_points(lod1);
+    const std::size_t lod2_points = dataset_points(lod2);
+    expect(lod1_points < full_points, "LOD1 smaller than full");
+    expect(lod2_points < lod1_points, "LOD2 smaller than LOD1");
+    // About 1/4 and 1/16, with floor on tiny rings.
+    expect(lod1_points * 3 < full_points, "LOD1 under ~1/3 of full");
+    expect(lod2_points * 10 < full_points, "LOD2 under ~1/10 of full");
+    expect(all_rings_closed(lod1), "LOD1 rings closed");
+    expect(all_rings_closed(lod2), "LOD2 rings closed");
+    std::cout << "info: LOD points full=" << full_points
+              << " lod1=" << lod1_points << " lod2=" << lod2_points << '\n';
+
+    for (int level : {0, 1, 2}) {
+      const auto& ds = (level == 0) ? dataset : (level == 1 ? lod1 : lod2);
+      const auto* usa = gsg::borders::find_country(ds, "USA");
+      const auto* isl = gsg::borders::find_country(ds, "ISL");
+      expect(usa != nullptr && !usa->rings.empty(),
+             "LOD" + std::to_string(level) + " USA rings present");
+      expect(isl != nullptr && !isl->rings.empty(),
+             "LOD" + std::to_string(level) + " Iceland rings present");
+      expect(usa != nullptr && has_washington(*usa),
+             "LOD" + std::to_string(level) + " Washington rings present");
     }
 
   } catch (const std::exception& ex) {

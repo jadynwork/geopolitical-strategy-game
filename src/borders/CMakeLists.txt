@@ -16,6 +16,7 @@ add_library(gsg_borders
   src/lookup.cpp
   src/neighbors.cpp
   src/labels.cpp
+  src/lod.cpp
 )
 add_library(gsg::borders ALIAS gsg_borders)
 
@@ -77,5 +78,15 @@ if(MSVC)
   target_compile_options(gsg_borders_build_labels PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()
   target_compile_options(gsg_borders_build_labels PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(gsg_borders_build_lod
+  tools/build_lod_main.cpp
+)
+target_link_libraries(gsg_borders_build_lod PRIVATE gsg_borders)
+if(MSVC)
+  target_compile_options(gsg_borders_build_lod PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_borders_build_lod PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
