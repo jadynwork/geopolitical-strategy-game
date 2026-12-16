@@ -20,26 +20,27 @@ constexpr double k_periods[static_cast<int>(Planet::Count)] = {
 // Relative AU from the sun (Earth = 1). Outer planets are artistically
 // compressed but keep strict outward order and real depth vs a shell.
 constexpr float k_au_scale[static_cast<int>(Planet::Count)] = {
-    0.39f, 0.55f, 1.00f, 1.52f, 2.20f, 2.90f, 3.55f, 4.20f,
+    0.42f, 0.62f, 1.00f, 1.28f, 1.60f, 1.95f, 2.30f, 2.70f,
 };
 
-// Decorative body radii — smaller than Earth (radius 1), readable backdrop.
+// Decorative body radii — smaller than Earth (radius 1), large enough to
+// read as planets in the backdrop (not tiny dots).
 constexpr float k_body_r[static_cast<int>(Planet::Count)] = {
-    0.090f, 0.120f, 0.160f, 0.100f, 0.280f, 0.230f, 0.170f, 0.170f,
+    0.16f, 0.22f, 0.16f, 0.18f, 0.48f, 0.40f, 0.30f, 0.28f,
 };
 
 // Mean anomalies at mathematical epoch 2000-01-01 chosen so that at
-// 2026-01-01: Mercury/Venus sit toward the sun, outer planets sit outside
-// Earth's orbit with increasing sun distance.
+// 2026-01-01: Mercury/Venus sit toward the sun; outer planets sit outside
+// Earth's orbit and stay co-visible with the sun from Africa and Americas.
 constexpr double k_phase0[static_cast<int>(Planet::Count)] = {
-    1.5108,  // Mercury
-    6.0378,  // Venus
+    0.3108,  // Mercury  → ang ≈  0.05
+    4.2778,  // Venus    → ang ≈ -0.34
     0.0000,  // Earth (origin; not drawn)
-    2.8041,  // Mars
-    0.9937,  // Jupiter
-    2.7871,  // Saturn
-    1.5386,  // Uranus
-    1.4086,  // Neptune
+    4.6741,  // Mars     → ang ≈  3.57
+    1.5037,  // Jupiter  → ang ≈  2.71
+    3.9471,  // Saturn   → ang ≈  3.21
+    1.5054,  // Uranus   → ang ≈  3.45
+    1.9186,  // Neptune  → ang ≈  2.91
 };
 
 constexpr float k_albedo[static_cast<int>(Planet::Count)][3] = {
@@ -53,11 +54,12 @@ constexpr float k_albedo[static_cast<int>(Planet::Count)][3] = {
     {0.22f, 0.38f, 0.78f},  // Neptune blue
 };
 
-// Fully on-screen upper-left in the default +X view: clear of the selection
-// panel (~280px) and outside Earth's silhouette so the globe does not cover
-// it. Bright emissive billboard (not a lit mesh shell).
-constexpr Vec3 k_sun_pos{-9.2f, 3.8f, 3.2f};
-constexpr float k_sun_radius = 0.52f;
+// World-space sun: upper-left of Earth in the default +X view, clear of the
+// left selection panel and of Earth's silhouette. High enough that the whole
+// disk stays clear while orbiting Africa → Americas (yaw +0…+90°), without
+// locking the backdrop to the screen.
+constexpr Vec3 k_sun_pos{-5.45f, 2.74f, 3.45f};
+constexpr float k_sun_radius = 0.70f;
 
 [[nodiscard]] float earth_orbit_radius() noexcept {
   return length(k_sun_pos);
@@ -192,8 +194,9 @@ void draw_shaded_sphere_screen(gsg::draw::Image& image, float cx, float cy,
       const Vec3 n = normalize(Vec3{fx, -fy, fz});
       const auto albedo = planet_albedo(planet, n);
       const float ndotl = std::max(0.f, dot(n, L));
-      float intensity = 0.16f + 0.84f * ndotl;
-      intensity *= std::max(0.f, 1.f - 0.42f * (1.f - std::max(0.f, dot(n, V))));
+      // Strong fill so night limbs stay readable planet discs, not black dots.
+      float intensity = 0.42f + 0.58f * ndotl;
+      intensity *= std::max(0.f, 1.f - 0.28f * (1.f - std::max(0.f, dot(n, V))));
       image.set(icx + dx, icy + dy, mul_rgb(albedo, intensity));
     }
   }
@@ -400,12 +403,12 @@ SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
   }
 
   // Soft glow first (drawn under the core). Emissive — not lit from sunPos.
-  const float glow_rgb[3] = {1.f, 0.72f, 0.28f};
+  const float glow_rgb[3] = {1.f, 0.62f, 0.14f};
   append_billboard_quad(out.sun_glow, out.sun_glow_indices, sun,
-                        solar_sun_radius() * 2.35f, glow_rgb);
+                        solar_sun_radius() * 2.55f, glow_rgb);
 
-  // Bright warm yellow-white core.
-  const float sun_rgb[3] = {1.f, 0.96f, 0.82f};
+  // Bright warm yellow-gold star core (not a pale cream disk).
+  const float sun_rgb[3] = {1.f, 0.90f, 0.48f};
   append_billboard_quad(out.sun, out.sun_indices, sun, solar_sun_radius(),
                         sun_rgb);
 
@@ -620,7 +623,7 @@ void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
 void draw_space_backdrop(gsg::draw::Image& image, std::int32_t year, int doy,
                          const SpaceBackdropStyle& style) noexcept {
   OrbitCamera camera;
-  camera.distance = 2.8f;
+  camera.distance = 5.5f;
   draw_space_backdrop(image, camera, year, doy, style);
 }
 

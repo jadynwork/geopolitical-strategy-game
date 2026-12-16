@@ -16,6 +16,7 @@
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -85,31 +86,47 @@ void draw_marker(gsg::draw::Image& image, int cx, int cy,
   image.fill_rect(cx - 1, cy - 4, 3, 9, color);
 }
 
-/// Flatten border rings to a GPU line list (full detail). Positions are nudged
-/// slightly outward so lines sit on the sphere without z-fighting.
+/// Flatten border rings to a GPU line list (full detail). Long chords are
+/// subdivided onto the sphere so limb segments do not cut across as detached
+/// strokes. A tiny outward nudge avoids z-fighting without floating the line.
 void border_geometry_to_gpu_lines(
     const gsg::globe::BorderGeometry& geom,
     std::vector<gsg::render::GlobeGpuVertex>& out_verts,
-    std::vector<std::uint32_t>& out_indices, float radius_scale = 1.0012f) {
+    std::vector<std::uint32_t>& out_indices, float radius_scale = 1.00035f) {
   out_verts.clear();
   out_indices.clear();
-  out_verts.reserve(geom.vertex_count);
-  out_indices.reserve(geom.vertex_count * 2);
+  out_verts.reserve(geom.vertex_count * 2);
+  out_indices.reserve(geom.vertex_count * 4);
+
+  auto push_point = [&](gsg::globe::Vec3 p) -> std::uint32_t {
+    const auto n = gsg::globe::normalize(p);
+    const auto q = n * radius_scale;
+    const auto id = static_cast<std::uint32_t>(out_verts.size());
+    out_verts.push_back(
+        gsg::render::GlobeGpuVertex{q.x, q.y, q.z, n.x, n.y, n.z});
+    return id;
+  };
+
+  constexpr float k_max_chord = 0.045f;  // ~2.6° on the unit sphere
   for (const auto& ring : geom.rings) {
     if (ring.size() < 2) {
       continue;
     }
-    const auto base = static_cast<std::uint32_t>(out_verts.size());
-    for (const auto& p : ring) {
-      const auto n = gsg::globe::normalize(p);
-      const auto q = n * radius_scale;
-      out_verts.push_back(
-          gsg::render::GlobeGpuVertex{q.x, q.y, q.z, n.x, n.y, n.z});
-    }
-    for (std::uint32_t i = 0;
-         i + 1 < static_cast<std::uint32_t>(ring.size()); ++i) {
-      out_indices.push_back(base + i);
-      out_indices.push_back(base + i + 1);
+    for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
+      const auto a = gsg::globe::normalize(ring[i]);
+      const auto b = gsg::globe::normalize(ring[i + 1]);
+      const float chord = gsg::globe::length(b - a);
+      const int steps =
+          std::max(1, static_cast<int>(std::ceil(chord / k_max_chord)));
+      std::uint32_t prev = push_point(a);
+      for (int s = 1; s <= steps; ++s) {
+        const float t = static_cast<float>(s) / static_cast<float>(steps);
+        const auto p = gsg::globe::normalize(a * (1.f - t) + b * t);
+        const std::uint32_t cur = push_point(p);
+        out_indices.push_back(prev);
+        out_indices.push_back(cur);
+        prev = cur;
+      }
     }
   }
 }
@@ -144,7 +161,7 @@ gsg::render::GlobeGpuConstants make_globe_constants(
   c.light_dir[0] = light.x;
   c.light_dir[1] = light.y;
   c.light_dir[2] = light.z;
-  c.ambient = 0.24f;
+  c.ambient = 0.38f;
   const auto sun = gsg::globe::solar_sun_position();
   c.sun_pos[0] = sun.x;
   c.sun_pos[1] = sun.y;
@@ -289,8 +306,8 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   gsg::globe::ShadeStyle shade{};
   shade.clear_background = false;
   shade.light_direction = gsg::globe::solar_earth_light_direction();
-  // Darker night side so the sunward day/night falloff reads clearly.
-  shade.ambient = 0.24f;
+  // Night ambient high enough that country fills and borders stay readable.
+  shade.ambient = 0.38f;
   // Drag frames: 2×2 shade samples (~4× fewer rays). Idle stays full quality.
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f,
                                 interactive ? 2 : 1);
@@ -417,7 +434,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                    window.height());
 
     gsg::globe::OrbitCamera camera;
-    camera.distance = 2.8f;
+    camera.distance = 5.5f;
     // Higher-res sphere for the GPU path (transform-only while dragging).
     const auto gpu_mesh = gsg::globe::make_uv_sphere(48, 64, 1.f);
 

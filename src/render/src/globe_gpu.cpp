@@ -131,9 +131,10 @@ float4 PSSpaceBody(VSOutColor i) : SV_TARGET {
   float3 n = normalize(right * c.x + up * (-c.y) + toEye * z);
   float3 l = normalize(sunPos - i.world);
   float ndotl = saturate(dot(n, l));
-  float intensity = 0.16 + 0.84 * ndotl;
+  // Strong fill so backdrop planets stay recognizable when the night side faces us.
+  float intensity = 0.42 + 0.58 * ndotl;
   float ndotv = saturate(dot(n, toEye));
-  intensity *= saturate(1.0 - 0.35 * (1.0 - ndotv));
+  intensity *= saturate(1.0 - 0.28 * (1.0 - ndotv));
   return float4(i.color * intensity, 1.0);
 }
 
@@ -144,8 +145,9 @@ float4 PSSpaceEmissive(VSOutColor i) : SV_TARGET {
   clip(1.0 - rr);
   float soft = saturate(1.0 - rr);
   float core = soft * soft;
-  float3 col = i.color * (0.55 + 0.45 * core);
-  return float4(col, 1.0);
+  // Hot bright core with warm falloff — reads as a star, not pale cream.
+  float3 col = i.color * (0.92 + 0.55 * core);
+  return float4(saturate(col), 1.0);
 }
 
 float4 PSSpaceGlow(VSOutColor i) : SV_TARGET {
@@ -366,8 +368,10 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   lines.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
   // Mild bias only — large negative bias pulled ADM0 chords off the sphere
   // as a floating white coastline to the right of Earth.
-  lines.RasterizerState.DepthBias = -8;
-  lines.RasterizerState.SlopeScaledDepthBias = -0.25f;
+  // No depth bias: negative bias pulled grazing coastline chords off the
+  // sphere into detached white strokes along the limb.
+  lines.RasterizerState.DepthBias = 0;
+  lines.RasterizerState.SlopeScaledDepthBias = 0.f;
   if (FAILED(device->CreateGraphicsPipelineState(&lines,
                                                  IID_PPV_ARGS(&pso_lines_)))) {
     return false;

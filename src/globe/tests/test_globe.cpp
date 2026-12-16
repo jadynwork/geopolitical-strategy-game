@@ -1164,7 +1164,7 @@ void test_planet_angles_advance_with_date() {
 
 void test_space_backdrop_draws_sun_and_skips_second_earth() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  camera.distance = 5.5f;
   gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
 
@@ -1254,7 +1254,7 @@ void test_solar_system_orbit_radii_increase_outward() {
 
 void test_epoch_planets_visible_around_globe() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  camera.distance = 5.5f;
   const auto vp = camera.view_projection_matrix(1280.f / 720.f);
   float ex = 0.f;
   float ey = 0.f;
@@ -1300,20 +1300,63 @@ void test_epoch_planets_visible_around_globe() {
   expect(visible >= 4,
          "several planets clear of Earth in the default 2026 view");
 
-  // Ordinary yaw still shows the sun or nearby inner planets.
+  // Ordinary yaw still shows the sun fully (Africa → Americas sweep).
   camera.yaw_radians += 0.45f;
   const auto vp2 = camera.view_projection_matrix(1280.f / 720.f);
   float sx2 = 0.f;
   float sy2 = 0.f;
   expect(gsg::globe::project_to_pixel(vp2, sun, 1280, 720, sx2, sy2),
          "sun still projects after a modest orbit");
-  expect(sx2 > 40.f && sx2 < 1240.f && sy2 > 40.f && sy2 < 680.f,
+  expect(sx2 > 80.f && sx2 < 1200.f && sy2 > 80.f && sy2 < 640.f,
          "sun remains in frame at ordinary viewing angles");
+
+  // Full Americas yaw (~+90°): sun disk stays on-screen and clear of Earth.
+  camera.yaw_radians = 1.570796327f + 1.570796327f;
+  const auto vp3 = camera.view_projection_matrix(1280.f / 720.f);
+  float sx3 = 0.f;
+  float sy3 = 0.f;
+  float ex3 = 0.f;
+  float ey3 = 0.f;
+  float e2x3 = 0.f;
+  float e2y3 = 0.f;
+  expect(gsg::globe::project_to_pixel(vp3, sun, 1280, 720, sx3, sy3),
+         "sun projects at Americas yaw");
+  expect(gsg::globe::project_to_pixel(vp3, gsg::globe::Vec3{0, 0, 0}, 1280, 720,
+                                      ex3, ey3),
+         "Earth projects at Americas yaw");
+  (void)gsg::globe::project_to_pixel(vp3, gsg::globe::Vec3{0, 1, 0}, 1280, 720,
+                                     e2x3, e2y3);
+  const float epr3 = std::hypot(e2x3 - ex3, e2y3 - ey3);
+  expect(sx3 > 90.f && sx3 < 1190.f && sy3 > 90.f && sy3 < 630.f,
+         "sun fully on-screen at Americas yaw");
+  expect(std::hypot(sx3 - ex3, sy3 - ey3) > epr3 * 1.12f,
+         "sun clear of Earth at Americas yaw");
+  int visible_ame = 0;
+  for (int p = 0; p < static_cast<int>(gsg::globe::Planet::Count); ++p) {
+    const auto planet = static_cast<gsg::globe::Planet>(p);
+    if (planet == gsg::globe::Planet::Earth) {
+      continue;
+    }
+    const auto c = gsg::globe::solar_planet_position(planet, 2026, 1);
+    float px = 0.f;
+    float py = 0.f;
+    if (!gsg::globe::project_to_pixel(vp3, c, 1280, 720, px, py)) {
+      continue;
+    }
+    if (px < 30.f || px > 1250.f || py < 30.f || py > 690.f) {
+      continue;
+    }
+    if (std::hypot(px - ex3, py - ey3) > epr3 * 1.05f) {
+      ++visible_ame;
+    }
+  }
+  expect(visible_ame >= 2,
+         "several planets remain visible at Americas yaw");
 }
 
 void test_backdrop_planets_are_shaded_spheres() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  camera.distance = 5.5f;
   gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
 
@@ -1354,7 +1397,7 @@ void test_backdrop_planets_are_shaded_spheres() {
   expect(outside.r + outside.g + outside.b < 80,
          "outside circular silhouette is dark space (round, not egg)");
 
-  expect(px > 150.f && px < 1200.f && py > 20.f && py < 700.f,
+  expect(px > 100.f && px < 1200.f && py > 20.f && py < 700.f,
          "Jupiter lands on-screen");
   expect(std::hypot(px - sx, py - sy) > 20.f, "Jupiter is offset from the sun");
 
@@ -1404,7 +1447,7 @@ void test_gpu_billboards_are_round_discs() {
 
 void test_backdrop_moves_with_camera() {
   gsg::globe::OrbitCamera a;
-  a.distance = 2.8f;
+  a.distance = 5.5f;
   gsg::globe::OrbitCamera b = a;
   b.yaw_radians += 0.45f;
   b.pitch_radians = 0.12f;
@@ -1433,31 +1476,32 @@ void test_backdrop_moves_with_camera() {
 
 void test_backdrop_spreads_across_window() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  camera.distance = 5.5f;
   gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
+  // Sun and planets occupy the left/upper sky in the default Africa view.
   int brightish = 0;
-  for (int y = 40; y < 680; y += 3) {
-    for (int x = 700; x < 1260; x += 3) {
+  for (int y = 20; y < 320; y += 3) {
+    for (int x = 40; x < 560; x += 3) {
       const auto c = image.get(x, y);
       if (c.r + c.g + c.b > 40) {
         ++brightish;
       }
     }
   }
-  expect(brightish > 25,
-         "right side of the window has visible space detail");
+  expect(brightish > 40,
+         "sunward sky has visible solar-system detail");
 }
 
 void test_night_side_ambient_readable() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  camera.distance = 5.5f;
   gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
   gsg::globe::ShadeStyle shade{};
   shade.clear_background = false;
   shade.light_direction = gsg::globe::solar_earth_light_direction();
-  shade.ambient = 0.24f;
+  shade.ambient = 0.38f;
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f, 1);
 
   // Sample the anti-sun side of the globe near the silhouette.
@@ -1474,8 +1518,8 @@ void test_night_side_ambient_readable() {
       image.get(static_cast<int>(std::lround(nx)),
                 static_cast<int>(std::lround(ny)));
   const int luma = c.r + c.g + c.b;
-  expect(luma > 40, "night side stays readable with ambient 0.24");
-  expect(luma < 220, "night side is still darker than day");
+  expect(luma > 55, "night side stays readable with ambient 0.38");
+  expect(luma < 230, "night side is still darker than day");
 }
 
 }  // namespace

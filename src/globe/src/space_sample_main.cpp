@@ -15,7 +15,7 @@ void render_view(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
   gsg::globe::ShadeStyle shade{};
   shade.clear_background = false;
   shade.light_direction = gsg::globe::solar_earth_light_direction();
-  shade.ambient = 0.24f;
+  shade.ambient = 0.38f;
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f, 1);
 }
 
@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
   constexpr int k_doy = 1;  // 2026-01-01 start date
 
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  camera.distance = 5.5f;
 
   gsg::draw::Image image(k_w, k_h);
   render_view(image, camera, k_year, k_doy);

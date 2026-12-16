@@ -60,8 +60,8 @@ struct SpaceBackdropStyle {
   gsg::draw::Rgba void_color{6, 8, 14, 255};
   gsg::draw::Rgba star_dim{120, 130, 150, 255};
   gsg::draw::Rgba star_bright{230, 235, 245, 255};
-  gsg::draw::Rgba sun_core{255, 245, 210, 255};
-  gsg::draw::Rgba sun_glow{255, 185, 70, 255};
+  gsg::draw::Rgba sun_core{255, 230, 120, 255};
+  gsg::draw::Rgba sun_glow{255, 160, 40, 255};
   int star_count = 520;
   std::uint32_t star_seed = 0xC0FFEEU;
 };
