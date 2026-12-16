@@ -19,15 +19,16 @@ namespace gsg {
 ///   3) stability link from treasury → unrest
 ///   4) unemployment drift + unrest feedback
 ///   5) education gain from spending × infrastructure + low-education unrest
-///   6) rebellion tracking from unrest
-///   7) population growth from unrest
-///   8) regional resource stocks (food/energy/materials) + scarcity unrest
+///   6) healthcare gain from spending × infrastructure + low-healthcare unrest
+///   7) rebellion tracking from unrest
+///   8) population growth from unrest (halved when healthcare is low)
+///   9) regional resource stocks (food/energy/materials) + scarcity unrest
 ///
 /// Gross regional output (population not in income yet):
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
-///   (resource stocks and education do not change income)
+///   (resource stocks, education, and healthcare do not change income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -83,7 +84,17 @@ namespace gsg {
 ///   if education < k_education_low_threshold: unrest += k_education_low_unrest
 ///   does not change income, population growth, or resource stocks
 ///
-/// Rebellion (after education; placeholder — no battles / ownership change):
+/// Healthcare (after education; PLACEHOLDER — not real statistics):
+///   each region stores healthcare in [0, 1] (default k_default_healthcare)
+///   optional .gsd field healthcare
+///   healthcare += k_healthcare_gain_rate * S * (0.5 + infrastructure)
+///   healthcare clamped to [0, 1]
+///   if healthcare < k_healthcare_low_threshold:
+///     unrest += k_healthcare_low_unrest
+///     that day's population growth is multiplied by k_healthcare_low_growth_factor
+///   does not change income, education, or resource stocks
+///
+/// Rebellion (after healthcare; placeholder — no battles / ownership change):
 ///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
@@ -91,8 +102,9 @@ namespace gsg {
 ///
 /// Population (after rebellion; PLACEHOLDER — not real statistics):
 ///   default starting population when .gsd omits it: k_default_region_population
-///   population += population * k_population_growth_rate * (1 - unrest)
-///   population = max(0, population)
+///   growth = population * k_population_growth_rate * (1 - unrest)
+///   if healthcare < k_healthcare_low_threshold: growth *= k_healthcare_low_growth_factor
+///   population = max(0, population + growth)
 ///
 /// Regional resources (after population; PLACEHOLDER — not real statistics):
 ///   each region stores food, energy, materials >= 0 (default k_default_resource_stock)
@@ -141,6 +153,11 @@ struct EconomyParams {
   static constexpr double k_education_gain_rate = 0.0004;
   static constexpr double k_education_low_threshold = 0.3;
   static constexpr double k_education_low_unrest = 0.001;
+  static constexpr double k_default_healthcare = 0.4;
+  static constexpr double k_healthcare_gain_rate = 0.0004;
+  static constexpr double k_healthcare_low_threshold = 0.3;
+  static constexpr double k_healthcare_low_unrest = 0.001;
+  static constexpr double k_healthcare_low_growth_factor = 0.5;
 };
 
 /// Live country entity.
@@ -184,6 +201,7 @@ struct RegionState {
   double energy{EconomyParams::k_default_resource_stock};
   double materials{EconomyParams::k_default_resource_stock};
   double education{EconomyParams::k_default_education};
+  double healthcare{EconomyParams::k_default_healthcare};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
@@ -191,7 +209,8 @@ struct RegionState {
            a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling &&
            a.population == b.population && a.infrastructure == b.infrastructure &&
            a.unemployment == b.unemployment && a.food == b.food && a.energy == b.energy &&
-           a.materials == b.materials && a.education == b.education;
+           a.materials == b.materials && a.education == b.education &&
+           a.healthcare == b.healthcare;
   }
 };
 
@@ -230,6 +249,7 @@ public:
   void apply_stability_day() noexcept;
   void apply_unemployment_day() noexcept;
   void apply_education_day() noexcept;
+  void apply_healthcare_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void apply_resources_day() noexcept;

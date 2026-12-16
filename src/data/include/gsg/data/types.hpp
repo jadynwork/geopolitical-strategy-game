@@ -21,7 +21,7 @@ struct Country {
 ///
 /// Optional seeds for live sim state (PLACEHOLDER).
 /// When absent: population → 1,000,000; infrastructure → 0.5; unemployment → 0.05;
-/// food / energy / materials → 100; education → 0.4.
+/// food / energy / materials → 100; education / healthcare → 0.4.
 struct Region {
   std::string id;       ///< Stable modder id, e.g. "usa_dc"
   std::string country;  ///< Owning country id
@@ -34,6 +34,7 @@ struct Region {
   std::optional<double> energy;          ///< Optional PLACEHOLDER energy stock ≥ 0
   std::optional<double> materials;       ///< Optional PLACEHOLDER materials stock ≥ 0
   std::optional<double> education;       ///< Optional PLACEHOLDER education in [0, 1]
+  std::optional<double> healthcare;      ///< Optional PLACEHOLDER healthcare in [0, 1]
 };
 
 /// Full world content snapshot produced by the loader.

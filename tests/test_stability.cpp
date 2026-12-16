@@ -156,7 +156,7 @@ GSG_TEST(stability_save_load_preserves_unrest) {
   original.world().apply_stability_day();
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=16") != std::string::npos);
+  GSG_EXPECT(text.find("version=17") != std::string::npos);
   GSG_EXPECT(text.find("baseline_unrest") != std::string::npos);
 
   gsg::Simulation restored{};

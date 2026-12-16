@@ -66,6 +66,8 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                                              : EconomyParams::k_default_resource_stock;
     live.education = r.education.has_value() ? clamp01(*r.education)
                                              : EconomyParams::k_default_education;
+    live.healthcare = r.healthcare.has_value() ? clamp01(*r.healthcare)
+                                               : EconomyParams::k_default_healthcare;
     world.regions_.push_back(std::move(live));
   }
   return world;
@@ -298,6 +300,23 @@ void WorldState::apply_education_day() noexcept {
   }
 }
 
+void WorldState::apply_healthcare_day() noexcept {
+  for (auto& region : regions_) {
+    double spend = EconomyParams::k_default_spending_level;
+    if (const auto* country = find_country(region.country)) {
+      spend = clamp01(country->spending_level);
+    }
+    const double infra = clamp01(region.infrastructure);
+    region.healthcare = clamp01(
+        region.healthcare +
+        EconomyParams::k_healthcare_gain_rate * spend * (0.5 + infra));
+
+    if (region.healthcare < EconomyParams::k_healthcare_low_threshold) {
+      region.unrest = clamp01(region.unrest + EconomyParams::k_healthcare_low_unrest);
+    }
+  }
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     if (clamp01(region.unrest) >= EconomyParams::k_rebellion_unrest_threshold) {
@@ -314,8 +333,11 @@ void WorldState::apply_rebellion_day() noexcept {
 void WorldState::apply_population_day() noexcept {
   for (auto& region : regions_) {
     const double unrest = clamp01(region.unrest);
-    const double growth =
+    double growth =
         region.population * EconomyParams::k_population_growth_rate * (1.0 - unrest);
+    if (region.healthcare < EconomyParams::k_healthcare_low_threshold) {
+      growth *= EconomyParams::k_healthcare_low_growth_factor;
+    }
     region.population = clamp_low_zero(region.population + growth);
   }
 }
@@ -347,6 +369,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_stability_day();
   apply_unemployment_day();
   apply_education_day();
+  apply_healthcare_day();
   apply_rebellion_day();
   apply_population_day();
   apply_resources_day();

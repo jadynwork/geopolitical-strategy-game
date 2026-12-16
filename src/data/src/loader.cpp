@@ -37,6 +37,7 @@ struct RawRegion {
   std::optional<double> energy;
   std::optional<double> materials;
   std::optional<double> education;
+  std::optional<double> healthcare;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -265,16 +266,18 @@ bool parse_file_into_raw(const std::string& path,
         } else {
           region->materials = parsed;
         }
-      } else if (key == "education") {
+      } else if (key == "education" || key == "healthcare") {
         double parsed = 0.0;
         if (!parse_double(value, parsed)) {
           push_error(errors, path, line_no,
-                     "education must be a number, got '" + value + "'");
+                     key + " must be a number, got '" + value + "'");
         } else if (parsed < 0.0 || parsed > 1.0) {
           push_error(errors, path, line_no,
-                     "education must be in [0, 1], got '" + value + "'");
-        } else {
+                     key + " must be in [0, 1], got '" + value + "'");
+        } else if (key == "education") {
           region->education = parsed;
+        } else {
+          region->healthcare = parsed;
         }
       } else {
         push_error(errors, path, line_no,
@@ -454,6 +457,9 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.education.has_value()) {
       region.education = *raw.education;
+    }
+    if (raw.healthcare.has_value()) {
+      region.healthcare = *raw.healthcare;
     }
     world.regions.push_back(std::move(region));
   }
