@@ -108,64 +108,85 @@ void test_overlapping_topmost() {
   expect(ui.hit_test(205, 205) != low, "later lower z is not topmost");
 }
 
+[[nodiscard]] bool rects_overlap(gsg::ui::Rect a, gsg::ui::Rect b) {
+  return a.width > 0 && b.width > 0 && a.height > 0 && b.height > 0 &&
+         a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&
+         b.y < a.y + a.height;
+}
+
+[[nodiscard]] bool rect_inside(gsg::ui::Rect outer, gsg::ui::Rect inner) {
+  return inner.x >= outer.x && inner.y >= outer.y &&
+         inner.x + inner.width <= outer.x + outer.width &&
+         inner.y + inner.height <= outer.y + outer.height;
+}
+
+void expect_inside(const gsg::ui::Widget* panel, const gsg::ui::Widget* child,
+                   const std::string& label) {
+  expect(panel && child && rect_inside(panel->bounds, child->bounds), label);
+}
+
+void expect_clear(const gsg::ui::Widget* a, const gsg::ui::Widget* b,
+                  const std::string& label) {
+  expect(a && b && !rects_overlap(a->bounds, b->bounds), label);
+}
+
 void test_controls_legend_toggle() {
   gsg::ui::Ui ui;
   gsg::ui::ControlsLegend legend;
   gsg::ui::build_controls_legend(ui, legend, /*width=*/640, /*height=*/360);
 
   expect(legend.panel != gsg::ui::k_invalid_id, "legend panel created");
-  expect(!legend.labels.empty(), "legend has label lines");
-  expect(legend.hint != gsg::ui::k_invalid_id, "legend hint created");
-  expect(legend.visible, "legend starts visible");
+  expect(legend.keys.size() == legend.labels.size(), "key and action pairs");
+  expect(!legend.keys.empty(), "legend has keys");
+  expect(!legend.visible, "legend starts hidden");
 
   const auto* panel = ui.find(legend.panel);
-  expect(panel != nullptr && panel->visible, "panel visible when shown");
-  const auto* first = ui.find(legend.labels.front());
-  expect(first != nullptr && first->visible, "first label visible when shown");
-  const auto* hint = ui.find(legend.hint);
-  const auto* hint_panel = ui.find(legend.hint_panel);
-  expect(hint != nullptr && !hint->visible, "hint hidden while legend shown");
-  expect(hint_panel && !hint_panel->visible,
-         "hint panel hidden while legend shown");
+  const auto* first_key = ui.find(legend.keys.front());
+  const auto* first_action = ui.find(legend.labels.front());
+  expect(panel && !panel->visible, "panel hidden until H");
+  expect(first_key && !first_key->visible, "keys hidden until H");
+  expect(first_action && !first_action->visible, "actions hidden until H");
 
-  // Bottom-right placement: away from the top-left status panel area.
+  // Bottom-right, clear of a top-left status panel.
   expect(panel->bounds.x > 280, "legend panel is right of status width");
   expect(panel->bounds.y > 92, "legend panel is below status height");
 
-  const bool after_hide = gsg::ui::toggle_controls_legend(ui, legend);
-  expect(!after_hide, "toggle hides the legend");
-  expect(!legend.visible, "legend.visible is false after hide");
-  panel = ui.find(legend.panel);
-  first = ui.find(legend.labels.front());
-  hint = ui.find(legend.hint);
-  expect(panel && !panel->visible, "panel hidden after toggle");
-  expect(first && !first->visible, "labels hidden after toggle");
-  expect(hint && hint->visible, "H hint visible while legend hidden");
-  hint_panel = ui.find(legend.hint_panel);
-  expect(hint_panel && hint_panel->visible,
-         "hint panel visible while legend hidden");
-  expect(hint_panel &&
-             hint_panel->bounds.contains(hint->bounds.x, hint->bounds.y) &&
-             hint_panel->bounds.contains(hint->bounds.x + hint->bounds.width - 1,
-                                         hint->bounds.y + hint->bounds.height - 1),
-         "H hint sits inside its solid panel");
-
   const bool after_show = gsg::ui::toggle_controls_legend(ui, legend);
-  expect(after_show && legend.visible, "toggle shows the legend again");
+  expect(after_show && legend.visible, "H shows the legend");
   panel = ui.find(legend.panel);
-  hint = ui.find(legend.hint);
-  expect(panel && panel->visible, "panel visible after second toggle");
-  expect(hint && !hint->visible, "hint hidden again when legend shown");
+  first_key = ui.find(legend.keys.front());
+  expect(panel && panel->visible, "panel visible after H");
+  expect(first_key && first_key->visible, "keys visible after H");
 
-  const auto lines = gsg::ui::controls_legend_lines();
-  expect(lines.size() == legend.labels.size(), "one label per legend line");
+  for (std::size_t i = 0; i < legend.keys.size(); ++i) {
+    const auto* key = ui.find(legend.keys[i]);
+    const auto* action = ui.find(legend.labels[i]);
+    expect(key && action && panel && rect_inside(panel->bounds, key->bounds),
+           "legend key stays inside the panel");
+    expect(key && action && panel && rect_inside(panel->bounds, action->bounds),
+           "legend action stays inside the panel");
+    expect(key && action && !rects_overlap(key->bounds, action->bounds),
+           "legend key does not collide with its action");
+    const int gap =
+        key && action ? action->bounds.x - (key->bounds.x + key->bounds.width)
+                      : 0;
+    expect(gap >= 16, "legend key and action have a gap");
+  }
+
+  const bool after_hide = gsg::ui::toggle_controls_legend(ui, legend);
+  expect(!after_hide && !legend.visible, "H hides the legend again");
+  panel = ui.find(legend.panel);
+  expect(panel && !panel->visible, "panel hidden after the second H");
+
+  const auto rows = gsg::ui::controls_legend_rows();
+  expect(rows.size() == legend.keys.size(), "one pair per control");
   bool mentions_h = false;
   bool mentions_x = false;
-  for (const auto& line : lines) {
-    if (line.find('H') != std::string::npos) {
+  for (const auto& row : rows) {
+    if (row.key == "H") {
       mentions_h = true;
     }
-    if (line.find('X') != std::string::npos) {
+    if (row.key == "X") {
       mentions_x = true;
     }
   }
@@ -264,28 +285,6 @@ void test_play_hud_layout() {
   expect(still_top && still_top->visible, "top bar stays when policy closes");
 }
 
-[[nodiscard]] bool rects_overlap(gsg::ui::Rect a, gsg::ui::Rect b) {
-  return a.width > 0 && b.width > 0 && a.height > 0 && b.height > 0 &&
-         a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height &&
-         b.y < a.y + a.height;
-}
-
-[[nodiscard]] bool rect_inside(gsg::ui::Rect outer, gsg::ui::Rect inner) {
-  return inner.x >= outer.x && inner.y >= outer.y &&
-         inner.x + inner.width <= outer.x + outer.width &&
-         inner.y + inner.height <= outer.y + outer.height;
-}
-
-void expect_inside(const gsg::ui::Widget* panel, const gsg::ui::Widget* child,
-                   const std::string& label) {
-  expect(panel && child && rect_inside(panel->bounds, child->bounds), label);
-}
-
-void expect_clear(const gsg::ui::Widget* a, const gsg::ui::Widget* b,
-                  const std::string& label) {
-  expect(a && b && !rects_overlap(a->bounds, b->bounds), label);
-}
-
 void test_left_panels_and_legend_at_1280() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   gsg::ui::ControlsLegend legend;
@@ -333,8 +332,6 @@ void test_left_panels_and_legend_at_1280() {
     }
   }
   const int min_y = top ? top->bounds.y + top->bounds.height : 0;
-  gsg::ui::layout_controls_legend_clear(hud.ui, legend, 1280, 720, min_x + 12,
-                                        min_y + 8);
 
   const gsg::ui::WidgetId insp_ids[] = {
       hud.insp_title,    hud.insp_name,     hud.insp_iso,   hud.insp_region,
@@ -401,11 +398,17 @@ void test_left_panels_and_legend_at_1280() {
            "diplomacy button text fits the button");
   }
 
+  expect(!legend.visible, "legend stays hidden over the globe");
   const auto* legend_panel = hud.ui.find(legend.panel);
-  expect(legend_panel && legend_panel->bounds.x >= min_x + 12,
-         "legend sits to the right of the left panels");
-  expect(legend_panel && legend_panel->bounds.y >= min_y + 8,
-         "legend sits below the top bar");
+  expect(legend_panel && !legend_panel->visible,
+         "hidden legend draws no panel");
+  gsg::ui::layout_controls_legend(hud.ui, legend, 1280, 720);
+  (void)gsg::ui::toggle_controls_legend(hud.ui, legend);
+  legend_panel = hud.ui.find(legend.panel);
+  expect(legend_panel && legend_panel->bounds.x > min_x,
+         "open legend stays clear of the left panels");
+  expect(legend_panel && legend_panel->bounds.y > min_y,
+         "open legend stays below the top bar");
   expect(legend_panel &&
              legend_panel->bounds.x + legend_panel->bounds.width <= 1280 &&
              legend_panel->bounds.y + legend_panel->bounds.height <= 720,
@@ -414,25 +417,24 @@ void test_left_panels_and_legend_at_1280() {
   expect_clear(legend_panel, policy, "legend does not cover policy");
   expect_clear(legend_panel, diplo, "legend does not cover diplomacy");
   expect_clear(legend_panel, top, "legend does not cover the top bar");
-  const gsg::ui::Widget* previous = nullptr;
-  for (const auto id : legend.labels) {
-    const auto* line = hud.ui.find(id);
-    expect_inside(legend_panel, line, "legend line stays inside its panel");
-    if (previous) {
-      expect_clear(previous, line, "legend lines do not overlap");
-    }
-    previous = line;
+  for (std::size_t i = 0; i < legend.keys.size(); ++i) {
+    const auto* key = hud.ui.find(legend.keys[i]);
+    const auto* action = hud.ui.find(legend.labels[i]);
+    expect_inside(legend_panel, key, "legend key stays inside its panel");
+    expect_inside(legend_panel, action, "legend action stays inside its panel");
+    expect_clear(key, action, "legend key does not collide with its action");
+    const int gap =
+        key && action ? action->bounds.x - (key->bounds.x + key->bounds.width)
+                      : 0;
+    expect(gap >= 16, "legend key and action have a gap");
   }
-  expect(legend.labels.size() >= 2 &&
-             hud.ui.find(legend.labels[0])->text.find('H') == std::string::npos,
-         "legend keeps a title");
   bool mentions_h = false;
-  for (const auto& line : gsg::ui::controls_legend_lines()) {
-    if (line.size() > 0 && line[0] == 'H') {
+  for (const auto& row : gsg::ui::controls_legend_rows()) {
+    if (row.key == "H") {
       mentions_h = true;
     }
   }
-  expect(mentions_h, "H still toggles the legend");
+  expect(mentions_h, "H still shows the legend");
 }
 
 void test_sim_time_starts_paused() {
