@@ -57,7 +57,7 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.corruption = country->corruption;
   report.military = country->military_spending;
   report.army_strength = country->army_strength;
-  report.stability = country->stability_spending;
+  report.stability_spending = country->stability_spending;
   report.spending_level = country->spending_level;
   report.tax_rate = country->tax_rate;
   report.debt_repayment = country->debt_repayment;
@@ -90,6 +90,7 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
     unrest_sum += region.unrest;
     if (region.rebelling) {
       ++report.rebelling_regions;
+      report.rebelling_gdp_lost += region.gdp > 0.0 ? region.gdp : 0.0;
     }
     unemployment_sum += region.unemployment;
     education_sum += region.education;
@@ -118,6 +119,7 @@ std::string format_country_report(const CountryReport& report) {
       << "  materials=" << report.materials << '\n'
       << "  unrest=" << report.unrest << '\n'
       << "  rebelling_regions=" << report.rebelling_regions << '\n'
+      << "  rebelling_gdp_lost=" << report.rebelling_gdp_lost << '\n'
       << "  unemployment=" << report.unemployment << '\n'
       << "  education=" << report.education << '\n'
       << "  healthcare=" << report.healthcare << '\n'
@@ -125,7 +127,7 @@ std::string format_country_report(const CountryReport& report) {
       << "  corruption=" << report.corruption << '\n'
       << "  military=" << report.military << '\n'
       << "  army_strength=" << report.army_strength << '\n'
-      << "  stability=" << report.stability << '\n'
+      << "  stability_spending=" << report.stability_spending << '\n'
       << "  spending_level=" << report.spending_level << '\n'
       << "  tax_rate=" << report.tax_rate << '\n'
       << "  debt_repayment=" << report.debt_repayment << '\n'

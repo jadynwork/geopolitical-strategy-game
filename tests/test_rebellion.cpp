@@ -5,6 +5,7 @@
 #include "gsg/sim/world_state.hpp"
 #include "test_harness.hpp"
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -12,6 +13,10 @@
 namespace fs = std::filesystem;
 
 namespace {
+
+[[nodiscard]] bool nearly_equal(double a, double b) {
+  return std::fabs(a - b) < 1e-12;
+}
 
 fs::path example_world_dir() {
   if (const char* env = std::getenv("GSG_DATA_ROOT")) {
@@ -225,4 +230,99 @@ GSG_TEST(report_includes_rebelling_regions) {
   GSG_EXPECT(report->rebelling_regions == 1);
   const auto text = gsg::format_country_report(*report);
   GSG_EXPECT(text.find("rebelling_regions=1") != std::string::npos);
+}
+
+gsg::WorldState make_two_gdp_regions(double gdp_a, double gdp_b, bool a_rebelling) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "testland";
+  country.name = "Testland";
+  country.iso2 = "TL";
+  country.capital_region = "test_a";
+  country.treasury = 100.0;
+  country.spending_level = gsg::EconomyParams::k_default_spending_level;
+  country.tax_rate = gsg::EconomyParams::k_default_tax_rate;
+
+  gsg::RegionState a;
+  a.id = "test_a";
+  a.country = "testland";
+  a.name = "A";
+  a.unrest = 0.10;
+  a.baseline_unrest = 0.10;
+  a.production = 10.0;
+  a.gdp = gdp_a;
+  a.rebelling = a_rebelling;
+
+  gsg::RegionState b;
+  b.id = "test_b";
+  b.country = "testland";
+  b.name = "B";
+  b.unrest = 0.20;
+  b.baseline_unrest = 0.20;
+  b.production = 10.0;
+  b.gdp = gdp_b;
+  b.rebelling = false;
+
+  world.set_countries({country});
+  world.set_regions({a, b});
+  return world;
+}
+
+GSG_TEST(rebellion_excludes_region_gdp_from_national_income) {
+  // Both calm at gdp 2000: national_gdp=4000, scale=2 → income=34 → treasury=125
+  auto calm = make_two_gdp_regions(2000.0, 2000.0, false);
+  calm.apply_economy_day();
+  GSG_EXPECT(nearly_equal(calm.countries()[0].treasury, 125.0));
+  GSG_EXPECT(nearly_equal(calm.regions()[0].gdp, 2000.0));
+  GSG_EXPECT(nearly_equal(calm.regions()[1].gdp, 2000.0));
+
+  // Region A rebelling: national_gdp=2000 only → scale=1 → income=17 → treasury=108
+  auto rebel = make_two_gdp_regions(2000.0, 2000.0, true);
+  rebel.apply_economy_day();
+  GSG_EXPECT(nearly_equal(rebel.countries()[0].treasury, 108.0));
+  // Stored regional GDP is unchanged; only national contribution is excluded.
+  GSG_EXPECT(nearly_equal(rebel.regions()[0].gdp, 2000.0));
+  GSG_EXPECT(nearly_equal(rebel.regions()[1].gdp, 2000.0));
+}
+
+GSG_TEST(rebellion_calm_region_gdp_contribution_unchanged) {
+  // Only calm region B at default gdp; A rebelling with same gdp → same as one default.
+  // base=17, national_gdp=1000, owned=2 → scale=0.5 → income=8.5 → treasury=99.5
+  auto world = make_two_gdp_regions(1000.0, 1000.0, true);
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 99.5));
+  GSG_EXPECT(nearly_equal(world.regions()[1].gdp, 1000.0));
+  GSG_EXPECT(!world.regions()[1].rebelling);
+
+  // Same national_gdp if the rebelling region's stored gdp were zeroed in the sum only:
+  // calm-only equivalent with one owned region at 1000 would differ (owned count).
+  // Calm contribution alone matches half of both-calm default (treasury 108 → 99.5).
+  auto both_calm = make_two_gdp_regions(1000.0, 1000.0, false);
+  both_calm.apply_economy_day();
+  GSG_EXPECT(nearly_equal(both_calm.countries()[0].treasury, 108.0));
+}
+
+GSG_TEST(rebellion_unrest_does_not_drift_down_while_rebelling) {
+  auto world = make_one_region(0.80);
+  world.regions()[0].baseline_unrest = 0.20;
+  world.regions()[0].rebelling = true;
+  world.countries()[0].treasury = 100.0;
+  world.apply_stability_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.80));
+
+  world.regions()[0].rebelling = false;
+  world.apply_stability_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest,
+                          0.80 - gsg::EconomyParams::k_placeholder_stable_unrest_recover));
+}
+
+GSG_TEST(report_includes_rebelling_gdp_lost) {
+  auto world = make_two_gdp_regions(1500.0, 400.0, true);
+  const auto report = gsg::make_country_report(world, gsg::CalendarDate{2026, 3, 1}, "TL");
+  GSG_EXPECT(report.has_value());
+  GSG_EXPECT(report->rebelling_regions == 1);
+  GSG_EXPECT(nearly_equal(report->rebelling_gdp_lost, 1500.0));
+  GSG_EXPECT(nearly_equal(report->gdp, 1900.0)); // full owned sum still reported
+  const auto text = gsg::format_country_report(*report);
+  GSG_EXPECT(text.find("rebelling_gdp_lost=1500") != std::string::npos);
 }

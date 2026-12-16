@@ -78,7 +78,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 ## Simulation notes
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. Default start is **2026-01-01** (saves keep their stored date). `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
-- **Headless report:** `--report ISO` prints date, treasury, debt, GDP, population, food, energy, materials, unrest, rebelling_regions, unemployment, education, healthcare, approval, corruption, military, stability (`stability_spending`, default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
+- **Headless report:** `--report ISO` prints date, treasury, debt, GDP, population, food, energy, materials, unrest, rebelling_regions, rebelling_gdp_lost, unemployment, education, healthcare, approval, corruption, military, stability_spending (default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**
@@ -101,7 +101,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - Player **debt repayment** `R` in `[0, 1]`, default `0` (`--repay COUNTRY LEVEL`)
   - Each day, after RNG unrest churn, for each country in stable order:
     - `base = Σ production * (0.5 + infrastructure) * (1 - unrest)`
-    - `national_gdp = Σ gdp` over owned regions (derived; not stored)
+    - `national_gdp = Σ gdp` over owned non-rebelling regions (derived; not stored); rebelling regions contribute 0 that day
     - `income = base * (T / 0.5)`; if `owned > 0`, multiply by `national_gdp / (1000 * owned)` — default gdp on every owned region leaves prior income unchanged
     - `upkeep = 2 * owned`
     - `public_spend = 3 * S * owned`
@@ -138,12 +138,13 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - player **stability spending** `St` in `[0, 1]`, default `0` (`--stability COUNTRY LEVEL`)
   - each day in economy: `stability_cost = 3 * St * owned`; owned regions `unrest -= 0.002 * St`
   - if `treasury == 0`: owned regions `unrest += 0.01`
-  - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005`
+  - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005` (rebelling regions do not drift unrest downward)
   - unrest always clamped to **`[0, 1]`**
 - **Placeholder rebellion (no battles / ownership change):** after GDP, using final unrest:
   - if `unrest >= 0.75`: `high_unrest_days += 1`; else `high_unrest_days = 0`
   - if `high_unrest_days >= 30`: `rebelling = true`
   - if `unrest < 0.40`: `rebelling = false`
+  - while rebelling: region GDP is excluded from `national_gdp` that day; unrest does not drift down in the stability step
 - **Placeholder population (not real statistics):** after rebellion, using final unrest:
   - default start `1_000_000` when `.gsd` omits `population`
   - `population += population * 0.00005 * (1 - unrest)`; clamp at **`≥ 0`**

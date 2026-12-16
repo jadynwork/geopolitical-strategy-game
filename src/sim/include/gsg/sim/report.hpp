@@ -24,6 +24,7 @@ struct CountryReport {
   double materials{0.0};    // sum of owned regional materials
   double unrest{0.0};       // mean unrest over owned regions (0 if none)
   std::size_t rebelling_regions{0};
+  double rebelling_gdp_lost{0.0}; // GDP rebelling owned regions would have contributed that day
   double unemployment{0.0}; // mean unemployment over owned regions (0 if none)
   double education{0.0};    // mean education over owned regions (0 if none)
   double healthcare{0.0};   // mean healthcare over owned regions (0 if none)
@@ -31,7 +32,7 @@ struct CountryReport {
   double corruption{0.0};
   double military{0.0};  // military_spending
   double army_strength{0.0};
-  double stability{0.0}; // stability_spending
+  double stability_spending{0.0};
 
   // Current spending / decision levels
   double spending_level{0.0};

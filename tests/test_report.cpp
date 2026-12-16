@@ -60,13 +60,14 @@ GSG_TEST(report_includes_required_fields_for_known_country) {
   GSG_EXPECT(text.find("materials=") != std::string::npos);
   GSG_EXPECT(text.find("unrest=") != std::string::npos);
   GSG_EXPECT(text.find("rebelling_regions=") != std::string::npos);
+  GSG_EXPECT(text.find("rebelling_gdp_lost=") != std::string::npos);
   GSG_EXPECT(text.find("unemployment=") != std::string::npos);
   GSG_EXPECT(text.find("education=") != std::string::npos);
   GSG_EXPECT(text.find("healthcare=") != std::string::npos);
   GSG_EXPECT(text.find("approval=") != std::string::npos);
   GSG_EXPECT(text.find("corruption=") != std::string::npos);
   GSG_EXPECT(text.find("military=") != std::string::npos);
-  GSG_EXPECT(text.find("stability=") != std::string::npos);
+  GSG_EXPECT(text.find("stability_spending=") != std::string::npos);
   GSG_EXPECT(text.find("spending_level=") != std::string::npos);
   GSG_EXPECT(text.find("tax_rate=") != std::string::npos);
   GSG_EXPECT(text.find("agriculture_spending=") != std::string::npos);
@@ -168,7 +169,8 @@ GSG_TEST(report_aggregates_owned_regions) {
   GSG_EXPECT(nearly_equal(report->approval, 0.6));
   GSG_EXPECT(nearly_equal(report->corruption, 0.25));
   GSG_EXPECT(nearly_equal(report->military, 0.3));
-  GSG_EXPECT(nearly_equal(report->stability, 0.15));
+  GSG_EXPECT(nearly_equal(report->stability_spending, 0.15));
+  GSG_EXPECT(nearly_equal(report->rebelling_gdp_lost, 0.0));
   GSG_EXPECT(nearly_equal(report->spending_level, 0.55));
   GSG_EXPECT(report->date.to_string() == "2026-01-10");
 
@@ -179,6 +181,7 @@ GSG_TEST(report_aggregates_owned_regions) {
   GSG_EXPECT(text.find("education=") != std::string::npos);
   GSG_EXPECT(text.find("healthcare=") != std::string::npos);
   GSG_EXPECT(text.find("corruption=") != std::string::npos);
-  GSG_EXPECT(text.find("stability=") != std::string::npos);
+  GSG_EXPECT(text.find("stability_spending=") != std::string::npos);
+  GSG_EXPECT(text.find("rebelling_gdp_lost=0") != std::string::npos);
   GSG_EXPECT(text.find("spending_level=") != std::string::npos);
 }

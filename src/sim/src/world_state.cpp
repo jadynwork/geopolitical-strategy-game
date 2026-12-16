@@ -277,7 +277,10 @@ void WorldState::apply_economy_day() noexcept {
         continue;
       }
       ++owned;
-      national_gdp += clamp_low_zero(region.gdp);
+      // Rebelling regions contribute no GDP to the country that day.
+      if (!region.rebelling) {
+        national_gdp += clamp_low_zero(region.gdp);
+      }
       const double infra = clamp01(region.infrastructure);
       const double effective_production =
           region.production * (0.5 + infra);
@@ -460,7 +463,8 @@ void WorldState::apply_stability_day() noexcept {
         const double delta = baseline - region.unrest;
         if (delta > 0.0) {
           region.unrest = clamp01(region.unrest + (delta < step ? delta : step));
-        } else if (delta < 0.0) {
+        } else if (delta < 0.0 && !region.rebelling) {
+          // Rebelling regions do not drift unrest downward.
           const double down = -delta;
           region.unrest = clamp01(region.unrest - (down < step ? down : step));
         }

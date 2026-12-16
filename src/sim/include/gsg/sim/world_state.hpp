@@ -34,7 +34,8 @@ namespace gsg {
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
-///   national_gdp(C) = Σ_{owned R} R.gdp  (derived; not stored)
+///   national_gdp(C) = Σ_{owned R, not rebelling} R.gdp  (derived; not stored)
+///     rebelling regions contribute 0 GDP to the country that day
 ///   (resource stocks, education, healthcare, crime, corruption, approval,
 ///    inflation, and interest_rate do not change income; gdp scales tax income)
 ///
@@ -122,6 +123,7 @@ namespace gsg {
 ///   (stability spending unrest reduction is applied earlier in economy; see above)
 ///   if treasury == 0: unrest += k_broke_unrest_raise
 ///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
+///     rebelling regions do not drift unrest downward (recovery toward baseline)
 ///   unrest always clamped to [0, 1]
 ///
 /// Unemployment (after stability; PLACEHOLDER):
@@ -247,6 +249,8 @@ namespace gsg {
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required (30): rebelling = true
 ///   if unrest < k_rebellion_end_unrest (0.40): rebelling = false
+///   while rebelling: region GDP is excluded from national_gdp; unrest does not
+///     drift down in the stability step (no ownership change / no battles)
 ///
 /// Population (after rebellion; PLACEHOLDER — not real statistics):
 ///   default starting population when .gsd omits it: k_default_region_population
