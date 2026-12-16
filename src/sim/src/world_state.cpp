@@ -756,6 +756,21 @@ void WorldState::apply_rebellion_day() noexcept {
       region.rebelling = false;
     }
   }
+
+  // Same-country spread: each rebelling region raises unrest in every other
+  // owned sibling (deterministic order; no cross-country effect).
+  for (std::size_t i = 0; i < regions_.size(); ++i) {
+    if (!regions_[i].rebelling) {
+      continue;
+    }
+    for (std::size_t j = 0; j < regions_.size(); ++j) {
+      if (i == j || regions_[j].country != regions_[i].country) {
+        continue;
+      }
+      regions_[j].unrest =
+          clamp01(regions_[j].unrest + EconomyParams::k_rebellion_spread_unrest);
+    }
+  }
 }
 
 void WorldState::apply_population_day() noexcept {

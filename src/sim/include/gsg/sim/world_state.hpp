@@ -251,6 +251,9 @@ namespace gsg {
 ///   if unrest < k_rebellion_end_unrest (0.40): rebelling = false
 ///   while rebelling: region GDP is excluded from national_gdp; unrest does not
 ///     drift down in the stability step (no ownership change / no battles)
+///   after flags update: each rebelling region adds k_rebellion_spread_unrest
+///     to every other region with the same country id (not across countries);
+///     unrest clamped to [0, 1]
 ///
 /// Population (after rebellion; PLACEHOLDER — not real statistics):
 ///   default starting population when .gsd omits it: k_default_region_population
@@ -294,6 +297,7 @@ struct EconomyParams {
   static constexpr double k_rebellion_unrest_threshold = 0.75;
   static constexpr double k_rebellion_end_unrest = 0.40;
   static constexpr std::uint32_t k_rebellion_days_required = 30;
+  static constexpr double k_rebellion_spread_unrest = 0.002;
   static constexpr double k_default_region_population = 1000000.0;
   static constexpr double k_population_growth_rate = 0.00005;
   static constexpr double k_default_infrastructure = 0.5;

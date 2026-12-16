@@ -326,3 +326,58 @@ GSG_TEST(report_includes_rebelling_gdp_lost) {
   const auto text = gsg::format_country_report(*report);
   GSG_EXPECT(text.find("rebelling_gdp_lost=1500") != std::string::npos);
 }
+
+GSG_TEST(rebellion_spreads_unrest_to_same_country_sibling) {
+  auto world = make_two_gdp_regions(1000.0, 1000.0, true);
+  world.regions()[0].unrest = 0.50; // stays rebelling (>= 0.40)
+  world.regions()[1].unrest = 0.10;
+  world.apply_rebellion_day();
+  GSG_EXPECT(world.regions()[0].rebelling);
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.50)); // no self-spread
+  GSG_EXPECT(nearly_equal(world.regions()[1].unrest,
+                          0.10 + gsg::EconomyParams::k_rebellion_spread_unrest));
+}
+
+GSG_TEST(rebellion_does_not_spread_across_countries) {
+  auto world = make_two_gdp_regions(1000.0, 1000.0, true);
+  world.regions()[0].unrest = 0.50;
+  world.regions()[1].unrest = 0.10;
+
+  gsg::CountryState other;
+  other.id = "otherland";
+  other.name = "Otherland";
+  other.iso2 = "OL";
+  other.capital_region = "other_a";
+  other.treasury = 100.0;
+  auto countries = world.countries();
+  countries.push_back(other);
+  world.set_countries(countries);
+
+  gsg::RegionState foreign;
+  foreign.id = "other_a";
+  foreign.country = "otherland";
+  foreign.name = "Foreign";
+  foreign.unrest = 0.25;
+  foreign.baseline_unrest = 0.25;
+  foreign.production = 10.0;
+  foreign.gdp = 1000.0;
+  auto regions = world.regions();
+  regions.push_back(foreign);
+  world.set_regions(regions);
+
+  world.apply_rebellion_day();
+  GSG_EXPECT(nearly_equal(world.regions()[1].unrest,
+                          0.10 + gsg::EconomyParams::k_rebellion_spread_unrest));
+  GSG_EXPECT(nearly_equal(world.regions()[2].unrest, 0.25));
+}
+
+GSG_TEST(rebellion_no_spread_when_country_has_no_rebellion) {
+  auto world = make_two_gdp_regions(1000.0, 1000.0, false);
+  world.regions()[0].unrest = 0.30;
+  world.regions()[1].unrest = 0.40;
+  world.apply_rebellion_day();
+  GSG_EXPECT(!world.regions()[0].rebelling);
+  GSG_EXPECT(!world.regions()[1].rebelling);
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.30));
+  GSG_EXPECT(nearly_equal(world.regions()[1].unrest, 0.40));
+}

@@ -145,6 +145,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `high_unrest_days >= 30`: `rebelling = true`
   - if `unrest < 0.40`: `rebelling = false`
   - while rebelling: region GDP is excluded from `national_gdp` that day; unrest does not drift down in the stability step
+  - after flags update: each rebelling region adds `0.002` unrest to every other region with the same country (clamped to `[0, 1]`; no cross-country spread)
 - **Placeholder population (not real statistics):** after rebellion, using final unrest:
   - default start `1_000_000` when `.gsd` omits `population`
   - `population += population * 0.00005 * (1 - unrest)`; clamp at **`≥ 0`**
