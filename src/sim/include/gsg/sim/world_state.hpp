@@ -55,6 +55,10 @@ namespace gsg {
 ///   if treasury >= interest: treasury -= interest
 ///   else: unpaid_interest = interest - treasury; treasury = 0; debt += unpaid_interest
 ///
+/// Debt repayment (debt_repayment R in [0, 1], default 0; after interest):
+///   payment = min(debt, treasury, k_debt_repayment_scale * R)
+///   treasury -= payment; debt -= payment
+///
 /// Stability (after economy):
 ///   if treasury == 0: unrest += k_broke_unrest_raise
 ///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
@@ -107,6 +111,8 @@ struct EconomyParams {
   static constexpr double k_unemployment_unrest_pressure = 0.002;
   static constexpr double k_default_debt = 0.0;
   static constexpr double k_debt_daily_interest_rate = 0.0001;
+  static constexpr double k_default_debt_repayment = 0.0;
+  static constexpr double k_debt_repayment_scale = 10.0;
 };
 
 /// Live country entity.
@@ -117,6 +123,7 @@ struct CountryState {
   std::string capital_region;
   double treasury{EconomyParams::k_placeholder_initial_treasury};
   double debt{EconomyParams::k_default_debt};
+  double debt_repayment{EconomyParams::k_default_debt_repayment};
   double spending_level{EconomyParams::k_default_spending_level};
   double tax_rate{EconomyParams::k_default_tax_rate};
   double military_spending{EconomyParams::k_default_military_spending};
@@ -126,8 +133,9 @@ struct CountryState {
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
            a.capital_region == b.capital_region && a.treasury == b.treasury && a.debt == b.debt &&
-           a.spending_level == b.spending_level && a.tax_rate == b.tax_rate &&
-           a.military_spending == b.military_spending && a.army_strength == b.army_strength &&
+           a.debt_repayment == b.debt_repayment && a.spending_level == b.spending_level &&
+           a.tax_rate == b.tax_rate && a.military_spending == b.military_spending &&
+           a.army_strength == b.army_strength &&
            a.infrastructure_investment == b.infrastructure_investment;
   }
 };
@@ -175,6 +183,7 @@ public:
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;
   bool set_military_spending(std::string_view country_id, double level) noexcept;
   bool set_infrastructure_investment(std::string_view country_id, double level) noexcept;
+  bool set_debt_repayment(std::string_view country_id, double level) noexcept;
 
   void clear() noexcept {
     countries_.clear();

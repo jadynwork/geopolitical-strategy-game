@@ -16,6 +16,7 @@ add_executable(gsg_tests
   test_invest.cpp
   test_unemployment.cpp
   test_debt.cpp
+  test_repay.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)

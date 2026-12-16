@@ -30,6 +30,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.capital_region = c.capital_region;
     live.treasury = EconomyParams::k_placeholder_initial_treasury;
     live.debt = c.debt.has_value() ? clamp_low_zero(*c.debt) : EconomyParams::k_default_debt;
+    live.debt_repayment = EconomyParams::k_default_debt_repayment;
     live.spending_level = EconomyParams::k_default_spending_level;
     live.tax_rate = EconomyParams::k_default_tax_rate;
     live.military_spending = EconomyParams::k_default_military_spending;
@@ -117,6 +118,15 @@ bool WorldState::set_infrastructure_investment(std::string_view country_id,
   return true;
 }
 
+bool WorldState::set_debt_repayment(std::string_view country_id, double level) noexcept {
+  auto* country = find_country(country_id);
+  if (country == nullptr) {
+    return false;
+  }
+  country->debt_repayment = clamp01(level);
+  return true;
+}
+
 void WorldState::apply_economy_day() noexcept {
   for (auto& country : countries_) {
     double base = 0.0;
@@ -174,6 +184,21 @@ void WorldState::apply_economy_day() noexcept {
         country.debt = clamp_low_zero(country.debt + (interest - country.treasury));
         country.treasury = 0.0;
       }
+    }
+
+    // Debt repayment after interest: min(debt, treasury, 10 * R).
+    const double repay_level = clamp01(country.debt_repayment);
+    const double repay_cap = EconomyParams::k_debt_repayment_scale * repay_level;
+    double payment = country.debt;
+    if (country.treasury < payment) {
+      payment = country.treasury;
+    }
+    if (repay_cap < payment) {
+      payment = repay_cap;
+    }
+    if (payment > 0.0) {
+      country.treasury = clamp_low_zero(country.treasury - payment);
+      country.debt = clamp_low_zero(country.debt - payment);
     }
 
     // Tax pressure: above default raises unrest; below default lowers it.
