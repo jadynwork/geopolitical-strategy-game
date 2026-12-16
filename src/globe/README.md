@@ -39,15 +39,25 @@ intersects the sphere at `camera.target`. Miss → empty optional.
 
 Increasing yaw from the default moves the center-hit longitude **negative**.
 
-## Sample image
+## Lat/lon polylines (border-ready)
 
-`samples/globe_wireframe.ppm` — 16×24 segment sphere wireframe (320×240).
+`draw_lat_lon_polyline` projects a sequence of lat/lon vertices, hides the far
+hemisphere, and **splits** segments that cross the silhouette horizon instead of
+drawing through the globe. Use this for imported border arcs later; the bundled
+`sample_test_polyline()` is a hand-written placeholder only.
+
+## Sample images
+
+| File | Contents |
+|------|----------|
+| `samples/globe_wireframe.ppm` | UV sphere wireframe |
+| `samples/globe_polylines.ppm` | Wireframe + yellow test lat/lon polyline on the +X face |
 
 ```bash
 cmake -S src/globe -B build/globe -DCMAKE_CXX_COMPILER=g++
 cmake --build build/globe
 ctest --test-dir build/globe --output-on-failure
-./build/globe/gsg_globe_sample src/globe/samples/globe_wireframe.ppm
+./build/globe/gsg_globe_sample src/globe/samples/globe_polylines.ppm
 ```
 
 ## Later

@@ -11,6 +11,10 @@ struct WireframeStyle {
   gsg::draw::Rgba line{180, 200, 220, 255};
 };
 
+/// Bresenham line into `image` (clips via `Image::set`).
+void draw_image_line(gsg::draw::Image& image, int x0, int y0, int x1, int y1,
+                     gsg::draw::Rgba color) noexcept;
+
 /// Draw the mesh as a CPU wireframe into `image` using the orbit camera.
 void draw_wireframe(gsg::draw::Image& image, const Mesh& mesh,
                     const OrbitCamera& camera,

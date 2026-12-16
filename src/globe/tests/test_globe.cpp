@@ -2,6 +2,7 @@
 #include "gsg/globe/math.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
+#include "gsg/globe/polyline.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -155,6 +156,69 @@ void test_pick_latitude_bounds() {
   expect(hit->latitude_deg > 5.f, "high pitch yields positive latitude");
 }
 
+void test_polyline_front_facing_segment() {
+  gsg::globe::OrbitCamera camera;  // from +X
+  const gsg::globe::Vec3 center = camera.target;
+  const gsg::globe::Vec3 eye = camera.eye_position();
+  const gsg::globe::Vec3 a =
+      gsg::globe::lat_lon_to_point({0.f, -20.f}, center, 1.f);
+  const gsg::globe::Vec3 b =
+      gsg::globe::lat_lon_to_point({0.f, 20.f}, center, 1.f);
+  expect(gsg::globe::is_front_facing(a, center, eye, 1.f),
+         "front segment endpoint A is front-facing");
+  expect(gsg::globe::is_front_facing(b, center, eye, 1.f),
+         "front segment endpoint B is front-facing");
+  const auto clipped =
+      gsg::globe::clip_segment_to_front(a, b, center, eye, 1.f);
+  expect(clipped.size() == 1, "front-facing segment keeps one piece");
+}
+
+void test_polyline_back_facing_segment() {
+  gsg::globe::OrbitCamera camera;
+  const gsg::globe::Vec3 center = camera.target;
+  const gsg::globe::Vec3 eye = camera.eye_position();
+  const gsg::globe::Vec3 a =
+      gsg::globe::lat_lon_to_point({0.f, 160.f}, center, 1.f);
+  const gsg::globe::Vec3 b =
+      gsg::globe::lat_lon_to_point({0.f, -160.f}, center, 1.f);
+  expect(!gsg::globe::is_front_facing(a, center, eye, 1.f),
+         "back segment endpoint A is back-facing");
+  expect(!gsg::globe::is_front_facing(b, center, eye, 1.f),
+         "back segment endpoint B is back-facing");
+  const auto clipped =
+      gsg::globe::clip_segment_to_front(a, b, center, eye, 1.f);
+  expect(clipped.empty(), "back-facing segment is fully hidden");
+}
+
+void test_polyline_horizon_crossing_segment() {
+  gsg::globe::OrbitCamera camera;
+  const gsg::globe::Vec3 center = camera.target;
+  const gsg::globe::Vec3 eye = camera.eye_position();
+  // With eye on +X at distance 3, horizon is near lon ~70.5° on the equator.
+  const gsg::globe::Vec3 a =
+      gsg::globe::lat_lon_to_point({0.f, 40.f}, center, 1.f);
+  const gsg::globe::Vec3 b =
+      gsg::globe::lat_lon_to_point({0.f, 100.f}, center, 1.f);
+  expect(gsg::globe::is_front_facing(a, center, eye, 1.f),
+         "crossing segment starts on the front");
+  expect(!gsg::globe::is_front_facing(b, center, eye, 1.f),
+         "crossing segment ends on the back");
+  const auto clipped =
+      gsg::globe::clip_segment_to_front(a, b, center, eye, 1.f);
+  expect(clipped.size() == 1, "horizon crossing yields one visible stub");
+  if (clipped.size() != 1) {
+    return;
+  }
+  expect(gsg::globe::is_front_facing(clipped[0].a, center, eye, 1.f),
+         "clipped stub start is front-facing");
+  expect(gsg::globe::is_front_facing(clipped[0].b, center, eye, 1.f),
+         "clipped stub end is on/near the front (horizon)");
+  // Stub should be shorter than the original chord.
+  const float full = gsg::globe::length(b - a);
+  const float stub = gsg::globe::length(clipped[0].b - clipped[0].a);
+  expect(stub < full * 0.95f, "horizon split shortens the drawn segment");
+}
+
 }  // namespace
 
 int main() {
@@ -166,6 +230,9 @@ int main() {
   test_pick_miss_outside();
   test_pick_yaw_moves_longitude();
   test_pick_latitude_bounds();
+  test_polyline_front_facing_segment();
+  test_polyline_back_facing_segment();
+  test_polyline_horizon_crossing_segment();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.20)
 #   cmake -S src/globe -B build/globe -DCMAKE_CXX_COMPILER=g++
 #   cmake --build build/globe
 #   ctest --test-dir build/globe --output-on-failure
-#   ./build/globe/gsg_globe_sample src/globe/samples/globe_wireframe.ppm
+#   ./build/globe/gsg_globe_sample src/globe/samples/globe_polylines.ppm
 
 project(gsg_globe LANGUAGES CXX)
 
@@ -24,6 +24,7 @@ add_library(gsg_globe
   src/camera.cpp
   src/raster.cpp
   src/pick.cpp
+  src/polyline.cpp
 )
 add_library(gsg::globe ALIAS gsg_globe)
 

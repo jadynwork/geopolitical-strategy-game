@@ -4,10 +4,9 @@
 #include <cstdlib>
 
 namespace gsg::globe {
-namespace {
 
-void draw_line(gsg::draw::Image& image, int x0, int y0, int x1, int y1,
-               gsg::draw::Rgba color) noexcept {
+void draw_image_line(gsg::draw::Image& image, int x0, int y0, int x1, int y1,
+                     gsg::draw::Rgba color) noexcept {
   int dx = std::abs(x1 - x0);
   int sx = x0 < x1 ? 1 : -1;
   int dy = -std::abs(y1 - y0);
@@ -31,8 +30,6 @@ void draw_line(gsg::draw::Image& image, int x0, int y0, int x1, int y1,
     }
   }
 }
-
-}  // namespace
 
 void draw_wireframe(gsg::draw::Image& image, const Mesh& mesh,
                     const OrbitCamera& camera,
@@ -62,10 +59,10 @@ void draw_wireframe(gsg::draw::Image& image, const Mesh& mesh,
                           image.height(), bx, by)) {
       return;
     }
-    draw_line(image, static_cast<int>(std::lround(ax)),
-              static_cast<int>(std::lround(ay)),
-              static_cast<int>(std::lround(bx)),
-              static_cast<int>(std::lround(by)), style.line);
+    draw_image_line(image, static_cast<int>(std::lround(ax)),
+                    static_cast<int>(std::lround(ay)),
+                    static_cast<int>(std::lround(bx)),
+                    static_cast<int>(std::lround(by)), style.line);
   };
 
   for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
