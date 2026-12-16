@@ -67,10 +67,12 @@ GSG_TEST(economy_one_day_matches_documented_formula) {
   // income = 10*(1-0.1) + 10*(1-0.2) = 9 + 8 = 17
   // upkeep = 2.0 * 2 = 4
   // public_spend = 3.0 * 0.5 * 2 = 3
-  // treasury = 100 + 17 - 4 - 3 = 110
+  // military_cost = 4.0 * 0.25 * 2 = 2 (default military_spending)
+  // treasury = 100 + 17 - 4 - 3 - 2 = 108
   world.apply_economy_day();
 
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 110.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 108.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].army_strength, 10.0));
 }
 
 GSG_TEST(economy_treasury_clamps_at_zero) {
@@ -131,7 +133,7 @@ GSG_TEST(economy_save_load_preserves_treasury) {
   }
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=7") != std::string::npos);
+  GSG_EXPECT(text.find("version=8") != std::string::npos);
   GSG_EXPECT(text.find("treasury") != std::string::npos);
   GSG_EXPECT(text.find("production") != std::string::npos);
 

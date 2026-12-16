@@ -15,7 +15,7 @@ namespace gsg {
 ///
 /// Daily order in advance_day:
 ///   1) tiny RNG unrest churn
-///   2) economy + tax + public spending (see below)
+///   2) economy + tax + public spending + military (see below)
 ///   3) stability link from treasury → unrest
 ///   4) rebellion tracking from final unrest
 ///
@@ -31,8 +31,13 @@ namespace gsg {
 /// Public spending (spending_level S in [0, 1], default 0.5):
 ///   upkeep(C)       = k_upkeep_per_region * owned
 ///   public_spend(C) = k_public_spend_per_region * S * owned
-///   treasury        = max(0, treasury + income - upkeep - public_spend)
 ///   unrest_relief   = k_spend_unrest_relief * max(0, S - k_default_spending)
+///
+/// Military (military_spending M in [0, 1], default 0.25; no combat):
+///   military_cost(C) = k_military_cost_per_region * M * owned
+///   treasury = max(0, treasury + income - upkeep - public_spend - military_cost)
+///   army_strength += k_army_growth_per_region * (M - k_default_military_spending) * owned
+///   army_strength = max(0, army_strength)  (initial k_placeholder_initial_army_strength)
 ///
 /// Stability (after economy):
 ///   if treasury == 0: unrest += k_broke_unrest_raise
@@ -55,6 +60,10 @@ struct EconomyParams {
   static constexpr double k_placeholder_spend_unrest_relief = 0.004;
   static constexpr double k_default_tax_rate = 0.5;
   static constexpr double k_placeholder_tax_unrest_pressure = 0.004;
+  static constexpr double k_default_military_spending = 0.25;
+  static constexpr double k_placeholder_military_cost_per_region = 4.0;
+  static constexpr double k_placeholder_army_growth_per_region = 0.5;
+  static constexpr double k_placeholder_initial_army_strength = 10.0;
   static constexpr double k_rebellion_unrest_threshold = 0.8;
   static constexpr std::uint32_t k_rebellion_days_required = 30;
 };
@@ -68,11 +77,14 @@ struct CountryState {
   double treasury{EconomyParams::k_placeholder_initial_treasury};
   double spending_level{EconomyParams::k_default_spending_level};
   double tax_rate{EconomyParams::k_default_tax_rate};
+  double military_spending{EconomyParams::k_default_military_spending};
+  double army_strength{EconomyParams::k_placeholder_initial_army_strength};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
            a.capital_region == b.capital_region && a.treasury == b.treasury &&
-           a.spending_level == b.spending_level && a.tax_rate == b.tax_rate;
+           a.spending_level == b.spending_level && a.tax_rate == b.tax_rate &&
+           a.military_spending == b.military_spending && a.army_strength == b.army_strength;
   }
 };
 
@@ -112,6 +124,7 @@ public:
 
   bool set_spending_level(std::string_view country_id, double level) noexcept;
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;
+  bool set_military_spending(std::string_view country_id, double level) noexcept;
 
   void clear() noexcept {
     countries_.clear();

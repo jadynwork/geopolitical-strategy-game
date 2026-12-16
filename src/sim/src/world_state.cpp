@@ -31,6 +31,8 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.treasury = EconomyParams::k_placeholder_initial_treasury;
     live.spending_level = EconomyParams::k_default_spending_level;
     live.tax_rate = EconomyParams::k_default_tax_rate;
+    live.military_spending = EconomyParams::k_default_military_spending;
+    live.army_strength = EconomyParams::k_placeholder_initial_army_strength;
     world.countries_.push_back(std::move(live));
   }
 
@@ -86,6 +88,15 @@ bool WorldState::set_tax_rate(std::string_view country_id, double rate) noexcept
   return true;
 }
 
+bool WorldState::set_military_spending(std::string_view country_id, double level) noexcept {
+  auto* country = find_country(country_id);
+  if (country == nullptr) {
+    return false;
+  }
+  country->military_spending = clamp01(level);
+  return true;
+}
+
 void WorldState::apply_economy_day() noexcept {
   for (auto& country : countries_) {
     double base = 0.0;
@@ -107,7 +118,18 @@ void WorldState::apply_economy_day() noexcept {
     const double spend_level = clamp01(country.spending_level);
     const double public_spend =
         EconomyParams::k_placeholder_public_spend_per_region * spend_level * owned_d;
+    // Existing economy terms first, then military cost; treasury clamped at zero.
     country.treasury = clamp_low_zero(country.treasury + income - upkeep - public_spend);
+
+    const double military = clamp01(country.military_spending);
+    const double military_cost =
+        EconomyParams::k_placeholder_military_cost_per_region * military * owned_d;
+    country.treasury = clamp_low_zero(country.treasury - military_cost);
+
+    country.army_strength = clamp_low_zero(
+        country.army_strength +
+        EconomyParams::k_placeholder_army_growth_per_region *
+            (military - EconomyParams::k_default_military_spending) * owned_d);
 
     // Tax pressure: above default raises unrest; below default lowers it.
     const double tax_pressure =

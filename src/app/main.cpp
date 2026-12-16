@@ -23,12 +23,13 @@ void print_usage(const char* argv0) {
   std::cerr
       << "Usage: " << argv0
       << " [--days N] [--speed S] [--seed SEED] [--world DIR]\n"
-      << "       [--spend COUNTRY LEVEL] [--tax COUNTRY RATE]\n"
+      << "       [--spend COUNTRY LEVEL] [--tax COUNTRY RATE] [--military COUNTRY LEVEL]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
-      << "  --spend ID L  Set public spending_level in [0,1] (default 0.5)\n"
-      << "  --tax ID R    Set tax_rate in [0,1] (default 0.5)\n"
-      << "  --world DIR   Directory with countries.gsd and regions.gsd\n";
+      << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
+      << "  --tax ID R       Set tax_rate in [0,1] (default 0.5)\n"
+      << "  --military ID L  Set military_spending in [0,1] (default 0.25)\n"
+      << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
 }
 
 [[nodiscard]] bool parse_u64_arg(std::string_view text, std::uint64_t& out) {
@@ -92,6 +93,7 @@ int main(int argc, char** argv) {
   fs::path world_dir{GSG_DEFAULT_WORLD_DIR};
   std::optional<std::pair<std::string, double>> spend_decision;
   std::optional<std::pair<std::string, double>> tax_decision;
+  std::optional<std::pair<std::string, double>> military_decision;
 
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
@@ -154,6 +156,16 @@ int main(int argc, char** argv) {
         return 2;
       }
       tax_decision = std::make_pair(country, rate);
+      continue;
+    }
+    if (arg == "--military") {
+      const auto country = std::string{need_value("--military")};
+      double level = 0.0;
+      if (!parse_f64_arg(need_value("--military level"), level) || level < 0.0 || level > 1.0) {
+        std::cerr << "Invalid --military level (need COUNTRY and LEVEL in [0,1])\n";
+        return 2;
+      }
+      military_decision = std::make_pair(country, level);
       continue;
     }
     if (arg == "--skip-world") {
@@ -222,6 +234,14 @@ int main(int argc, char** argv) {
     std::cout << "Decision: tax_rate " << tax_decision->first << "=" << tax_decision->second
               << '\n';
   }
+  if (military_decision) {
+    if (!sim.world().set_military_spending(military_decision->first, military_decision->second)) {
+      std::cerr << "Unknown country for --military: " << military_decision->first << '\n';
+      return 1;
+    }
+    std::cout << "Decision: military_spending " << military_decision->first << "="
+              << military_decision->second << '\n';
+  }
 
   std::cout << "Start " << sim.clock().current_date().to_string()
             << " day_index=" << sim.clock().day_index()
@@ -253,11 +273,14 @@ int main(int argc, char** argv) {
   if (const auto* usa = sim.world().find_country("usa")) {
     std::cout << "Treasury (PLACEHOLDER) usa=" << usa->treasury
               << " spending_level=" << usa->spending_level << " tax_rate=" << usa->tax_rate
-              << '\n';
+              << " military_spending=" << usa->military_spending
+              << " army_strength=" << usa->army_strength << '\n';
   } else if (!sim.world().countries().empty()) {
     const auto& c = sim.world().countries().front();
     std::cout << "Treasury (PLACEHOLDER) " << c.id << '=' << c.treasury
-              << " spending_level=" << c.spending_level << " tax_rate=" << c.tax_rate << '\n';
+              << " spending_level=" << c.spending_level << " tax_rate=" << c.tax_rate
+              << " military_spending=" << c.military_spending
+              << " army_strength=" << c.army_strength << '\n';
   }
 
   if (!save_path.empty()) {

@@ -81,12 +81,15 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - Initial treasury per country: `100`; region production: `10`
   - Player **tax** `T` in `[0, 1]`, default `0.5` (`--tax COUNTRY RATE`)
   - Player **public spending** `S` in `[0, 1]`, default `0.5` (`--spend COUNTRY LEVEL`)
+  - Player **military spending** `M` in `[0, 1]`, default `0.25` (`--military COUNTRY LEVEL`); army starts at `10`
   - Each day, after RNG unrest churn, for each country in stable order:
     - `base = Σ production * (1 - unrest)`
     - `income = base * (T / 0.5)` — at default tax, income equals the prior base formula
     - `upkeep = 2 * owned`
     - `public_spend = 3 * S * owned`
     - `treasury = max(0, treasury + income - upkeep - public_spend)` — **clamp at zero**
+    - `military_cost = 4 * M * owned`; then `treasury = max(0, treasury - military_cost)`
+    - `army_strength = max(0, army_strength + 0.5 * (M - 0.25) * owned)` (no combat)
     - unrest `+= 0.004 * (T - 0.5)` (higher tax raises unrest; lower tax reduces it)
     - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
 - **Placeholder stability:** after the economy step,
@@ -97,7 +100,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `unrest >= 0.8`: `high_unrest_days += 1`; else `high_unrest_days = 0`
   - if `high_unrest_days >= 30`: `rebelling = true`
   - once rebelling, stays rebelling (no end path yet)
-- **Save format:** `GSGSAVE` **v7** (adds `high_unrest_days`, `rebelling`). **v2–v6 still load** with defaults for missing fields. **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v8** (adds `military_spending`, `army_strength`). **v2–v7 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI
