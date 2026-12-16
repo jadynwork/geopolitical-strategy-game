@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 10;
+constexpr int k_format_version = 11;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -132,6 +132,8 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "tax_rate") << '=' << c.tax_rate << '\n';
     out << key_for("country", i, "military_spending") << '=' << c.military_spending << '\n';
     out << key_for("country", i, "army_strength") << '=' << c.army_strength << '\n';
+    out << key_for("country", i, "infrastructure_investment") << '='
+        << c.infrastructure_investment << '\n';
   }
 
   out << "region_count=" << world.region_count() << '\n';
@@ -239,6 +241,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       c.military_spending = EconomyParams::k_default_military_spending;
       c.army_strength = EconomyParams::k_placeholder_initial_army_strength;
+    }
+    if (version >= 11) {
+      const auto invest_key = key_for("country", idx, "infrastructure_investment");
+      c.infrastructure_investment =
+          parse_f64(require_key(map, invest_key), invest_key.c_str());
+      if (c.infrastructure_investment < 0.0 || c.infrastructure_investment > 1.0) {
+        throw SaveError("country infrastructure_investment out of range");
+      }
+    } else {
+      c.infrastructure_investment = EconomyParams::k_default_infrastructure_investment;
     }
     countries.push_back(std::move(c));
   }

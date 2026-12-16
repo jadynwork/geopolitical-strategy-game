@@ -33,6 +33,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.tax_rate = EconomyParams::k_default_tax_rate;
     live.military_spending = EconomyParams::k_default_military_spending;
     live.army_strength = EconomyParams::k_placeholder_initial_army_strength;
+    live.infrastructure_investment = EconomyParams::k_default_infrastructure_investment;
     world.countries_.push_back(std::move(live));
   }
 
@@ -103,6 +104,16 @@ bool WorldState::set_military_spending(std::string_view country_id, double level
   return true;
 }
 
+bool WorldState::set_infrastructure_investment(std::string_view country_id,
+                                               double level) noexcept {
+  auto* country = find_country(country_id);
+  if (country == nullptr) {
+    return false;
+  }
+  country->infrastructure_investment = clamp01(level);
+  return true;
+}
+
 void WorldState::apply_economy_day() noexcept {
   for (auto& country : countries_) {
     double base = 0.0;
@@ -140,6 +151,11 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_army_growth_per_region *
             (military - EconomyParams::k_default_military_spending) * owned_d);
 
+    const double invest = clamp01(country.infrastructure_investment);
+    const double invest_cost =
+        EconomyParams::k_placeholder_infra_invest_cost_per_region * invest * owned_d;
+    country.treasury = clamp_low_zero(country.treasury - invest_cost);
+
     // Tax pressure: above default raises unrest; below default lowers it.
     const double tax_pressure =
         EconomyParams::k_placeholder_tax_unrest_pressure * (tax - EconomyParams::k_default_tax_rate);
@@ -149,11 +165,14 @@ void WorldState::apply_economy_day() noexcept {
     const double spend_relief =
         above_spend > 0.0 ? EconomyParams::k_placeholder_spend_unrest_relief * above_spend : 0.0;
 
+    const double infra_gain = EconomyParams::k_placeholder_infra_invest_gain * invest;
+
     for (auto& region : regions_) {
       if (region.country != country.id) {
         continue;
       }
       region.unrest = clamp01(region.unrest + tax_pressure - spend_relief);
+      region.infrastructure = clamp01(region.infrastructure + infra_gain);
     }
   }
 }

@@ -13,6 +13,7 @@ add_executable(gsg_tests
   test_military.cpp
   test_population.cpp
   test_infrastructure.cpp
+  test_invest.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)

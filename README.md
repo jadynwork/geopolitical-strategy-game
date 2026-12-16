@@ -82,6 +82,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - Player **tax** `T` in `[0, 1]`, default `0.5` (`--tax COUNTRY RATE`)
   - Player **public spending** `S` in `[0, 1]`, default `0.5` (`--spend COUNTRY LEVEL`)
   - Player **military spending** `M` in `[0, 1]`, default `0.25` (`--military COUNTRY LEVEL`); army starts at `10`
+  - Player **infrastructure investment** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
   - Each day, after RNG unrest churn, for each country in stable order:
     - `base = Σ production * (1 - unrest)`
     - `income = base * (T / 0.5)` — at default tax, income equals the prior base formula
@@ -90,6 +91,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - `treasury = max(0, treasury + income - upkeep - public_spend)` — **clamp at zero**
     - `military_cost = 4 * M * owned`; then `treasury = max(0, treasury - military_cost)`
     - `army_strength = max(0, army_strength + 0.5 * (M - 0.25) * owned)` (no combat)
+    - `invest_cost = 3 * I * owned`; then `treasury = max(0, treasury - invest_cost)`
+    - owned regions: `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
     - unrest `+= 0.004 * (T - 0.5)` (higher tax raises unrest; lower tax reduces it)
     - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
 - **Placeholder stability:** after the economy step,
@@ -103,10 +106,13 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Placeholder population (not real statistics):** after rebellion, using final unrest:
   - default start `1_000_000` when `.gsd` omits `population`
   - `population += population * 0.00005 * (1 - unrest)`; clamp at **`≥ 0`**
-- **Placeholder infrastructure (no invest decision yet):**
+- **Placeholder infrastructure:**
   - each region stores `infrastructure` in `[0, 1]`, default **`0.5`** (optional `.gsd` field)
   - effective production = `production * (0.5 + infrastructure)` — default leaves prior income unchanged
-- **Save format:** `GSGSAVE` **v10** (adds region `infrastructure`). **v2–v9 still load** with defaults for missing fields. **v1 is not supported.**
+  - player **invest** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
+  - each day after other costs: `invest_cost = 3 * I * owned`; `treasury = max(0, treasury - invest_cost)`
+  - each owned region: `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
+- **Save format:** `GSGSAVE` **v11** (adds `infrastructure_investment`). **v2–v10 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI

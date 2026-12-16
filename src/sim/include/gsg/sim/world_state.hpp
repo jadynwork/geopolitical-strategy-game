@@ -42,6 +42,11 @@ namespace gsg {
 ///   army_strength += k_army_growth_per_region * (M - k_default_military_spending) * owned
 ///   army_strength = max(0, army_strength)  (initial k_placeholder_initial_army_strength)
 ///
+/// Infrastructure investment (I in [0, 1], default 0; after military cost):
+///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned
+///   treasury = max(0, treasury - invest_cost)
+///   each owned region: infrastructure += k_infra_invest_gain * I  (clamped to [0, 1])
+///
 /// Stability (after economy):
 ///   if treasury == 0: unrest += k_broke_unrest_raise
 ///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
@@ -77,6 +82,9 @@ struct EconomyParams {
   static constexpr double k_default_region_population = 1000000.0;
   static constexpr double k_population_growth_rate = 0.00005;
   static constexpr double k_default_infrastructure = 0.5;
+  static constexpr double k_default_infrastructure_investment = 0.0;
+  static constexpr double k_placeholder_infra_invest_cost_per_region = 3.0;
+  static constexpr double k_placeholder_infra_invest_gain = 0.002;
 };
 
 /// Live country entity.
@@ -90,12 +98,14 @@ struct CountryState {
   double tax_rate{EconomyParams::k_default_tax_rate};
   double military_spending{EconomyParams::k_default_military_spending};
   double army_strength{EconomyParams::k_placeholder_initial_army_strength};
+  double infrastructure_investment{EconomyParams::k_default_infrastructure_investment};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
            a.capital_region == b.capital_region && a.treasury == b.treasury &&
            a.spending_level == b.spending_level && a.tax_rate == b.tax_rate &&
-           a.military_spending == b.military_spending && a.army_strength == b.army_strength;
+           a.military_spending == b.military_spending && a.army_strength == b.army_strength &&
+           a.infrastructure_investment == b.infrastructure_investment;
   }
 };
 
@@ -139,6 +149,7 @@ public:
   bool set_spending_level(std::string_view country_id, double level) noexcept;
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;
   bool set_military_spending(std::string_view country_id, double level) noexcept;
+  bool set_infrastructure_investment(std::string_view country_id, double level) noexcept;
 
   void clear() noexcept {
     countries_.clear();
