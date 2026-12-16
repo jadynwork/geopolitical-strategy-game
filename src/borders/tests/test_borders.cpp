@@ -4,13 +4,17 @@
 #include "gsg/borders/lod.hpp"
 #include "gsg/borders/lookup.hpp"
 #include "gsg/borders/neighbors.hpp"
+#include "gsg/borders/segments.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <iostream>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifndef GSG_BORDERS_DATA_DIR
@@ -505,6 +509,91 @@ int main() {
       expect(found_wa, "Washington ADM1 rings found in visible set");
       std::cout << "info: caps0 rings=" << caps0.size()
                 << " visible_conus=" << visible.size() << '\n';
+    }
+
+    // --- Deduplicated border segments ---
+    {
+      const auto segs2 =
+          gsg::borders::BorderSegmentIndex::load_lod(data_dir, 2);
+      const auto& st = segs2.stats();
+      expect(st.adm0_unique_edges < st.adm0_raw_edges,
+             "ADM0 unique edges < raw");
+      expect(st.adm1_unique_edges < st.adm1_raw_edges,
+             "ADM1 unique edges < raw");
+      expect(st.country_segments > 0, "country segments present");
+      expect(st.region_segments > 0, "region internal segments present");
+      std::cout << "info: LOD2 segments adm0_raw=" << st.adm0_raw_edges
+                << " adm0_unique=" << st.adm0_unique_edges
+                << " adm1_raw=" << st.adm1_raw_edges
+                << " adm1_unique=" << st.adm1_unique_edges
+                << " country_segs=" << st.country_segments
+                << " region_segs=" << st.region_segments << '\n';
+
+      // US–Canada land border present once as CountryLand.
+      int usa_can_land = 0;
+      int isl_coast = 0;
+      for (const auto& seg : segs2.segments()) {
+        if (seg.kind == gsg::borders::SegmentKind::CountryLand) {
+          const bool pair =
+              (seg.a_iso == "USA" && seg.b_iso == "CAN") ||
+              (seg.a_iso == "CAN" && seg.b_iso == "USA");
+          if (pair) {
+            ++usa_can_land;
+          }
+        }
+        if (seg.kind == gsg::borders::SegmentKind::CountryCoast &&
+            seg.a_iso == "ISL") {
+          ++isl_coast;
+        }
+      }
+      expect(usa_can_land >= 1, "US-Canada land border present");
+      // Dedup: should not explode into thousands of duplicate polylines;
+      // a handful of chains is expected along the long border.
+      expect(usa_can_land < 10000, "US-Canada land border not massively duplicated");
+      expect(isl_coast >= 1, "Iceland coastline present");
+
+      // Reconstruct vertex coverage for Iceland from unique country segments
+      // vs source ADM0 rings (LOD2).
+      auto quant = [](double lon, double lat) {
+        const auto lon_e7 =
+            static_cast<std::int64_t>(std::llround(lon * 1e7));
+        const auto lat_e7 =
+            static_cast<std::int64_t>(std::llround(lat * 1e7));
+        return std::pair<std::int64_t, std::int64_t>{lon_e7, lat_e7};
+      };
+      std::set<std::pair<std::int64_t, std::int64_t>> src_verts;
+      const auto* isl = gsg::borders::find_country(lod2, "ISL");
+      expect(isl != nullptr && !isl->rings.empty(), "Iceland in LOD2");
+      if (isl) {
+        for (const auto& ring : isl->rings) {
+          for (const auto& p : ring.points) {
+            src_verts.insert(quant(p.lon, p.lat));
+          }
+        }
+      }
+      std::set<std::pair<std::int64_t, std::int64_t>> seg_verts;
+      for (const auto& seg : segs2.segments()) {
+        if (seg.kind == gsg::borders::SegmentKind::CountryCoast &&
+            seg.a_iso == "ISL") {
+          for (const auto& p : seg.points) {
+            seg_verts.insert(quant(p.lon, p.lat));
+          }
+        }
+      }
+      expect(!src_verts.empty() && src_verts == seg_verts,
+             "Iceland unique segments cover the same vertices as source");
+
+      // Full-res sidecar loads and also has unique < raw.
+      const auto segs0 =
+          gsg::borders::BorderSegmentIndex::load_lod(data_dir, 0);
+      expect(segs0.stats().adm0_unique_edges < segs0.stats().adm0_raw_edges,
+             "full ADM0 unique < raw");
+      expect(segs0.country_indices().size() ==
+                 segs0.stats().country_segments,
+             "country_indices matches stats");
+      expect(segs0.region_internal_indices().size() ==
+                 segs0.stats().region_segments,
+             "region_indices matches stats");
     }
 
   } catch (const std::exception& ex) {

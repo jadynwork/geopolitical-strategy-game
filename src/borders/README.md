@@ -95,6 +95,18 @@ auto visible = caps.query_visible(view, std::acos(1.0 / 3.0));
 Sidecar `ring_caps.gsbc` per LOD; GSGB packs unchanged. See `data/borders/CAPS.md`.
 Rebuild with `gsg_borders_build_caps`.
 
+## Deduplicated border segments
+
+```cpp
+#include "gsg/borders/segments.hpp"
+
+auto segs = gsg::borders::BorderSegmentIndex::load_lod("data/borders", 0);
+// country_indices() → strong outlines; region_internal_indices() → internals
+```
+
+Shared ADM0 edges (e.g. USA–Canada) appear once; coastlines once; ADM1 internals
+once. See `data/borders/SEGMENTS.md`. Rebuild with `gsg_borders_build_segments`.
+
 ## Data
 
 See `data/borders/README.md` and `data/borders/ATTRIBUTION.md`.

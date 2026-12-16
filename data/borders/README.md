@@ -24,6 +24,8 @@ Raw GeoJSON is **not** committed (several GB). The repo keeps:
 - `lod1/`, `lod2/` — coarser GSGB packs (~1/4 and ~1/16 vertices; see `LOD.md`)
 - `ring_caps.gsbc` (+ under `lod1/` / `lod2/`) — per-ring unit-sphere bounding
   caps for far-side culling (see `CAPS.md`); packs themselves are unchanged
+- `border_segments.gsbsm` + `segment_packs/` (+ under `lod1/` / `lod2/`) —
+  deduplicated country / region stroke polylines (see `SEGMENTS.md`)
 - `ATTRIBUTION.md` — per-source ISO, level, source name, license, download URL
 - `ENTITIES.md` — territories / extras beyond UN member states
 - `FORMAT.md` — binary layout
