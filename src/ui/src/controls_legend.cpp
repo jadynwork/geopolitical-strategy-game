@@ -83,8 +83,11 @@ void build_controls_legend(Ui& ui, ControlsLegend& legend, int width,
                            int height) {
   legend.keys.clear();
   legend.labels.clear();
-  legend.panel = ui.add_panel({0, 0, 1, 1}, legend.z_panel);
-  legend.title = ui.add_label(0, 0, "Controls", legend.z_label);
+  // Rule sits under the title and above the first key row (padding + line).
+  const int divider = legend.padding + gsg::text::k_glyph_height + 1;
+  legend.panel = ui.add_panel({0, 0, 1, 1}, legend.z_panel, divider);
+  legend.title =
+      ui.add_label(0, 0, "Controls", legend.z_label, TextStyle::Heading);
   const auto rows = controls_legend_rows();
   legend.keys.reserve(rows.size());
   legend.labels.reserve(rows.size());

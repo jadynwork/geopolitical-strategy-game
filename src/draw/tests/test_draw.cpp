@@ -149,6 +149,25 @@ void test_button_states_differ() {
          "hover uses button_hover");
   expect(sample(p) == gsg::draw::UiTheme{}.button_pressed,
          "pressed uses button_pressed");
+  expect(n.get(10, 12) == gsg::draw::UiTheme{}.button_edge,
+         "normal button has a quiet edge");
+  expect(h.get(10, 12) == gsg::draw::UiTheme{}.button_edge_hover,
+         "hover uses a lighter edge");
+  expect(n.get(10, 12) != h.get(10, 12), "hover edge differs from normal");
+
+  gsg::draw::Image selected(80, 40);
+  selected.clear(gsg::draw::UiTheme{}.background);
+  gsg::ui::Ui ui;
+  const auto id = ui.add_button({10, 10, 40, 16}, "Go", 0);
+  if (auto* button = ui.find(id)) {
+    button->selected = true;
+  }
+  gsg::draw::paint_ui(selected, ui, {});
+  expect(selected.get(12, 12) == gsg::draw::UiTheme{}.button_selected,
+         "selected uses button_selected");
+  expect(selected.get(12, 12) != sample(h), "selected color differs from hover");
+  expect(selected.get(10, 12) == gsg::draw::UiTheme{}.button_edge_selected,
+         "selected button has a gold edge");
 }
 
 void test_play_hud_paints_readable_panels() {

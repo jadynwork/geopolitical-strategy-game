@@ -468,18 +468,22 @@ MainMenuUi build_main_menu(int width, int height) {
   MainMenuUi menu;
   const int panel_w = 320;
   const int panel_h = 220;
-  const int panel_x = std::max(8, (width - panel_w) / 2);
-  const int panel_y = std::max(8, (height - panel_h) / 2);
-  (void)menu.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10);
-  menu.title =
-      menu.ui.add_label(panel_x + 24, panel_y + 16, "Geopolitical Strategy", 11);
-  menu.status = menu.ui.add_label(panel_x + 24, panel_y + 40, "Build 1.0", 11);
-  menu.new_game =
-      menu.ui.add_button({panel_x + 40, panel_y + 72, 240, 28}, "New Game", 12);
-  menu.load_game = menu.ui.add_button({panel_x + 40, panel_y + 112, 240, 28},
-                                      "Load Game", 12);
-  menu.quit =
-      menu.ui.add_button({panel_x + 40, panel_y + 152, 240, 28}, "Quit", 12);
+  const int pad = 16;
+  const int panel_x = std::max(pad, (width - panel_w) / 2);
+  const int panel_y = std::max(pad, (height - panel_h) / 2);
+  (void)menu.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10, 32);
+  menu.title = menu.ui.add_label(panel_x + pad, panel_y + pad,
+                                 "Geopolitical Strategy", 11,
+                                 gsg::ui::TextStyle::Heading);
+  menu.status = menu.ui.add_label(panel_x + pad, panel_y + 36, "Build 1.0", 11,
+                                  gsg::ui::TextStyle::Muted);
+  const int button_w = panel_w - pad * 2;
+  menu.new_game = menu.ui.add_button(
+      {panel_x + pad, panel_y + 72, button_w, 28}, "New Game", 12);
+  menu.load_game = menu.ui.add_button(
+      {panel_x + pad, panel_y + 112, button_w, 28}, "Load Game", 12);
+  menu.quit = menu.ui.add_button({panel_x + pad, panel_y + 152, button_w, 28},
+                                 "Quit", 12);
   return menu;
 }
 
@@ -491,22 +495,29 @@ CountrySelectUi build_country_select(int width, int height) {
   CountrySelectUi sel;
   const int panel_w = 420;
   const int panel_h = 420;
-  const int panel_x = std::max(8, (width - panel_w) / 2);
-  const int panel_y = std::max(8, (height - panel_h) / 2);
-  (void)sel.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10);
-  sel.title =
-      sel.ui.add_label(panel_x + 20, panel_y + 14, "Choose your country", 11);
-  sel.page_label = sel.ui.add_label(panel_x + 20, panel_y + 34, "Page 1", 11);
+  const int pad = 16;
+  const int panel_x = std::max(pad, (width - panel_w) / 2);
+  const int panel_y = std::max(pad, (height - panel_h) / 2);
+  (void)sel.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10, 32);
+  sel.title = sel.ui.add_label(panel_x + pad, panel_y + pad,
+                               "Choose your country", 11,
+                               gsg::ui::TextStyle::Heading);
+  sel.page_label =
+      sel.ui.add_label(panel_x + pad, panel_y + 36, "Page 1", 11,
+                       gsg::ui::TextStyle::Muted);
   sel.country_buttons.reserve(static_cast<std::size_t>(k_country_page_size));
+  const int list_w = panel_w - pad * 2;
   for (int i = 0; i < k_country_page_size; ++i) {
-    const int by = panel_y + 58 + i * 26;
+    const int by = panel_y + 56 + i * 26;
     sel.country_buttons.push_back(
-        sel.ui.add_button({panel_x + 20, by, 380, 22}, "-", 12));
+        sel.ui.add_button({panel_x + pad, by, list_w, 22}, "-", 12));
   }
-  const int nav_y = panel_y + panel_h - 44;
-  sel.prev = sel.ui.add_button({panel_x + 20, nav_y, 100, 26}, "Prev", 12);
-  sel.next = sel.ui.add_button({panel_x + 130, nav_y, 100, 26}, "Next", 12);
-  sel.back = sel.ui.add_button({panel_x + 300, nav_y, 100, 26}, "Back", 12);
+  const int nav_y = panel_y + panel_h - pad - 26;
+  sel.prev = sel.ui.add_button({panel_x + pad, nav_y, 100, 26}, "Prev", 12);
+  sel.next =
+      sel.ui.add_button({panel_x + pad + 108, nav_y, 100, 26}, "Next", 12);
+  sel.back = sel.ui.add_button(
+      {panel_x + panel_w - pad - 100, nav_y, 100, 26}, "Back", 12);
   return sel;
 }
 
@@ -665,10 +676,15 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
 }
 
 void mark_speed_buttons(gsg::ui::PlayHud& hud, std::uint32_t speed) {
-  set_button_text(hud.ui, hud.speed_day_btn, speed == 1 ? "[1d/s]" : "1d/s");
-  set_button_text(hud.ui, hud.speed_week_btn, speed == 7 ? "[7d/s]" : "7d/s");
-  set_button_text(hud.ui, hud.speed_month_btn,
-                  speed == 30 ? "[30d/s]" : "30d/s");
+  auto mark = [&](gsg::ui::WidgetId id, bool on, const char* label) {
+    set_button_text(hud.ui, id, label);
+    if (auto* button = hud.ui.find(id)) {
+      button->selected = on;
+    }
+  };
+  mark(hud.speed_day_btn, speed == 1, "1d/s");
+  mark(hud.speed_week_btn, speed == 7, "7d/s");
+  mark(hud.speed_month_btn, speed == 30, "30d/s");
 }
 
 /// H shows the legend. It stays hidden otherwise: diplomacy already reaches
@@ -1235,16 +1251,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       dirty = true;
     };
 
-    // Lighter navy than the first pass, still opaque. White labels stay.
-    // CPU fill replaces pixels, so alpha would punch holes.
+    // Opaque charcoal panels, quiet edges, amber selection. Defined once
+    // on UiTheme so the menu and the in-game column match.
     gsg::draw::UiTheme theme{};
-    theme.panel = {36, 62, 86, 255};
-    theme.panel_edge = {150, 190, 214, 255};
-    theme.label = {255, 255, 255, 255};
-    theme.button_normal = {62, 104, 140, 255};
-    theme.button_hover = {84, 132, 170, 255};
-    theme.button_pressed = {44, 78, 108, 255};
-    theme.button_text = {255, 255, 255, 255};
 
     using clock = std::chrono::steady_clock;
     auto last_tick = clock::now();

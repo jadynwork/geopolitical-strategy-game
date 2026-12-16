@@ -23,21 +23,23 @@ void Ui::refresh_label_size(Widget& widget) {
   widget.bounds.height = metrics.height;
 }
 
-WidgetId Ui::add_panel(Rect bounds, int z) {
+WidgetId Ui::add_panel(Rect bounds, int z, int divider) {
   Widget w{};
   w.kind = WidgetKind::Panel;
   w.bounds = bounds;
   w.z = z;
+  w.divider = divider;
   return add_widget(std::move(w));
 }
 
-WidgetId Ui::add_label(int x, int y, std::string text, int z) {
+WidgetId Ui::add_label(int x, int y, std::string text, int z, TextStyle style) {
   Widget w{};
   w.kind = WidgetKind::Label;
   w.bounds.x = x;
   w.bounds.y = y;
   w.text = std::move(text);
   w.z = z;
+  w.style = style;
   refresh_label_size(w);
   return add_widget(std::move(w));
 }

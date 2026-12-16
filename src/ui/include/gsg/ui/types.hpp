@@ -30,6 +30,10 @@ struct PointerInput {
 
 enum class WidgetKind : std::uint8_t { Panel, Label, Button };
 
+/// One bitmap face. Heading, body, and muted are roles on that face
+/// (weight and color), not a second font.
+enum class TextStyle : std::uint8_t { Body, Heading, Muted };
+
 struct Widget {
   WidgetId id = k_invalid_id;
   WidgetKind kind = WidgetKind::Panel;
@@ -37,10 +41,15 @@ struct Widget {
   std::string text;
   int z = 0;           ///< Higher draws/hits above lower
   bool visible = true;
+  TextStyle style = TextStyle::Body;
+  /// Pixels from the top of a panel to a 1px rule. 0 draws none.
+  int divider = 0;
 
   /// Updated each `Ui::update` for buttons (false for other kinds).
   bool hovered = false;
   bool pressed = false;
+  /// Sticky selection (active speed, open policy). `update` does not clear it.
+  bool selected = false;
 };
 
 }  // namespace gsg::ui

@@ -24,7 +24,7 @@ struct ControlsLegend {
 
   /// Margin from the chosen corner (pixels).
   int margin = 12;
-  int padding = 10;
+  int padding = 8;
   int z_panel = 20;
   int z_label = 21;
 };

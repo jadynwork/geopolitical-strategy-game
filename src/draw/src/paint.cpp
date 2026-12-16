@@ -14,10 +14,39 @@ Rgba button_face(const gsg::ui::Widget& w, const UiTheme& theme) noexcept {
   if (w.pressed) {
     return theme.button_pressed;
   }
+  if (w.selected && w.hovered) {
+    return theme.button_selected_hover;
+  }
+  if (w.selected) {
+    return theme.button_selected;
+  }
   if (w.hovered) {
     return theme.button_hover;
   }
   return theme.button_normal;
+}
+
+Rgba button_edge(const gsg::ui::Widget& w, const UiTheme& theme) noexcept {
+  if (w.selected) {
+    return theme.button_edge_selected;
+  }
+  if (w.hovered || w.pressed) {
+    return theme.button_edge_hover;
+  }
+  return theme.button_edge;
+}
+
+Rgba label_color(const gsg::ui::Widget& w, const UiTheme& theme) noexcept {
+  using gsg::ui::TextStyle;
+  switch (w.style) {
+    case TextStyle::Heading:
+      return theme.label_heading;
+    case TextStyle::Muted:
+      return theme.label_muted;
+    case TextStyle::Body:
+      return theme.label;
+  }
+  return theme.label;
 }
 
 void draw_text(Image& image, int x, int y, std::string_view text, Rgba color) {
@@ -46,13 +75,33 @@ void paint_widget(Image& image, const gsg::ui::Widget& w,
         image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width,
                         w.bounds.height, theme.panel);
       }
+      if (theme.separator.a != 0 && w.divider > 1 &&
+          w.divider < w.bounds.height - 1 && w.bounds.width > 2) {
+        image.fill_rect(w.bounds.x + 1, w.bounds.y + w.divider,
+                        w.bounds.width - 2, 1, theme.separator);
+      }
       break;
-    case WidgetKind::Label:
-      draw_text(image, w.bounds.x, w.bounds.y, w.text, theme.label);
+    case WidgetKind::Label: {
+      const Rgba ink = label_color(w, theme);
+      draw_text(image, w.bounds.x, w.bounds.y, w.text, ink);
+      // Same glyphs, one extra pixel of weight, so a heading reads heavier
+      // without a second font size in the column.
+      if (w.style == gsg::ui::TextStyle::Heading) {
+        draw_text(image, w.bounds.x + 1, w.bounds.y, w.text, ink);
+      }
       break;
+    }
     case WidgetKind::Button: {
-      image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width, w.bounds.height,
-                     button_face(w, theme));
+      const Rgba edge = button_edge(w, theme);
+      if (edge.a != 0 && w.bounds.width > 2 && w.bounds.height > 2) {
+        image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width, w.bounds.height,
+                        edge);
+        image.fill_rect(w.bounds.x + 1, w.bounds.y + 1, w.bounds.width - 2,
+                        w.bounds.height - 2, button_face(w, theme));
+      } else {
+        image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width, w.bounds.height,
+                        button_face(w, theme));
+      }
       const auto metrics = gsg::text::measure(w.text);
       const int tx =
           w.bounds.x +

@@ -13,9 +13,11 @@ class Ui {
 public:
   Ui() = default;
 
-  [[nodiscard]] WidgetId add_panel(Rect bounds, int z = 0);
+  /// `divider` is a 1px rule this many pixels from the panel top (0 = none).
+  [[nodiscard]] WidgetId add_panel(Rect bounds, int z = 0, int divider = 0);
   /// Label bounds size is taken from `gsg::text::measure(text)`.
-  [[nodiscard]] WidgetId add_label(int x, int y, std::string text, int z = 0);
+  [[nodiscard]] WidgetId add_label(int x, int y, std::string text, int z = 0,
+                                   TextStyle style = TextStyle::Body);
   [[nodiscard]] WidgetId add_button(Rect bounds, std::string text, int z = 0);
 
   /// Replace label text and remeasure bounds (origin preserved).
