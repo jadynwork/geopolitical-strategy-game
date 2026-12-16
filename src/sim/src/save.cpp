@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 24;
+constexpr int k_format_version = 25;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -138,6 +138,8 @@ std::string serialize_simulation(const Simulation& sim) {
         << c.infrastructure_investment << '\n';
     out << key_for("country", i, "education_investment") << '='
         << c.education_investment << '\n';
+    out << key_for("country", i, "healthcare_investment") << '='
+        << c.healthcare_investment << '\n';
     out << key_for("country", i, "corruption") << '=' << c.corruption << '\n';
     out << key_for("country", i, "approval") << '=' << c.approval << '\n';
     out << key_for("country", i, "inflation") << '=' << c.inflation << '\n';
@@ -277,6 +279,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       c.education_investment = EconomyParams::k_default_education_investment;
+    }
+    if (version >= 25) {
+      const auto health_invest_key = key_for("country", idx, "healthcare_investment");
+      c.healthcare_investment =
+          parse_f64(require_key(map, health_invest_key), health_invest_key.c_str());
+      if (c.healthcare_investment < 0.0 || c.healthcare_investment > 1.0) {
+        throw SaveError("country healthcare_investment out of range");
+      }
+    } else {
+      c.healthcare_investment = EconomyParams::k_default_healthcare_investment;
     }
     if (version >= 13) {
       const auto debt_key = key_for("country", idx, "debt");

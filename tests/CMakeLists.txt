@@ -15,6 +15,7 @@ add_executable(gsg_tests
   test_infrastructure.cpp
   test_invest.cpp
   test_educate.cpp
+  test_healthcare_invest.cpp
   test_unemployment.cpp
   test_debt.cpp
   test_repay.cpp
