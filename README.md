@@ -100,10 +100,13 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `unrest >= 0.8`: `high_unrest_days += 1`; else `high_unrest_days = 0`
   - if `high_unrest_days >= 30`: `rebelling = true`
   - once rebelling, stays rebelling (no end path yet)
-- **Placeholder population (not real statistics; income unchanged):** after rebellion, using final unrest:
+- **Placeholder population (not real statistics):** after rebellion, using final unrest:
   - default start `1_000_000` when `.gsd` omits `population`
   - `population += population * 0.00005 * (1 - unrest)`; clamp at **`≥ 0`**
-- **Save format:** `GSGSAVE` **v9** (adds region `population`). **v2–v8 still load** with defaults for missing fields. **v1 is not supported.**
+- **Placeholder infrastructure (no invest decision yet):**
+  - each region stores `infrastructure` in `[0, 1]`, default **`0.5`** (optional `.gsd` field)
+  - effective production = `production * (0.5 + infrastructure)` — default leaves prior income unchanged
+- **Save format:** `GSGSAVE` **v10** (adds region `infrastructure`). **v2–v9 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI

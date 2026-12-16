@@ -25,7 +25,7 @@ unrest = 0.10
 | Block | Required fields | Notes |
 |-------|-----------------|-------|
 | `country` | `id`, `name`, `iso2`, `capital_region` | `iso2` is two letters (identifier). `capital_region` must be a region id owned by this country. |
-| `region` | `id`, `country`, `name`, `unrest` | `unrest` is a float in `[0, 1]`. Optional `population` (≥ 0) seeds the sim; when omitted the sim starts at `1_000_000`. |
+| `region` | `id`, `country`, `name`, `unrest` | `unrest` is a float in `[0, 1]`. Optional `population` (≥ 0) → sim default `1_000_000`. Optional `infrastructure` in `[0, 1]` → sim default `0.5`. |
 
 Ids use letters, digits, `_`, and `-`. Duplicate ids and unknown references are
 errors. The loader reports `file:line: message`.

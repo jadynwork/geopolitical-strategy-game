@@ -50,6 +50,9 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.population = r.population.has_value()
                           ? clamp_low_zero(*r.population)
                           : EconomyParams::k_default_region_population;
+    live.infrastructure = r.infrastructure.has_value()
+                              ? clamp01(*r.infrastructure)
+                              : EconomyParams::k_default_infrastructure;
     world.regions_.push_back(std::move(live));
   }
   return world;
@@ -109,7 +112,10 @@ void WorldState::apply_economy_day() noexcept {
         continue;
       }
       ++owned;
-      base += region.production * (1.0 - clamp01(region.unrest));
+      const double infra = clamp01(region.infrastructure);
+      const double effective_production =
+          region.production * (0.5 + infra);
+      base += effective_production * (1.0 - clamp01(region.unrest));
     }
 
     const double tax = clamp01(country.tax_rate);

@@ -20,8 +20,10 @@ namespace gsg {
 ///   4) rebellion tracking from final unrest
 ///   5) population growth from final unrest
 ///
-/// Gross regional output (unchanged base; income does not use population yet):
-///   base(C) = Σ_{owned R} R.production * (1.0 - R.unrest)
+/// Gross regional output (population not in income yet):
+///   effective_production(R) = R.production * (0.5 + R.infrastructure)
+///     so default infrastructure 0.5 leaves prior income unchanged.
+///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -74,6 +76,7 @@ struct EconomyParams {
   static constexpr std::uint32_t k_rebellion_days_required = 30;
   static constexpr double k_default_region_population = 1000000.0;
   static constexpr double k_population_growth_rate = 0.00005;
+  static constexpr double k_default_infrastructure = 0.5;
 };
 
 /// Live country entity.
@@ -106,12 +109,13 @@ struct RegionState {
   std::uint32_t high_unrest_days{0};
   bool rebelling{false};
   double population{EconomyParams::k_default_region_population};
+  double infrastructure{EconomyParams::k_default_infrastructure};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
            a.baseline_unrest == b.baseline_unrest && a.production == b.production &&
            a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling &&
-           a.population == b.population;
+           a.population == b.population && a.infrastructure == b.infrastructure;
   }
 };
 

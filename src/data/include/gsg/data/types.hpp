@@ -19,14 +19,15 @@ struct Country {
 
 /// A subnational region. Regions are the unit of unrest / regional mood.
 ///
-/// Optional `population` seeds live sim state; when absent the sim starts at
-/// 1,000,000 (PLACEHOLDER — not real statistics).
+/// Optional `population` / `infrastructure` seed live sim state (PLACEHOLDER).
+/// When absent: population → 1,000,000; infrastructure → 0.5.
 struct Region {
   std::string id;       ///< Stable modder id, e.g. "usa_dc"
   std::string country;  ///< Owning country id
   std::string name;     ///< Display name
   double unrest = 0.0;  ///< Placeholder unrest in [0, 1]
-  std::optional<double> population;  ///< Optional PLACEHOLDER population seed
+  std::optional<double> population;      ///< Optional PLACEHOLDER population seed
+  std::optional<double> infrastructure;  ///< Optional PLACEHOLDER infrastructure in [0, 1]
 };
 
 /// Full world content snapshot produced by the loader.

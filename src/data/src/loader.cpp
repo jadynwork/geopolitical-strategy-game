@@ -30,6 +30,7 @@ struct RawRegion {
   std::optional<std::string> name;
   std::optional<double> unrest;
   std::optional<double> population;
+  std::optional<double> infrastructure;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -210,6 +211,17 @@ bool parse_file_into_raw(const std::string& path,
         } else {
           region->population = parsed;
         }
+      } else if (key == "infrastructure") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "infrastructure must be a number, got '" + value + "'");
+        } else if (parsed < 0.0 || parsed > 1.0) {
+          push_error(errors, path, line_no,
+                     "infrastructure must be in [0, 1], got '" + value + "'");
+        } else {
+          region->infrastructure = parsed;
+        }
       } else {
         push_error(errors, path, line_no,
                    "unknown region field '" + key + "'");
@@ -360,9 +372,13 @@ LoadResult load_world(std::string_view countries_path,
 
     region_ids.insert(*raw.id);
     region_id_line[*raw.id] = raw.start_line;
-    Region region{*raw.id, *raw.country, *raw.name, *raw.unrest, std::nullopt};
+    Region region{*raw.id, *raw.country, *raw.name, *raw.unrest, std::nullopt,
+                  std::nullopt};
     if (raw.population.has_value()) {
       region.population = *raw.population;
+    }
+    if (raw.infrastructure.has_value()) {
+      region.infrastructure = *raw.infrastructure;
     }
     world.regions.push_back(std::move(region));
   }

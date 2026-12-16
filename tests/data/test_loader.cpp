@@ -82,6 +82,8 @@ void test_successful_load() {
       expect(r.unrest > 0.21 && r.unrest < 0.23, "usa_west unrest ~0.22");
       expect(r.country == "usa", "usa_west country");
       expect(!r.population.has_value(), "example regions omit optional population");
+      expect(!r.infrastructure.has_value(),
+             "example regions omit optional infrastructure");
     }
   }
   expect(found_unrest, "usa_west present");
@@ -112,6 +114,34 @@ population = 2500000
   expect(result.world->regions[0].population &&
              *result.world->regions[0].population == 2500000.0,
          "population value 2500000");
+}
+
+void test_optional_infrastructure(const fs::path& tmp) {
+  const auto countries = write_temp(tmp, "infra_country.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+)");
+  const auto regions = write_temp(tmp, "infra_region.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 0.1
+infrastructure = 0.8
+)");
+  const auto result = load_world(countries.string(), regions.string());
+  expect(result.ok(), "optional infrastructure loads");
+  if (!result.world || result.world->regions.empty()) {
+    return;
+  }
+  expect(result.world->regions[0].infrastructure.has_value(),
+         "infrastructure present");
+  expect(result.world->regions[0].infrastructure &&
+             *result.world->regions[0].infrastructure == 0.8,
+         "infrastructure value 0.8");
 }
 
 void test_missing_fields(const fs::path& tmp) {
@@ -256,6 +286,7 @@ int main() {
 
   test_successful_load();
   test_optional_population(tmp);
+  test_optional_infrastructure(tmp);
   test_missing_fields(tmp);
   test_bad_values(tmp);
 
