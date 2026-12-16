@@ -52,6 +52,12 @@ struct BorderViewKey {
 [[nodiscard]] BorderGeometry build_border_geometry(
     std::span<const LatLonRing> rings, float radius = 1.f);
 
+/// Drop edges shared by two or more rings and stitch the rest into closed
+/// loops. Shared ADM1 borders disappear; the outer (and hole) outlines remain.
+/// Built once at load — not per frame.
+[[nodiscard]] std::vector<LatLonRing> dissolve_shared_edges(
+    std::span<const LatLonRing> rings);
+
 /// Decimated copy for drag frames: keep every `stride`-th vertex (and endpoints).
 /// Countries stay present; full geometry is used again when idle.
 [[nodiscard]] BorderGeometry build_lod_border_geometry(

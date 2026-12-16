@@ -1518,6 +1518,35 @@ void test_night_side_ambient_readable() {
   expect(luma < 240, "night side is still darker than day");
 }
 
+void test_dissolve_drops_shared_edge() {
+  gsg::globe::LatLonRing a;
+  gsg::globe::LatLonRing b;
+  // Two unit squares sharing the edge at longitude 1.
+  a.points = {{0.f, 0.f}, {0.f, 1.f}, {1.f, 1.f}, {1.f, 0.f}, {0.f, 0.f}};
+  b.points = {{0.f, 1.f}, {0.f, 2.f}, {1.f, 2.f}, {1.f, 1.f}, {0.f, 1.f}};
+  const auto loops = gsg::globe::dissolve_shared_edges(std::vector{a, b});
+  expect(loops.size() == 1, "two squares dissolve to one outline");
+  if (loops.size() != 1) {
+    return;
+  }
+  const auto& pts = loops[0].points;
+  expect(pts.size() == 7, "outer rectangle keeps six corners plus close");
+  bool shared = false;
+  for (std::size_t i = 1; i < pts.size(); ++i) {
+    const bool vertical = std::fabs(pts[i].longitude_deg - 1.f) < 1e-4f &&
+                          std::fabs(pts[i - 1].longitude_deg - 1.f) < 1e-4f;
+    const float dlat = std::fabs(pts[i].latitude_deg - pts[i - 1].latitude_deg);
+    if (vertical && dlat > 0.5f) {
+      shared = true;
+    }
+  }
+  expect(!shared, "shared ADM1 edge is not drawn");
+
+  const auto alone = gsg::globe::dissolve_shared_edges(std::vector{a});
+  expect(alone.size() == 1 && alone[0].points.size() == 5,
+         "a single ring is unchanged");
+}
+
 }  // namespace
 
 int main() {
@@ -1544,6 +1573,7 @@ int main() {
   test_borders_remain_after_rotation();
   test_selected_country_highlight();
   test_selected_region_highlight();
+  test_dissolve_drops_shared_edge();
   test_lookup_land_and_ocean_clicks();
   test_day_of_year_known_dates();
   test_orbital_periods_ordering();

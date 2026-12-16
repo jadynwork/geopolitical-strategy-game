@@ -28,10 +28,12 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -75,11 +77,11 @@ struct CountryChoice {
 /// Empty status-panel placeholder. Font is printable ASCII only (no em dash).
 constexpr const char* k_empty_place = "-";
 
-/// Unit-sphere GPU borders. Do not sink below 1.0 (blanked ADM0) and do not
-/// push outward (projects past the limb as detached white strokes).
+/// Unit-sphere GPU borders. The line shader clips fragments outside a thin
+/// shell around radius 1, so highlights use the same radius as the outlines.
 constexpr float k_gpu_border_radius = 1.0f;
-constexpr float k_gpu_country_hl_radius = 1.003f;
-constexpr float k_gpu_region_hl_radius = 1.004f;
+constexpr float k_gpu_country_hl_radius = 1.0f;
+constexpr float k_gpu_region_hl_radius = 1.0f;
 
 void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
   // Match the globe build: large Earth from +X (Africa / lon 0), sun upper-left.
@@ -110,14 +112,39 @@ void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
 }
 
 [[nodiscard]] std::string region_status_text(
-    const gsg::borders::LookupResult& place) {
+    const gsg::borders::LookupResult& place, const gsg::WorldState& world) {
   if (!place.found) {
     return k_empty_place;
   }
   if (!place.has_region) {
     return "No region";
   }
-  return display_or_id(place.region_name, place.region_id);
+  const gsg::RegionState* live = nullptr;
+  for (const auto& region : world.regions()) {
+    if (region.id == place.region_id) {
+      live = &region;
+      break;
+    }
+  }
+  const std::string name =
+      live ? display_or_id(live->name, live->id)
+           : display_or_id(place.region_name, place.region_id);
+  if (!live) {
+    return name;
+  }
+  char buf[128];
+  const double pop = live->population;
+  if (pop >= 1000000.0) {
+    std::snprintf(buf, sizeof(buf), "%s  %.1fM  u%.2f", name.c_str(),
+                  pop / 1000000.0, live->unrest);
+  } else if (pop >= 1000.0) {
+    std::snprintf(buf, sizeof(buf), "%s  %.0fk  u%.2f", name.c_str(),
+                  pop / 1000.0, live->unrest);
+  } else {
+    std::snprintf(buf, sizeof(buf), "%s  %.0f  u%.2f", name.c_str(), pop,
+                  live->unrest);
+  }
+  return buf;
 }
 
 void draw_marker(gsg::draw::Image& image, int cx, int cy,
@@ -270,18 +297,65 @@ void upload_space_backdrop_gpu(gsg::render::Renderer& renderer,
   return rings;
 }
 
-[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm1_rings_from_dataset(
-    const gsg::borders::Dataset& dataset) {
-  std::vector<gsg::globe::LatLonRing> rings;
-  rings.reserve(16384);
-  for (const auto& country : dataset.countries) {
-    for (const auto& region : country.regions) {
-      for (const auto& ring : region.rings) {
-        rings.push_back(ring_to_latlon(ring));
+struct GroupedRegions {
+  // geoBoundaries ADM1 id -> simulation region id.
+  std::unordered_map<std::string, std::string> adm1_to_sim;
+  // One dissolved outline per sim region (or per unmapped ADM1).
+  std::unordered_map<std::string, std::vector<gsg::globe::LatLonRing>> outlines;
+  std::vector<gsg::globe::LatLonRing> all;
+};
+
+[[nodiscard]] GroupedRegions build_grouped_regions(
+    const gsg::borders::Dataset& dataset, const std::filesystem::path& csv_path) {
+  GroupedRegions out;
+  std::ifstream in(csv_path);
+  if (in) {
+    std::string line;
+    std::getline(in, line);
+    while (std::getline(in, line)) {
+      const auto c1 = line.find(',');
+      if (c1 == std::string::npos) {
+        continue;
+      }
+      const auto c2 = line.find(',', c1 + 1);
+      if (c2 == std::string::npos) {
+        continue;
+      }
+      const auto c3 = line.find(',', c2 + 1);
+      std::string sim_id = line.substr(c1 + 1, c2 - c1 - 1);
+      std::string adm1 = c3 == std::string::npos
+                             ? line.substr(c2 + 1)
+                             : line.substr(c2 + 1, c3 - c2 - 1);
+      if (!sim_id.empty() && !adm1.empty()) {
+        out.adm1_to_sim.emplace(std::move(adm1), std::move(sim_id));
       }
     }
   }
-  return rings;
+  std::unordered_map<std::string, std::vector<gsg::globe::LatLonRing>> buckets;
+  for (const auto& country : dataset.countries) {
+    for (const auto& region : country.regions) {
+      std::string key = region.id;
+      if (const auto it = out.adm1_to_sim.find(region.id); it != out.adm1_to_sim.end()) {
+        key = it->second;
+      }
+      auto& dest = buckets[key];
+      dest.reserve(dest.size() + region.rings.size());
+      for (const auto& ring : region.rings) {
+        dest.push_back(ring_to_latlon(ring));
+      }
+    }
+  }
+  out.all.reserve(buckets.size() * 2);
+  for (auto& [id, rings] : buckets) {
+    auto dissolved = gsg::globe::dissolve_shared_edges(rings);
+    if (dissolved.empty()) {
+      dissolved = std::move(rings);
+    }
+    auto& stored = out.outlines[id];
+    stored = std::move(dissolved);
+    out.all.insert(out.all.end(), stored.begin(), stored.end());
+  }
+  return out;
 }
 
 [[nodiscard]] std::vector<gsg::globe::LatLonRing> adm0_rings_for_iso(
@@ -294,27 +368,6 @@ void upload_space_backdrop_gpu(gsg::render::Renderer& renderer,
   rings.reserve(country->rings.size());
   for (const auto& ring : country->rings) {
     rings.push_back(ring_to_latlon(ring));
-  }
-  return rings;
-}
-
-[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm1_rings_for_region(
-    const gsg::borders::Dataset& dataset, const std::string& iso,
-    const std::string& region_id) {
-  std::vector<gsg::globe::LatLonRing> rings;
-  const auto* country = gsg::borders::find_country(dataset, iso);
-  if (!country || region_id.empty()) {
-    return rings;
-  }
-  for (const auto& region : country->regions) {
-    if (region.id != region_id) {
-      continue;
-    }
-    rings.reserve(region.rings.size());
-    for (const auto& ring : region.rings) {
-      rings.push_back(ring_to_latlon(ring));
-    }
-    break;
   }
   return rings;
 }
@@ -801,7 +854,8 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   const gsg::ui::SimTimeController& sim_time,
                   gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
                   gsg::ui::WidgetId place_label, gsg::ui::WidgetId region_label,
-                  gsg::ui::WidgetId adm1_label, gsg::ui::WidgetId time_label) {
+                  gsg::ui::WidgetId adm1_label, gsg::ui::WidgetId time_label,
+                  const gsg::WorldState& world) {
   // Space backdrop (stars + distant planets) first; globe shades over it.
   blit_image(image, space_backdrop);
   gsg::globe::ShadeStyle shade{};
@@ -904,8 +958,8 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
     (void)status_ui.set_label_text(status_label, buf);
     (void)status_ui.set_label_text(place_label,
                                    country_status_text(selection->place));
-    (void)status_ui.set_label_text(region_label,
-                                   region_status_text(selection->place));
+    (void)status_ui.set_label_text(
+        region_label, region_status_text(selection->place, world));
   } else {
     (void)status_ui.set_label_text(status_label, "No selection");
     (void)status_ui.set_label_text(place_label, "-");
@@ -941,10 +995,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
     const gsg::borders::BorderIndex border_index(dataset);
+    const auto grouped = build_grouped_regions(
+        dataset, std::filesystem::path(GSG_DEFAULT_WORLD_DIR) / "observed" /
+                     "region_members.csv");
     const auto adm0_geom =
         gsg::globe::build_border_geometry(adm0_rings_from_dataset(dataset), 1.f);
-    const auto adm1_geom =
-        gsg::globe::build_border_geometry(adm1_rings_from_dataset(dataset), 1.f);
+    const auto adm1_geom = gsg::globe::build_border_geometry(grouped.all, 1.f);
     const auto adm0_lod = gsg::globe::build_lod_border_geometry(
         adm0_geom, gsg::globe::k_interactive_border_stride);
     const auto adm1_lod = gsg::globe::build_lod_border_geometry(
@@ -1574,6 +1630,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
               sel.place = border_index.query(
                   static_cast<double>(hit->latitude_deg),
                   static_cast<double>(hit->longitude_deg));
+              if (sel.place.has_region) {
+                if (const auto mapped = grouped.adm1_to_sim.find(sel.place.region_id);
+                    mapped != grouped.adm1_to_sim.end()) {
+                  sel.place.region_id = mapped->second;
+                }
+              }
               selection = std::move(sel);
 
               if (selection->place.found && !selection->place.iso.empty()) {
@@ -1591,10 +1653,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   if (country_changed ||
                       selection->place.region_id != highlight_region_id) {
                     highlight_region_id = selection->place.region_id;
-                    region_hl_geom = gsg::globe::build_border_geometry(
-                        adm1_rings_for_region(dataset, highlight_iso,
-                                              highlight_region_id),
-                        1.f);
+                    const auto outline = grouped.outlines.find(highlight_region_id);
+                    if (outline != grouped.outlines.end()) {
+                      region_hl_geom = gsg::globe::build_border_geometry(
+                          outline->second, 1.f);
+                    } else {
+                      region_hl_geom = {};
+                    }
                     region_hl_cache = {};
                     region_changed = true;
                   }
@@ -1661,7 +1726,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             (void)status_ui.set_label_text(
                 place_label, country_status_text(selection->place));
             (void)status_ui.set_label_text(
-                region_label, region_status_text(selection->place));
+                region_label, region_status_text(selection->place, sim.world()));
             const float aspect = static_cast<float>(framebuffer.width()) /
                                  static_cast<float>(framebuffer.height());
             const auto vp = camera.view_projection_matrix(aspect);
@@ -1718,7 +1783,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                        chl, country_hl_cache, rhl, region_hl_cache, show_adm1,
                        update_borders, interactive, &border_ms, selection,
                        sim_time, status_ui, status_label, place_label,
-                       region_label, adm1_label, time_label);
+                       region_label, adm1_label, time_label, sim.world());
           // Player HUD + save/menu/decisions buttons are part of status_ui;
           // paint again after redraw_scene so buttons stay on top of the panel.
           gsg::draw::paint_ui(framebuffer, status_ui, theme);

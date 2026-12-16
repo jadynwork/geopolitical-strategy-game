@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdint>
 #include <thread>
+#include <unordered_map>
+#include <utility>
 
 namespace gsg::globe {
 namespace {
@@ -420,6 +422,149 @@ bool ensure_border_overlay(BorderOverlayCache& cache,
   project_border_overlay(cache, geometry, camera, width, height, color, radius,
                          stroke_width, interactive);
   return true;
+}
+
+namespace {
+
+struct QPoint {
+  std::int32_t lon = 0;
+  std::int32_t lat = 0;
+  bool operator==(const QPoint& o) const noexcept {
+    return lon == o.lon && lat == o.lat;
+  }
+};
+
+struct QPointHash {
+  std::size_t operator()(QPoint p) const noexcept {
+    const auto a = static_cast<std::uint32_t>(p.lon);
+    const auto b = static_cast<std::uint32_t>(p.lat);
+    return (static_cast<std::size_t>(a) * 0x9E3779B1u) ^ b;
+  }
+};
+
+[[nodiscard]] QPoint quantize(LatLon p) noexcept {
+  return QPoint{static_cast<std::int32_t>(std::llround(p.longitude_deg * 1.0e7)),
+                static_cast<std::int32_t>(std::llround(p.latitude_deg * 1.0e7))};
+}
+
+[[nodiscard]] LatLon dequantize(QPoint p) noexcept {
+  return LatLon{static_cast<float>(p.lat) * 1.0e-7f,
+                static_cast<float>(p.lon) * 1.0e-7f};
+}
+
+}  // namespace
+
+std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings) {
+  struct EdgeKey {
+    QPoint a{};
+    QPoint b{};
+    bool operator==(const EdgeKey& o) const noexcept { return a == o.a && b == o.b; }
+  };
+  struct EdgeHash {
+    std::size_t operator()(const EdgeKey& e) const noexcept {
+      QPointHash h;
+      return h(e.a) * 0x9E3779B1u ^ h(e.b);
+    }
+  };
+
+  std::unordered_map<EdgeKey, int, EdgeHash> counts;
+  counts.reserve(rings.size() * 8);
+  auto add_ring_edges = [&](const LatLonRing& ring) {
+    if (ring.points.size() < 2) {
+      return;
+    }
+    const std::size_t n = ring.points.size();
+    const bool closed = quantize(ring.points.front()) == quantize(ring.points.back());
+    const std::size_t seg = closed ? n - 1 : n;
+    for (std::size_t i = 0; i < seg; ++i) {
+      QPoint a = quantize(ring.points[i]);
+      QPoint b = quantize(ring.points[(i + 1) % n]);
+      if (a == b) {
+        continue;
+      }
+      if (b.lon < a.lon || (b.lon == a.lon && b.lat < a.lat)) {
+        std::swap(a, b);
+      }
+      ++counts[EdgeKey{a, b}];
+    }
+    // An open ring of three or more points is treated as a loop.
+    if (!closed && n >= 3) {
+      QPoint a = quantize(ring.points.back());
+      QPoint b = quantize(ring.points.front());
+      if (a != b) {
+        if (b.lon < a.lon || (b.lon == a.lon && b.lat < a.lat)) {
+          std::swap(a, b);
+        }
+        ++counts[EdgeKey{a, b}];
+      }
+    }
+  };
+  for (const auto& ring : rings) {
+    add_ring_edges(ring);
+  }
+
+  std::unordered_map<QPoint, std::vector<QPoint>, QPointHash> adj;
+  adj.reserve(counts.size());
+  for (const auto& [edge, count] : counts) {
+    if (count != 1) {
+      continue;
+    }
+    adj[edge.a].push_back(edge.b);
+    adj[edge.b].push_back(edge.a);
+  }
+
+  struct DirHash {
+    std::size_t operator()(const EdgeKey& e) const noexcept { return EdgeHash{}(e); }
+  };
+  std::unordered_map<EdgeKey, bool, DirHash> used;
+  used.reserve(adj.size() * 2);
+
+  std::vector<LatLonRing> out;
+  for (const auto& [start, neighbors] : adj) {
+    for (QPoint next : neighbors) {
+      EdgeKey dir{start, next};
+      if (used[dir]) {
+        continue;
+      }
+      LatLonRing loop;
+      QPoint cur = start;
+      QPoint nxt = next;
+      QPoint began = start;
+      while (!used[EdgeKey{cur, nxt}]) {
+        used[EdgeKey{cur, nxt}] = true;
+        used[EdgeKey{nxt, cur}] = true;
+        loop.points.push_back(dequantize(cur));
+        const QPoint arrived = nxt;
+        QPoint step = cur;
+        const auto it = adj.find(arrived);
+        if (it != adj.end()) {
+          for (QPoint cand : it->second) {
+            if (cand == cur) {
+              continue;
+            }
+            if (!used[EdgeKey{arrived, cand}]) {
+              step = cand;
+              break;
+            }
+            step = cand;
+          }
+        }
+        cur = arrived;
+        nxt = step;
+        if (cur == began) {
+          break;
+        }
+        if (loop.points.size() > adj.size() + 2) {
+          break;
+        }
+      }
+      if (loop.points.size() >= 3) {
+        loop.points.push_back(loop.points.front());
+        out.push_back(std::move(loop));
+      }
+    }
+  }
+  return out;
 }
 
 void blit_border_overlay(gsg::draw::Image& dest,
