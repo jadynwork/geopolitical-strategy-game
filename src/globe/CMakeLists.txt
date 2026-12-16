@@ -69,6 +69,11 @@ add_executable(gsg_globe_sample
 )
 target_link_libraries(gsg_globe_sample PRIVATE gsg_globe)
 
+add_executable(gsg_space_sample
+  src/space_sample_main.cpp
+)
+target_link_libraries(gsg_space_sample PRIVATE gsg_globe)
+
 # Border drawing tests + sample need the ADM0 packs and gsg::borders.
 # Standalone globe pulls borders in; platform adds borders before globe.
 if(TARGET gsg_borders OR TARGET gsg::borders)

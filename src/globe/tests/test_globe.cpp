@@ -1163,58 +1163,82 @@ void test_planet_angles_advance_with_date() {
 }
 
 void test_space_backdrop_draws_sun_and_skips_second_earth() {
-  gsg::draw::Image image(320, 180);
+  gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, 2000, 1);
-  // Sun is placed left-of-center; that neighborhood should not be void black.
-  const auto sunish = image.get(64, 104);
+  const int sun_x = static_cast<int>(0.11f * 1280.f);
+  const int sun_y = static_cast<int>(0.30f * 720.f);
+  const auto sunish = image.get(sun_x, sun_y);
   const int sun_luma =
       static_cast<int>(sunish.r) + sunish.g + sunish.b;
-  expect(sun_luma > 200, "sun neighborhood is bright");
-  // Corner should be dark starfield void, not the old flat gray UI bg.
+  expect(sun_luma > 500, "sun core is a bright glowing body");
+  const auto glow = image.get(sun_x + 55, sun_y);
+  const int glow_luma = glow.r + glow.g + glow.b;
+  expect(glow_luma > 100, "sun has a soft glow halo");
   const auto corner = image.get(2, 2);
   expect(corner.r < 40 && corner.g < 40 && corner.b < 50,
          "backdrop corner is deep space");
 }
 
 void test_backdrop_planets_are_shaded_spheres() {
-  // Large canvas so body radii have enough pixels to show lit vs dark sides.
-  gsg::draw::Image image(960, 540);
-  gsg::globe::draw_space_backdrop(image, 2000, 1);
+  gsg::draw::Image image(1280, 720);
+  gsg::globe::draw_space_backdrop(image, 2000, 45);
 
-  const float scale = 0.16f * 540.f;
-  const float sun_x = 0.20f * 960.f;
-  const float sun_y = 0.58f * 540.f;
-  const float orbit_r =
-      gsg::globe::planet_orbit_radius_au(gsg::globe::Planet::Mars) * scale;
+  const float min_dim = 720.f;
+  const float sun_x = 0.11f * 1280.f;
+  const float sun_y = 0.30f * 720.f;
+  const float scale = (0.88f * 1280.f - sun_x) / 4.20f;
+  const float edge = 0.30f;
+  const float au =
+      gsg::globe::planet_orbit_radius_au(gsg::globe::Planet::Jupiter);
   const double ang = gsg::globe::planet_mean_anomaly_radians(
-      gsg::globe::Planet::Mars, 2000, 1);
-  const float px = sun_x + orbit_r * static_cast<float>(std::cos(ang));
-  const float py = sun_y + orbit_r * static_cast<float>(std::sin(ang));
-  const float body_r = std::max(2.5f, 0.62f * scale * 0.22f);
+      gsg::globe::Planet::Jupiter, 2000, 45);
+  const float ox = au * static_cast<float>(std::cos(ang));
+  const float oz = au * static_cast<float>(std::sin(ang));
+  const float px = sun_x + ox * scale;
+  const float py = sun_y + oz * scale * edge;
+  const float body_r = 0.125f * min_dim;
 
-  // Sample toward the sun (lit) and away from the sun (dark).
+  expect(body_r > 70.f, "Jupiter body is large enough to read as a sphere");
+  expect(px > 150.f && px < 1200.f && py > 20.f && py < 700.f,
+         "Jupiter lands on-screen");
+
   const float lx = sun_x - px;
   const float ly = sun_y - py;
   const float llen = std::sqrt(lx * lx + ly * ly);
-  expect(llen > 1.f, "Mars is not on top of the sun");
+  expect(llen > 20.f, "Jupiter is offset from the sun");
   const float ux = lx / llen;
   const float uy = ly / llen;
   const int lit_x =
-      static_cast<int>(std::lround(px + ux * body_r * 0.45f));
+      static_cast<int>(std::lround(px + ux * body_r * 0.35f));
   const int lit_y =
-      static_cast<int>(std::lround(py + uy * body_r * 0.45f));
+      static_cast<int>(std::lround(py + uy * body_r * 0.35f));
   const int dark_x =
-      static_cast<int>(std::lround(px - ux * body_r * 0.45f));
+      static_cast<int>(std::lround(px - ux * body_r * 0.35f));
   const int dark_y =
-      static_cast<int>(std::lround(py - uy * body_r * 0.45f));
+      static_cast<int>(std::lround(py - uy * body_r * 0.35f));
   const auto lit = image.get(lit_x, lit_y);
   const auto dark = image.get(dark_x, dark_y);
   const int lit_luma = lit.r + lit.g + lit.b;
   const int dark_luma = dark.r + dark.g + dark.b;
   expect(lit_luma > dark_luma + 40,
-         "Mars lit side is brighter than the night side (3D shade)");
-  // Rusty tint on the lit sample.
-  expect(lit.r > lit.b, "Mars lit sample reads warm/red");
+         "Jupiter lit side is brighter than the night side (3D shade)");
+  expect(lit.r > 100 && lit.g > 70, "Jupiter lit sample reads warm banded");
+}
+
+void test_backdrop_spreads_across_window() {
+  gsg::draw::Image image(1280, 720);
+  gsg::globe::draw_space_backdrop(image, 2000, 100);
+  int brightish = 0;
+  for (int y = 60; y < 660; y += 6) {
+    for (int x = 750; x < 1260; x += 6) {
+      const auto c = image.get(x, y);
+      if (c.r + c.g + c.b > 45) {
+        ++brightish;
+      }
+    }
+  }
+  expect(brightish > 80,
+         "right side of the window has visible space detail");
 }
 
 }  // namespace
@@ -1249,6 +1273,7 @@ int main() {
   test_planet_angles_advance_with_date();
   test_space_backdrop_draws_sun_and_skips_second_earth();
   test_backdrop_planets_are_shaded_spheres();
+  test_backdrop_spreads_across_window();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

@@ -52,11 +52,12 @@ struct SpaceBackdropStyle {
   std::uint32_t star_seed = 0xC0FFEEU;
 };
 
-/// Fill `image` with a starfield, glowing sun, orbit rings, and small
-/// orthographic 3D shaded planet spheres (procedural surfaces — no textures).
-/// Earth gets an orbit ring only (no duplicate Earth body). Positions follow
-/// `year` + `day_of_year`. Rebuild when the sim date changes; cache across
-/// drag frames so playable-globe rotation stays fast.
+/// Fill `image` with a cinematic space backdrop: starfield, large glowing sun,
+/// near-edge-on perspective orbit ellipses, and orthographic 3D shaded planet
+/// spheres with procedural surfaces (no textures). Scene spreads across the
+/// window around the playable Earth globe. Earth gets an orbit only (no second
+/// body). Positions follow `year` + `day_of_year` from the 2000-01-01 epoch.
+/// Rebuild when the sim date changes; cache across drag frames.
 void draw_space_backdrop(gsg::draw::Image& image, std::int32_t year,
                          int day_of_year,
                          const SpaceBackdropStyle& style = {}) noexcept;
