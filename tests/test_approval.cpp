@@ -116,6 +116,59 @@ GSG_TEST(approval_unchanged_without_owned_regions) {
   GSG_EXPECT(nearly_equal(world.countries()[0].approval, 0.42));
 }
 
+GSG_TEST(approval_below_default_lowers_tax_income) {
+  // One region: income 10 at default drivers; costs 2+1.5+1 = 4.5
+  auto make_one = [](double approval) {
+    gsg::WorldState world;
+    gsg::CountryState country;
+    country.id = "testland";
+    country.name = "Testland";
+    country.iso2 = "TL";
+    country.capital_region = "test_a";
+    country.treasury = 100.0;
+    country.approval = approval;
+
+    gsg::RegionState region;
+    region.id = "test_a";
+    region.country = "testland";
+    region.name = "A";
+    region.unrest = 0.0;
+    region.baseline_unrest = 0.0;
+    region.production = 10.0;
+    region.infrastructure = gsg::EconomyParams::k_default_infrastructure;
+    region.population = gsg::EconomyParams::k_default_region_population;
+    region.gdp = gsg::EconomyParams::k_default_region_gdp;
+
+    world.set_countries({country});
+    world.set_regions({region});
+    return world;
+  };
+
+  auto baseline = make_one(gsg::EconomyParams::k_default_approval);
+  auto low = make_one(0.0);
+  baseline.apply_economy_day();
+  low.apply_economy_day();
+
+  // Default approval: income 10 → treasury 105.5
+  GSG_EXPECT(nearly_equal(baseline.countries()[0].treasury, 105.5));
+  // approval 0: income -= 10 * 0.10 * 0.5 = 0.5 → income 9.5 → treasury 105.0
+  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, 105.0));
+  GSG_EXPECT(low.countries()[0].treasury < baseline.countries()[0].treasury);
+  // Spending levels / costs unchanged by the penalty path.
+  GSG_EXPECT(nearly_equal(low.countries()[0].spending_level,
+                          baseline.countries()[0].spending_level));
+}
+
+GSG_TEST(approval_default_leaves_tax_income_unchanged) {
+  auto world = make_approval_world(gsg::EconomyParams::k_default_approval, 0.5, 0.0);
+  // Two regions, unrest 0, default production/infra/pop/gdp → income 20
+  // costs: upkeep 4 + public 3 + military 2 = 9 → treasury 111
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 111.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].approval,
+                          gsg::EconomyParams::k_default_approval));
+}
+
 GSG_TEST(approval_low_raises_unrest_on_owned_regions) {
   // Keep approval below 0.3 after the daily move:
   // start 0.29, unrest=0, S=0.5 → target=0.5 → move to 0.292 (< 0.3)

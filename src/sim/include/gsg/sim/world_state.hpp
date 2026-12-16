@@ -41,8 +41,9 @@ namespace gsg {
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
 ///   national_gdp(C) = Σ_{owned R, not rebelling} R.gdp  (derived; not stored)
 ///     rebelling regions contribute 0 GDP to the country that day
-///   (resource stocks, education, healthcare, crime, corruption, approval,
-///    inflation, and interest_rate do not change income; gdp scales tax income)
+///   (resource stocks, education, healthcare, crime, corruption,
+///    inflation, and interest_rate do not change income; gdp and low approval
+///    scale tax income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -50,6 +51,10 @@ namespace gsg {
 ///     income *= national_gdp(C) / (k_default_region_gdp * owned)
 ///     so every owned region at default gdp leaves prior income unchanged.
 ///   if owned == 0: income unchanged (no gdp scale; base is already 0)
+///   if approval < k_default_approval:
+///     income -= income * k_approval_low_income_penalty
+///               * (k_default_approval - approval)
+///     (does not change spending; default approval leaves income unchanged)
 ///   tax_pressure = k_tax_unrest_pressure * (T - k_default_tax_rate)
 ///     applied to each owned region (higher tax → more unrest; lower → less).
 ///
@@ -191,7 +196,8 @@ namespace gsg {
 ///   if approval < k_approval_low_threshold:
 ///     each owned region: unrest += k_approval_low_unrest
 ///   (rebellion later subtracts k_rebellion_approval_penalty per rebelling region)
-///   does not change income, corruption, education, healthcare, population, or resource stocks
+///   low approval reduces that day's tax income (see Tax); does not change
+///   spending, corruption, education, healthcare, population, or resource stocks
 ///
 /// Inflation (after approval; PLACEHOLDER — yearly rate, not real statistics):
 ///   each country stores inflation in [k_inflation_min, k_inflation_max]
@@ -391,6 +397,7 @@ struct EconomyParams {
   static constexpr double k_approval_adjust_step = 0.002;
   static constexpr double k_approval_low_threshold = 0.3;
   static constexpr double k_approval_low_unrest = 0.001;
+  static constexpr double k_approval_low_income_penalty = 0.10;
   static constexpr double k_default_inflation = 0.02;
   static constexpr double k_inflation_min = -0.05;
   static constexpr double k_inflation_max = 1.0;

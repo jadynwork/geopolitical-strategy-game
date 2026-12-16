@@ -300,6 +300,12 @@ void WorldState::apply_economy_day() noexcept {
     if (owned > 0) {
       income *= national_gdp / (EconomyParams::k_default_region_gdp * owned_d);
     }
+    // Low approval reduces tax income only (spending costs unchanged).
+    const double approval = clamp01(country.approval);
+    if (approval < EconomyParams::k_default_approval) {
+      income -= income * EconomyParams::k_approval_low_income_penalty *
+                (EconomyParams::k_default_approval - approval);
+    }
 
     const double upkeep = EconomyParams::k_placeholder_upkeep_per_region * owned_d;
     const double spend_level = clamp01(country.spending_level);

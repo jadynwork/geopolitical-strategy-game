@@ -103,6 +103,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - `base = Σ production * (0.5 + infrastructure) * (population / 1_000_000) * (1 - unrest)` — population scale uses fixed default start (not a stored per-region baseline; avoids save bump)
     - `national_gdp = Σ gdp` over owned non-rebelling regions (derived; not stored); rebelling regions contribute 0 that day
     - `income = base * (T / 0.5)`; if `owned > 0`, multiply by `national_gdp / (1000 * owned)` — default gdp on every owned region leaves prior income unchanged
+    - if `approval < 0.5`: `income -= income * 0.10 * (0.5 - approval)` (does not change spending; default approval leaves income unchanged)
     - `upkeep = 2 * owned`
     - `public_spend = 3 * S * owned`
     - `military_cost = 4 * M * owned`
@@ -209,7 +210,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each day moves toward `clamp(0.5 - 0.4 * avg unrest + 0.1 * (S - 0.5), 0, 1)` by at most `0.002` (unchanged if no owned regions)
   - if `approval < 0.3`: each owned region unrest `+= 0.001`
   - later in rebellion: `approval -= 0.001` per owned rebelling region (clamped to `[0, 1]`)
-  - does **not** change income, corruption, education, healthcare, population, or resource stocks
+  - if `approval < 0.5`: that day's tax income `-= income * 0.10 * (0.5 - approval)` (spending unchanged)
+  - does **not** change spending, corruption, education, healthcare, population, or resource stocks
 - **Placeholder inflation:** after approval,
   - each country stores yearly `inflation` in `[-0.05, 1.0]`, default **`0.02`** (optional `.gsd` field)
   - each day moves toward `clamp(0.02 + 0.04 * max(0, debt / 1000) + 0.02 * max(0, S - 0.5), -0.05, 1.0)` by at most `0.0002`
