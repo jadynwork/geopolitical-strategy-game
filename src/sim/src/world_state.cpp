@@ -533,6 +533,11 @@ void WorldState::apply_gdp_day() noexcept {
       gdp -= region.gdp * EconomyParams::k_gdp_education_penalty_rate *
              (EconomyParams::k_gdp_education_threshold - education);
     }
+    const double crime = clamp01(region.crime);
+    if (crime > EconomyParams::k_crime_high_threshold) {
+      gdp -= region.gdp * EconomyParams::k_gdp_crime_penalty_rate *
+             (crime - EconomyParams::k_crime_high_threshold);
+    }
     region.gdp = clamp_low_zero(gdp);
   }
 }

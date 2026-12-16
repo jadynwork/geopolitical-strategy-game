@@ -169,8 +169,9 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if owner `inflation > 0.02`: also `gdp -= gdp * 0.0005 * (inflation - 0.02)`
   - if owner `corruption > 0.3`: also `gdp -= gdp * 0.0002 * (corruption - 0.3)`
   - if `healthcare < 0.5`: also `gdp -= gdp * 0.0002 * (0.5 - healthcare)`
-  - if `education < 0.5`: also `gdp -= gdp * 0.0002 * (0.5 - education)`; clamp at **`≥ 0`**
-  - national GDP (sum of owned regional GDP) scales tax income; does **not** change education, healthcare, corruption, inflation, treasury rules, debt, crime, unemployment, or population
+  - if `education < 0.5`: also `gdp -= gdp * 0.0002 * (0.5 - education)`
+  - if `crime > 0.6`: also `gdp -= gdp * 0.0002 * (crime - 0.6)`; clamp at **`≥ 0`**
+  - national GDP (sum of owned regional GDP) scales tax income; does **not** change crime, education, healthcare, corruption, inflation, treasury rules, debt, unemployment, or population
 - **Save format:** `GSGSAVE` **v23** (adds region `gdp`). **v2–v22 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
