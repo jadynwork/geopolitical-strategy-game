@@ -1,6 +1,7 @@
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/math.hpp"
 #include "gsg/globe/mesh.hpp"
+#include "gsg/globe/pick.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -87,6 +88,73 @@ void test_center_projects_near_image_center() {
   expect(std::abs(py - cy) < 1.5f, "projected center near image center Y");
 }
 
+void test_pick_image_center_default_camera() {
+  gsg::globe::OrbitCamera camera;  // defaults: from +X, pitch 0
+  constexpr int w = 200;
+  constexpr int h = 150;
+  const int cx = w / 2;
+  const int cy = h / 2;
+  const auto hit = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
+  expect(hit.has_value(), "default camera center hits the globe");
+  if (!hit) {
+    return;
+  }
+  expect(std::abs(hit->latitude_deg) < 2.f,
+         "default center hit near latitude 0");
+  expect(std::abs(hit->longitude_deg) < 2.f,
+         "default center hit near longitude 0");
+  expect(hit->latitude_deg >= -90.f && hit->latitude_deg <= 90.f,
+         "latitude in [-90, 90]");
+}
+
+void test_pick_miss_outside() {
+  gsg::globe::OrbitCamera camera;
+  constexpr int w = 200;
+  constexpr int h = 150;
+  // Far corner: should miss the unit sphere at distance 3 with ~45° FOV.
+  const auto miss = gsg::globe::pick_globe(camera, 0, 0, w, h, 1.f);
+  expect(!miss.has_value(), "pixel far outside the globe misses");
+}
+
+void test_pick_yaw_moves_longitude() {
+  gsg::globe::OrbitCamera camera;
+  constexpr int w = 200;
+  constexpr int h = 150;
+  const int cx = w / 2;
+  const int cy = h / 2;
+
+  const auto base = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
+  expect(base.has_value(), "base pick hits");
+
+  // Positive yaw delta moves the eye from +X toward -Z; the facing point's
+  // longitude (atan2(z,x)) decreases (goes negative).
+  camera.yaw_radians += 0.4f;
+  const auto rotated = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
+  expect(rotated.has_value(), "rotated pick hits");
+  if (!base || !rotated) {
+    return;
+  }
+  expect(rotated->longitude_deg < base->longitude_deg - 5.f,
+         "increasing yaw moves hit longitude in the expected direction");
+  expect(rotated->latitude_deg >= -90.f && rotated->latitude_deg <= 90.f,
+         "rotated latitude in [-90, 90]");
+}
+
+void test_pick_latitude_bounds() {
+  gsg::globe::OrbitCamera camera;
+  camera.pitch_radians = 0.9f;  // look from above equator
+  constexpr int w = 100;
+  constexpr int h = 100;
+  const auto hit = gsg::globe::pick_globe(camera, w / 2, h / 2, w, h, 1.f);
+  expect(hit.has_value(), "high-pitch center still hits");
+  if (!hit) {
+    return;
+  }
+  expect(hit->latitude_deg >= -90.f && hit->latitude_deg <= 90.f,
+         "latitude stays within [-90, 90]");
+  expect(hit->latitude_deg > 5.f, "high pitch yields positive latitude");
+}
+
 }  // namespace
 
 int main() {
@@ -94,6 +162,10 @@ int main() {
   test_indices_in_range();
   test_normals_unit_length();
   test_center_projects_near_image_center();
+  test_pick_image_center_default_camera();
+  test_pick_miss_outside();
+  test_pick_yaw_moves_longitude();
+  test_pick_latitude_bounds();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

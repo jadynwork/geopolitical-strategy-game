@@ -20,6 +20,25 @@ Latitude stacks run north→south pole; longitude slices around +Y.
 `OrbitCamera`: yaw, pitch, distance around `target`. Produces right-handed
 view + perspective matrices (`view_projection_matrix`).
 
+Defaults look from **+X** so the image-center ray hits near lat 0° / lon 0°.
+
+## Picking
+
+`pick_globe(camera, pixel_x, pixel_y, width, height, radius)` casts a ray and
+intersects the sphere at `camera.target`. Miss → empty optional.
+
+**Lat/lon convention** (also in `pick.hpp`):
+
+| Axis / range | Meaning |
+|--------------|---------|
+| +Y / −Y | North pole (+90°) / south pole (−90°) |
+| Latitude | `asin(n_y)` degrees, **[-90, 90]** |
+| Longitude 0° | Along **+X** from the sphere center |
+| Longitude + | Toward **+Z** (right-hand around +Y), matches UV θ |
+| Longitude range | `atan2(n_z, n_x)` degrees, **(-180, 180]** |
+
+Increasing yaw from the default moves the center-hit longitude **negative**.
+
 ## Sample image
 
 `samples/globe_wireframe.ppm` — 16×24 segment sphere wireframe (320×240).

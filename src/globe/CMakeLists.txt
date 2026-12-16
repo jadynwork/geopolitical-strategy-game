@@ -23,6 +23,7 @@ add_library(gsg_globe
   src/mesh.cpp
   src/camera.cpp
   src/raster.cpp
+  src/pick.cpp
 )
 add_library(gsg::globe ALIAS gsg_globe)
 
