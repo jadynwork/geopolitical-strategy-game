@@ -1726,6 +1726,75 @@ void WorldState::apply_relations_day() noexcept {
   }
 }
 
+namespace {
+
+[[nodiscard]] double trade_prod_cap(const RegionState& region, double research) noexcept {
+  const double output =
+      (EconomyParams::k_placeholder_region_production > 0.0
+           ? clamp_low_zero(region.production) /
+                 EconomyParams::k_placeholder_region_production
+           : 0.0) *
+      (0.5 + clamp01(region.infrastructure)) *
+      (1.0 + EconomyParams::k_research_production_factor * clamp_low_zero(research));
+  return output > 1.0 ? 1.0 : output;
+}
+
+} // namespace
+
+double trade_unit_price(double base_price, double consumption_per_population,
+                        const RegionState& buyer, double buyer_stock, double buyer_research,
+                        const RegionState& seller, double seller_stock, double seller_research,
+                        double relation) noexcept {
+  if (base_price <= 0.0) {
+    return 0.0;
+  }
+  const double buyer_reserve = clamp_low_zero(buyer.population) * consumption_per_population *
+                               EconomyParams::k_resource_shortage_coverage_days;
+  double severity = 1.0;
+  if (buyer_reserve > 0.0) {
+    double gap = buyer_reserve - clamp_low_zero(buyer_stock);
+    if (gap < 0.0) {
+      gap = 0.0;
+    }
+    severity = gap / buyer_reserve;
+    if (severity > 1.0) {
+      severity = 1.0;
+    }
+  }
+  const double buyer_prod = trade_prod_cap(buyer, buyer_research);
+  const double buyer_factor =
+      1.0 + EconomyParams::k_trade_shortage_premium * severity *
+                (1.0 + EconomyParams::k_trade_import_dependence * (1.0 - buyer_prod));
+
+  const double seller_reserve = clamp_low_zero(seller.population) * consumption_per_population *
+                                EconomyParams::k_resource_shortage_coverage_days;
+  double glut = 0.0;
+  if (seller_reserve > 0.0) {
+    const double surplus = clamp_low_zero(seller_stock) - seller_reserve;
+    if (surplus > 0.0) {
+      const double abundance = surplus / seller_reserve;
+      glut = abundance / (1.0 + abundance);
+    }
+  } else if (seller_stock > 0.0) {
+    glut = 1.0;
+  }
+  const double seller_prod = trade_prod_cap(seller, seller_research);
+  const double seller_factor =
+      1.0 / (1.0 + EconomyParams::k_trade_surplus_discount * glut *
+                       (1.0 + EconomyParams::k_trade_export_ease * seller_prod));
+
+  const double relation_factor =
+      1.0 - EconomyParams::k_trade_relation_discount * relation;
+  double factor = buyer_factor * seller_factor * relation_factor;
+  if (factor < EconomyParams::k_trade_price_min_factor) {
+    factor = EconomyParams::k_trade_price_min_factor;
+  }
+  if (factor > EconomyParams::k_trade_price_max_factor) {
+    factor = EconomyParams::k_trade_price_max_factor;
+  }
+  return base_price * factor;
+}
+
 void WorldState::apply_international_trade_day() noexcept {
   for (auto& country : countries_) {
     country.last_trade_balance = 0.0;
@@ -1759,10 +1828,12 @@ void WorldState::apply_international_trade_day() noexcept {
     seller.last_trade_balance += payment;
   };
 
-  auto trade_one = [this, &pay](double RegionState::*stock_member,
-                                double (*use_of)(const RegionState&), double price,
-                                double CountryState::*exported_member,
+  auto trade_one = [this, &pay](double RegionState::*stock_member, double consumption,
+                                double base_price, double CountryState::*exported_member,
                                 double CountryState::*imported_member) {
+    const auto use_of = [consumption](const RegionState& region) {
+      return region.population * consumption;
+    };
     for (std::size_t bi = 0; bi < countries_.size(); ++bi) {
       for (std::size_t ri = 0; ri < regions_.size(); ++ri) {
         if (regions_[ri].country != countries_[bi].id || regions_[ri].rebelling) {
@@ -1793,6 +1864,13 @@ void WorldState::apply_international_trade_day() noexcept {
               continue;
             }
             const double x = surplus < need ? surplus : need;
+            const std::size_t pair = pair_index(bi, si, countries_.size());
+            const double relation =
+                pair < relations_.size() ? relations_[pair] : EconomyParams::k_default_relation;
+            const double price = trade_unit_price(
+                base_price, consumption, regions_[ri], regions_[ri].*stock_member,
+                countries_[bi].research_level, regions_[di], regions_[di].*stock_member,
+                countries_[si].research_level, relation);
             const double payment = x * price;
             regions_[di].*stock_member =
                 clamp_low_zero(regions_[di].*stock_member - x);
@@ -1816,26 +1894,14 @@ void WorldState::apply_international_trade_day() noexcept {
     }
   };
 
-  trade_one(&RegionState::food,
-            [](const RegionState& r) {
-              return r.population * EconomyParams::k_food_consumption_per_population;
-            },
+  trade_one(&RegionState::food, EconomyParams::k_food_consumption_per_population,
             EconomyParams::k_trade_food_price, &CountryState::last_food_exported,
             &CountryState::last_food_imported);
-  trade_one(&RegionState::energy,
-            [](const RegionState& r) {
-              return r.population *
-                     EconomyParams::k_energy_consumption_per_population;
-            },
+  trade_one(&RegionState::energy, EconomyParams::k_energy_consumption_per_population,
             EconomyParams::k_trade_energy_price, &CountryState::last_energy_exported,
             &CountryState::last_energy_imported);
-  trade_one(&RegionState::materials,
-            [](const RegionState& r) {
-              return r.population *
-                     EconomyParams::k_materials_consumption_per_population;
-            },
-            EconomyParams::k_trade_materials_price,
-            &CountryState::last_materials_exported,
+  trade_one(&RegionState::materials, EconomyParams::k_materials_consumption_per_population,
+            EconomyParams::k_trade_materials_price, &CountryState::last_materials_exported,
             &CountryState::last_materials_imported);
 }
 

@@ -80,6 +80,26 @@ gsg::WorldState make_two_country_food_trade_world() {
   return world;
 }
 
+[[nodiscard]] double quoted_food_payment(const gsg::WorldState& world, double qty) {
+  return qty * gsg::trade_unit_price(
+                   gsg::EconomyParams::k_trade_food_price,
+                   gsg::EconomyParams::k_food_consumption_per_population, world.regions()[0],
+                   world.regions()[0].food, world.countries()[0].research_level,
+                   world.regions()[1], world.regions()[1].food,
+                   world.countries()[1].research_level,
+                   world.relation_between("buy", "sel"));
+}
+
+[[nodiscard]] const gsg::ContributionLine* find_trade(
+    const std::vector<gsg::ContributionLine>& lines) {
+  for (const auto& line : lines) {
+    if (line.key == "trade") {
+      return &line;
+    }
+  }
+  return nullptr;
+}
+
 } // namespace
 
 GSG_TEST(trade_transfers_stock_and_money_conserving_both) {
@@ -94,7 +114,10 @@ GSG_TEST(trade_transfers_stock_and_money_conserving_both) {
   GSG_EXPECT(nearly_equal(world.regions()[1].food, 400.0));
   GSG_EXPECT(nearly_equal(sum_food(world), food_before));
 
-  const double payment = 100.0 * gsg::EconomyParams::k_trade_food_price;
+  auto priced = make_two_country_food_trade_world();
+  const double payment = quoted_food_payment(priced, 100.0);
+  // Empty importer and a fat surplus both move the price off the flat anchor.
+  GSG_EXPECT(payment != 100.0 * gsg::EconomyParams::k_trade_food_price);
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 50.0 - payment));
   GSG_EXPECT(nearly_equal(world.countries()[1].treasury, 20.0 + payment));
   GSG_EXPECT(nearly_equal(cash_net(world), cash_before));
@@ -109,12 +132,12 @@ GSG_TEST(trade_transfers_stock_and_money_conserving_both) {
 
 GSG_TEST(trade_unpaid_amount_becomes_debt_and_conserves_cash_net) {
   auto world = make_two_country_food_trade_world();
-  world.countries()[0].treasury = 5.0; // less than payment 10
+  world.countries()[0].treasury = 5.0; // less than the quoted import bill
   const double cash_before = cash_net(world);
+  const double payment = quoted_food_payment(world, 100.0);
+  GSG_EXPECT(payment > 5.0);
 
   world.apply_international_trade_day();
-
-  const double payment = 100.0 * gsg::EconomyParams::k_trade_food_price;
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 0.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].debt, payment - 5.0));
   GSG_EXPECT(nearly_equal(world.countries()[1].treasury, 20.0 + payment));
@@ -289,4 +312,129 @@ GSG_TEST(trade_resources_day_runs_after_domestic_share) {
   GSG_EXPECT(nearly_equal(world.countries()[1].last_trade_balance, 0.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, treasury_a));
   GSG_EXPECT(nearly_equal(world.countries()[1].treasury, treasury_b));
+}
+
+[[nodiscard]] double per_unit(const gsg::WorldState& before, const gsg::WorldState& after) {
+  const double qty = after.countries()[0].last_food_imported;
+  GSG_EXPECT(qty > 0.0);
+  return (before.countries()[0].treasury - after.countries()[0].treasury) / qty;
+}
+
+GSG_TEST(trade_shortage_raises_the_price_the_buyer_pays) {
+  auto empty = make_two_country_food_trade_world();
+  auto mild = make_two_country_food_trade_world();
+  mild.regions()[0].food = 90.0; // needs 10 to reach the reserve
+  const auto empty_before = empty;
+  const auto mild_before = mild;
+  empty.apply_international_trade_day();
+  mild.apply_international_trade_day();
+  GSG_EXPECT(per_unit(empty_before, empty) > per_unit(mild_before, mild));
+  GSG_EXPECT(nearly_equal(mild.regions()[0].food, 100.0));
+}
+
+GSG_TEST(trade_surplus_lowers_what_the_seller_earns) {
+  auto thin = make_two_country_food_trade_world();
+  auto fat = make_two_country_food_trade_world();
+  thin.regions()[1].food = 120.0; // surplus 20
+  fat.regions()[1].food = 5000.0;
+  const auto thin_before = thin;
+  const auto fat_before = fat;
+  thin.apply_international_trade_day();
+  fat.apply_international_trade_day();
+  const double thin_qty = thin.countries()[1].last_food_exported;
+  const double fat_qty = fat.countries()[1].last_food_exported;
+  GSG_EXPECT(thin_qty > 0.0);
+  GSG_EXPECT(fat_qty > thin_qty);
+  const double thin_unit =
+      (thin.countries()[1].treasury - thin_before.countries()[1].treasury) / thin_qty;
+  const double fat_unit =
+      (fat.countries()[1].treasury - fat_before.countries()[1].treasury) / fat_qty;
+  GSG_EXPECT(fat_unit < thin_unit);
+}
+
+GSG_TEST(trade_relation_changes_the_price) {
+  auto cool = make_two_country_food_trade_world();
+  auto warm = make_two_country_food_trade_world();
+  GSG_EXPECT(cool.set_relation("buy", "sel", -0.4));
+  GSG_EXPECT(warm.set_relation("buy", "sel", 0.8));
+  const auto cool_before = cool;
+  const auto warm_before = warm;
+  cool.apply_international_trade_day();
+  warm.apply_international_trade_day();
+  GSG_EXPECT(nearly_equal(cool.regions()[0].food, 100.0));
+  GSG_EXPECT(nearly_equal(warm.regions()[0].food, 100.0));
+  GSG_EXPECT(per_unit(cool_before, cool) > per_unit(warm_before, warm));
+}
+
+GSG_TEST(trade_production_changes_the_price) {
+  auto dependent = make_two_country_food_trade_world();
+  auto capable = make_two_country_food_trade_world();
+  capable.regions()[0].production = 20.0;
+  const auto dependent_before = dependent;
+  const auto capable_before = capable;
+  dependent.apply_international_trade_day();
+  capable.apply_international_trade_day();
+  GSG_EXPECT(per_unit(dependent_before, dependent) > per_unit(capable_before, capable));
+
+  auto scarce_seller = make_two_country_food_trade_world();
+  auto easy_seller = make_two_country_food_trade_world();
+  easy_seller.regions()[1].production = 20.0;
+  const auto scarce_before = scarce_seller;
+  const auto easy_before = easy_seller;
+  scarce_seller.apply_international_trade_day();
+  easy_seller.apply_international_trade_day();
+  const double scarce_unit =
+      (scarce_seller.countries()[1].treasury - scarce_before.countries()[1].treasury) /
+      scarce_seller.countries()[1].last_food_exported;
+  const double easy_unit =
+      (easy_seller.countries()[1].treasury - easy_before.countries()[1].treasury) /
+      easy_seller.countries()[1].last_food_exported;
+  GSG_EXPECT(easy_unit < scarce_unit);
+}
+
+GSG_TEST(trade_sanctions_and_war_block_the_transfer) {
+  auto sanctioned = make_two_country_food_trade_world();
+  GSG_EXPECT(sanctioned.set_sanction("sel", "buy", true));
+  sanctioned.apply_international_trade_day();
+  GSG_EXPECT(nearly_equal(sanctioned.regions()[0].food, 0.0));
+  GSG_EXPECT(nearly_equal(sanctioned.regions()[1].food, 500.0));
+  GSG_EXPECT(nearly_equal(sanctioned.countries()[0].last_trade_balance, 0.0));
+
+  auto wartime = make_two_country_food_trade_world();
+  GSG_EXPECT(wartime.set_war("buy", "sel", true));
+  wartime.apply_international_trade_day();
+  GSG_EXPECT(nearly_equal(wartime.regions()[0].food, 0.0));
+  GSG_EXPECT(nearly_equal(wartime.regions()[1].food, 500.0));
+  GSG_EXPECT(nearly_equal(wartime.countries()[0].treasury, 50.0));
+  GSG_EXPECT(nearly_equal(wartime.countries()[1].treasury, 20.0));
+}
+
+GSG_TEST(trade_cash_is_a_treasury_contribution) {
+  auto world = make_two_country_food_trade_world();
+  world.apply_international_trade_day();
+  const auto buyer = gsg::make_period_contributions(world, "buy");
+  const auto seller = gsg::make_period_contributions(world, "sel");
+  GSG_EXPECT(buyer.has_value());
+  GSG_EXPECT(seller.has_value());
+  const auto* buyer_trade = find_trade(buyer->treasury);
+  const auto* seller_trade = find_trade(seller->treasury);
+  GSG_EXPECT(buyer_trade != nullptr);
+  GSG_EXPECT(seller_trade != nullptr);
+  GSG_EXPECT(nearly_equal(buyer_trade->amount, world.countries()[0].last_trade_balance));
+  GSG_EXPECT(nearly_equal(seller_trade->amount, world.countries()[1].last_trade_balance));
+  GSG_EXPECT(nearly_equal(buyer_trade->amount, world.countries()[0].treasury - 50.0));
+  GSG_EXPECT(nearly_equal(seller_trade->amount, world.countries()[1].treasury - 20.0));
+  GSG_EXPECT(find_trade(buyer->debt) == nullptr);
+
+  auto broke = make_two_country_food_trade_world();
+  broke.countries()[0].treasury = 1.0;
+  broke.apply_international_trade_day();
+  const auto broke_lines = gsg::make_period_contributions(broke, "buy");
+  const auto* cash = find_trade(broke_lines->treasury);
+  const auto* borrowed = find_trade(broke_lines->debt);
+  GSG_EXPECT(cash != nullptr && nearly_equal(cash->amount, -1.0));
+  GSG_EXPECT(borrowed != nullptr && borrowed->amount > 0.0);
+  GSG_EXPECT(nearly_equal(broke.countries()[0].debt, borrowed->amount));
+  GSG_EXPECT(nearly_equal(broke.countries()[1].period.trade,
+                          -broke.countries()[0].period.trade + borrowed->amount));
 }

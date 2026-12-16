@@ -197,7 +197,12 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - defaults match daily use so stocks hold roughly steady; spending multiplies output (primary boost 1.0 on the matching slider, secondary 0.1 on the others)
   - after consumption, same-country non-rebelling regions share surplus above a one-day reserve with short regions (conserved; no cross-country / no rebelling)
   - after domestic sharing: international trade — short non-rebelling regions may buy surplus above reserve from other countries' non-rebelling regions (conserved; deterministic country/region order)
-    - PLACEHOLDER prices: food `0.10`, energy `0.12`, materials `0.15` treasury per unit
+    - anchor prices (not real-world quotes): food `0.10`, energy `0.12`, materials `0.15` treasury per unit, then scaled per deal
+    - a deeper shortage, and a buyer that cannot produce the good, raises the price paid
+    - a larger surplus, and a seller that can replace the stock, lowers the price earned
+    - a friendlier relation lowers the price; a cold relation that is still above the hostile cutoff raises it
+    - sanctions, war, and a hostile relation still block the deal
+    - the cash flow and any unpaid import are period contributions under `trade`
     - buyer pays from treasury, else unpaid → debt; seller treasury gains the payment
     - no trade when bilateral relation ≤ `−0.5` (hostile); default relation `0` still allows trade
     - default new game (steady production + ~90-day stocks) does not trade on day 1

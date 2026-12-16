@@ -412,11 +412,23 @@ namespace gsg {
 ///     default new game has no wars
 ///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
-///   international trade (after domestic sharing; PLACEHOLDER prices):
+///   international trade (after domestic sharing):
 ///     a country whose non-rebelling regions are still short may buy from
 ///       another country's non-rebelling surplus above reserve
-///     transfer conserves the resource; payment = qty * k_trade_X_price
+///     unit price = base_price * buyer_factor * seller_factor * relation_factor,
+///       clamped to [base * k_trade_price_min_factor, base * k_trade_price_max_factor]
+///     base_price is the anchor (food 0.10, energy 0.12, materials 0.15), not a
+///       real-world quote
+///     buyer_factor rises with how empty the buyer is versus its reserve, and
+///       rises further when the buyer's production cannot cover that use
+///     seller_factor falls as surplus / reserve grows, and falls further when
+///       the seller's production is high (the stock is easy to replace)
+///     relation_factor = 1 - k_trade_relation_discount * relation
+///       (neutral 0 leaves the price unchanged; friendlier is cheaper; a cold
+///       but still-legal relation is dearer)
+///     payment = qty * unit price
 ///     buyer pays from treasury, else unpaid amount → debt; seller treasury += pay
+///     the cash and any unpaid import are period contributions ("trade")
 ///     no trade when relation(buyer, seller) <= k_relation_hostile_threshold
 ///       or when either country sanctions the other
 ///       or when the pair is at war
@@ -605,10 +617,24 @@ struct EconomyParams {
   static constexpr double k_gdp_debt_ratio_rate = 0.0003;
   /// GDP support from the mean of the productive program levels (default 0).
   static constexpr double k_gdp_program_rate = 0.0002;
-  /// PLACEHOLDER unit prices for international resource trade (treasury per unit).
+  /// Anchor unit prices for international resource trade (treasury per unit).
+  /// Not real-world quotes. trade_unit_price scales them per deal.
   static constexpr double k_trade_food_price = 0.10;
   static constexpr double k_trade_energy_price = 0.12;
   static constexpr double k_trade_materials_price = 0.15;
+  /// Extra price when the buyer is fully short of a one-day reserve.
+  static constexpr double k_trade_shortage_premium = 1.0;
+  /// Further premium when the buyer also cannot produce the good.
+  static constexpr double k_trade_import_dependence = 1.0;
+  /// How far a large surplus pulls the seller's unit revenue down.
+  static constexpr double k_trade_surplus_discount = 1.0;
+  /// Extra discount when the seller's production can replace the stock.
+  static constexpr double k_trade_export_ease = 1.0;
+  /// Price change per unit of bilateral relation. Positive relation is cheaper.
+  static constexpr double k_trade_relation_discount = 0.25;
+  /// Clamp on the combined price factor so a deal stays on the anchor's order.
+  static constexpr double k_trade_price_min_factor = 0.25;
+  static constexpr double k_trade_price_max_factor = 4.0;
   static constexpr double k_default_relation = 0.0;
   static constexpr double k_default_stance = 0.0;
   static constexpr double k_relation_stance_step = 0.002;
@@ -783,6 +809,15 @@ struct RegionState {
            a.healthcare == b.healthcare && a.crime == b.crime && a.gdp == b.gdp;
   }
 };
+
+/// Unit price for one international trade deal. `buyer_stock` and `seller_stock`
+/// are the resource being traded. Neutral relation and reference production
+/// still move the price when stocks are short or in surplus.
+[[nodiscard]] double trade_unit_price(double base_price, double consumption_per_population,
+                                      const RegionState& buyer, double buyer_stock,
+                                      double buyer_research, const RegionState& seller,
+                                      double seller_stock, double seller_research,
+                                      double relation) noexcept;
 
 class WorldState {
 public:
