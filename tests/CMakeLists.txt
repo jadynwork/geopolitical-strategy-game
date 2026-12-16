@@ -17,6 +17,7 @@ add_executable(gsg_tests
   test_educate.cpp
   test_healthcare_invest.cpp
   test_anticorrupt.cpp
+  test_police.cpp
   test_unemployment.cpp
   test_debt.cpp
   test_repay.cpp

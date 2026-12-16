@@ -73,9 +73,13 @@ namespace gsg {
 ///   anti_corruption_cost(C) = k_anti_corruption_cost_per_region * A * owned
 ///   corruption -= k_anti_corruption_reduction * A  (clamped to [0, 1])
 ///
+/// Policing spending (P in [0, 1], default 0):
+///   policing_cost(C) = k_policing_cost_per_region * P * owned
+///   each owned region: crime -= k_policing_crime_reduction * P  (clamped to [0, 1])
+///
 /// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
 ///   costs = upkeep + public_spend + military_cost + invest_cost + educate_cost
-///           + healthcare_invest_cost + anti_corruption_cost
+///           + healthcare_invest_cost + anti_corruption_cost + policing_cost
 ///   available = treasury + income
 ///   if costs <= available: treasury = available - costs
 ///   else: unpaid = costs - available; treasury = 0; debt += unpaid
@@ -171,6 +175,7 @@ namespace gsg {
 /// Crime (after interest rate; PLACEHOLDER — not real statistics):
 ///   each region stores crime in [0, 1] (default k_default_crime)
 ///   optional .gsd field crime
+///   (policing spending reduction is applied earlier in economy; see above)
 ///   target = clamp(k_crime_base + k_crime_unemployment_weight * unemployment, 0, 1)
 ///   crime moves toward target by ≤ k_crime_adjust_step
 ///   if crime > k_crime_high_threshold: unrest += k_crime_high_unrest
@@ -256,6 +261,9 @@ struct EconomyParams {
   static constexpr double k_default_anti_corruption_spending = 0.0;
   static constexpr double k_placeholder_anti_corruption_cost_per_region = 3.0;
   static constexpr double k_placeholder_anti_corruption_reduction = 0.002;
+  static constexpr double k_default_policing_spending = 0.0;
+  static constexpr double k_placeholder_policing_cost_per_region = 3.0;
+  static constexpr double k_placeholder_policing_crime_reduction = 0.002;
   static constexpr double k_default_unemployment = 0.05;
   static constexpr double k_unemployment_unrest_weight = 0.25;
   static constexpr double k_unemployment_adjust_step = 0.002;
@@ -339,6 +347,7 @@ struct CountryState {
   double education_investment{EconomyParams::k_default_education_investment};
   double healthcare_investment{EconomyParams::k_default_healthcare_investment};
   double anti_corruption_spending{EconomyParams::k_default_anti_corruption_spending};
+  double policing_spending{EconomyParams::k_default_policing_spending};
   double corruption{EconomyParams::k_default_corruption};
   double approval{EconomyParams::k_default_approval};
   double inflation{EconomyParams::k_default_inflation};
@@ -354,6 +363,7 @@ struct CountryState {
            a.education_investment == b.education_investment &&
            a.healthcare_investment == b.healthcare_investment &&
            a.anti_corruption_spending == b.anti_corruption_spending &&
+           a.policing_spending == b.policing_spending &&
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate;
   }
@@ -414,6 +424,7 @@ public:
   bool set_education_investment(std::string_view country_id, double level) noexcept;
   bool set_healthcare_investment(std::string_view country_id, double level) noexcept;
   bool set_anti_corruption_spending(std::string_view country_id, double level) noexcept;
+  bool set_policing_spending(std::string_view country_id, double level) noexcept;
   bool set_debt_repayment(std::string_view country_id, double level) noexcept;
 
   void clear() noexcept {

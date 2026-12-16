@@ -26,7 +26,7 @@ void print_usage(const char* argv0) {
       << "       [--spend COUNTRY LEVEL] [--tax COUNTRY RATE] [--military COUNTRY LEVEL]\n"
       << "       [--invest COUNTRY LEVEL] [--educate COUNTRY LEVEL]\n"
       << "       [--healthcare COUNTRY LEVEL] [--anticorrupt COUNTRY LEVEL]\n"
-      << "       [--repay COUNTRY LEVEL]\n"
+      << "       [--police COUNTRY LEVEL] [--repay COUNTRY LEVEL]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
@@ -36,6 +36,7 @@ void print_usage(const char* argv0) {
       << "  --educate ID L   Set education_investment in [0,1] (default 0)\n"
       << "  --healthcare ID L Set healthcare_investment in [0,1] (default 0)\n"
       << "  --anticorrupt ID L Set anti_corruption_spending in [0,1] (default 0)\n"
+      << "  --police ID L    Set policing_spending in [0,1] (default 0)\n"
       << "  --repay ID L     Set debt_repayment in [0,1] (default 0)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
 }
@@ -106,6 +107,7 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, double>> educate_decision;
   std::optional<std::pair<std::string, double>> healthcare_decision;
   std::optional<std::pair<std::string, double>> anticorrupt_decision;
+  std::optional<std::pair<std::string, double>> police_decision;
   std::optional<std::pair<std::string, double>> repay_decision;
 
   for (int i = 1; i < argc; ++i) {
@@ -221,6 +223,17 @@ int main(int argc, char** argv) {
         return 2;
       }
       anticorrupt_decision = std::make_pair(country, level);
+      continue;
+    }
+    if (arg == "--police") {
+      const auto country = std::string{need_value("--police")};
+      double level = 0.0;
+      if (!parse_f64_arg(need_value("--police level"), level) || level < 0.0 ||
+          level > 1.0) {
+        std::cerr << "Invalid --police level (need COUNTRY and LEVEL in [0,1])\n";
+        return 2;
+      }
+      police_decision = std::make_pair(country, level);
       continue;
     }
     if (arg == "--repay") {
@@ -345,6 +358,15 @@ int main(int argc, char** argv) {
     std::cout << "Decision: anti_corruption_spending " << anticorrupt_decision->first
               << "=" << anticorrupt_decision->second << '\n';
   }
+  if (police_decision) {
+    if (!sim.world().set_policing_spending(police_decision->first,
+                                           police_decision->second)) {
+      std::cerr << "Unknown country for --police: " << police_decision->first << '\n';
+      return 1;
+    }
+    std::cout << "Decision: policing_spending " << police_decision->first << "="
+              << police_decision->second << '\n';
+  }
   if (repay_decision) {
     if (!sim.world().set_debt_repayment(repay_decision->first, repay_decision->second)) {
       std::cerr << "Unknown country for --repay: " << repay_decision->first << '\n';
@@ -397,7 +419,8 @@ int main(int argc, char** argv) {
               << " infrastructure_investment=" << sample->infrastructure_investment
               << " education_investment=" << sample->education_investment
               << " healthcare_investment=" << sample->healthcare_investment
-              << " anti_corruption_spending=" << sample->anti_corruption_spending << '\n';
+              << " anti_corruption_spending=" << sample->anti_corruption_spending
+              << " policing_spending=" << sample->policing_spending << '\n';
   }
 
   if (!save_path.empty()) {
