@@ -178,12 +178,16 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - player **invest** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
   - each day after other costs: `invest_cost = 3 * I * owned`; `treasury = max(0, treasury - invest_cost)`
   - each owned region: `infrastructure -= 0.0001` (slow wear), then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
-- **Placeholder unemployment:** after stability (before rebellion):
+- **Placeholder unemployment:** after stability (before rebellion). One regional rate, not a second jobless statistic and not a measured unemployment rate:
   - default `0.05` when `.gsd` omits `unemployment`
   - player **welfare** `W` in `[0, 1]`, default `0` (`--welfare COUNTRY LEVEL`)
   - each day in economy: `welfare_cost = 3 * W * owned`; owned regions `unemployment -= 0.002 * W`
-  - target = `clamp(0.05 + 0.25 * unrest, 0, 1)`; unemployment moves toward it by ≤ `0.002`
-  - if `unemployment > 0.05`: unrest `+= 0.002 * (unemployment - 0.05)` (clamped to `[0, 1]`)
+  - target starts at `0.05 + 0.25 * unrest`, then rises with the previous day's fractional GDP fall (capped), with food/energy/materials short of a one-day reserve, and while the owner is at war or has a rebelling region
+  - the same target falls with education above `0.4`, infrastructure investment, and public spending above `0.5`
+  - unemployment moves toward that target by at most `0.002` per day, then clamps to `[0, 1]`
+  - if `unemployment > 0.05`: unrest `+= 0.002 * (unemployment - 0.05)` (clamped to `[0, 1]`), and approval's target falls with that excess
+  - rebellion is still the existing unrest timer; unemployment does not start a rebellion by itself
+  - a shortage also cuts that day's food, energy, and materials output (empty inputs cut it in half; a one-day reserve leaves output unchanged)
 - **Placeholder regional resources (not real statistics):** after population,
   - each region stores `food`, `energy`, `materials` ≥ `0` (optional `.gsd` fields)
   - new-game default when omitted: `population * 0.0001 * 90` (~90 days of daily use at spending 0)

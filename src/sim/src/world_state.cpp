@@ -32,6 +32,37 @@ namespace {
   return value;
 }
 
+[[nodiscard]] double resource_input_coverage(const RegionState& region) noexcept {
+  const auto cover = [](double stock, double use) noexcept {
+    const double reserve = use * EconomyParams::k_resource_shortage_coverage_days;
+    if (!(reserve > 0.0)) {
+      return 1.0;
+    }
+    const double held = stock > 0.0 ? stock : 0.0;
+    double coverage = held / reserve;
+    if (coverage > 1.0) {
+      coverage = 1.0;
+    }
+    return coverage;
+  };
+  const double food =
+      cover(region.food, region.population * EconomyParams::k_food_consumption_per_population);
+  const double energy =
+      cover(region.energy, region.population * EconomyParams::k_energy_consumption_per_population);
+  const double materials = cover(
+      region.materials, region.population * EconomyParams::k_materials_consumption_per_population);
+  return (food + energy + materials) / 3.0;
+}
+
+void note_gdp_drop(RegionState& region) noexcept {
+  const double before = region.gdp_at_day_start;
+  if (!(before > 0.0) || !(region.gdp < before)) {
+    region.gdp_drop = 0.0;
+    return;
+  }
+  region.gdp_drop = (before - region.gdp) / before;
+}
+
 [[nodiscard]] double clamp11(double value) noexcept {
   if (value < -1.0) {
     return -1.0;
@@ -937,10 +968,71 @@ void WorldState::apply_stability_day() noexcept {
 }
 
 void WorldState::apply_unemployment_day() noexcept {
+  const std::size_t n = countries_.size();
+  std::vector<char> at_war_flag(n, 0);
+  std::vector<char> rebelling_flag(n, 0);
+  for (std::size_t i = 0; i < n; ++i) {
+    for (std::size_t j = i + 1; j < n; ++j) {
+      if (at_war(countries_[i].id, countries_[j].id)) {
+        at_war_flag[i] = 1;
+        at_war_flag[j] = 1;
+      }
+    }
+  }
+  for (const auto& region : regions_) {
+    if (!region.rebelling) {
+      continue;
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+      if (countries_[i].id == region.country) {
+        rebelling_flag[i] = 1;
+        break;
+      }
+    }
+  }
+
   for (auto& region : regions_) {
     const double unrest = clamp01(region.unrest);
     double target = EconomyParams::k_default_unemployment +
                     EconomyParams::k_unemployment_unrest_weight * unrest;
+
+    double gdp_pressure =
+        EconomyParams::k_unemployment_gdp_drop_weight * clamp_low_zero(region.gdp_drop);
+    if (gdp_pressure > EconomyParams::k_unemployment_gdp_drop_cap) {
+      gdp_pressure = EconomyParams::k_unemployment_gdp_drop_cap;
+    }
+    target += gdp_pressure;
+    target += EconomyParams::k_unemployment_shortage_weight *
+              (1.0 - resource_input_coverage(region));
+
+    const CountryState* owner = find_country(region.country);
+    std::size_t owner_index = n;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (countries_[i].id == region.country) {
+        owner_index = i;
+        break;
+      }
+    }
+    if (owner_index < n && at_war_flag[owner_index] != 0) {
+      target += EconomyParams::k_unemployment_war_pressure;
+    }
+    if (owner_index < n && rebelling_flag[owner_index] != 0) {
+      target += EconomyParams::k_unemployment_rebellion_pressure;
+    }
+    const double education = clamp01(region.education);
+    const double education_above = education - EconomyParams::k_default_education;
+    if (education_above > 0.0) {
+      target -= EconomyParams::k_unemployment_education_relief * education_above;
+    }
+    if (owner != nullptr) {
+      target -= EconomyParams::k_unemployment_investment_relief *
+                clamp01(owner->infrastructure_investment);
+      const double spend_above =
+          clamp01(owner->spending_level) - EconomyParams::k_default_spending_level;
+      if (spend_above > 0.0) {
+        target -= EconomyParams::k_unemployment_spending_relief * spend_above;
+      }
+    }
     target = clamp01(target);
 
     double unemployment = clamp01(region.unemployment);
@@ -1047,12 +1139,29 @@ void WorldState::apply_approval_day() noexcept {
       debt_penalty = EconomyParams::k_approval_debt_penalty_cap;
     }
     fiscal += debt_penalty;
+    double excess_unemployment = 0.0;
+    for (const auto& region : regions_) {
+      if (region.country != country.id) {
+        continue;
+      }
+      const double above =
+          clamp01(region.unemployment) - EconomyParams::k_default_unemployment;
+      if (above > 0.0) {
+        excess_unemployment += above;
+      }
+    }
+    excess_unemployment /= static_cast<double>(owned);
+    double unemployment_penalty =
+        EconomyParams::k_approval_unemployment_weight * excess_unemployment;
+    if (unemployment_penalty > EconomyParams::k_approval_unemployment_cap) {
+      unemployment_penalty = EconomyParams::k_approval_unemployment_cap;
+    }
     const double target = clamp01(
         EconomyParams::k_default_approval -
         EconomyParams::k_approval_unrest_weight * avg_unrest +
         EconomyParams::k_approval_spend_weight *
             (spend - EconomyParams::k_default_spending_level) -
-        fiscal);
+        fiscal - unemployment_penalty);
 
     double approval = clamp01(country.approval);
     const double step = EconomyParams::k_approval_adjust_step;
@@ -1180,6 +1289,7 @@ void WorldState::apply_gdp_day() noexcept {
   }
 
   for (auto& region : regions_) {
+    region.gdp_at_day_start = region.gdp;
     const double base = region.gdp;
     const double infra = clamp01(region.infrastructure);
     const double education = clamp01(region.education);
@@ -1274,6 +1384,7 @@ void WorldState::apply_gdp_day() noexcept {
     // Energy/materials empty+shortage GDP penalties run after produce/consume/
     // share/trade so they use same-day stocks (apply_resource_gdp_penalties_day).
     region.gdp = next;
+    note_gdp_drop(region);
     if (owner != nullptr) {
       owner->period.gdp_infrastructure += d_infra;
       owner->period.gdp_education += d_edu + d_edu_gap;
@@ -1570,18 +1681,20 @@ void WorldState::apply_resources_day() noexcept {
                : 0.0) *
           (0.5 + infra) *
           (1.0 + EconomyParams::k_research_production_factor * research_level);
+      const double input_scale =
+          1.0 - EconomyParams::k_shortage_output_cut * (1.0 - resource_input_coverage(region));
       const double food_out =
-          food_use * prod_factor *
+          food_use * prod_factor * input_scale *
           (1.0 + EconomyParams::k_resource_primary_boost * agri +
            EconomyParams::k_resource_secondary_boost * energy_spend +
            EconomyParams::k_resource_secondary_boost * materials_spend);
       const double energy_out =
-          energy_use * prod_factor *
+          energy_use * prod_factor * input_scale *
           (1.0 + EconomyParams::k_resource_primary_boost * energy_spend +
            EconomyParams::k_resource_secondary_boost * agri +
            EconomyParams::k_resource_secondary_boost * materials_spend);
       const double materials_out =
-          materials_use * prod_factor *
+          materials_use * prod_factor * input_scale *
           (1.0 + EconomyParams::k_resource_primary_boost * materials_spend +
            EconomyParams::k_resource_secondary_boost * agri +
            EconomyParams::k_resource_secondary_boost * energy_spend);
@@ -1999,6 +2112,9 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
       materials_delta *= scale;
     }
     region.gdp = priced;
+    if (region.gdp_at_day_start > 0.0) {
+      note_gdp_drop(region);
+    }
     if (auto* owner = find_country(region.country)) {
       owner->period.gdp_food_price += food_delta;
       owner->period.gdp_energy_price += energy_delta;

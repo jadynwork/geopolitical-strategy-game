@@ -21,7 +21,7 @@ namespace gsg {
 ///   5) education gain from spending × infrastructure + low-education unrest
 ///   6) healthcare gain from spending × infrastructure + low-healthcare unrest
 ///   7) national corruption drift from spending + high-corruption unrest
-///   8) national approval drift from unrest + spending + low-approval unrest
+///   8) national approval drift from unrest + spending + unemployment + low-approval unrest
 ///   9) national inflation drift from debt + spending + high-inflation unrest
 ///  10) national interest rate drift from inflation + debt accrual
 ///  11) regional crime drift from unemployment + high-crime unrest
@@ -168,13 +168,25 @@ namespace gsg {
 ///     rebelling regions do not drift unrest downward (recovery toward baseline)
 ///   unrest always clamped to [0, 1]
 ///
-/// Unemployment (after stability; PLACEHOLDER):
-///   default when .gsd omits it: k_default_unemployment
+/// Unemployment (after stability; PLACEHOLDER — not a measured jobless rate):
+///   one regional value; default when .gsd omits it: k_default_unemployment
 ///   (welfare spending reduction is applied earlier in economy; see above)
-///   target = clamp(k_default_unemployment + k_unemployment_unrest_weight * unrest, 0, 1)
-///   unemployment moves toward target by ≤ k_unemployment_adjust_step
+///   target starts at k_default_unemployment + k_unemployment_unrest_weight * unrest
+///   then, still inside [0, 1]:
+///     + min(k_unemployment_gdp_drop_cap, k_unemployment_gdp_drop_weight * gdp_drop)
+///       gdp_drop is the previous day's fractional GDP fall (0 when GDP rose or held;
+///       ephemeral, not saved)
+///     + k_unemployment_shortage_weight * (1 - input coverage)
+///       coverage is the mean of food/energy/materials stock vs a one-day reserve
+///     + k_unemployment_war_pressure when the owner is at war with anyone
+///     + k_unemployment_rebellion_pressure when the owner has a rebelling region
+///     - k_unemployment_education_relief * max(0, education - k_default_education)
+///     - k_unemployment_investment_relief * infrastructure_investment
+///     - k_unemployment_spending_relief * max(0, spending_level - k_default_spending_level)
+///   unemployment moves toward that target by ≤ k_unemployment_adjust_step
 ///   if unemployment > k_default_unemployment:
 ///     unrest += k_unemployment_unrest_pressure * (unemployment - k_default_unemployment)
+///   unrest still feeds the existing rebellion timer; this step does not start one
 ///   unemployment and unrest clamped to [0, 1]
 ///
 /// Education (after unemployment; PLACEHOLDER — not real statistics):
@@ -220,10 +232,12 @@ namespace gsg {
 ///     avg_unrest = mean unrest of owned regions
 ///     fiscal = (treasury == 0 ? k_approval_broke_penalty : 0)
 ///              + min(k_approval_debt_penalty_cap, k_approval_debt_weight * debt_ratio)
+///     unemployment_penalty = min(k_approval_unemployment_cap,
+///         k_approval_unemployment_weight * mean of max(0, unemployment - default))
 ///     target = clamp(k_default_approval
 ///                    - k_approval_unrest_weight * avg_unrest
 ///                    + k_approval_spend_weight * (S - k_default_spending_level)
-///                    - fiscal, 0, 1)
+///                    - fiscal - unemployment_penalty, 0, 1)
 ///     (fiscal is 0 when treasury > 0 and debt is 0)
 ///     approval moves toward target by ≤ k_approval_adjust_step
 ///   if approval < k_approval_low_threshold:
@@ -355,7 +369,11 @@ namespace gsg {
 ///     food_out = base_food * (1 + k_resource_primary_boost * Ag
 ///                              + k_resource_secondary_boost * En
 ///                              + k_resource_secondary_boost * Mt)
+///              * (1 - k_shortage_output_cut * (1 - input_coverage))
 ///     energy_out / materials_out: same form with En / Mt as the primary spend
+///     input_coverage is 1 at or above a one-day reserve of each good, so a
+///     stocked region keeps the old output; an empty basket cuts output by
+///     k_shortage_output_cut
 ///     rebelling regions produce 0
 ///   each day: food -= daily_use_food; food = max(0, food); same for energy/materials
 ///   domestic sharing (same country, non-rebelling only; deterministic order):
@@ -537,6 +555,27 @@ struct EconomyParams {
   static constexpr double k_unemployment_unrest_weight = 0.25;
   static constexpr double k_unemployment_adjust_step = 0.002;
   static constexpr double k_unemployment_unrest_pressure = 0.002;
+  /// Extra unemployment target per unit of the previous day's fractional GDP fall.
+  static constexpr double k_unemployment_gdp_drop_weight = 1.0;
+  /// Cap on that GDP-fall term so one crash cannot jump the target to 1.
+  static constexpr double k_unemployment_gdp_drop_cap = 0.25;
+  /// Extra target when food, energy, and materials are all below a one-day reserve.
+  static constexpr double k_unemployment_shortage_weight = 0.15;
+  /// Extra target while the owner is at war with any country.
+  static constexpr double k_unemployment_war_pressure = 0.05;
+  /// Extra target while the owner has at least one rebelling region.
+  static constexpr double k_unemployment_rebellion_pressure = 0.05;
+  /// Target relief per unit of education above the default level.
+  static constexpr double k_unemployment_education_relief = 0.10;
+  /// Target relief at full infrastructure investment.
+  static constexpr double k_unemployment_investment_relief = 0.05;
+  /// Target relief per unit of public spending above the neutral level.
+  static constexpr double k_unemployment_spending_relief = 0.10;
+  /// Share of regional output lost when every input stock is empty.
+  static constexpr double k_shortage_output_cut = 0.5;
+  /// Approval target drop per unit of unemployment above the default rate.
+  static constexpr double k_approval_unemployment_weight = 0.25;
+  static constexpr double k_approval_unemployment_cap = 0.20;
   static constexpr double k_default_debt = 0.0;
   static constexpr double k_default_debt_repayment = 0.0;
   static constexpr double k_debt_repayment_scale = 10.0;
@@ -821,6 +860,11 @@ struct RegionState {
   double healthcare{EconomyParams::k_default_healthcare};
   double crime{EconomyParams::k_default_crime};
   double gdp{EconomyParams::k_default_region_gdp};
+  /// GDP at the start of the latest GDP day. Ephemeral; not saved.
+  double gdp_at_day_start{0.0};
+  /// Fractional GDP fall over the latest GDP-and-shortage pass. 0 if GDP rose
+  /// or held. Ephemeral; not saved. Unemployment reads it the next morning.
+  double gdp_drop{0.0};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
