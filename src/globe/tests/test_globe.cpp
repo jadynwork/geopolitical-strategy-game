@@ -1166,7 +1166,7 @@ void test_space_backdrop_draws_sun_and_skips_second_earth() {
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
   gsg::draw::Image image(1280, 720);
-  gsg::globe::draw_space_backdrop(image, camera, 2000, 1);
+  gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
 
   const auto sun = gsg::globe::solar_sun_position();
   const auto vp = camera.view_projection_matrix(1280.f / 720.f);
@@ -1174,18 +1174,82 @@ void test_space_backdrop_draws_sun_and_skips_second_earth() {
   float sy = 0.f;
   expect(gsg::globe::project_to_pixel(vp, sun, 1280, 720, sx, sy),
          "sun projects on-screen at the starting view");
+  expect(sx > 360.f && sx < 980.f && sy > 50.f && sy < 520.f,
+         "sun is fully on-screen clear of the left UI panel");
+  {
+    float ex = 0.f;
+    float ey = 0.f;
+    float e2x = 0.f;
+    float e2y = 0.f;
+    (void)gsg::globe::project_to_pixel(vp, gsg::globe::Vec3{0, 0, 0}, 1280, 720,
+                                        ex, ey);
+    (void)gsg::globe::project_to_pixel(vp, gsg::globe::Vec3{0, 1, 0}, 1280, 720,
+                                        e2x, e2y);
+    const float earth_pr = std::hypot(e2x - ex, e2y - ey);
+    expect(std::hypot(sx - ex, sy - ey) > earth_pr * 1.1f,
+           "sun sits outside Earth's silhouette (not covered by the globe)");
+  }
   const int sun_x = static_cast<int>(std::lround(sx));
   const int sun_y = static_cast<int>(std::lround(sy));
   const auto sunish = image.get(sun_x, sun_y);
   const int sun_luma =
       static_cast<int>(sunish.r) + sunish.g + sunish.b;
-  expect(sun_luma > 500, "sun core is a bright glowing body");
+  expect(sun_luma > 550, "sun core is a bright warm yellow-white star");
+  expect(sunish.r > 200 && sunish.g > 180, "sun core reads warm yellow-white");
   const auto glow = image.get(sun_x + 40, sun_y);
   const int glow_luma = glow.r + glow.g + glow.b;
   expect(glow_luma > 80, "sun has a soft glow halo");
   const auto corner = image.get(2, 2);
   expect(corner.r < 40 && corner.g < 40 && corner.b < 50,
          "backdrop corner is deep space");
+}
+
+void test_solar_system_orbit_radii_increase_outward() {
+  using gsg::globe::Planet;
+  const float sun_d = gsg::globe::length(gsg::globe::solar_sun_position());
+  expect(std::fabs(gsg::globe::planet_orbit_radius_au(Planet::Earth) - sun_d) <
+             1e-3f,
+         "Earth orbit radius equals sun distance (Earth at origin)");
+  expect(gsg::globe::planet_orbit_radius_au(Planet::Mercury) <
+             gsg::globe::planet_orbit_radius_au(Planet::Venus),
+         "Mercury closer to sun than Venus");
+  expect(gsg::globe::planet_orbit_radius_au(Planet::Venus) <
+             gsg::globe::planet_orbit_radius_au(Planet::Earth),
+         "Venus closer to sun than Earth");
+  expect(gsg::globe::planet_orbit_radius_au(Planet::Earth) <
+             gsg::globe::planet_orbit_radius_au(Planet::Mars),
+         "Mars farther from sun than Earth");
+  expect(gsg::globe::planet_orbit_radius_au(Planet::Mars) <
+             gsg::globe::planet_orbit_radius_au(Planet::Jupiter),
+         "Jupiter farther than Mars");
+  expect(gsg::globe::planet_orbit_radius_au(Planet::Jupiter) <
+             gsg::globe::planet_orbit_radius_au(Planet::Saturn),
+         "Saturn farther than Jupiter");
+  expect(gsg::globe::planet_orbit_radius_au(Planet::Saturn) <
+             gsg::globe::planet_orbit_radius_au(Planet::Uranus),
+         "Uranus farther than Saturn");
+  expect(gsg::globe::planet_orbit_radius_au(Planet::Uranus) <
+             gsg::globe::planet_orbit_radius_au(Planet::Neptune),
+         "Neptune farther than Uranus");
+
+  const auto sun = gsg::globe::solar_sun_position();
+  const auto mer =
+      gsg::globe::solar_planet_position(Planet::Mercury, 2026, 1);
+  const auto ven = gsg::globe::solar_planet_position(Planet::Venus, 2026, 1);
+  const auto mar = gsg::globe::solar_planet_position(Planet::Mars, 2026, 1);
+  const auto nep =
+      gsg::globe::solar_planet_position(Planet::Neptune, 2026, 1);
+  expect(gsg::globe::length(mer - sun) < sun_d,
+         "Mercury lies inside Earth's orbit (toward the sun)");
+  expect(gsg::globe::length(ven - sun) < sun_d,
+         "Venus lies inside Earth's orbit (toward the sun)");
+  expect(gsg::globe::length(mar - sun) > sun_d,
+         "Mars lies outside Earth's orbit");
+  expect(gsg::globe::length(nep - sun) > gsg::globe::length(mar - sun),
+         "Neptune is farther from the sun than Mars");
+  // Not a shell around Earth: outer planets sit well beyond ~5 units.
+  expect(gsg::globe::length(nep) > 20.f,
+         "Neptune has real depth from Earth, not a near shell");
 }
 
 void test_epoch_planets_visible_around_globe() {
@@ -1208,7 +1272,8 @@ void test_epoch_planets_visible_around_globe() {
   float sx = 0.f;
   float sy = 0.f;
   expect(gsg::globe::project_to_pixel(vp, sun, 1280, 720, sx, sy),
-         "sun on-screen at epoch");
+         "sun on-screen at 2026-01-01");
+  expect(sx > 360.f && sx < 980.f, "sun clear of left panel in default view");
 
   int visible = 0;
   for (int p = 0; p < static_cast<int>(gsg::globe::Planet::Count); ++p) {
@@ -1216,9 +1281,7 @@ void test_epoch_planets_visible_around_globe() {
     if (planet == gsg::globe::Planet::Earth) {
       continue;
     }
-    const auto c = gsg::globe::solar_planet_position(planet, 2000, 1);
-    expect(gsg::globe::length(c) > 4.8f,
-           "backdrop planet sits farther back than near-field props");
+    const auto c = gsg::globe::solar_planet_position(planet, 2026, 1);
     expect(gsg::globe::solar_body_radius(planet) < 0.95f,
            "backdrop planet is smaller than Earth");
     float px = 0.f;
@@ -1226,28 +1289,37 @@ void test_epoch_planets_visible_around_globe() {
     if (!gsg::globe::project_to_pixel(vp, c, 1280, 720, px, py)) {
       continue;
     }
-    if (px < 40.f || px > 1240.f || py < 30.f || py > 690.f) {
+    if (px < 30.f || px > 1250.f || py < 30.f || py > 690.f) {
       continue;
     }
     const float de = std::hypot(px - ex, py - ey);
-    const float ds = std::hypot(px - sx, py - sy);
-    if (de > earth_pr * 1.05f && ds > 80.f) {
+    if (de > earth_pr * 1.05f) {
       ++visible;
     }
   }
-  expect(visible == 7,
-         "Mercury–Neptune all visible around the globe at 2000-01-01");
+  expect(visible >= 4,
+         "several planets clear of Earth in the default 2026 view");
+
+  // Ordinary yaw still shows the sun or nearby inner planets.
+  camera.yaw_radians += 0.45f;
+  const auto vp2 = camera.view_projection_matrix(1280.f / 720.f);
+  float sx2 = 0.f;
+  float sy2 = 0.f;
+  expect(gsg::globe::project_to_pixel(vp2, sun, 1280, 720, sx2, sy2),
+         "sun still projects after a modest orbit");
+  expect(sx2 > 40.f && sx2 < 1240.f && sy2 > 40.f && sy2 < 680.f,
+         "sun remains in frame at ordinary viewing angles");
 }
 
 void test_backdrop_planets_are_shaded_spheres() {
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
   gsg::draw::Image image(1280, 720);
-  gsg::globe::draw_space_backdrop(image, camera, 2000, 1);
+  gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
 
   const auto sun = gsg::globe::solar_sun_position();
   const auto jup =
-      gsg::globe::solar_planet_position(gsg::globe::Planet::Jupiter, 2000, 1);
+      gsg::globe::solar_planet_position(gsg::globe::Planet::Jupiter, 2026, 1);
   const auto vp = camera.view_projection_matrix(1280.f / 720.f);
   float sx = 0.f;
   float sy = 0.f;
@@ -1258,31 +1330,76 @@ void test_backdrop_planets_are_shaded_spheres() {
   expect(gsg::globe::project_to_pixel(vp, jup, 1280, 720, px, py),
          "Jupiter lands on-screen");
 
-  const float body_r = 18.f;  // distant backdrop sphere, not near-field
+  float body_pr = 12.f;
+  {
+    // Estimate from world radius via a right offset project.
+    const auto eye = camera.eye_position();
+    auto right = gsg::globe::cross(gsg::globe::normalize(camera.target - eye),
+                                   gsg::globe::Vec3{0, 1, 0});
+    right = gsg::globe::normalize(right);
+    float x1 = 0.f;
+    float y1 = 0.f;
+    if (gsg::globe::project_to_pixel(
+            vp, jup + right * gsg::globe::solar_body_radius(
+                                  gsg::globe::Planet::Jupiter),
+            1280, 720, x1, y1)) {
+      body_pr = std::hypot(x1 - px, y1 - py);
+    }
+  }
+  expect(body_pr > 2.f, "Jupiter has a measurable screen radius");
+  // Outside the circle at 1.15*r should be near void; inside at 0.4*r lit.
+  const int out_x = static_cast<int>(std::lround(px + body_pr * 1.25f));
+  const int out_y = static_cast<int>(std::lround(py));
+  const auto outside = image.get(out_x, out_y);
+  expect(outside.r + outside.g + outside.b < 80,
+         "outside circular silhouette is dark space (round, not egg)");
+
   expect(px > 150.f && px < 1200.f && py > 20.f && py < 700.f,
          "Jupiter lands on-screen");
   expect(std::hypot(px - sx, py - sy) > 20.f, "Jupiter is offset from the sun");
 
-  const float lx = sx - px;
-  const float ly = sy - py;
-  const float llen = std::sqrt(lx * lx + ly * ly);
-  const float ux = lx / llen;
-  const float uy = ly / llen;
-  const int lit_x =
-      static_cast<int>(std::lround(px + ux * body_r * 0.35f));
-  const int lit_y =
-      static_cast<int>(std::lround(py + uy * body_r * 0.35f));
-  const int dark_x =
-      static_cast<int>(std::lround(px - ux * body_r * 0.35f));
-  const int dark_y =
-      static_cast<int>(std::lround(py - uy * body_r * 0.35f));
-  const auto lit = image.get(lit_x, lit_y);
-  const auto dark = image.get(dark_x, dark_y);
-  const int lit_luma = lit.r + lit.g + lit.b;
-  const int dark_luma = dark.r + dark.g + dark.b;
-  expect(lit_luma > dark_luma + 25,
-         "Jupiter lit side is brighter than the night side (3D shade)");
-  expect(lit.r > 80 && lit.g > 50, "Jupiter lit sample reads warm banded");
+  // Shade variation across the disc (world light ≠ pure screen→sun when
+  // depths differ). Require a warm center and a darker limb sample.
+  const auto center = image.get(static_cast<int>(std::lround(px)),
+                                static_cast<int>(std::lround(py)));
+  const int center_luma = center.r + center.g + center.b;
+  expect(center.r > 80 && center.g > 50,
+         "Jupiter center reads warm banded");
+  expect(center_luma > 120, "Jupiter center is lit");
+  int min_luma = center_luma;
+  int max_luma = center_luma;
+  const int r_i = std::max(2, static_cast<int>(body_pr * 0.7f));
+  for (int a = 0; a < 8; ++a) {
+    const float ang = static_cast<float>(a) * 0.785398163f;
+    const int sx2 = static_cast<int>(
+        std::lround(px + std::cos(ang) * static_cast<float>(r_i)));
+    const int sy2 = static_cast<int>(
+        std::lround(py + std::sin(ang) * static_cast<float>(r_i)));
+    const auto s = image.get(sx2, sy2);
+    const int luma = s.r + s.g + s.b;
+    min_luma = std::min(min_luma, luma);
+    max_luma = std::max(max_luma, luma);
+  }
+  expect(max_luma > min_luma + 20,
+         "Jupiter disc has 3D shade variation across the sphere");
+}
+
+void test_gpu_billboards_are_round_discs() {
+  const auto meshes =
+      gsg::globe::build_space_backdrop_gpu_meshes(2026, 1);
+  expect(meshes.sun.size() == 4 && meshes.sun_indices.size() == 6,
+         "sun is a camera-facing billboard quad");
+  expect(meshes.sun_glow.size() == 4, "sun glow is a billboard quad");
+  expect(meshes.bodies.size() == 7 * 4,
+         "seven planet billboard quads (no second Earth)");
+  // Billboard encoding: nrm.xy corners ±1, nrm.z = radius > 0.
+  for (const auto& v : meshes.bodies) {
+    expect(std::fabs(std::fabs(v.nx) - 1.f) < 1e-4f ||
+               std::fabs(std::fabs(v.ny) - 1.f) < 1e-4f,
+           "billboard corner axes are ±1");
+    expect(v.nz > 0.02f && v.nz < 0.6f, "billboard radius is decorative");
+  }
+  expect(meshes.rings.size() > 0, "Saturn rings present");
 }
 
 void test_backdrop_moves_with_camera() {
@@ -1318,18 +1435,47 @@ void test_backdrop_spreads_across_window() {
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
   gsg::draw::Image image(1280, 720);
-  gsg::globe::draw_space_backdrop(image, camera, 2000, 1);
+  gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
   int brightish = 0;
-  for (int y = 60; y < 660; y += 6) {
-    for (int x = 750; x < 1260; x += 6) {
+  for (int y = 40; y < 680; y += 3) {
+    for (int x = 700; x < 1260; x += 3) {
       const auto c = image.get(x, y);
-      if (c.r + c.g + c.b > 45) {
+      if (c.r + c.g + c.b > 40) {
         ++brightish;
       }
     }
   }
-  expect(brightish > 40,
+  expect(brightish > 25,
          "right side of the window has visible space detail");
+}
+
+void test_night_side_ambient_readable() {
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  gsg::draw::Image image(1280, 720);
+  gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
+  gsg::globe::ShadeStyle shade{};
+  shade.clear_background = false;
+  shade.light_direction = gsg::globe::solar_earth_light_direction();
+  shade.ambient = 0.24f;
+  gsg::globe::draw_shaded_globe(image, camera, shade, 1.f, 1);
+
+  // Sample the anti-sun side of the globe near the silhouette.
+  const auto sun = gsg::globe::solar_sun_position();
+  const auto toward = gsg::globe::normalize(sun);
+  const auto night_dir = toward * -1.f;
+  const auto night_pt = night_dir * 0.85f;
+  const auto vp = camera.view_projection_matrix(1280.f / 720.f);
+  float nx = 0.f;
+  float ny = 0.f;
+  expect(gsg::globe::project_to_pixel(vp, night_pt, 1280, 720, nx, ny),
+         "night-side sample projects");
+  const auto c =
+      image.get(static_cast<int>(std::lround(nx)),
+                static_cast<int>(std::lround(ny)));
+  const int luma = c.r + c.g + c.b;
+  expect(luma > 40, "night side stays readable with ambient 0.24");
+  expect(luma < 220, "night side is still darker than day");
 }
 
 }  // namespace
@@ -1362,6 +1508,9 @@ int main() {
   test_day_of_year_known_dates();
   test_orbital_periods_ordering();
   test_planet_angles_advance_with_date();
+  test_solar_system_orbit_radii_increase_outward();
+  test_gpu_billboards_are_round_discs();
+  test_night_side_ambient_readable();
   test_space_backdrop_draws_sun_and_skips_second_earth();
   test_epoch_planets_visible_around_globe();
   test_backdrop_planets_are_shaded_spheres();

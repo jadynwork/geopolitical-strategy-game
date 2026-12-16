@@ -80,6 +80,30 @@ struct VSOutColor {
   float3 color : TEXCOORD2;
 };
 
+// Billboard: pos = center, nrm.xy = corner (±1), nrm.z = world radius.
+VSOutColor VSSpaceBillboard(VSInColor i) {
+  VSOutColor o;
+  float3 center = i.pos;
+  float2 corner = i.nrm.xy;
+  float radius = max(i.nrm.z, 1e-4);
+  float3 toEye = normalize(eye - center);
+  float3 up = float3(0.0, 1.0, 0.0);
+  float3 right = cross(up, toEye);
+  float rlen = length(right);
+  if (rlen < 1e-4) {
+    right = float3(1.0, 0.0, 0.0);
+  } else {
+    right /= rlen;
+  }
+  up = cross(toEye, right);
+  float3 world = center + (right * corner.x + up * corner.y) * radius;
+  o.world = world;
+  o.nrm = float3(corner, radius);
+  o.color = i.color;
+  o.clip = mul(viewProj, float4(world, 1.0));
+  return o;
+}
+
 VSOutColor VSColor(VSInColor i) {
   VSOutColor o;
   o.world = i.pos;
@@ -90,14 +114,48 @@ VSOutColor VSColor(VSInColor i) {
 }
 
 float4 PSSpaceBody(VSOutColor i) : SV_TARGET {
-  float3 n = normalize(i.nrm);
+  float2 c = i.nrm.xy;
+  float rr = dot(c, c);
+  clip(1.0 - rr);
+  float z = sqrt(saturate(1.0 - rr));
+  float3 toEye = normalize(eye - i.world);
+  float3 up = float3(0.0, 1.0, 0.0);
+  float3 right = cross(up, toEye);
+  float rlen = length(right);
+  if (rlen < 1e-4) {
+    right = float3(1.0, 0.0, 0.0);
+  } else {
+    right /= rlen;
+  }
+  up = cross(toEye, right);
+  float3 n = normalize(right * c.x + up * (-c.y) + toEye * z);
   float3 l = normalize(sunPos - i.world);
-  float3 v = normalize(eye - i.world);
   float ndotl = saturate(dot(n, l));
-  float intensity = 0.14 + 0.86 * ndotl;
-  float ndotv = saturate(dot(n, v));
+  float intensity = 0.16 + 0.84 * ndotl;
+  float ndotv = saturate(dot(n, toEye));
   intensity *= saturate(1.0 - 0.35 * (1.0 - ndotv));
   return float4(i.color * intensity, 1.0);
+}
+
+// Emissive sun core / glow — never lit from sunPos (avoids dark shell).
+float4 PSSpaceEmissive(VSOutColor i) : SV_TARGET {
+  float2 c = i.nrm.xy;
+  float rr = dot(c, c);
+  clip(1.0 - rr);
+  float soft = saturate(1.0 - rr);
+  float core = soft * soft;
+  float3 col = i.color * (0.55 + 0.45 * core);
+  return float4(col, 1.0);
+}
+
+float4 PSSpaceGlow(VSOutColor i) : SV_TARGET {
+  float2 c = i.nrm.xy;
+  float rr = dot(c, c);
+  clip(1.0 - rr);
+  float d = sqrt(rr);
+  float a = saturate(1.0 - d);
+  a = a * a * 0.55;
+  return float4(i.color * a, a);
 }
 
 float4 PSSpaceLine(VSOutColor i) : SV_TARGET {
@@ -217,7 +275,10 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   ComPtr<ID3DBlob> ps_sphere;
   ComPtr<ID3DBlob> ps_line;
   ComPtr<ID3DBlob> vs_color;
+  ComPtr<ID3DBlob> vs_billboard;
   ComPtr<ID3DBlob> ps_space_body;
+  ComPtr<ID3DBlob> ps_space_emissive;
+  ComPtr<ID3DBlob> ps_space_glow;
   ComPtr<ID3DBlob> ps_space_line;
   ComPtr<ID3DBlob> ps_space_point;
   if (!compile("VSMain", "vs_5_0", &vs, err)) {
@@ -232,7 +293,16 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   if (!compile("VSColor", "vs_5_0", &vs_color, err)) {
     return false;
   }
+  if (!compile("VSSpaceBillboard", "vs_5_0", &vs_billboard, err)) {
+    return false;
+  }
   if (!compile("PSSpaceBody", "ps_5_0", &ps_space_body, err)) {
+    return false;
+  }
+  if (!compile("PSSpaceEmissive", "ps_5_0", &ps_space_emissive, err)) {
+    return false;
+  }
+  if (!compile("PSSpaceGlow", "ps_5_0", &ps_space_glow, err)) {
     return false;
   }
   if (!compile("PSSpaceLine", "ps_5_0", &ps_space_line, err)) {
@@ -294,8 +364,10 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   lines.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
   lines.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
   lines.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
-  lines.RasterizerState.DepthBias = -100;
-  lines.RasterizerState.SlopeScaledDepthBias = -1.f;
+  // Mild bias only — large negative bias pulled ADM0 chords off the sphere
+  // as a floating white coastline to the right of Earth.
+  lines.RasterizerState.DepthBias = -8;
+  lines.RasterizerState.SlopeScaledDepthBias = -0.25f;
   if (FAILED(device->CreateGraphicsPipelineState(&lines,
                                                  IID_PPV_ARGS(&pso_lines_)))) {
     return false;
@@ -303,13 +375,40 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
 
   D3D12_GRAPHICS_PIPELINE_STATE_DESC space_body{};
   fill_base(space_body);
-  space_body.VS = {vs_color->GetBufferPointer(), vs_color->GetBufferSize()};
+  space_body.VS = {vs_billboard->GetBufferPointer(),
+                   vs_billboard->GetBufferSize()};
   space_body.PS = {ps_space_body->GetBufferPointer(),
                    ps_space_body->GetBufferSize()};
   space_body.InputLayout = {layout_color, 3};
   space_body.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
   if (FAILED(device->CreateGraphicsPipelineState(
           &space_body, IID_PPV_ARGS(&pso_space_body_)))) {
+    return false;
+  }
+
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC space_emissive = space_body;
+  space_emissive.PS = {ps_space_emissive->GetBufferPointer(),
+                       ps_space_emissive->GetBufferSize()};
+  if (FAILED(device->CreateGraphicsPipelineState(
+          &space_emissive, IID_PPV_ARGS(&pso_space_emissive_)))) {
+    return false;
+  }
+
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC space_glow = space_body;
+  space_glow.PS = {ps_space_glow->GetBufferPointer(),
+                   ps_space_glow->GetBufferSize()};
+  space_glow.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+  space_glow.BlendState.RenderTarget[0].BlendEnable = TRUE;
+  space_glow.BlendState.RenderTarget[0].SrcBlend = D3D12_BLEND_ONE;
+  space_glow.BlendState.RenderTarget[0].DestBlend = D3D12_BLEND_ONE;
+  space_glow.BlendState.RenderTarget[0].BlendOp = D3D12_BLEND_OP_ADD;
+  space_glow.BlendState.RenderTarget[0].SrcBlendAlpha = D3D12_BLEND_ONE;
+  space_glow.BlendState.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_ONE;
+  space_glow.BlendState.RenderTarget[0].BlendOpAlpha = D3D12_BLEND_OP_ADD;
+  space_glow.BlendState.RenderTarget[0].RenderTargetWriteMask =
+      D3D12_COLOR_WRITE_ENABLE_ALL;
+  if (FAILED(device->CreateGraphicsPipelineState(
+          &space_glow, IID_PPV_ARGS(&pso_space_glow_)))) {
     return false;
   }
 
@@ -627,6 +726,32 @@ void GlobeGpu::set_space_orbits(ID3D12Device* device,
               static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
 }
 
+void GlobeGpu::clear_space_orbits() { space_orbits_.index_count = 0; }
+
+void GlobeGpu::set_space_sun(ID3D12Device* device,
+                             ID3D12GraphicsCommandList* upload_list,
+                             ID3D12CommandQueue* queue,
+                             std::span<const GlobeGpuColorVertex> vertices,
+                             std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, space_sun_, vertices.data(),
+              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuColorVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
+}
+
+void GlobeGpu::set_space_sun_glow(ID3D12Device* device,
+                                  ID3D12GraphicsCommandList* upload_list,
+                                  ID3D12CommandQueue* queue,
+                                  std::span<const GlobeGpuColorVertex> vertices,
+                                  std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, space_sun_glow_, vertices.data(),
+              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuColorVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
+}
+
 void GlobeGpu::set_space_bodies(ID3D12Device* device,
                                 ID3D12GraphicsCommandList* upload_list,
                                 ID3D12CommandQueue* queue,
@@ -709,18 +834,19 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
 
   // World-space backdrop first (depth-tested against Earth afterward).
+  // Orbit path lines are intentionally never drawn.
   if (space_stars_.vertex_count > 0 && pso_space_point_) {
     cmd->SetPipelineState(pso_space_point_.Get());
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_POINTLIST);
     cmd->IASetVertexBuffers(0, 1, &space_stars_.vbv);
     cmd->DrawInstanced(space_stars_.vertex_count, 1, 0, 0);
   }
-  if (space_orbits_.index_count > 0 && pso_space_line_) {
-    cmd->SetPipelineState(pso_space_line_.Get());
-    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
-    cmd->IASetVertexBuffers(0, 1, &space_orbits_.vbv);
-    cmd->IASetIndexBuffer(&space_orbits_.ibv);
-    cmd->DrawIndexedInstanced(space_orbits_.index_count, 1, 0, 0, 0);
+  if (space_sun_glow_.index_count > 0 && pso_space_glow_) {
+    cmd->SetPipelineState(pso_space_glow_.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &space_sun_glow_.vbv);
+    cmd->IASetIndexBuffer(&space_sun_glow_.ibv);
+    cmd->DrawIndexedInstanced(space_sun_glow_.index_count, 1, 0, 0, 0);
   }
   if (space_rings_.index_count > 0 && pso_space_line_) {
     cmd->SetPipelineState(pso_space_line_.Get());
@@ -735,6 +861,13 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetVertexBuffers(0, 1, &space_bodies_.vbv);
     cmd->IASetIndexBuffer(&space_bodies_.ibv);
     cmd->DrawIndexedInstanced(space_bodies_.index_count, 1, 0, 0, 0);
+  }
+  if (space_sun_.index_count > 0 && pso_space_emissive_) {
+    cmd->SetPipelineState(pso_space_emissive_.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &space_sun_.vbv);
+    cmd->IASetIndexBuffer(&space_sun_.ibv);
+    cmd->DrawIndexedInstanced(space_sun_.index_count, 1, 0, 0, 0);
   }
 
   const float adm0[4] = {230.f / 255.f, 235.f / 255.f, 245.f / 255.f, 1.f};

@@ -24,14 +24,14 @@ struct GlobeGpuConstants {
   float eye[3]{};
   float radius_sq = 1.f;
   float light_dir[3]{-0.64f, 0.05f, 0.77f};  ///< Toward the sun (world)
-  float ambient = 0.10f;
+  float ambient = 0.24f;
   float albedo[3]{46.f / 255.f, 92.f / 255.f, 140.f / 255.f};
   float limb_strength = 0.45f;
   float line_color[4]{230.f / 255.f, 235.f / 255.f, 245.f / 255.f, 1.f};
   float center[3]{};
   float front_eps = 1e-4f;
   /// World-space sun position (used by the space-backdrop body shader).
-  float sun_pos[3]{-3.5f, 0.25f, 4.25f};
+  float sun_pos[3]{-9.2f, 3.8f, 3.2f};
 };
 
 struct GlobeGpuVertex {
@@ -121,6 +121,16 @@ public:
                         ID3D12CommandQueue* queue,
                         std::span<const GlobeGpuColorVertex> vertices,
                         std::span<const std::uint32_t> indices);
+  void set_space_sun(ID3D12Device* device,
+                     ID3D12GraphicsCommandList* upload_list,
+                     ID3D12CommandQueue* queue,
+                     std::span<const GlobeGpuColorVertex> vertices,
+                     std::span<const std::uint32_t> indices);
+  void set_space_sun_glow(ID3D12Device* device,
+                          ID3D12GraphicsCommandList* upload_list,
+                          ID3D12CommandQueue* queue,
+                          std::span<const GlobeGpuColorVertex> vertices,
+                          std::span<const std::uint32_t> indices);
   void set_space_bodies(ID3D12Device* device,
                         ID3D12GraphicsCommandList* upload_list,
                         ID3D12CommandQueue* queue,
@@ -131,6 +141,7 @@ public:
                        ID3D12CommandQueue* queue,
                        std::span<const GlobeGpuColorVertex> vertices,
                        std::span<const std::uint32_t> indices);
+  void clear_space_orbits();
 
   /// Record draws into an open command list. RTV must already be bound;
   /// this binds the DSV and sets viewports. When `clear_color` is false,
@@ -178,6 +189,8 @@ private:
   ComPtr<ID3D12PipelineState> pso_sphere_;
   ComPtr<ID3D12PipelineState> pso_lines_;
   ComPtr<ID3D12PipelineState> pso_space_body_;
+  ComPtr<ID3D12PipelineState> pso_space_emissive_;
+  ComPtr<ID3D12PipelineState> pso_space_glow_;
   ComPtr<ID3D12PipelineState> pso_space_line_;
   ComPtr<ID3D12PipelineState> pso_space_point_;
   ComPtr<ID3D12DescriptorHeap> dsv_heap_;
@@ -192,6 +205,8 @@ private:
   GpuMesh region_hl_;
   GpuMesh space_stars_;
   GpuMesh space_orbits_;
+  GpuMesh space_sun_;
+  GpuMesh space_sun_glow_;
   GpuMesh space_bodies_;
   GpuMesh space_rings_;
 };

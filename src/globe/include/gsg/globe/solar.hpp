@@ -60,13 +60,14 @@ struct SpaceBackdropStyle {
   gsg::draw::Rgba void_color{6, 8, 14, 255};
   gsg::draw::Rgba star_dim{120, 130, 150, 255};
   gsg::draw::Rgba star_bright{230, 235, 245, 255};
-  gsg::draw::Rgba sun_core{255, 220, 140, 255};
-  gsg::draw::Rgba sun_glow{255, 170, 70, 255};
+  gsg::draw::Rgba sun_core{255, 245, 210, 255};
+  gsg::draw::Rgba sun_glow{255, 185, 70, 255};
   int star_count = 520;
   std::uint32_t star_seed = 0xC0FFEEU;
 };
 
 /// Interleaved position + normal + RGB for GPU space backdrop uploads.
+/// For billboard quads: pos = center, nrm.xy = corner (±1), nrm.z = radius.
 struct SpaceBackdropVertex {
   float x = 0.f;
   float y = 0.f;
@@ -79,12 +80,17 @@ struct SpaceBackdropVertex {
   float b = 1.f;
 };
 
-/// World-space GPU meshes for the solar backdrop. Stars are static; body
-/// triangles move with the simulation date. Camera motion only needs
-/// view-projection — no screen-space underlay. Orbit ellipses are omitted.
+/// World-space GPU meshes for the solar backdrop. Stars are static; sun and
+/// planet billboards move with the simulation date. Camera motion only needs
+/// view-projection — billboards face the eye in the vertex shader so planets
+/// stay round from every angle. Orbit ellipses are omitted.
 struct SpaceBackdropGpuMeshes {
   std::vector<SpaceBackdropVertex> stars;  ///< Point list
-  std::vector<SpaceBackdropVertex> bodies;  ///< Triangle list (sun + planets)
+  std::vector<SpaceBackdropVertex> sun;    ///< Billboard quad (emissive core)
+  std::vector<std::uint32_t> sun_indices;
+  std::vector<SpaceBackdropVertex> sun_glow;  ///< Larger soft glow billboard
+  std::vector<std::uint32_t> sun_glow_indices;
+  std::vector<SpaceBackdropVertex> bodies;  ///< Planet billboard quads
   std::vector<std::uint32_t> body_indices;
   std::vector<SpaceBackdropVertex> rings;  ///< Saturn ring line list
   std::vector<std::uint32_t> ring_indices;
@@ -102,8 +108,7 @@ void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
                          std::int32_t year, int day_of_year,
                          const SpaceBackdropStyle& style = {}) noexcept;
 
-/// Legacy helper: screen-space only (uses a default framing camera). Prefer the
-/// camera overload for interactive views.
+/// Legacy helper: uses a default framing camera. Prefer the camera overload.
 void draw_space_backdrop(gsg::draw::Image& image, std::int32_t year,
                          int day_of_year,
                          const SpaceBackdropStyle& style = {}) noexcept;

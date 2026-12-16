@@ -594,6 +594,31 @@ void Renderer::upload_space_orbits(
   end_upload_list();
 }
 
+void Renderer::clear_space_orbits() { globe_gpu_.clear_space_orbits(); }
+
+void Renderer::upload_space_sun(std::span<const GlobeGpuColorVertex> vertices,
+                                std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_space_sun(device_.Get(), command_list_.Get(),
+                           command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_space_sun_glow(
+    std::span<const GlobeGpuColorVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_space_sun_glow(device_.Get(), command_list_.Get(),
+                                command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
 void Renderer::upload_space_bodies(
     std::span<const GlobeGpuColorVertex> vertices,
     std::span<const std::uint32_t> indices) {

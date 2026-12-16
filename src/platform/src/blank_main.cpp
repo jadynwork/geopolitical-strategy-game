@@ -90,7 +90,7 @@ void draw_marker(gsg::draw::Image& image, int cx, int cy,
 void border_geometry_to_gpu_lines(
     const gsg::globe::BorderGeometry& geom,
     std::vector<gsg::render::GlobeGpuVertex>& out_verts,
-    std::vector<std::uint32_t>& out_indices, float radius_scale = 1.002f) {
+    std::vector<std::uint32_t>& out_indices, float radius_scale = 1.0012f) {
   out_verts.clear();
   out_indices.clear();
   out_verts.reserve(geom.vertex_count);
@@ -144,7 +144,7 @@ gsg::render::GlobeGpuConstants make_globe_constants(
   c.light_dir[0] = light.x;
   c.light_dir[1] = light.y;
   c.light_dir[2] = light.z;
-  c.ambient = 0.10f;
+  c.ambient = 0.24f;
   const auto sun = gsg::globe::solar_sun_position();
   c.sun_pos[0] = sun.x;
   c.sun_pos[1] = sun.y;
@@ -162,18 +162,26 @@ void upload_space_backdrop_gpu(gsg::render::Renderer& renderer,
   }
   renderer.upload_space_stars(stars);
 
-  std::vector<gsg::render::GlobeGpuColorVertex> bodies(meshes.bodies.size());
-  for (std::size_t i = 0; i < meshes.bodies.size(); ++i) {
-    const auto& v = meshes.bodies[i];
-    bodies[i] = {v.x, v.y, v.z, v.nx, v.ny, v.nz, v.r, v.g, v.b};
-  }
-  renderer.upload_space_bodies(bodies, meshes.body_indices);
+  // Never draw orbit path lines.
+  renderer.clear_space_orbits();
 
-  std::vector<gsg::render::GlobeGpuColorVertex> rings(meshes.rings.size());
-  for (std::size_t i = 0; i < meshes.rings.size(); ++i) {
-    const auto& v = meshes.rings[i];
-    rings[i] = {v.x, v.y, v.z, v.nx, v.ny, v.nz, v.r, v.g, v.b};
-  }
+  auto to_color_verts =
+      [](const std::vector<gsg::globe::SpaceBackdropVertex>& in) {
+        std::vector<gsg::render::GlobeGpuColorVertex> out(in.size());
+        for (std::size_t i = 0; i < in.size(); ++i) {
+          const auto& v = in[i];
+          out[i] = {v.x, v.y, v.z, v.nx, v.ny, v.nz, v.r, v.g, v.b};
+        }
+        return out;
+      };
+
+  const auto sun = to_color_verts(meshes.sun);
+  renderer.upload_space_sun(sun, meshes.sun_indices);
+  const auto glow = to_color_verts(meshes.sun_glow);
+  renderer.upload_space_sun_glow(glow, meshes.sun_glow_indices);
+  const auto bodies = to_color_verts(meshes.bodies);
+  renderer.upload_space_bodies(bodies, meshes.body_indices);
+  const auto rings = to_color_verts(meshes.rings);
   renderer.upload_space_rings(rings, meshes.ring_indices);
 }
 
@@ -282,7 +290,7 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   shade.clear_background = false;
   shade.light_direction = gsg::globe::solar_earth_light_direction();
   // Darker night side so the sunward day/night falloff reads clearly.
-  shade.ambient = 0.10f;
+  shade.ambient = 0.24f;
   // Drag frames: 2×2 shade samples (~4× fewer rays). Idle stays full quality.
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f,
                                 interactive ? 2 : 1);
@@ -448,7 +456,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::cerr << "GPU globe init failed; using CPU present_rgba fallback\n";
     }
 
-    gsg::ui::SimTimeController sim_time;
+    gsg::ui::SimTimeController sim_time(gsg::CalendarDate{2026, 1, 1});
 
     gsg::ui::Ui status_ui;
     (void)status_ui.add_panel({8, 8, 280, 108}, /*z=*/10);

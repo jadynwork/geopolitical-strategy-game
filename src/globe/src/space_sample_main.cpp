@@ -15,7 +15,7 @@ void render_view(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
   gsg::globe::ShadeStyle shade{};
   shade.clear_background = false;
   shade.light_direction = gsg::globe::solar_earth_light_direction();
-  shade.ambient = 0.10f;
+  shade.ambient = 0.24f;
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f, 1);
 }
 
@@ -31,8 +31,8 @@ int main(int argc, char** argv) {
       argc > 2 ? argv[2] : "space_backdrop_preview_orbit.ppm";
   constexpr int k_w = 1280;
   constexpr int k_h = 720;
-  constexpr std::int32_t k_year = 2000;
-  constexpr int k_doy = 1;  // 2000-01-01 start date
+  constexpr std::int32_t k_year = 2026;
+  constexpr int k_doy = 1;  // 2026-01-01 start date
 
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;

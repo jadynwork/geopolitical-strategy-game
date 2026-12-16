@@ -84,6 +84,11 @@ public:
   void upload_space_stars(std::span<const GlobeGpuColorVertex> points);
   void upload_space_orbits(std::span<const GlobeGpuColorVertex> vertices,
                            std::span<const std::uint32_t> indices);
+  void clear_space_orbits();
+  void upload_space_sun(std::span<const GlobeGpuColorVertex> vertices,
+                        std::span<const std::uint32_t> indices);
+  void upload_space_sun_glow(std::span<const GlobeGpuColorVertex> vertices,
+                             std::span<const std::uint32_t> indices);
   void upload_space_bodies(std::span<const GlobeGpuColorVertex> vertices,
                            std::span<const std::uint32_t> indices);
   void upload_space_rings(std::span<const GlobeGpuColorVertex> vertices,

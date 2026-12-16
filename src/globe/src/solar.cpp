@@ -1,7 +1,6 @@
 #include "gsg/globe/solar.hpp"
 
 #include "gsg/globe/math.hpp"
-#include "gsg/globe/mesh.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -18,27 +17,29 @@ constexpr double k_periods[static_cast<int>(Planet::Count)] = {
     87.969, 224.701, 365.256, 686.980, 4332.589, 10759.22, 30685.4, 60189.0,
 };
 
-// Artistic AU (world units from the sun). Bodies sit well behind the playable
-// Earth so they read as distant space, while epoch phases keep all seven
-// visible around the default +X framing.
-constexpr float k_radii_au[static_cast<int>(Planet::Count)] = {
-    2.50f, 3.00f, 4.50f, 6.04f, 7.20f, 8.04f, 8.16f, 8.14f,
+// Relative AU from the sun (Earth = 1). Outer planets are artistically
+// compressed but keep strict outward order and real depth vs a shell.
+constexpr float k_au_scale[static_cast<int>(Planet::Count)] = {
+    0.39f, 0.55f, 1.00f, 1.52f, 2.20f, 2.90f, 3.55f, 4.20f,
 };
 
+// Decorative body radii — smaller than Earth (radius 1), readable backdrop.
 constexpr float k_body_r[static_cast<int>(Planet::Count)] = {
-    0.15f, 0.18f, 0.16f, 0.17f, 0.30f, 0.26f, 0.22f, 0.22f,
+    0.090f, 0.120f, 0.160f, 0.100f, 0.280f, 0.230f, 0.170f, 0.170f,
 };
 
-// Epoch mean anomalies (2000-01-01): spread around the globe margins.
+// Mean anomalies at mathematical epoch 2000-01-01 chosen so that at
+// 2026-01-01: Mercury/Venus sit toward the sun, outer planets sit outside
+// Earth's orbit with increasing sun distance.
 constexpr double k_phase0[static_cast<int>(Planet::Count)] = {
-    4.9742,  // Mercury — lower-left
-    0.9163,  // Venus — upper-left
-    0.0000,  // Earth unused
-    0.3770,  // Mars — top
-    0.1937,  // Jupiter — upper-right
-    6.2308,  // Saturn — mid-right (rings)
-    6.0371,  // Uranus — lower-right
-    5.9376,  // Neptune — bottom
+    1.5108,  // Mercury
+    6.0378,  // Venus
+    0.0000,  // Earth (origin; not drawn)
+    2.8041,  // Mars
+    0.9937,  // Jupiter
+    2.7871,  // Saturn
+    1.5386,  // Uranus
+    1.4086,  // Neptune
 };
 
 constexpr float k_albedo[static_cast<int>(Planet::Count)][3] = {
@@ -52,10 +53,15 @@ constexpr float k_albedo[static_cast<int>(Planet::Count)][3] = {
     {0.22f, 0.38f, 0.78f},  // Neptune blue
 };
 
-// Left of the default framing. Chosen so a sunward crescent is lit on Earth
-// from the starting +X camera (day/night falloff), not a fixed up-light.
-constexpr Vec3 k_sun_pos{-3.5f, 0.25f, 4.25f};
-constexpr float k_sun_radius = 0.62f;
+// Fully on-screen upper-left in the default +X view: clear of the selection
+// panel (~280px) and outside Earth's silhouette so the globe does not cover
+// it. Bright emissive billboard (not a lit mesh shell).
+constexpr Vec3 k_sun_pos{-9.2f, 3.8f, 3.2f};
+constexpr float k_sun_radius = 0.52f;
+
+[[nodiscard]] float earth_orbit_radius() noexcept {
+  return length(k_sun_pos);
+}
 
 [[nodiscard]] std::uint32_t mix_u32(std::uint32_t x) noexcept {
   x ^= x >> 16;
@@ -223,22 +229,25 @@ void draw_shaded_sphere_screen(gsg::draw::Image& image, float cx, float cy,
   return std::hypot(x1 - x0, y1 - y0);
 }
 
-void append_sphere_mesh(std::vector<SpaceBackdropVertex>& verts,
-                        std::vector<std::uint32_t>& indices, Vec3 center,
-                        float radius, float rgb[3], int lat, int lon) {
-  const Mesh mesh = make_uv_sphere(lat, lon, radius);
+/// Camera-facing billboard quad. `nrm.xy` = corner (±1), `nrm.z` = radius.
+/// The GPU vertex shader expands these using the eye so the silhouette stays
+/// round under perspective (mesh spheres look egg-shaped off-axis).
+void append_billboard_quad(std::vector<SpaceBackdropVertex>& verts,
+                           std::vector<std::uint32_t>& indices, Vec3 center,
+                           float radius, const float rgb[3]) {
   const auto base = static_cast<std::uint32_t>(verts.size());
-  verts.reserve(verts.size() + mesh.positions.size());
-  for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
-    const Vec3 p = center + mesh.positions[i];
-    const Vec3 n = mesh.normals[i];
-    verts.push_back(SpaceBackdropVertex{p.x, p.y, p.z, n.x, n.y, n.z, rgb[0],
-                                        rgb[1], rgb[2]});
+  constexpr float corners[4][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f},
+                                   {-1.f, 1.f}};
+  for (const auto& c : corners) {
+    verts.push_back(SpaceBackdropVertex{center.x, center.y, center.z, c[0],
+                                        c[1], radius, rgb[0], rgb[1], rgb[2]});
   }
-  indices.reserve(indices.size() + mesh.indices.size());
-  for (const auto idx : mesh.indices) {
-    indices.push_back(base + idx);
-  }
+  indices.push_back(base + 0);
+  indices.push_back(base + 1);
+  indices.push_back(base + 2);
+  indices.push_back(base + 0);
+  indices.push_back(base + 2);
+  indices.push_back(base + 3);
 }
 
 }  // namespace
@@ -253,10 +262,11 @@ double planet_orbital_period_days(Planet planet) noexcept {
 
 float planet_orbit_radius_au(Planet planet) noexcept {
   const int i = static_cast<int>(planet);
-  if (i < 0 || i >= static_cast<int>(Planet::Count)) {
-    return k_radii_au[static_cast<int>(Planet::Earth)];
-  }
-  return k_radii_au[i];
+  const float scale =
+      (i < 0 || i >= static_cast<int>(Planet::Count))
+          ? k_au_scale[static_cast<int>(Planet::Earth)]
+          : k_au_scale[i];
+  return scale * earth_orbit_radius();
 }
 
 int day_of_year(std::int32_t year, std::uint8_t month,
@@ -321,14 +331,21 @@ float solar_body_radius(Planet planet) noexcept {
 }
 
 void solar_orbit_plane_axes(Vec3& out_u, Vec3& out_v) noexcept {
-  // Near-edge-on from the default +X camera; mild tilt for cinematic depth.
-  out_u = normalize(Vec3{0.15f, 0.f, 1.f});
-  out_v = normalize(cross(out_u, Vec3{0.95f, 0.25f, -0.1f}));
-  out_u = normalize(cross(out_v, Vec3{0.95f, 0.2f, 0.f}));
+  // Nearly edge-on ecliptic from the default +X camera so planets fan with
+  // depth rather than stacking on a vertical screen ring. `out_u` points from
+  // the sun toward Earth (origin) so anomaly 0 places Earth at the origin.
+  const Vec3 toward_earth = normalize(k_sun_pos * -1.f);
+  const Vec3 n = normalize(Vec3{0.10f, 0.98f, 0.12f});
+  Vec3 v = normalize(cross(n, toward_earth));
+  Vec3 u = normalize(cross(v, n));
+  if (dot(u, toward_earth) < 0.f) {
+    u = u * -1.f;
+  }
+  out_u = u;
+  out_v = cross(n, u);
 }
 
 Vec3 solar_earth_light_direction() noexcept {
-  // Direction toward the sun from Earth's center.
   return normalize(solar_sun_position());
 }
 
@@ -363,7 +380,6 @@ SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
   SpaceBackdropGpuMeshes out;
   const Vec3 sun = solar_sun_position();
 
-  // Stars on a large surrounding sphere.
   constexpr float k_star_radius = 80.f;
   const int stars = std::max(0, style.star_count);
   out.stars.reserve(static_cast<std::size_t>(stars));
@@ -383,16 +399,15 @@ SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
         p.x, p.y, p.z, 0.f, 1.f, 0.f, s, s * 1.02f, s * 1.05f});
   }
 
-  // Orbit ellipses intentionally omitted — distant planets only.
+  // Soft glow first (drawn under the core). Emissive — not lit from sunPos.
+  const float glow_rgb[3] = {1.f, 0.72f, 0.28f};
+  append_billboard_quad(out.sun_glow, out.sun_glow_indices, sun,
+                        solar_sun_radius() * 2.35f, glow_rgb);
 
-  // Sun.
-  float sun_rgb[3] = {1.f, 0.88f, 0.55f};
-  append_sphere_mesh(out.bodies, out.body_indices, sun, solar_sun_radius(),
-                     sun_rgb, 10, 16);
-  // Soft sun glow shell (larger, dimmer).
-  float glow_rgb[3] = {1.f, 0.65f, 0.25f};
-  append_sphere_mesh(out.bodies, out.body_indices, sun,
-                     solar_sun_radius() * 1.55f, glow_rgb, 6, 10);
+  // Bright warm yellow-white core.
+  const float sun_rgb[3] = {1.f, 0.96f, 0.82f};
+  append_billboard_quad(out.sun, out.sun_indices, sun, solar_sun_radius(),
+                        sun_rgb);
 
   for (int p = 0; p < static_cast<int>(Planet::Count); ++p) {
     const auto planet = static_cast<Planet>(p);
@@ -402,15 +417,14 @@ SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
     float rgb[3];
     solar_planet_albedo_rgb(planet, rgb);
     const Vec3 c = solar_planet_position(planet, year, doy);
-    append_sphere_mesh(out.bodies, out.body_indices, c,
-                       solar_body_radius(planet), rgb, 8, 12);
+    append_billboard_quad(out.bodies, out.body_indices, c,
+                          solar_body_radius(planet), rgb);
 
     if (planet == Planet::Saturn) {
       Vec3 ru{};
       Vec3 rv{};
       solar_orbit_plane_axes(ru, rv);
-      // Mild ring tilt relative to the orbital plane.
-      const Vec3 ring_n = normalize(cross(ru, rv) + rv * 0.35f);
+      const Vec3 ring_n = normalize(cross(ru, rv) + rv * 0.28f);
       Vec3 ring_u = normalize(cross(Vec3{0.f, 1.f, 0.f}, ring_n));
       if (length(ring_u) < 1e-3f) {
         ring_u = normalize(cross(Vec3{1.f, 0.f, 0.f}, ring_n));
@@ -437,7 +451,8 @@ SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
       }
       for (int i = 0; i < k_ring; ++i) {
         const auto i0 = base + static_cast<std::uint32_t>(i * 2);
-        const auto i1 = base + static_cast<std::uint32_t>(((i + 1) % k_ring) * 2);
+        const auto i1 =
+            base + static_cast<std::uint32_t>(((i + 1) % k_ring) * 2);
         out.ring_indices.push_back(i0);
         out.ring_indices.push_back(i1);
         out.ring_indices.push_back(i0 + 1);
@@ -511,11 +526,11 @@ void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
                       mul_rgb(lerp_rgb(style.sun_core,
                                        gsg::draw::Rgba{255, 250, 220, 255},
                                        1.f - d * d),
-                              1.f - 0.25f * d * d));
+                              1.f - 0.15f * d * d));
           } else {
             const float t = 1.f - (d - 1.f) / 1.8f;
             image.set(x, y,
-                      lerp_rgb(image.get(x, y), style.sun_glow, t * t * 0.65f));
+                      lerp_rgb(image.get(x, y), style.sun_glow, t * t * 0.7f));
           }
         }
       }
