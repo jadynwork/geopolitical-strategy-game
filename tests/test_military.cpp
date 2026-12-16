@@ -135,7 +135,7 @@ GSG_TEST(military_save_load_preserves_values) {
   original.world().find_country("mex")->army_strength = 12.5;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=25") != std::string::npos);
+  GSG_EXPECT(text.find("version=26") != std::string::npos);
   GSG_EXPECT(text.find("military_spending") != std::string::npos);
   GSG_EXPECT(text.find("army_strength") != std::string::npos);
 

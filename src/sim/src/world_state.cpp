@@ -48,6 +48,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.infrastructure_investment = EconomyParams::k_default_infrastructure_investment;
     live.education_investment = EconomyParams::k_default_education_investment;
     live.healthcare_investment = EconomyParams::k_default_healthcare_investment;
+    live.anti_corruption_spending = EconomyParams::k_default_anti_corruption_spending;
     live.corruption = c.corruption.has_value() ? clamp01(*c.corruption)
                                                : EconomyParams::k_default_corruption;
     live.approval = c.approval.has_value() ? clamp01(*c.approval)
@@ -170,6 +171,16 @@ bool WorldState::set_healthcare_investment(std::string_view country_id,
   return true;
 }
 
+bool WorldState::set_anti_corruption_spending(std::string_view country_id,
+                                              double level) noexcept {
+  auto* country = find_country(country_id);
+  if (country == nullptr) {
+    return false;
+  }
+  country->anti_corruption_spending = clamp01(level);
+  return true;
+}
+
 bool WorldState::set_debt_repayment(std::string_view country_id, double level) noexcept {
   auto* country = find_country(country_id);
   if (country == nullptr) {
@@ -233,9 +244,13 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_health_invest_cost_per_region * health_invest *
         owned_d;
 
+    const double anti = clamp01(country.anti_corruption_spending);
+    const double anti_cost =
+        EconomyParams::k_placeholder_anti_corruption_cost_per_region * anti * owned_d;
+
     // Treasury never goes below 0; unpaid daily costs become debt.
     const double costs = upkeep + public_spend + military_cost + invest_cost +
-                         educate_cost + health_invest_cost;
+                         educate_cost + health_invest_cost + anti_cost;
     const double available = country.treasury + income;
     if (costs <= available) {
       country.treasury = available - costs;
@@ -283,6 +298,9 @@ void WorldState::apply_economy_day() noexcept {
     const double edu_gain = EconomyParams::k_placeholder_edu_invest_gain * educate;
     const double health_gain =
         EconomyParams::k_placeholder_health_invest_gain * health_invest;
+    const double anti_reduction =
+        EconomyParams::k_placeholder_anti_corruption_reduction * anti;
+    country.corruption = clamp01(country.corruption - anti_reduction);
 
     for (auto& region : regions_) {
       if (region.country != country.id) {
