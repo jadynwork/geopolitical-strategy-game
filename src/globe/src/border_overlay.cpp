@@ -27,7 +27,6 @@ bool front_at(Vec3 p, Vec3 center, Vec3 eye, float thresh) noexcept {
 
 bool ring_may_be_front(const RingBounds& b, Vec3 center, Vec3 eye,
                        float thresh) noexcept {
-  // If every AABB corner is clearly back-facing, skip the ring.
   const float xs[2] = {b.min_p.x, b.max_p.x};
   const float ys[2] = {b.min_p.y, b.max_p.y};
   const float zs[2] = {b.min_p.z, b.max_p.z};
@@ -43,10 +42,39 @@ bool ring_may_be_front(const RingBounds& b, Vec3 center, Vec3 eye,
   return false;
 }
 
+Vec3 point_on_chord(Vec3 a, Vec3 b, float t, Vec3 center,
+                    float radius) noexcept {
+  const Vec3 lerped = a * (1.f - t) + b * t;
+  const Vec3 from_c = lerped - center;
+  const float len = length(from_c);
+  if (len <= 1e-8f) {
+    return center + Vec3{radius, 0.f, 0.f};
+  }
+  return center + from_c * (radius / len);
+}
+
+Vec3 horizon_on_chord_iters(Vec3 back, Vec3 front, Vec3 center, Vec3 eye,
+                            float radius, int iters) noexcept {
+  const float thresh = radius * radius;
+  float lo = 0.f;
+  float hi = 1.f;
+  for (int i = 0; i < iters; ++i) {
+    const float mid = 0.5f * (lo + hi);
+    const Vec3 p = point_on_chord(back, front, mid, center, radius);
+    if (front_at(p, center, eye, thresh)) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return point_on_chord(back, front, hi, center, radius);
+}
+
 void draw_world_polyline_vp(gsg::draw::Image& image, const OrbitCamera& camera,
                             std::span<const Vec3> points, gsg::draw::Rgba color,
-                            float radius, const Mat4& vp,
-                            int stroke_width) noexcept {
+                            float radius, const Mat4& vp, int stroke_width,
+                            int horizon_iters, std::vector<char>& front_scratch,
+                            std::vector<Vec3>& run_scratch) noexcept {
   if (points.size() < 2 || image.width() <= 0 || image.height() <= 0) {
     return;
   }
@@ -55,58 +83,69 @@ void draw_world_polyline_vp(gsg::draw::Image& image, const OrbitCamera& camera,
   const Vec3 eye = camera.eye_position();
   const float thresh = radius * radius;
   const int width = stroke_width < 1 ? 1 : stroke_width;
+  const int img_w = image.width();
+  const int img_h = image.height();
 
   auto project_draw = [&](Vec3 wa, Vec3 wb) {
     float ax = 0.f;
     float ay = 0.f;
     float bx = 0.f;
     float by = 0.f;
-    if (!project_to_pixel(vp, wa, image.width(), image.height(), ax, ay)) {
+    if (!project_to_pixel(vp, wa, img_w, img_h, ax, ay)) {
       return;
     }
-    if (!project_to_pixel(vp, wb, image.width(), image.height(), bx, by)) {
+    if (!project_to_pixel(vp, wb, img_w, img_h, bx, by)) {
       return;
     }
-    draw_image_line_thick(image, static_cast<int>(std::lround(ax)),
-                          static_cast<int>(std::lround(ay)),
-                          static_cast<int>(std::lround(bx)),
-                          static_cast<int>(std::lround(by)), color, width);
+    if (width <= 1) {
+      draw_image_line(image, static_cast<int>(std::lround(ax)),
+                      static_cast<int>(std::lround(ay)),
+                      static_cast<int>(std::lround(bx)),
+                      static_cast<int>(std::lround(by)), color);
+    } else {
+      draw_image_line_thick(image, static_cast<int>(std::lround(ax)),
+                            static_cast<int>(std::lround(ay)),
+                            static_cast<int>(std::lround(bx)),
+                            static_cast<int>(std::lround(by)), color, width);
+    }
   };
 
-  std::vector<char> front(points.size());
+  front_scratch.resize(points.size());
   for (std::size_t i = 0; i < points.size(); ++i) {
-    front[i] = front_at(points[i], center, eye, thresh) ? 1 : 0;
+    front_scratch[i] = front_at(points[i], center, eye, thresh) ? 1 : 0;
   }
 
-  std::vector<Vec3> run;
-  run.reserve(64);
+  run_scratch.clear();
+  if (run_scratch.capacity() < 64) {
+    run_scratch.reserve(64);
+  }
   auto flush_run = [&] {
-    for (std::size_t i = 0; i + 1 < run.size(); ++i) {
-      project_draw(run[i], run[i + 1]);
+    for (std::size_t i = 0; i + 1 < run_scratch.size(); ++i) {
+      project_draw(run_scratch[i], run_scratch[i + 1]);
     }
-    run.clear();
+    run_scratch.clear();
   };
 
   for (std::size_t i = 0; i + 1 < points.size(); ++i) {
-    const bool fa = front[i] != 0;
-    const bool fb = front[i + 1] != 0;
+    const bool fa = front_scratch[i] != 0;
+    const bool fb = front_scratch[i + 1] != 0;
     if (fa && fb) {
-      if (run.empty()) {
-        run.push_back(points[i]);
+      if (run_scratch.empty()) {
+        run_scratch.push_back(points[i]);
       }
-      run.push_back(points[i + 1]);
+      run_scratch.push_back(points[i + 1]);
     } else if (fa && !fb) {
-      if (run.empty()) {
-        run.push_back(points[i]);
+      if (run_scratch.empty()) {
+        run_scratch.push_back(points[i]);
       }
-      run.push_back(horizon_point_on_chord(points[i + 1], points[i], center,
-                                           eye, radius));
+      run_scratch.push_back(horizon_on_chord_iters(
+          points[i + 1], points[i], center, eye, radius, horizon_iters));
       flush_run();
     } else if (!fa && fb) {
       flush_run();
-      run.push_back(horizon_point_on_chord(points[i], points[i + 1], center,
-                                           eye, radius));
-      run.push_back(points[i + 1]);
+      run_scratch.push_back(horizon_on_chord_iters(
+          points[i], points[i + 1], center, eye, radius, horizon_iters));
+      run_scratch.push_back(points[i + 1]);
     } else {
       flush_run();
     }
@@ -176,6 +215,71 @@ BorderGeometry build_border_geometry(std::span<const LatLonRing> rings,
   return geo;
 }
 
+BorderGeometry build_lod_border_geometry(const BorderGeometry& full,
+                                         int stride) {
+  BorderGeometry lod;
+  if (stride < 1) {
+    stride = 1;
+  }
+  lod.rings.reserve(full.rings.size());
+  lod.ring_bounds.reserve(full.ring_bounds.size());
+  for (std::size_t ri = 0; ri < full.rings.size(); ++ri) {
+    const auto& src = full.rings[ri];
+    if (src.size() < 2) {
+      continue;
+    }
+    // Large rings use `stride`. Small rings keep ~8 samples so islands stay
+    // visible without paying full vertex cost.
+    int step = stride;
+    if (src.size() < 64) {
+      step = std::max(1, static_cast<int>(src.size()) / 8);
+    }
+    std::vector<Vec3> pts;
+    pts.reserve((src.size() / static_cast<std::size_t>(step)) + 2);
+    for (std::size_t i = 0; i < src.size();
+         i += static_cast<std::size_t>(step)) {
+      pts.push_back(src[i]);
+    }
+    const Vec3& last = src.back();
+    if (pts.empty() || pts.back().x != last.x || pts.back().y != last.y ||
+        pts.back().z != last.z) {
+      pts.push_back(last);
+    }
+    // Closed ring shorter than step: force a mid sample so the stroke remains.
+    if (pts.size() < 2 ||
+        (pts.size() == 2 && pts[0].x == pts[1].x && pts[0].y == pts[1].y &&
+         pts[0].z == pts[1].z)) {
+      pts.clear();
+      pts.push_back(src.front());
+      pts.push_back(src[src.size() / 2]);
+      if (src.back().x != pts.back().x || src.back().y != pts.back().y ||
+          src.back().z != pts.back().z) {
+        pts.push_back(src.back());
+      }
+    }
+    if (pts.size() < 2) {
+      continue;
+    }
+    lod.vertex_count += pts.size();
+    if (ri < full.ring_bounds.size()) {
+      lod.ring_bounds.push_back(full.ring_bounds[ri]);
+    } else {
+      RingBounds b{pts.front(), pts.front()};
+      for (const auto& p : pts) {
+        b.min_p.x = std::min(b.min_p.x, p.x);
+        b.min_p.y = std::min(b.min_p.y, p.y);
+        b.min_p.z = std::min(b.min_p.z, p.z);
+        b.max_p.x = std::max(b.max_p.x, p.x);
+        b.max_p.y = std::max(b.max_p.y, p.y);
+        b.max_p.z = std::max(b.max_p.z, p.z);
+      }
+      lod.ring_bounds.push_back(b);
+    }
+    lod.rings.push_back(std::move(pts));
+  }
+  return lod;
+}
+
 void draw_world_polyline(gsg::draw::Image& image, const OrbitCamera& camera,
                          std::span<const Vec3> points, gsg::draw::Rgba color,
                          float radius) noexcept {
@@ -185,7 +289,10 @@ void draw_world_polyline(gsg::draw::Image& image, const OrbitCamera& camera,
   const float aspect = static_cast<float>(image.width()) /
                        static_cast<float>(image.height());
   const Mat4 vp = camera.view_projection_matrix(aspect);
-  draw_world_polyline_vp(image, camera, points, color, radius, vp, 1);
+  std::vector<char> front;
+  std::vector<Vec3> run;
+  draw_world_polyline_vp(image, camera, points, color, radius, vp, 1,
+                         /*horizon_iters=*/24, front, run);
 }
 
 void project_border_overlay(BorderOverlayCache& cache,
@@ -213,38 +320,46 @@ void project_border_overlay(BorderOverlayCache& cache,
   const Mat4 vp = camera.view_projection_matrix(aspect);
   int sw = stroke_width < 1 ? 1 : stroke_width;
   if (interactive && sw > 1) {
-    sw = 1;  // Cheaper during drag; full stroke restored when idle.
+    sw = 1;
   }
+  // Interactive: fewer bisection steps; idle keeps the precise silhouette.
+  const int horizon_iters = interactive ? 10 : 24;
 
   const Vec3 center = camera.target;
   const Vec3 eye = camera.eye_position();
   const float thresh = radius * radius;
 
-  unsigned nthreads = std::thread::hardware_concurrency();
-  if (nthreads < 1) {
-    nthreads = 1;
-  }
-  if (nthreads > 8) {
-    nthreads = 8;
-  }
-
-  auto draw_ring = [&](gsg::draw::Image& dest, std::size_t ring_i) {
+  auto draw_ring = [&](gsg::draw::Image& dest, std::size_t ring_i,
+                       std::vector<char>& front_buf,
+                       std::vector<Vec3>& run_buf) {
     if (ring_i < geometry.ring_bounds.size() &&
         !ring_may_be_front(geometry.ring_bounds[ring_i], center, eye, thresh)) {
       return;
     }
     draw_world_polyline_vp(dest, camera, geometry.rings[ring_i], color, radius,
-                           vp, sw);
+                           vp, sw, horizon_iters, front_buf, run_buf);
   };
 
-  if (nthreads == 1 || geometry.rings.size() < 32) {
+  // Drag path: single thread. Multi-thread scratch clear/merge of full-frame
+  // RGBA buffers was often slower than drawing the LOD set once.
+  if (interactive || geometry.rings.size() < 32) {
     for (std::size_t i = 0; i < geometry.rings.size(); ++i) {
-      draw_ring(cache.overlay, i);
+      draw_ring(cache.overlay, i, cache.front_scratch, cache.run_scratch);
     }
   } else {
+    unsigned nthreads = std::thread::hardware_concurrency();
+    if (nthreads < 1) {
+      nthreads = 1;
+    }
+    if (nthreads > 8) {
+      nthreads = 8;
+    }
+
     if (cache.scratch.size() < nthreads) {
       cache.scratch.resize(nthreads);
     }
+    std::vector<std::vector<char>> front_bufs(nthreads);
+    std::vector<std::vector<Vec3>> run_bufs(nthreads);
     for (unsigned t = 0; t < nthreads; ++t) {
       if (cache.scratch[t].width() != width ||
           cache.scratch[t].height() != height) {
@@ -264,7 +379,7 @@ void project_border_overlay(BorderOverlayCache& cache,
         const std::size_t end =
             n * static_cast<std::size_t>(t + 1) / nthreads;
         for (std::size_t i = begin; i < end; ++i) {
-          draw_ring(cache.scratch[t], i);
+          draw_ring(cache.scratch[t], i, front_bufs[t], run_bufs[t]);
         }
       });
     }
@@ -292,7 +407,7 @@ void project_border_overlay(BorderOverlayCache& cache,
   cache.valid = true;
 }
 
-void ensure_border_overlay(BorderOverlayCache& cache,
+bool ensure_border_overlay(BorderOverlayCache& cache,
                            const BorderGeometry& geometry,
                            const OrbitCamera& camera, int width, int height,
                            gsg::draw::Rgba color, float radius,
@@ -300,10 +415,11 @@ void ensure_border_overlay(BorderOverlayCache& cache,
   const BorderViewKey key =
       make_border_view_key(camera, width, height, interactive);
   if (cache.valid && cache.key.matches(key)) {
-    return;
+    return false;
   }
   project_border_overlay(cache, geometry, camera, width, height, color, radius,
                          stroke_width, interactive);
+  return true;
 }
 
 void blit_border_overlay(gsg::draw::Image& dest,

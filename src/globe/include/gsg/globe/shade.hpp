@@ -20,9 +20,10 @@ struct ShadeStyle {
 
 /// Rasterize the visible sphere with Lambert shading + darker limb.
 /// Misses leave background (if cleared) or existing pixels untouched.
+/// `sample_step` > 1 shades a coarse grid and fills blocks (faster drag frames).
 void draw_shaded_globe(gsg::draw::Image& image, const OrbitCamera& camera,
-                       const ShadeStyle& style = {},
-                       float radius = 1.f) noexcept;
+                       const ShadeStyle& style = {}, float radius = 1.f,
+                       int sample_step = 1) noexcept;
 
 /// Shade a unit normal given style; used by tests.
 [[nodiscard]] gsg::draw::Rgba shade_normal(Vec3 unit_normal, Vec3 view_dir,

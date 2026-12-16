@@ -884,6 +884,75 @@ void test_grab_orbit_tracks_cursor() {
          "grab orbit keeps pitch within limit");
 }
 
+void test_interactive_lod_faster_than_full() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  std::vector<gsg::globe::LatLonRing> rings;
+  for (const auto& country : dataset.countries) {
+    for (const auto& ring : country.rings) {
+      gsg::globe::LatLonRing out;
+      for (const auto& p : ring.points) {
+        out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                                static_cast<float>(p.lon)});
+      }
+      rings.push_back(std::move(out));
+    }
+  }
+  const auto full = gsg::globe::build_border_geometry(rings, 1.f);
+  const auto lod = gsg::globe::build_lod_border_geometry(
+      full, gsg::globe::k_interactive_border_stride);
+  expect(lod.vertex_count > 0, "LOD geometry has vertices");
+  expect(lod.vertex_count * 4 < full.vertex_count,
+         "LOD keeps far fewer vertices than full ADM0");
+  expect(lod.rings.size() + 100 >= full.rings.size(),
+         "LOD keeps essentially all rings (countries present)");
+
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  constexpr int w = 640;
+  constexpr int h = 360;
+
+  gsg::globe::BorderOverlayCache full_cache;
+  gsg::globe::project_border_overlay(full_cache, full, camera, w, h,
+                                     gsg::draw::Rgba{230, 235, 245, 255}, 1.f, 2,
+                                     /*interactive=*/true);
+  const double full_ms = full_cache.last_project_ms;
+
+  gsg::globe::BorderOverlayCache lod_cache;
+  double lod_sum = 0.0;
+  constexpr int k_runs = 3;
+  for (int i = 0; i < k_runs; ++i) {
+    camera.yaw_radians += 0.08f;
+    gsg::globe::project_border_overlay(lod_cache, lod, camera, w, h,
+                                       gsg::draw::Rgba{230, 235, 245, 255}, 1.f,
+                                       1, /*interactive=*/true);
+    lod_sum += lod_cache.last_project_ms;
+  }
+  const double lod_avg = lod_sum / static_cast<double>(k_runs);
+
+  auto count_opaque = [](const gsg::draw::Image& img) {
+    int n = 0;
+    const auto& b = img.bytes();
+    for (std::size_t i = 3; i < b.size(); i += 4) {
+      if (b[i] != 0) {
+        ++n;
+      }
+    }
+    return n;
+  };
+  expect(count_opaque(lod_cache.overlay) > 100,
+         "interactive LOD still draws visible borders");
+  expect(lod_avg * 3.0 < full_ms,
+         "interactive LOD project is much faster than full-res interactive");
+  std::cout << "  border project ms: full_interactive=" << full_ms
+            << " lod_interactive_avg=" << lod_avg
+            << " lod_verts=" << lod.vertex_count
+            << " full_verts=" << full.vertex_count << '\n';
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for LOD timing tests");
+#endif
+}
+
 void test_borders_remain_after_rotation() {
 #ifdef GSG_BORDERS_MANIFEST
   const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
@@ -1024,6 +1093,7 @@ int main() {
   test_controls_zoom_clamp();
   test_grab_orbit_tracks_cursor();
   test_border_overlay_cache_and_draw();
+  test_interactive_lod_faster_than_full();
   test_borders_remain_after_rotation();
   test_selected_country_highlight();
   test_selected_region_highlight();

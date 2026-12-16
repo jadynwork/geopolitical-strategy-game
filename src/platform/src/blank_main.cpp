@@ -157,57 +157,79 @@ void draw_marker(gsg::draw::Image& image, int cx, int cy,
 void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
                   const gsg::globe::Mesh& mesh,
                   const gsg::globe::BorderGeometry& adm0,
+                  const gsg::globe::BorderGeometry& adm0_lod,
                   gsg::globe::BorderOverlayCache& adm0_cache,
                   const gsg::globe::BorderGeometry& adm1,
+                  const gsg::globe::BorderGeometry& adm1_lod,
                   gsg::globe::BorderOverlayCache& adm1_cache,
                   const gsg::globe::BorderGeometry* country_hl,
                   gsg::globe::BorderOverlayCache& country_hl_cache,
                   const gsg::globe::BorderGeometry* region_hl,
                   gsg::globe::BorderOverlayCache& region_hl_cache,
                   bool show_adm1, bool update_borders, bool interactive,
+                  double* out_border_ms,
                   const std::optional<PlaceSelection>& selection,
                   const gsg::ui::SimTimeController& sim_time,
                   gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
                   gsg::ui::WidgetId place_label, gsg::ui::WidgetId region_label,
                   gsg::ui::WidgetId adm1_label, gsg::ui::WidgetId time_label) {
-  gsg::globe::draw_shaded_globe(image, camera);
+  // Drag frames: 2×2 shade samples (~4× fewer rays). Idle stays full quality.
+  gsg::globe::draw_shaded_globe(image, camera, {}, 1.f, interactive ? 2 : 1);
 
-  gsg::globe::WireframeStyle wire{};
-  wire.clear_background = false;
-  wire.line = {70, 85, 100, 255};
-  gsg::globe::draw_wireframe(image, mesh, camera, wire);
+  if (!interactive) {
+    gsg::globe::WireframeStyle wire{};
+    wire.clear_background = false;
+    wire.line = {70, 85, 100, 255};
+    gsg::globe::draw_wireframe(image, mesh, camera, wire);
+  }
 
+  double border_ms = 0.0;
   if (update_borders) {
+    const gsg::globe::BorderGeometry& adm0_src =
+        interactive ? adm0_lod : adm0;
+    const gsg::globe::BorderGeometry& adm1_src =
+        interactive ? adm1_lod : adm1;
     if (show_adm1) {
-      gsg::globe::ensure_border_overlay(adm1_cache, adm1, camera, image.width(),
-                                        image.height(), k_adm1_color, 1.f,
-                                        k_adm1_stroke, interactive);
+      if (gsg::globe::ensure_border_overlay(adm1_cache, adm1_src, camera,
+                                            image.width(), image.height(),
+                                            k_adm1_color, 1.f, k_adm1_stroke,
+                                            interactive)) {
+        border_ms += adm1_cache.last_project_ms;
+      }
       if (adm1_cache.valid) {
         gsg::globe::blit_border_overlay(image, adm1_cache.overlay);
       }
     }
-    gsg::globe::ensure_border_overlay(adm0_cache, adm0, camera, image.width(),
-                                      image.height(), k_adm0_color, 1.f,
-                                      k_adm0_stroke, interactive);
+    if (gsg::globe::ensure_border_overlay(adm0_cache, adm0_src, camera,
+                                          image.width(), image.height(),
+                                          k_adm0_color, 1.f, k_adm0_stroke,
+                                          interactive)) {
+      border_ms += adm0_cache.last_project_ms;
+    }
     if (adm0_cache.valid) {
       gsg::globe::blit_border_overlay(image, adm0_cache.overlay);
     }
     // Country then region highlights — region stays visible even if ADM1
     // layer is toggled off.
     if (country_hl && !country_hl->rings.empty()) {
-      gsg::globe::ensure_border_overlay(country_hl_cache, *country_hl, camera,
-                                        image.width(), image.height(),
-                                        k_country_hl_color, 1.f,
-                                        k_country_hl_stroke, interactive);
+      if (gsg::globe::ensure_border_overlay(country_hl_cache, *country_hl,
+                                            camera, image.width(),
+                                            image.height(), k_country_hl_color,
+                                            1.f, k_country_hl_stroke,
+                                            interactive)) {
+        border_ms += country_hl_cache.last_project_ms;
+      }
       if (country_hl_cache.valid) {
         gsg::globe::blit_border_overlay(image, country_hl_cache.overlay);
       }
     }
     if (region_hl && !region_hl->rings.empty()) {
-      gsg::globe::ensure_border_overlay(region_hl_cache, *region_hl, camera,
-                                        image.width(), image.height(),
-                                        k_region_hl_color, 1.f,
-                                        k_region_hl_stroke, interactive);
+      if (gsg::globe::ensure_border_overlay(region_hl_cache, *region_hl, camera,
+                                            image.width(), image.height(),
+                                            k_region_hl_color, 1.f,
+                                            k_region_hl_stroke, interactive)) {
+        border_ms += region_hl_cache.last_project_ms;
+      }
       if (region_hl_cache.valid) {
         gsg::globe::blit_border_overlay(image, region_hl_cache.overlay);
       }
@@ -226,6 +248,9 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
     if (region_hl_cache.valid) {
       gsg::globe::blit_border_overlay(image, region_hl_cache.overlay);
     }
+  }
+  if (out_border_ms) {
+    *out_border_ms = border_ms;
   }
 
   if (selection) {
@@ -289,6 +314,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         gsg::globe::build_border_geometry(adm0_rings_from_dataset(dataset), 1.f);
     const auto adm1_geom =
         gsg::globe::build_border_geometry(adm1_rings_from_dataset(dataset), 1.f);
+    const auto adm0_lod = gsg::globe::build_lod_border_geometry(
+        adm0_geom, gsg::globe::k_interactive_border_stride);
+    const auto adm1_lod = gsg::globe::build_lod_border_geometry(
+        adm1_geom, gsg::globe::k_interactive_border_stride);
     gsg::globe::BorderOverlayCache adm0_cache;
     gsg::globe::BorderOverlayCache adm1_cache;
     gsg::globe::BorderOverlayCache country_hl_cache;
@@ -302,7 +331,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::ui::SimTimeController sim_time;
 
     gsg::ui::Ui status_ui;
-    (void)status_ui.add_panel({8, 8, 280, 92}, /*z=*/10);
+    (void)status_ui.add_panel({8, 8, 280, 108}, /*z=*/10);
     const auto status_label =
         status_ui.add_label(16, 12, "No selection", /*z=*/11);
     const auto place_label = status_ui.add_label(16, 28, "—", /*z=*/11);
@@ -311,6 +340,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         status_ui.add_label(16, 60, "Regions OFF (R)", /*z=*/11);
     const auto time_label =
         status_ui.add_label(16, 76, sim_time.status_line(), /*z=*/11);
+    const auto frame_label =
+        status_ui.add_label(16, 92, "frame -- ms", /*z=*/11);
 
     gsg::ui::ControlsLegend legend;
     gsg::ui::build_controls_legend(status_ui, legend, window.width(),
@@ -499,11 +530,32 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             country_hl_geom.rings.empty() ? nullptr : &country_hl_geom;
         const gsg::globe::BorderGeometry* rhl =
             region_hl_geom.rings.empty() ? nullptr : &region_hl_geom;
-        redraw_scene(framebuffer, camera, mesh, adm0_geom, adm0_cache,
-                     adm1_geom, adm1_cache, chl, country_hl_cache, rhl,
+        double border_ms = 0.0;
+        const auto frame_t0 = clock::now();
+        redraw_scene(framebuffer, camera, mesh, adm0_geom, adm0_lod, adm0_cache,
+                     adm1_geom, adm1_lod, adm1_cache, chl, country_hl_cache, rhl,
                      region_hl_cache, show_adm1, update_borders, interactive,
-                     selection, sim_time, status_ui, status_label, place_label,
-                     region_label, adm1_label, time_label);
+                     &border_ms, selection, sim_time, status_ui, status_label,
+                     place_label, region_label, adm1_label, time_label);
+        const double frame_ms =
+            std::chrono::duration<double, std::milli>(clock::now() - frame_t0)
+                .count();
+        char frame_buf[64];
+        if (interactive) {
+          std::snprintf(frame_buf, sizeof(frame_buf),
+                        "drag %.0f ms (borders %.0f)", frame_ms, border_ms);
+        } else {
+          std::snprintf(frame_buf, sizeof(frame_buf),
+                        "frame %.0f ms (borders %.0f)", frame_ms, border_ms);
+        }
+        (void)status_ui.set_label_text(frame_label, frame_buf);
+        // Re-paint just the status UI line — cheap vs globe; keep readout current.
+        {
+          gsg::draw::UiTheme theme{};
+          theme.panel = {28, 32, 38, 255};
+          theme.label = {230, 230, 230, 255};
+          gsg::draw::paint_ui(framebuffer, status_ui, theme);
+        }
         if (update_borders) {
           borders_need_refresh = false;
         }

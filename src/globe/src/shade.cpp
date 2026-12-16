@@ -41,7 +41,8 @@ gsg::draw::Rgba shade_normal(Vec3 unit_normal, Vec3 view_dir,
 }
 
 void draw_shaded_globe(gsg::draw::Image& image, const OrbitCamera& camera,
-                       const ShadeStyle& style, float radius) noexcept {
+                       const ShadeStyle& style, float radius,
+                       int sample_step) noexcept {
   if (image.width() <= 0 || image.height() <= 0 || !(radius > 0.f)) {
     return;
   }
@@ -49,20 +50,34 @@ void draw_shaded_globe(gsg::draw::Image& image, const OrbitCamera& camera,
     image.clear(style.background);
   }
 
+  const int step = sample_step < 1 ? 1 : sample_step;
   const Vec3 eye = camera.eye_position();
   const Vec3 center = camera.target;
+  const int w = image.width();
+  const int h = image.height();
 
-  for (int y = 0; y < image.height(); ++y) {
-    for (int x = 0; x < image.width(); ++x) {
-      const Ray ray = ray_from_pixel(camera, x, y, image.width(), image.height());
+  for (int y = 0; y < h; y += step) {
+    for (int x = 0; x < w; x += step) {
+      const int sx = x + step / 2;
+      const int sy = y + step / 2;
+      const Ray ray = ray_from_pixel(camera, sx < w ? sx : x, sy < h ? sy : y,
+                                     w, h);
       const auto t = intersect_sphere(ray, center, radius);
       if (!t) {
+        if (step > 1 && style.clear_background) {
+          // Background already cleared; leave the block empty.
+        }
         continue;
       }
       const Vec3 point = ray.origin + normalize(ray.direction) * (*t);
       const Vec3 normal = normalize(point - center);
       const Vec3 view = normalize(eye - point);
-      image.set(x, y, shade_normal(normal, view, style));
+      const auto color = shade_normal(normal, view, style);
+      if (step <= 1) {
+        image.set(x, y, color);
+      } else {
+        image.fill_rect(x, y, step, step, color);
+      }
     }
   }
 }

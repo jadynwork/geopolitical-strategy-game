@@ -52,6 +52,14 @@ struct BorderViewKey {
 [[nodiscard]] BorderGeometry build_border_geometry(
     std::span<const LatLonRing> rings, float radius = 1.f);
 
+/// Decimated copy for drag frames: keep every `stride`-th vertex (and endpoints).
+/// Countries stay present; full geometry is used again when idle.
+[[nodiscard]] BorderGeometry build_lod_border_geometry(
+    const BorderGeometry& full, int stride);
+
+/// Default interactive stride (vertices kept ≈ full / stride).
+inline constexpr int k_interactive_border_stride = 48;
+
 /// Projected border strokes. Rebuild when `BorderViewKey` changes.
 struct BorderOverlayCache {
   BorderViewKey key{};
@@ -59,13 +67,17 @@ struct BorderOverlayCache {
   bool valid = false;
   /// Last rebuild time in milliseconds (for measurements / logs).
   double last_project_ms = 0.0;
-  /// Reused per-thread scratch overlays (avoids realloc each project).
+  /// Reused per-thread scratch overlays (idle multi-thread path).
   std::vector<gsg::draw::Image> scratch;
+  /// Reused polyline walk buffers (avoids per-ring heap traffic).
+  std::vector<char> front_scratch;
+  std::vector<Vec3> run_scratch;
 };
 
 /// Rebuild `cache.overlay` from `geometry` for this camera/size.
 /// Continuous front-run polylines with horizon splits (no stub gaps).
-/// `interactive`: thinner strokes + ring AABB cull for drag frames.
+/// `interactive`: thinner strokes, ring AABB cull, single-thread path,
+/// faster horizon solve. Pass an LOD geometry for drag; full for idle.
 void project_border_overlay(BorderOverlayCache& cache,
                             const BorderGeometry& geometry,
                             const OrbitCamera& camera, int width, int height,
@@ -73,7 +85,8 @@ void project_border_overlay(BorderOverlayCache& cache,
                             int stroke_width = 1, bool interactive = false);
 
 /// Ensure cache matches camera/size; rebuild only when the view key changes.
-void ensure_border_overlay(BorderOverlayCache& cache,
+/// Returns true if a rebuild ran (so `last_project_ms` is for this call).
+bool ensure_border_overlay(BorderOverlayCache& cache,
                            const BorderGeometry& geometry,
                            const OrbitCamera& camera, int width, int height,
                            gsg::draw::Rgba color, float radius = 1.f,
