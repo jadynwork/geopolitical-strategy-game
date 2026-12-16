@@ -9,8 +9,8 @@ namespace gsg::ui {
 namespace {
 
 constexpr int k_row_gap = 8;
-constexpr int k_key_gap = 20;
-constexpr int k_col_gap = 24;
+/// Wide enough that a key does not run into its action.
+constexpr int k_key_gap = 36;
 
 int row_step() noexcept {
   return gsg::text::k_glyph_height + k_row_gap;
@@ -19,10 +19,8 @@ int row_step() noexcept {
 struct MeasuredLegend {
   int key_w = 0;
   int action_w = 0;
-  int pair_w = 0;
   int panel_w = 0;
   int panel_h = 0;
-  int rows_per_col = 0;
   std::vector<LegendRow> rows;
 };
 
@@ -33,17 +31,9 @@ struct MeasuredLegend {
     box.key_w = std::max(box.key_w, gsg::text::measure(row.key).width);
     box.action_w = std::max(box.action_w, gsg::text::measure(row.action).width);
   }
-  box.pair_w = box.key_w + k_key_gap + box.action_w;
-  const int columns = box.rows.size() > 6 ? 2 : 1;
-  box.rows_per_col =
-      columns == 1
-          ? static_cast<int>(box.rows.size())
-          : static_cast<int>((box.rows.size() + 1) / 2);
-  const int text_rows = box.rows_per_col + 1;  // title, then entries
-  box.panel_w = legend.padding * 2 + box.pair_w * columns +
-                (columns > 1 ? k_col_gap : 0);
-  box.panel_h =
-      legend.padding * 2 + text_rows * row_step() - k_row_gap;
+  const int text_rows = static_cast<int>(box.rows.size()) + 1;
+  box.panel_w = legend.padding * 2 + box.key_w + k_key_gap + box.action_w;
+  box.panel_h = legend.padding * 2 + text_rows * row_step() - k_row_gap;
   return box;
 }
 
@@ -75,16 +65,12 @@ void layout_controls_legend(Ui& ui, ControlsLegend& legend, int width,
                       {panel_x + legend.padding, panel_y + legend.padding, 0,
                        0});
 
-  const int columns = box.rows.size() > 6 ? 2 : 1;
   for (std::size_t i = 0; i < box.rows.size() && i < legend.keys.size() &&
                           i < legend.labels.size();
        ++i) {
-    const int column = columns == 1 ? 0 : static_cast<int>(i) / box.rows_per_col;
-    const int row = static_cast<int>(i) % box.rows_per_col;
-    const int x0 = panel_x + legend.padding +
-                   column * (box.pair_w + k_col_gap);
-    const int y =
-        panel_y + legend.padding + row_step() * (row + 1);
+    const int x0 = panel_x + legend.padding;
+    const int y = panel_y + legend.padding +
+                  row_step() * (static_cast<int>(i) + 1);
     (void)ui.set_label_text(legend.keys[i], box.rows[i].key);
     (void)ui.set_label_text(legend.labels[i], box.rows[i].action);
     (void)ui.set_bounds(legend.keys[i], {x0, y, 0, 0});

@@ -13,10 +13,8 @@ struct LegendRow {
   std::string action;
 };
 
-/// Compact controls legend. Hidden until H is pressed, because the play
-/// screen has no strip that is neither a left panel nor the globe.
-/// While open it is an opaque panel; each key is a separate label from
-/// its action.
+/// Compact controls legend. Hidden until H is pressed. While open it is an
+/// opaque panel in the bottom-right: one key and one action per row.
 struct ControlsLegend {
   WidgetId panel = k_invalid_id;
   WidgetId title = k_invalid_id;

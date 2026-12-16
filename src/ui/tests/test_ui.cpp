@@ -167,10 +167,16 @@ void test_controls_legend_toggle() {
            "legend action stays inside the panel");
     expect(key && action && !rects_overlap(key->bounds, action->bounds),
            "legend key does not collide with its action");
+    expect(key && action && key->bounds.y == action->bounds.y,
+           "legend key shares a row only with its action");
     const int gap =
         key && action ? action->bounds.x - (key->bounds.x + key->bounds.width)
                       : 0;
-    expect(gap >= 16, "legend key and action have a gap");
+    expect(gap >= 24, "legend key and action have a gap");
+    if (i > 0) {
+      expect_clear(ui.find(legend.keys[i - 1]), key,
+                   "legend rows do not share a line");
+    }
   }
 
   const bool after_hide = gsg::ui::toggle_controls_legend(ui, legend);
@@ -423,10 +429,18 @@ void test_left_panels_and_legend_at_1280() {
     expect_inside(legend_panel, key, "legend key stays inside its panel");
     expect_inside(legend_panel, action, "legend action stays inside its panel");
     expect_clear(key, action, "legend key does not collide with its action");
+    expect(key && action && key->bounds.y == action->bounds.y,
+           "legend key shares a row only with its action");
     const int gap =
         key && action ? action->bounds.x - (key->bounds.x + key->bounds.width)
                       : 0;
-    expect(gap >= 16, "legend key and action have a gap");
+    expect(gap >= 24, "legend key and action have a gap");
+    if (i > 0) {
+      const auto* above = hud.ui.find(legend.keys[i - 1]);
+      expect_clear(above, key, "legend rows do not share a line");
+      expect(above && key && above->bounds.y != key->bounds.y,
+             "each control has its own row");
+    }
   }
   bool mentions_h = false;
   for (const auto& row : gsg::ui::controls_legend_rows()) {
