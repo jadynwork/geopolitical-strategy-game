@@ -282,6 +282,14 @@ void test_play_hud_layout() {
   expect(minus && plus &&
              plus->bounds.x >= minus->bounds.x + minus->bounds.width + 8,
          "plus and minus have a gap");
+  const auto* level = hud.ui.find(hud.rows[0].value);
+  const auto* policy_panel = hud.ui.find(hud.policy_panel);
+  expect(level && policy_panel &&
+             level->bounds.x + level->bounds.width / 2 >=
+                 policy_panel->bounds.x + policy_panel->bounds.width / 2 - 24 &&
+             level->bounds.x + level->bounds.width / 2 <=
+                 policy_panel->bounds.x + policy_panel->bounds.width / 2 + 24,
+         "policy level sits in the middle of the row");
   expect(minus && plus && plus->bounds.x > minus->bounds.x,
          "each policy row has minus then plus");
   expect(inspector && diplo &&
@@ -394,24 +402,46 @@ void test_left_panels_and_legend_at_1280() {
 
   const gsg::ui::WidgetId diplo_ids[] = {
       hud.diplo_title, hud.diplo_target, hud.diplo_status, hud.sanction_btn,
-      hud.lift_btn,    hud.aid_btn,      hud.war_btn,      hud.peace_btn};
+      hud.lift_btn,    hud.aid_btn,      hud.war_btn,      hud.peace_btn,
+      hud.alliance_btn};
   for (const auto id : diplo_ids) {
     expect_inside(diplo, hud.ui.find(id), "diplomacy control stays inside");
   }
-  expect_clear(hud.ui.find(hud.diplo_status), hud.ui.find(hud.sanction_btn),
+  expect(hud.ui.find(hud.war_btn) &&
+             hud.ui.find(hud.war_btn)->text == "Declare war" &&
+             hud.ui.find(hud.war_btn)->visible,
+         "declare war has a fixed label");
+  expect(hud.ui.find(hud.peace_btn) &&
+             hud.ui.find(hud.peace_btn)->text == "Offer peace" &&
+             !hud.ui.find(hud.peace_btn)->visible,
+         "offer peace is hidden until at war");
+  expect(hud.ui.find(hud.alliance_btn) &&
+             hud.ui.find(hud.alliance_btn)->text == "Propose alliance" &&
+             hud.ui.find(hud.alliance_btn)->visible,
+         "propose alliance has a fixed label");
+  expect(hud.ui.find(hud.sanction_btn) &&
+             hud.ui.find(hud.sanction_btn)->text == "Impose sanctions" &&
+             hud.ui.find(hud.sanction_btn)->visible,
+         "impose sanctions has a fixed label");
+  expect(hud.ui.find(hud.lift_btn) &&
+             hud.ui.find(hud.lift_btn)->text == "Lift sanctions" &&
+             !hud.ui.find(hud.lift_btn)->visible,
+         "lift sanctions is hidden until sanctions are on");
+  expect(hud.ui.find(hud.aid_btn) && hud.ui.find(hud.aid_btn)->text == "Send aid",
+         "send aid has a fixed label");
+  expect_clear(hud.ui.find(hud.diplo_status), hud.ui.find(hud.war_btn),
                "diplomacy status does not overlap the buttons");
-  expect_clear(hud.ui.find(hud.sanction_btn), hud.ui.find(hud.war_btn),
+  expect_clear(hud.ui.find(hud.war_btn), hud.ui.find(hud.alliance_btn),
                "diplomacy button rows do not overlap");
-  expect_clear(hud.ui.find(hud.sanction_btn), hud.ui.find(hud.lift_btn),
-               "sanction does not overlap lift");
-  expect_clear(hud.ui.find(hud.lift_btn), hud.ui.find(hud.aid_btn),
-               "lift does not overlap send aid");
-  expect_clear(hud.ui.find(hud.war_btn), hud.ui.find(hud.peace_btn),
-               "war does not overlap peace");
-  for (const auto id : {hud.sanction_btn, hud.lift_btn, hud.aid_btn, hud.war_btn,
-                        hud.peace_btn}) {
+  expect_clear(hud.ui.find(hud.alliance_btn), hud.ui.find(hud.sanction_btn),
+               "alliance does not overlap sanctions");
+  expect_clear(hud.ui.find(hud.sanction_btn), hud.ui.find(hud.aid_btn),
+               "sanctions does not overlap send aid");
+  for (const auto id : {hud.sanction_btn, hud.aid_btn, hud.war_btn,
+                        hud.alliance_btn}) {
     const auto* button = hud.ui.find(id);
-    expect(button && gsg::text::measure(button->text).width <= button->bounds.width,
+    expect(button && button->visible &&
+               gsg::text::measure(button->text).width <= button->bounds.width,
            "diplomacy button text fits the button");
   }
 

@@ -64,6 +64,7 @@ struct PlayHud {
   WidgetId aid_btn = k_invalid_id;
   WidgetId war_btn = k_invalid_id;
   WidgetId peace_btn = k_invalid_id;
+  WidgetId alliance_btn = k_invalid_id;
 
   /// Policy + diplomacy widgets toggled together.
   std::vector<WidgetId> policy_widgets;

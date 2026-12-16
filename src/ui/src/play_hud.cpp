@@ -102,12 +102,11 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   // Keep the column from growing across the window.
   const int col_w =
       std::min(k_col_w, std::max(220, width - k_margin * 2 - 160));
-  int y = bar_y + k_top_h + 8;
+  int y = bar_y + k_top_h + 4;
 
   constexpr int k_insp_lines = 11;
-  // Same outer height as the 18px pitch, so the column does not cover
-  // more of the globe. The extra pixel comes out of the old bottom pad.
-  const int insp_h = 214;
+  // Fits the 19px line pitch with the glyph inside the panel.
+  const int insp_h = 205;
   (void)hud.ui.set_bounds(hud.inspector_panel, {col_x, y, col_w, insp_h});
   WidgetId insp_lines[] = {
       hud.insp_title,   hud.insp_name,   hud.insp_iso,     hud.insp_region,
@@ -117,12 +116,12 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
     (void)hud.ui.set_bounds(insp_lines[i],
                             {col_x + 14, y + 8 + i * k_line, 0, 0});
   }
-  y += insp_h + 8;
+  y += insp_h + 4;
 
   constexpr int k_rows = 9;
   // Header and footer give up a few pixels so the row pitch can grow
   // without lengthening the column.
-  const int policy_h = 296;
+  const int policy_h = 289;
   (void)hud.ui.set_bounds(hud.policy_panel, {col_x, y, col_w, policy_h});
   (void)hud.ui.set_bounds(hud.policy_title, {col_x + 14, y + 8, 0, 0});
   (void)hud.ui.set_bounds(hud.policy_treasury, {col_x + 188, y + 8, 0, 0});
@@ -133,31 +132,64 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   for (int i = 0; i < k_rows; ++i) {
     const int ry = y + 22 + i * k_row_h;
     auto& row = hud.rows[static_cast<std::size_t>(i)];
+    int value_w = 0;
+    if (const auto* value = hud.ui.find(row.value)) {
+      value_w = value->bounds.width;
+    }
+    // Name on the left, level in the middle, steppers on the right.
+    int value_x = col_x + (col_w - value_w) / 2;
+    const int value_min = col_x + 14 + 11 * gsg::text::k_glyph_advance + 8;
+    const int value_max = minus_x - 8 - value_w;
+    if (value_x < value_min) {
+      value_x = value_min;
+    }
+    if (value_x > value_max) {
+      value_x = value_max;
+    }
     (void)hud.ui.set_bounds(row.name, {col_x + 14, ry + text_dy, 0, 0});
-    (void)hud.ui.set_bounds(row.value, {col_x + 168, ry + text_dy, 0, 0});
+    (void)hud.ui.set_bounds(row.value, {value_x, ry + text_dy, 0, 0});
     (void)hud.ui.set_bounds(row.minus,
                             {minus_x, ry + step_dy, k_step_w, k_step_h});
     (void)hud.ui.set_bounds(row.plus,
                             {plus_x, ry + step_dy, k_step_w, k_step_h});
   }
-  y += policy_h + 8;
+  y += policy_h + 4;
 
-  const int diplo_h = 118;
+  // One full-width row per action that is currently shown. Hidden actions
+  // take no space, so "Offer peace" does not sit beside "Declare war".
+  const WidgetId actions[] = {
+      hud.war_btn,      hud.peace_btn, hud.alliance_btn,
+      hud.sanction_btn, hud.lift_btn,  hud.aid_btn,
+  };
+  int shown = 0;
+  for (const WidgetId id : actions) {
+    if (const auto* widget = hud.ui.find(id); widget && widget->visible) {
+      ++shown;
+    }
+  }
+  constexpr int k_action_h = 20;
+  constexpr int k_action_pitch = 22;
+  const int diplo_h = 48 + (shown > 0 ? shown * k_action_pitch : 0) + 8;
   if (y + diplo_h > height - k_margin) {
     y = std::max(bar_y + k_top_h + 8, height - k_margin - diplo_h);
   }
   (void)hud.ui.set_bounds(hud.diplo_panel, {col_x, y, col_w, diplo_h});
-  (void)hud.ui.set_bounds(hud.diplo_title, {col_x + 14, y + 10, 0, 0});
-  (void)hud.ui.set_bounds(hud.diplo_target, {col_x + 14, y + 28, 0, 0});
-  (void)hud.ui.set_bounds(hud.diplo_status, {col_x + 14, y + 44, 0, 0});
-  const int bw = (col_w - 14 * 2 - 8 * 2) / 3;
+  (void)hud.ui.set_bounds(hud.diplo_title, {col_x + 14, y + 8, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_target, {col_x + 14, y + 22, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_status, {col_x + 14, y + 36, 0, 0});
   const int bx = col_x + 14;
-  (void)hud.ui.set_bounds(hud.sanction_btn, {bx, y + 64, bw, 20});
-  (void)hud.ui.set_bounds(hud.lift_btn, {bx + bw + 8, y + 64, bw, 20});
-  (void)hud.ui.set_bounds(hud.aid_btn, {bx + (bw + 8) * 2, y + 64, bw, 20});
-  const int bw2 = (col_w - 14 * 2 - 8) / 2;
-  (void)hud.ui.set_bounds(hud.war_btn, {bx, y + 90, bw2, 20});
-  (void)hud.ui.set_bounds(hud.peace_btn, {bx + bw2 + 8, y + 90, bw2, 20});
+  const int bw = col_w - 28;
+  int slot = 0;
+  for (const WidgetId id : actions) {
+    const auto* widget = hud.ui.find(id);
+    if (!widget || !widget->visible) {
+      (void)hud.ui.set_bounds(id, {bx, y + 48, 0, 0});
+      continue;
+    }
+    (void)hud.ui.set_bounds(id, {bx, y + 48 + slot * k_action_pitch, bw,
+                                 k_action_h});
+    ++slot;
+  }
 }
 
 PlayHud build_play_hud(int width, int height) {
@@ -209,17 +241,22 @@ PlayHud build_play_hud(int width, int height) {
   hud.diplo_title = ui.add_label(0, 0, "Diplomatic actions", k_z_label);
   hud.diplo_target = ui.add_label(0, 0, "Target  unavailable", k_z_label);
   hud.diplo_status = ui.add_label(0, 0, "Sanctions off   War off", k_z_label);
-  hud.sanction_btn = ui.add_button({0, 0, 10, 10}, "Sanction", k_z_button);
-  hud.lift_btn = ui.add_button({0, 0, 10, 10}, "Lift", k_z_button);
+  hud.sanction_btn = ui.add_button({0, 0, 10, 10}, "Impose sanctions", k_z_button);
+  hud.lift_btn = ui.add_button({0, 0, 10, 10}, "Lift sanctions", k_z_button);
   hud.aid_btn = ui.add_button({0, 0, 10, 10}, "Send aid", k_z_button);
   hud.war_btn = ui.add_button({0, 0, 10, 10}, "Declare war", k_z_button);
-  hud.peace_btn = ui.add_button({0, 0, 10, 10}, "Make peace", k_z_button);
+  hud.peace_btn = ui.add_button({0, 0, 10, 10}, "Offer peace", k_z_button);
+  hud.alliance_btn = ui.add_button({0, 0, 10, 10}, "Propose alliance", k_z_button);
+  // Peace and lift apply only while at war or while sanctions are on.
+  show(hud, hud.peace_btn, false);
+  show(hud, hud.lift_btn, false);
 
   hud.policy_widgets = {
       hud.policy_panel,  hud.policy_title, hud.policy_treasury,
       hud.diplo_panel,   hud.diplo_title,  hud.diplo_target,
       hud.diplo_status,  hud.sanction_btn, hud.lift_btn,
       hud.aid_btn,       hud.war_btn,      hud.peace_btn,
+      hud.alliance_btn,
   };
   for (const auto& row : hud.rows) {
     hud.policy_widgets.push_back(row.name);
@@ -235,7 +272,27 @@ PlayHud build_play_hud(int width, int height) {
 
 void set_play_policy_open(PlayHud& hud, bool open) {
   hud.policy_open = open;
+  const WidgetId actions[] = {
+      hud.war_btn,      hud.peace_btn, hud.alliance_btn,
+      hud.sanction_btn, hud.lift_btn,  hud.aid_btn,
+  };
   for (const WidgetId id : hud.policy_widgets) {
+    bool is_action = false;
+    for (const WidgetId action : actions) {
+      if (id == action) {
+        is_action = true;
+        break;
+      }
+    }
+    // Closing hides every action. Opening leaves each action's own
+    // visibility, which refresh_diplomacy sets from the current war
+    // and sanction state.
+    if (is_action) {
+      if (!open) {
+        show(hud, id, false);
+      }
+      continue;
+    }
     show(hud, id, open);
   }
 }

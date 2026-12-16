@@ -789,32 +789,51 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   }
 }
 
+void show_diplo_action(gsg::ui::PlayHud& hud, gsg::ui::WidgetId id, bool on) {
+  (void)hud.ui.set_visible(id, on);
+}
+
 void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const std::optional<PlaceSelection>& selection) {
   const auto& player_id = world.player_country();
+  const auto* target =
+      (selection && selection->place.found && !selection->place.iso.empty())
+          ? find_sim_country(world, selection->place.iso)
+          : nullptr;
+  const bool foreign =
+      target && !player_id.empty() && target->id != player_id;
+  const bool sanctioned =
+      foreign && world.sanctioning(player_id, target->id);
+  const bool wartime = foreign && world.at_war(player_id, target->id);
+  const bool allied = foreign && world.allied(player_id, target->id);
+  // Each label is fixed. Offer peace only while at war; declare war only
+  // while at peace. Sanctions and alliance follow the same rule.
+  show_diplo_action(hud, hud.war_btn, foreign && !wartime);
+  show_diplo_action(hud, hud.peace_btn, foreign && wartime);
+  show_diplo_action(hud, hud.alliance_btn,
+                    foreign && !wartime && !sanctioned && !allied);
+  show_diplo_action(hud, hud.sanction_btn, foreign && !sanctioned);
+  show_diplo_action(hud, hud.lift_btn, foreign && sanctioned);
+  show_diplo_action(hud, hud.aid_btn, foreign);
+
   if (!selection || !selection->place.found || selection->place.iso.empty()) {
     set_hud_line(hud.ui, hud.diplo_target, "Target", k_unavailable);
     (void)hud.ui.set_label_text(hud.diplo_status, "Select a country on the globe");
     return;
   }
-  const auto* target = find_sim_country(world, selection->place.iso);
   if (!target) {
     set_hud_line(hud.ui, hud.diplo_target, "Target",
                  country_status_text(selection->place));
     (void)hud.ui.set_label_text(hud.diplo_status, "Sanctions  unavailable");
     return;
   }
-  if (!player_id.empty() && target->id == player_id) {
+  if (!foreign) {
     set_hud_line(hud.ui, hud.diplo_target, "Target", "(your country)");
     (void)hud.ui.set_label_text(hud.diplo_status, "Select another country");
     return;
   }
   set_hud_line(hud.ui, hud.diplo_target, "Target",
                display_or_id(target->name, target->id));
-  const bool sanctioned =
-      !player_id.empty() && world.sanctioning(player_id, target->id);
-  const bool wartime =
-      !player_id.empty() && world.at_war(player_id, target->id);
   char status[96];
   std::snprintf(status, sizeof(status), "Sanctions %s   War %s",
                 sanctioned ? "ON" : "off", wartime ? "ON" : "off");
@@ -1474,14 +1493,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 } else if (hit == hud.peace_btn) {
                   (void)sim.world().set_war(player_id, target->id, false);
                   dirty = true;
+                } else if (hit == hud.alliance_btn) {
+                  (void)sim.world().set_alliance(player_id, target->id, true);
+                  dirty = true;
                 }
                 refresh_diplomacy(hud, sim.world(), selection);
+                gsg::ui::layout_play_hud(hud, window.width(), window.height());
                 if (aid_failed) {
                   (void)hud.ui.set_label_text(hud.diplo_status, "Aid failed");
                 }
               } else if (hit == hud.sanction_btn || hit == hud.lift_btn ||
                          hit == hud.aid_btn || hit == hud.war_btn ||
-                         hit == hud.peace_btn) {
+                         hit == hud.peace_btn || hit == hud.alliance_btn) {
                 (void)hud.ui.set_label_text(hud.diplo_status,
                                             "Select a foreign country first");
                 dirty = true;
