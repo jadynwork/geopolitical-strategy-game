@@ -23,9 +23,11 @@ void print_usage(const char* argv0) {
   std::cerr
       << "Usage: " << argv0
       << " [--days N] [--speed S] [--seed SEED] [--world DIR]\n"
-      << "       [--spend COUNTRY LEVEL] [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
-      << "  Headless runner: load placeholder world, optional public-spending decision, advance days.\n"
-      << "  --spend ID L  Set public spending_level in [0,1] for country ID (default level 0.5)\n"
+      << "       [--spend COUNTRY LEVEL] [--tax COUNTRY RATE]\n"
+      << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
+      << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
+      << "  --spend ID L  Set public spending_level in [0,1] (default 0.5)\n"
+      << "  --tax ID R    Set tax_rate in [0,1] (default 0.5)\n"
       << "  --world DIR   Directory with countries.gsd and regions.gsd\n";
 }
 
@@ -89,6 +91,7 @@ int main(int argc, char** argv) {
   std::string load_path;
   fs::path world_dir{GSG_DEFAULT_WORLD_DIR};
   std::optional<std::pair<std::string, double>> spend_decision;
+  std::optional<std::pair<std::string, double>> tax_decision;
 
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
@@ -141,6 +144,16 @@ int main(int argc, char** argv) {
         return 2;
       }
       spend_decision = std::make_pair(country, level);
+      continue;
+    }
+    if (arg == "--tax") {
+      const auto country = std::string{need_value("--tax")};
+      double rate = 0.0;
+      if (!parse_f64_arg(need_value("--tax rate"), rate) || rate < 0.0 || rate > 1.0) {
+        std::cerr << "Invalid --tax rate (need COUNTRY and RATE in [0,1])\n";
+        return 2;
+      }
+      tax_decision = std::make_pair(country, rate);
       continue;
     }
     if (arg == "--skip-world") {
@@ -201,6 +214,14 @@ int main(int argc, char** argv) {
     std::cout << "Decision: spending_level " << spend_decision->first << "="
               << spend_decision->second << '\n';
   }
+  if (tax_decision) {
+    if (!sim.world().set_tax_rate(tax_decision->first, tax_decision->second)) {
+      std::cerr << "Unknown country for --tax: " << tax_decision->first << '\n';
+      return 1;
+    }
+    std::cout << "Decision: tax_rate " << tax_decision->first << "=" << tax_decision->second
+              << '\n';
+  }
 
   std::cout << "Start " << sim.clock().current_date().to_string()
             << " day_index=" << sim.clock().day_index()
@@ -231,11 +252,12 @@ int main(int argc, char** argv) {
 
   if (const auto* usa = sim.world().find_country("usa")) {
     std::cout << "Treasury (PLACEHOLDER) usa=" << usa->treasury
-              << " spending_level=" << usa->spending_level << '\n';
+              << " spending_level=" << usa->spending_level << " tax_rate=" << usa->tax_rate
+              << '\n';
   } else if (!sim.world().countries().empty()) {
     const auto& c = sim.world().countries().front();
     std::cout << "Treasury (PLACEHOLDER) " << c.id << '=' << c.treasury
-              << " spending_level=" << c.spending_level << '\n';
+              << " spending_level=" << c.spending_level << " tax_rate=" << c.tax_rate << '\n';
   }
 
   if (!save_path.empty()) {

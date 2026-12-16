@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 5;
+constexpr int k_format_version = 6;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -129,6 +129,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "capital_region") << '=' << c.capital_region << '\n';
     out << key_for("country", i, "treasury") << '=' << c.treasury << '\n';
     out << key_for("country", i, "spending_level") << '=' << c.spending_level << '\n';
+    out << key_for("country", i, "tax_rate") << '=' << c.tax_rate << '\n';
   }
 
   out << "region_count=" << world.region_count() << '\n';
@@ -208,6 +209,15 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       c.spending_level = EconomyParams::k_default_spending_level;
+    }
+    if (version >= 6) {
+      const auto tax_key = key_for("country", idx, "tax_rate");
+      c.tax_rate = parse_f64(require_key(map, tax_key), tax_key.c_str());
+      if (c.tax_rate < 0.0 || c.tax_rate > 1.0) {
+        throw SaveError("country tax_rate out of range");
+      }
+    } else {
+      c.tax_rate = EconomyParams::k_default_tax_rate;
     }
     countries.push_back(std::move(c));
   }

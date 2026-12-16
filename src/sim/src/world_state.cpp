@@ -30,6 +30,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.capital_region = c.capital_region;
     live.treasury = EconomyParams::k_placeholder_initial_treasury;
     live.spending_level = EconomyParams::k_default_spending_level;
+    live.tax_rate = EconomyParams::k_default_tax_rate;
     world.countries_.push_back(std::move(live));
   }
 
@@ -74,17 +75,31 @@ bool WorldState::set_spending_level(std::string_view country_id, double level) n
   return true;
 }
 
+bool WorldState::set_tax_rate(std::string_view country_id, double rate) noexcept {
+  auto* country = find_country(country_id);
+  if (country == nullptr) {
+    return false;
+  }
+  country->tax_rate = clamp01(rate);
+  return true;
+}
+
 void WorldState::apply_economy_day() noexcept {
   for (auto& country : countries_) {
-    double income = 0.0;
+    double base = 0.0;
     std::size_t owned = 0;
     for (const auto& region : regions_) {
       if (region.country != country.id) {
         continue;
       }
       ++owned;
-      income += region.production * (1.0 - clamp01(region.unrest));
+      base += region.production * (1.0 - clamp01(region.unrest));
     }
+
+    const double tax = clamp01(country.tax_rate);
+    // income scales relative to default tax so T=0.5 preserves prior base income.
+    const double income = base * (tax / EconomyParams::k_default_tax_rate);
+
     const double owned_d = static_cast<double>(owned);
     const double upkeep = EconomyParams::k_placeholder_upkeep_per_region * owned_d;
     const double spend_level = clamp01(country.spending_level);
@@ -92,16 +107,20 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_public_spend_per_region * spend_level * owned_d;
     country.treasury = clamp_low_zero(country.treasury + income - upkeep - public_spend);
 
-    // Higher-than-default spending lowers unrest a little; at/below default: no relief.
-    const double above_default = spend_level - EconomyParams::k_default_spending_level;
-    if (above_default > 0.0) {
-      const double relief = EconomyParams::k_placeholder_spend_unrest_relief * above_default;
-      for (auto& region : regions_) {
-        if (region.country != country.id) {
-          continue;
-        }
-        region.unrest = clamp01(region.unrest - relief);
+    // Tax pressure: above default raises unrest; below default lowers it.
+    const double tax_pressure =
+        EconomyParams::k_placeholder_tax_unrest_pressure * (tax - EconomyParams::k_default_tax_rate);
+
+    // Spending relief only when above default spending.
+    const double above_spend = spend_level - EconomyParams::k_default_spending_level;
+    const double spend_relief =
+        above_spend > 0.0 ? EconomyParams::k_placeholder_spend_unrest_relief * above_spend : 0.0;
+
+    for (auto& region : regions_) {
+      if (region.country != country.id) {
+        continue;
       }
+      region.unrest = clamp01(region.unrest + tax_pressure - spend_relief);
     }
   }
 }

@@ -79,18 +79,21 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**
   - Initial treasury per country: `100`; region production: `10`
-  - Player **public spending** `S` in `[0, 1]`, default `0.5` (`--spend COUNTRY LEVEL` on the headless runner)
+  - Player **tax** `T` in `[0, 1]`, default `0.5` (`--tax COUNTRY RATE`)
+  - Player **public spending** `S` in `[0, 1]`, default `0.5` (`--spend COUNTRY LEVEL`)
   - Each day, after RNG unrest churn, for each country in stable order:
-    - `income = Σ production * (1 - unrest)`
+    - `base = Σ production * (1 - unrest)`
+    - `income = base * (T / 0.5)` — at default tax, income equals the prior base formula
     - `upkeep = 2 * owned`
     - `public_spend = 3 * S * owned`
     - `treasury = max(0, treasury + income - upkeep - public_spend)` — **clamp at zero**
-    - if `S > 0.5`: owned regions `unrest -= 0.004 * (S - 0.5)` (no relief at/below default)
+    - unrest `+= 0.004 * (T - 0.5)` (higher tax raises unrest; lower tax reduces it)
+    - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
 - **Placeholder stability (not rebellion):** after the economy step,
   - if `treasury == 0`: owned regions `unrest += 0.01`
   - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005`
   - unrest always clamped to **`[0, 1]`**
-- **Save format:** `GSGSAVE` **v5** (adds `spending_level`). **v2–v4 still load** with defaults for missing fields. **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v6** (adds `tax_rate`). **v2–v5 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI
