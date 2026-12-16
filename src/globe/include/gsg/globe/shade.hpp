@@ -13,7 +13,7 @@ struct ShadeStyle {
   /// Direction **toward** the light (world space). Prefer the sun direction
   /// from `solar_earth_light_direction()` when drawing the playable globe.
   Vec3 light_direction{0.25f, 0.90f, 0.35f};
-  float ambient = 0.38f;
+  float ambient = 0.50f;
   /// Extra darkening toward the silhouette (0 = off, ~0.5 typical).
   float limb_strength = 0.45f;
   bool clear_background = true;

@@ -87,12 +87,13 @@ void draw_marker(gsg::draw::Image& image, int cx, int cy,
 }
 
 /// Flatten border rings to a GPU line list (full detail). Long chords are
-/// subdivided onto the sphere so limb segments do not cut across as detached
-/// strokes. A tiny outward nudge avoids z-fighting without floating the line.
+/// subdivided onto the sphere so peninsula shortcuts stay on the surface.
+/// Vertices stay on the sphere (scale 1): any outward nudge projects past the
+/// silhouette at the limb as detached white coastline strokes.
 void border_geometry_to_gpu_lines(
     const gsg::globe::BorderGeometry& geom,
     std::vector<gsg::render::GlobeGpuVertex>& out_verts,
-    std::vector<std::uint32_t>& out_indices, float radius_scale = 1.00035f) {
+    std::vector<std::uint32_t>& out_indices, float radius_scale = 1.0f) {
   out_verts.clear();
   out_indices.clear();
   out_verts.reserve(geom.vertex_count * 2);
@@ -161,7 +162,7 @@ gsg::render::GlobeGpuConstants make_globe_constants(
   c.light_dir[0] = light.x;
   c.light_dir[1] = light.y;
   c.light_dir[2] = light.z;
-  c.ambient = 0.38f;
+  c.ambient = 0.50f;
   const auto sun = gsg::globe::solar_sun_position();
   c.sun_pos[0] = sun.x;
   c.sun_pos[1] = sun.y;
@@ -306,8 +307,8 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   gsg::globe::ShadeStyle shade{};
   shade.clear_background = false;
   shade.light_direction = gsg::globe::solar_earth_light_direction();
-  // Night ambient high enough that country fills and borders stay readable.
-  shade.ambient = 0.38f;
+  // Night ambient high enough that country fills stay distinguishable.
+  shade.ambient = 0.50f;
   // Drag frames: 2×2 shade samples (~4× fewer rays). Idle stays full quality.
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f,
                                 interactive ? 2 : 1);
@@ -434,7 +435,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                    window.height());
 
     gsg::globe::OrbitCamera camera;
-    camera.distance = 5.5f;
+    camera.distance = 2.8f;
     // Higher-res sphere for the GPU path (transform-only while dragging).
     const auto gpu_mesh = gsg::globe::make_uv_sphere(48, 64, 1.f);
 

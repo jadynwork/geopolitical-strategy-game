@@ -24,14 +24,14 @@ struct GlobeGpuConstants {
   float eye[3]{};
   float radius_sq = 1.f;
   float light_dir[3]{-0.64f, 0.05f, 0.77f};  ///< Toward the sun (world)
-  float ambient = 0.38f;
+  float ambient = 0.50f;
   float albedo[3]{46.f / 255.f, 92.f / 255.f, 140.f / 255.f};
   float limb_strength = 0.45f;
   float line_color[4]{230.f / 255.f, 235.f / 255.f, 245.f / 255.f, 1.f};
   float center[3]{};
   float front_eps = 1e-4f;
   /// World-space sun position (used by the space-backdrop body shader).
-  float sun_pos[3]{-5.45f, 2.74f, 3.45f};
+  float sun_pos[3]{-9.2f, 3.8f, 3.2f};
 };
 
 struct GlobeGpuVertex {
@@ -192,6 +192,7 @@ private:
   ComPtr<ID3D12PipelineState> pso_space_emissive_;
   ComPtr<ID3D12PipelineState> pso_space_glow_;
   ComPtr<ID3D12PipelineState> pso_space_line_;
+  ComPtr<ID3D12PipelineState> pso_space_ring_;
   ComPtr<ID3D12PipelineState> pso_space_point_;
   ComPtr<ID3D12DescriptorHeap> dsv_heap_;
   ComPtr<ID3D12Resource> depth_;

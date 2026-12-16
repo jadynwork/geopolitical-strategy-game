@@ -62,8 +62,17 @@ float4 PSSphere(VSOut i) : SV_TARGET {
 }
 
 float4 PSLine(VSOut i) : SV_TARGET {
-  // Same front-hemisphere test as CPU is_front_facing / horizon clip.
-  clip(i.front - radiusSq + frontEps);
+  // Conical silhouette horizon (not the planar half-space). Points nudged
+  // outside the sphere used to pass a planar front test and project past the
+  // limb as detached coastline strokes; reject those and true back-face.
+  float3 pc = i.world - center;
+  float3 ec = eye - center;
+  float lenP2 = dot(pc, pc);
+  float lenE2 = dot(ec, ec);
+  clip(radiusSq * 1.0002 - lenP2);
+  float cosA = dot(pc, ec) * rsqrt(max(lenP2 * lenE2, 1e-20));
+  float cosH = sqrt(radiusSq) * rsqrt(max(lenE2, 1e-20));
+  clip(cosA - cosH);
   return lineColor;
 }
 
@@ -78,15 +87,21 @@ struct VSOutColor {
   float3 world : TEXCOORD0;
   float3 nrm : TEXCOORD1;
   float3 color : TEXCOORD2;
+  float3 bodyCenter : TEXCOORD3;
+};
+
+struct PSOutDepth {
+  float4 color : SV_TARGET;
+  float depth : SV_DEPTH;
 };
 
 // Billboard: pos = center, nrm.xy = corner (±1), nrm.z = world radius.
 VSOutColor VSSpaceBillboard(VSInColor i) {
   VSOutColor o;
-  float3 center = i.pos;
+  float3 body = i.pos;
   float2 corner = i.nrm.xy;
   float radius = max(i.nrm.z, 1e-4);
-  float3 toEye = normalize(eye - center);
+  float3 toEye = normalize(eye - body);
   float3 up = float3(0.0, 1.0, 0.0);
   float3 right = cross(up, toEye);
   float rlen = length(right);
@@ -96,10 +111,11 @@ VSOutColor VSSpaceBillboard(VSInColor i) {
     right /= rlen;
   }
   up = cross(toEye, right);
-  float3 world = center + (right * corner.x + up * corner.y) * radius;
+  float3 world = body + (right * corner.x + up * corner.y) * radius;
   o.world = world;
   o.nrm = float3(corner, radius);
   o.color = i.color;
+  o.bodyCenter = body;
   o.clip = mul(viewProj, float4(world, 1.0));
   return o;
 }
@@ -109,16 +125,18 @@ VSOutColor VSColor(VSInColor i) {
   o.world = i.pos;
   o.nrm = normalize(i.nrm);
   o.color = i.color;
+  o.bodyCenter = i.pos;
   o.clip = mul(viewProj, float4(i.pos, 1.0));
   return o;
 }
 
-float4 PSSpaceBody(VSOutColor i) : SV_TARGET {
+PSOutDepth PSSpaceBody(VSOutColor i) {
   float2 c = i.nrm.xy;
   float rr = dot(c, c);
   clip(1.0 - rr);
   float z = sqrt(saturate(1.0 - rr));
-  float3 toEye = normalize(eye - i.world);
+  float radius = max(i.nrm.z, 1e-4);
+  float3 toEye = normalize(eye - i.bodyCenter);
   float3 up = float3(0.0, 1.0, 0.0);
   float3 right = cross(up, toEye);
   float rlen = length(right);
@@ -129,12 +147,25 @@ float4 PSSpaceBody(VSOutColor i) : SV_TARGET {
   }
   up = cross(toEye, right);
   float3 n = normalize(right * c.x + up * (-c.y) + toEye * z);
-  float3 l = normalize(sunPos - i.world);
-  float ndotl = saturate(dot(n, l));
-  // Strong fill so backdrop planets stay recognizable when the night side faces us.
-  float intensity = 0.42 + 0.58 * ndotl;
+  float3 surface = i.bodyCenter + n * radius;
+  float3 l = normalize(sunPos - i.bodyCenter);
+  // Half-Lambert wrap: round lit spheres, not flat/half disks.
+  float day = saturate(dot(n, l) * 0.5 + 0.5);
+  float intensity = 0.48 + 0.52 * (day * day);
   float ndotv = saturate(dot(n, toEye));
-  intensity *= saturate(1.0 - 0.28 * (1.0 - ndotv));
+  intensity *= saturate(1.0 - 0.22 * (1.0 - ndotv));
+  float4 clipPos = mul(viewProj, float4(surface, 1.0));
+  PSOutDepth o;
+  o.color = float4(i.color * intensity, 1.0);
+  o.depth = clipPos.z / clipPos.w;
+  return o;
+}
+
+float4 PSSpaceRing(VSOutColor i) : SV_TARGET {
+  float3 n = normalize(i.nrm);
+  float3 l = normalize(sunPos - i.world);
+  float ndotl = saturate(abs(dot(n, l)));
+  float intensity = 0.58 + 0.42 * ndotl;
   return float4(i.color * intensity, 1.0);
 }
 
@@ -282,6 +313,7 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   ComPtr<ID3DBlob> ps_space_emissive;
   ComPtr<ID3DBlob> ps_space_glow;
   ComPtr<ID3DBlob> ps_space_line;
+  ComPtr<ID3DBlob> ps_space_ring;
   ComPtr<ID3DBlob> ps_space_point;
   if (!compile("VSMain", "vs_5_0", &vs, err)) {
     return false;
@@ -308,6 +340,9 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
     return false;
   }
   if (!compile("PSSpaceLine", "ps_5_0", &ps_space_line, err)) {
+    return false;
+  }
+  if (!compile("PSSpaceRing", "ps_5_0", &ps_space_ring, err)) {
     return false;
   }
   if (!compile("PSSpacePoint", "ps_5_0", &ps_space_point, err)) {
@@ -426,6 +461,20 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   space_line.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
   if (FAILED(device->CreateGraphicsPipelineState(
           &space_line, IID_PPV_ARGS(&pso_space_line_)))) {
+    return false;
+  }
+
+  // Saturn ring annulus: real 3D triangles depth-tested against sphere impostors.
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC space_ring{};
+  fill_base(space_ring);
+  space_ring.VS = {vs_color->GetBufferPointer(), vs_color->GetBufferSize()};
+  space_ring.PS = {ps_space_ring->GetBufferPointer(),
+                   ps_space_ring->GetBufferSize()};
+  space_ring.InputLayout = {layout_color, 3};
+  space_ring.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+  space_ring.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+  if (FAILED(device->CreateGraphicsPipelineState(
+          &space_ring, IID_PPV_ARGS(&pso_space_ring_)))) {
     return false;
   }
 
@@ -852,19 +901,20 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetIndexBuffer(&space_sun_glow_.ibv);
     cmd->DrawIndexedInstanced(space_sun_glow_.index_count, 1, 0, 0, 0);
   }
-  if (space_rings_.index_count > 0 && pso_space_line_) {
-    cmd->SetPipelineState(pso_space_line_.Get());
-    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
-    cmd->IASetVertexBuffers(0, 1, &space_rings_.vbv);
-    cmd->IASetIndexBuffer(&space_rings_.ibv);
-    cmd->DrawIndexedInstanced(space_rings_.index_count, 1, 0, 0, 0);
-  }
+  // Bodies first so sphere-impostor depth is in the Z-buffer before rings.
   if (space_bodies_.index_count > 0 && pso_space_body_) {
     cmd->SetPipelineState(pso_space_body_.Get());
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     cmd->IASetVertexBuffers(0, 1, &space_bodies_.vbv);
     cmd->IASetIndexBuffer(&space_bodies_.ibv);
     cmd->DrawIndexedInstanced(space_bodies_.index_count, 1, 0, 0, 0);
+  }
+  if (space_rings_.index_count > 0 && pso_space_ring_) {
+    cmd->SetPipelineState(pso_space_ring_.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &space_rings_.vbv);
+    cmd->IASetIndexBuffer(&space_rings_.ibv);
+    cmd->DrawIndexedInstanced(space_rings_.index_count, 1, 0, 0, 0);
   }
   if (space_sun_.index_count > 0 && pso_space_emissive_) {
     cmd->SetPipelineState(pso_space_emissive_.Get());

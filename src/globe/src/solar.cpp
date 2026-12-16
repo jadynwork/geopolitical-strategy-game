@@ -20,27 +20,27 @@ constexpr double k_periods[static_cast<int>(Planet::Count)] = {
 // Relative AU from the sun (Earth = 1). Outer planets are artistically
 // compressed but keep strict outward order and real depth vs a shell.
 constexpr float k_au_scale[static_cast<int>(Planet::Count)] = {
-    0.42f, 0.62f, 1.00f, 1.28f, 1.60f, 1.95f, 2.30f, 2.70f,
+    0.40f, 0.55f, 1.00f, 1.45f, 2.00f, 2.50f, 3.10f, 3.60f,
 };
 
 // Decorative body radii — smaller than Earth (radius 1), large enough to
-// read as planets in the backdrop (not tiny dots).
+// read as planets beside a distance-2.8 Earth (not tiny dots).
 constexpr float k_body_r[static_cast<int>(Planet::Count)] = {
-    0.16f, 0.22f, 0.16f, 0.18f, 0.48f, 0.40f, 0.30f, 0.28f,
+    0.22f, 0.28f, 0.16f, 0.24f, 0.55f, 0.48f, 0.36f, 0.34f,
 };
 
 // Mean anomalies at mathematical epoch 2000-01-01 chosen so that at
-// 2026-01-01: Mercury/Venus sit toward the sun; outer planets sit outside
-// Earth's orbit and stay co-visible with the sun from Africa and Americas.
+// 2026-01-01 several planets stay on-screen with the sun from Africa and
+// across ordinary Asia / Americas orbits (spread around the ecliptic).
 constexpr double k_phase0[static_cast<int>(Planet::Count)] = {
-    0.3108,  // Mercury  → ang ≈  0.05
-    4.2778,  // Venus    → ang ≈ -0.34
+    3.7108,  // Mercury  → ang ≈  3.45 (near sun)
+    1.4846,  // Venus    → ang ≈  3.15 (near sun)
     0.0000,  // Earth (origin; not drawn)
-    4.6741,  // Mars     → ang ≈  3.57
-    1.5037,  // Jupiter  → ang ≈  2.71
-    3.9471,  // Saturn   → ang ≈  3.21
-    1.5054,  // Uranus   → ang ≈  3.45
-    1.9186,  // Neptune  → ang ≈  2.91
+    3.0041,  // Mars     → ang ≈  1.90 (right of Earth)
+    0.9937,  // Jupiter  → ang ≈  2.20 (right of Earth, clear of Mars)
+    3.9871,  // Saturn   → ang ≈  3.25 (near sun)
+    5.8386,  // Uranus   → ang ≈  1.50 (Asia side)
+    3.3086,  // Neptune  → ang ≈  4.30 (Americas side)
 };
 
 constexpr float k_albedo[static_cast<int>(Planet::Count)][3] = {
@@ -55,11 +55,11 @@ constexpr float k_albedo[static_cast<int>(Planet::Count)][3] = {
 };
 
 // World-space sun: upper-left of Earth in the default +X view, clear of the
-// left selection panel and of Earth's silhouette. High enough that the whole
-// disk stays clear while orbiting Africa → Americas (yaw +0…+90°), without
-// locking the backdrop to the screen.
-constexpr Vec3 k_sun_pos{-5.45f, 2.74f, 3.45f};
-constexpr float k_sun_radius = 0.70f;
+// left selection panel and of Earth's silhouette. Stays with Earth-scale
+// framing (camera distance ~2.8); planets are spread so ordinary Asia /
+// Americas orbits still show several bodies without screen-locking.
+constexpr Vec3 k_sun_pos{-9.2f, 3.8f, 3.2f};
+constexpr float k_sun_radius = 0.55f;
 
 [[nodiscard]] float earth_orbit_radius() noexcept {
   return length(k_sun_pos);
@@ -193,10 +193,11 @@ void draw_shaded_sphere_screen(gsg::draw::Image& image, float cx, float cy,
       const float fz = std::sqrt(std::max(0.f, 1.f - rr));
       const Vec3 n = normalize(Vec3{fx, -fy, fz});
       const auto albedo = planet_albedo(planet, n);
-      const float ndotl = std::max(0.f, dot(n, L));
-      // Strong fill so night limbs stay readable planet discs, not black dots.
-      float intensity = 0.42f + 0.58f * ndotl;
-      intensity *= std::max(0.f, 1.f - 0.28f * (1.f - std::max(0.f, dot(n, V))));
+      // Half-Lambert wrap: lit from the sun with enough fill that the disc
+      // stays a round shaded sphere (not a black half-disk).
+      const float day = std::clamp(dot(n, L) * 0.5f + 0.5f, 0.f, 1.f);
+      float intensity = 0.48f + 0.52f * (day * day);
+      intensity *= std::max(0.f, 1.f - 0.22f * (1.f - std::max(0.f, dot(n, V))));
       image.set(icx + dx, icy + dy, mul_rgb(albedo, intensity));
     }
   }
@@ -424,19 +425,23 @@ SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
                           solar_body_radius(planet), rgb);
 
     if (planet == Planet::Saturn) {
+      // Tilted annulus (triangle list) so rings read as a disk that passes
+      // behind and in front of Saturn once sphere-impostor depth is written.
       Vec3 ru{};
       Vec3 rv{};
       solar_orbit_plane_axes(ru, rv);
-      const Vec3 ring_n = normalize(cross(ru, rv) + rv * 0.28f);
+      // ~35° from edge-on toward the camera's default +X view.
+      const Vec3 ring_n = normalize(cross(ru, rv) * 0.55f + Vec3{0.f, 1.f, 0.f} * 0.45f +
+                                    rv * 0.15f);
       Vec3 ring_u = normalize(cross(Vec3{0.f, 1.f, 0.f}, ring_n));
       if (length(ring_u) < 1e-3f) {
         ring_u = normalize(cross(Vec3{1.f, 0.f, 0.f}, ring_n));
       }
       const Vec3 ring_v = normalize(cross(ring_n, ring_u));
       const float br = solar_body_radius(planet);
-      const float inner = br * 1.35f;
-      const float outer = br * 2.45f;
-      constexpr int k_ring = 96;
+      const float inner = br * 1.40f;
+      const float outer = br * 2.55f;
+      constexpr int k_ring = 64;
       const auto base = static_cast<std::uint32_t>(out.rings.size());
       for (int i = 0; i < k_ring; ++i) {
         const float ang =
@@ -447,19 +452,25 @@ SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
             c + ring_u * (inner * ca) + ring_v * (inner * sa);
         const Vec3 po =
             c + ring_u * (outer * ca) + ring_v * (outer * sa);
+        // nrm stores the ring plane normal for light response.
         out.rings.push_back(SpaceBackdropVertex{
-            pi.x, pi.y, pi.z, 0.f, 1.f, 0.f, 0.82f, 0.76f, 0.58f});
+            pi.x, pi.y, pi.z, ring_n.x, ring_n.y, ring_n.z, 0.88f, 0.80f,
+            0.58f});
         out.rings.push_back(SpaceBackdropVertex{
-            po.x, po.y, po.z, 0.f, 1.f, 0.f, 0.72f, 0.66f, 0.48f});
+            po.x, po.y, po.z, ring_n.x, ring_n.y, ring_n.z, 0.78f, 0.70f,
+            0.48f});
       }
       for (int i = 0; i < k_ring; ++i) {
         const auto i0 = base + static_cast<std::uint32_t>(i * 2);
         const auto i1 =
             base + static_cast<std::uint32_t>(((i + 1) % k_ring) * 2);
+        // Two triangles per annulus sector.
         out.ring_indices.push_back(i0);
         out.ring_indices.push_back(i1);
         out.ring_indices.push_back(i0 + 1);
+        out.ring_indices.push_back(i1);
         out.ring_indices.push_back(i1 + 1);
+        out.ring_indices.push_back(i0 + 1);
       }
     }
   }
@@ -590,30 +601,42 @@ void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
     }
 
     if (it.planet == Planet::Saturn) {
-      const float tilt = 0.34f;
-      const float inner = br * 1.35f;
-      const float gap0 = br * 1.8f;
-      const float gap1 = br * 2.05f;
-      const float outer = br * 2.5f;
-      const int samples = std::clamp(static_cast<int>(outer * 12.f), 96, 480);
-      for (int s = 0; s < samples; ++s) {
-        const float ang = static_cast<float>(k_two_pi * s / samples);
-        for (float rad = inner; rad <= outer; rad += 0.55f) {
-          const bool gap = rad >= gap0 && rad <= gap1;
-          const float px = sx + rad * std::cos(ang);
-          const float py = sy + rad * std::sin(ang) * tilt;
-          const float dx = (px - sx) / br;
-          const float dy = (py - sy) / br;
-          if (dx * dx + dy * dy < 0.95f && std::sin(ang) > 0.05f) {
+      // Tilted ellipse: draw the far half first, body, then the near half so
+      // the ring reads as wrapping around the sphere (not a flat chord).
+      const float tilt = 0.58f;
+      const float inner = br * 1.40f;
+      const float gap0 = br * 1.85f;
+      const float gap1 = br * 2.10f;
+      const float outer = br * 2.55f;
+      const int samples = std::clamp(static_cast<int>(outer * 14.f), 128, 512);
+      auto paint_ring_half = [&](bool far_half) {
+        for (int s = 0; s < samples; ++s) {
+          const float ang = static_cast<float>(k_two_pi * s / samples);
+          const bool is_far = std::sin(ang) <= 0.f;
+          if (is_far != far_half) {
             continue;
           }
-          const auto col =
-              gap ? mul_rgb(gsg::draw::Rgba{70, 60, 45, 255}, 0.35f)
-                  : mul_rgb(gsg::draw::Rgba{210, 195, 155, 255}, 0.7f);
-          image.set(static_cast<int>(std::lround(px)),
-                    static_cast<int>(std::lround(py)), col);
+          for (float rad = inner; rad <= outer; rad += 0.45f) {
+            const bool gap = rad >= gap0 && rad <= gap1;
+            const float px = sx + rad * std::cos(ang);
+            const float py = sy + rad * std::sin(ang) * tilt;
+            const float dx = (px - sx) / br;
+            const float dy = (py - sy) / br;
+            if (dx * dx + dy * dy < 0.98f) {
+              continue;
+            }
+            const auto col =
+                gap ? mul_rgb(gsg::draw::Rgba{70, 60, 45, 255}, 0.35f)
+                    : mul_rgb(gsg::draw::Rgba{220, 200, 155, 255}, 0.78f);
+            image.set(static_cast<int>(std::lround(px)),
+                      static_cast<int>(std::lround(py)), col);
+          }
         }
-      }
+      };
+      paint_ring_half(true);
+      draw_shaded_sphere_screen(image, sx, sy, br, it.planet, light);
+      paint_ring_half(false);
+      continue;
     }
 
     draw_shaded_sphere_screen(image, sx, sy, br, it.planet, light);
@@ -623,7 +646,7 @@ void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
 void draw_space_backdrop(gsg::draw::Image& image, std::int32_t year, int doy,
                          const SpaceBackdropStyle& style) noexcept {
   OrbitCamera camera;
-  camera.distance = 5.5f;
+  camera.distance = 2.8f;
   draw_space_backdrop(image, camera, year, doy, style);
 }
 
