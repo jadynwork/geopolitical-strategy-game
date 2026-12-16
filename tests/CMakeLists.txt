@@ -1,0 +1,19 @@
+add_executable(gsg_tests
+  test_main.cpp
+  test_clock.cpp
+  test_rng.cpp
+  test_determinism.cpp
+  test_save_load.cpp
+)
+
+target_link_libraries(gsg_tests PRIVATE gsg::sim)
+
+target_compile_features(gsg_tests PRIVATE cxx_std_20)
+
+if(MSVC)
+  target_compile_options(gsg_tests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_test(NAME gsg_tests COMMAND gsg_tests)
