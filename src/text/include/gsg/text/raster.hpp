@@ -1,0 +1,46 @@
+#pragma once
+
+#include "gsg/text/font.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+namespace gsg::text {
+
+struct TextMetrics {
+  int width = 0;   ///< Advance width of the string in pixels
+  int height = 0;  ///< Glyph cell height (0 if empty)
+};
+
+/// Measure a single-line string using the built-in font.
+/// Unsupported bytes still consume a full advance (drawn as missing).
+[[nodiscard]] TextMetrics measure(std::string_view text) noexcept;
+
+/// Row-major 8-bit coverage buffer (0 = empty, 255 = full coverage).
+struct CoverageBuffer {
+  int width = 0;
+  int height = 0;
+  std::vector<std::uint8_t> pixels;
+
+  CoverageBuffer() = default;
+  CoverageBuffer(int w, int h, std::uint8_t fill = 0)
+      : width(w), height(h), pixels(static_cast<std::size_t>(w * h), fill) {}
+
+  [[nodiscard]] std::uint8_t& at(int x, int y) {
+    return pixels[static_cast<std::size_t>(y * width + x)];
+  }
+  [[nodiscard]] std::uint8_t at(int x, int y) const {
+    return pixels[static_cast<std::size_t>(y * width + x)];
+  }
+};
+
+/// Rasterize a single-line string into `buffer` with the top-left of the first
+/// glyph cell at (`origin_x`, `origin_y`). Writes are clipped to the buffer;
+/// nothing is written outside `[0, width) × [0, height)`.
+/// Coverage values are max-blended with existing pixels.
+void rasterize(std::string_view text, CoverageBuffer& buffer, int origin_x,
+               int origin_y, std::uint8_t coverage = 255) noexcept;
+
+}  // namespace gsg::text
