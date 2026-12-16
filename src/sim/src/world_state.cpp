@@ -138,6 +138,7 @@ void WorldState::rebuild_relations() noexcept {
   relations_.assign(pairs, EconomyParams::k_default_relation);
   stances_.assign(n * n, EconomyParams::k_default_stance);
   alliances_.assign(pairs, 0);
+  sanctions_.assign(n * n, 0);
 }
 
 std::size_t WorldState::pair_index(std::size_t i, std::size_t j, std::size_t n) noexcept {
@@ -457,6 +458,58 @@ bool WorldState::send_aid(std::string_view from_id, std::string_view to_id,
     }
   }
   return true;
+}
+
+bool WorldState::set_sanction(std::string_view from_id, std::string_view toward_id,
+                              bool active) noexcept {
+  if (from_id == toward_id) {
+    return false;
+  }
+  const std::size_t from = find_country_index(from_id);
+  const std::size_t toward = find_country_index(toward_id);
+  const std::size_t n = countries_.size();
+  if (from >= n || toward >= n || sanctions_.size() != n * n) {
+    return false;
+  }
+  sanctions_[from * n + toward] = active ? 1 : 0;
+  if (active) {
+    const std::size_t idx = pair_index(from, toward, n);
+    if (idx < alliances_.size()) {
+      alliances_[idx] = 0;
+    }
+  }
+  return true;
+}
+
+bool WorldState::sanctioning(std::string_view from_id,
+                             std::string_view toward_id) const noexcept {
+  if (from_id == toward_id) {
+    return false;
+  }
+  const std::size_t from = find_country_index(from_id);
+  const std::size_t toward = find_country_index(toward_id);
+  const std::size_t n = countries_.size();
+  if (from >= n || toward >= n || sanctions_.size() != n * n) {
+    return false;
+  }
+  return sanctions_[from * n + toward] != 0;
+}
+
+bool WorldState::trade_blocked_between(std::size_t a, std::size_t b) const noexcept {
+  const std::size_t n = countries_.size();
+  if (a >= n || b >= n || a == b) {
+    return true;
+  }
+  const std::size_t idx = pair_index(a, b, n);
+  if (idx < relations_.size() &&
+      relations_[idx] <= EconomyParams::k_relation_hostile_threshold) {
+    return true;
+  }
+  if (sanctions_.size() == n * n &&
+      (sanctions_[a * n + b] != 0 || sanctions_[b * n + a] != 0)) {
+    return true;
+  }
+  return false;
 }
 
 void WorldState::apply_economy_day() noexcept {
@@ -965,6 +1018,7 @@ void WorldState::append_country_preserving_relations(CountryState country) {
   std::vector<double> new_relations(new_pairs, EconomyParams::k_default_relation);
   std::vector<double> new_stances(n * n, EconomyParams::k_default_stance);
   std::vector<char> new_alliances(new_pairs, 0);
+  std::vector<char> new_sanctions(n * n, 0);
   for (std::size_t i = 0; i < old_n; ++i) {
     for (std::size_t j = i + 1; j < old_n; ++j) {
       const std::size_t old_idx = pair_index(i, j, old_n);
@@ -987,9 +1041,20 @@ void WorldState::append_country_preserving_relations(CountryState country) {
       }
     }
   }
+  if (sanctions_.size() == old_n * old_n) {
+    for (std::size_t from = 0; from < old_n; ++from) {
+      for (std::size_t toward = 0; toward < old_n; ++toward) {
+        if (from == toward) {
+          continue;
+        }
+        new_sanctions[from * n + toward] = sanctions_[from * old_n + toward];
+      }
+    }
+  }
   relations_ = std::move(new_relations);
   stances_ = std::move(new_stances);
   alliances_ = std::move(new_alliances);
+  sanctions_ = std::move(new_sanctions);
 }
 
 std::string WorldState::make_breakaway_country_id(const RegionState& region) const {
@@ -1320,7 +1385,7 @@ void WorldState::apply_relations_day() noexcept {
   const std::size_t n = countries_.size();
   const std::size_t pairs = n < 2 ? 0 : (n * (n - 1)) / 2;
   if (n < 2 || relations_.size() != pairs || stances_.size() != n * n ||
-      alliances_.size() != pairs) {
+      alliances_.size() != pairs || sanctions_.size() != n * n) {
     rebuild_relations();
   }
   for (std::size_t i = 0; i < n; ++i) {
@@ -1335,16 +1400,23 @@ void WorldState::apply_relations_day() noexcept {
       const std::size_t idx = pair_index(i, j, n);
       relations_[idx] = clamp11(move_toward(relations_[idx], target, step));
 
+      const bool either_sanctions =
+          sanctions_[i * n + j] != 0 || sanctions_[j * n + i] != 0;
+      if (either_sanctions) {
+        relations_[idx] = clamp11(relations_[idx] -
+                                  EconomyParams::k_sanction_relation_step);
+      }
+
       const bool stances_friendly =
           stance_ij >= EconomyParams::k_relation_friendly_threshold &&
           stance_ji >= EconomyParams::k_relation_friendly_threshold;
       const bool not_hostile =
           relations_[idx] > EconomyParams::k_relation_hostile_threshold;
       if (alliances_[idx] != 0) {
-        if (!stances_friendly || !not_hostile) {
+        if (!stances_friendly || !not_hostile || either_sanctions) {
           alliances_[idx] = 0;
         }
-      } else if (stances_friendly && not_hostile) {
+      } else if (stances_friendly && not_hostile && !either_sanctions) {
         alliances_[idx] = 1;
       }
       // Improve toward the friendly level when below it (do not pull down).
@@ -1403,8 +1475,7 @@ void WorldState::apply_international_trade_day() noexcept {
           if (si == bi) {
             continue;
           }
-          if (relation_between(countries_[bi].id, countries_[si].id) <=
-              EconomyParams::k_relation_hostile_threshold) {
+          if (trade_blocked_between(bi, si)) {
             continue;
           }
           for (std::size_t di = 0; di < regions_.size(); ++di) {

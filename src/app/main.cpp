@@ -33,6 +33,7 @@ void print_usage(const char* argv0) {
       << "       [--agriculture COUNTRY LEVEL] [--energy COUNTRY LEVEL]\n"
       << "       [--materials COUNTRY LEVEL] [--repay COUNTRY LEVEL]\n"
       << "       [--stance FROM TO LEVEL] [--aid FROM TO AMOUNT]\n"
+      << "       [--sanction FROM TO] [--unsanction FROM TO]\n"
       << "       [--report ISO] [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
@@ -52,6 +53,8 @@ void print_usage(const char* argv0) {
       << "  --repay ID L     Set debt_repayment in [0,1] (default 0)\n"
       << "  --stance A B L   Set A's stance toward B in [-1,1] (default 0)\n"
       << "  --aid A B N      Send treasury aid from A to B (N >= 0; capped by A's treasury)\n"
+      << "  --sanction A B   A imposes sanctions on B\n"
+      << "  --unsanction A B A lifts sanctions on B\n"
       << "  --report ISO     After days, print country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
 }
@@ -132,6 +135,8 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, double>> repay_decision;
   std::optional<std::tuple<std::string, std::string, double>> stance_decision;
   std::optional<std::tuple<std::string, std::string, double>> aid_decision;
+  std::optional<std::pair<std::string, std::string>> sanction_decision;
+  std::optional<std::pair<std::string, std::string>> unsanction_decision;
   std::optional<std::string> report_iso;
 
   for (int i = 1; i < argc; ++i) {
@@ -359,6 +364,18 @@ int main(int argc, char** argv) {
       aid_decision = std::make_tuple(from, to, amount);
       continue;
     }
+    if (arg == "--sanction") {
+      const auto from = std::string{need_value("--sanction")};
+      const auto toward = std::string{need_value("--sanction toward")};
+      sanction_decision = std::make_pair(from, toward);
+      continue;
+    }
+    if (arg == "--unsanction") {
+      const auto from = std::string{need_value("--unsanction")};
+      const auto toward = std::string{need_value("--unsanction toward")};
+      unsanction_decision = std::make_pair(from, toward);
+      continue;
+    }
     if (arg == "--report") {
       report_iso = std::string{need_value("--report")};
       if (report_iso->empty()) {
@@ -577,6 +594,34 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::cout << "Decision: aid " << from << "->" << to << " amount=" << amount << '\n';
+  }
+  if (sanction_decision) {
+    const auto& from = sanction_decision->first;
+    const auto& toward = sanction_decision->second;
+    if (from == toward) {
+      std::cerr << "Invalid --sanction: country cannot sanction itself\n";
+      return 1;
+    }
+    if (!sim.world().set_sanction(from, toward, true)) {
+      std::cerr << "Unknown country for --sanction: " << from << " / " << toward
+                << '\n';
+      return 1;
+    }
+    std::cout << "Decision: sanction " << from << "->" << toward << '\n';
+  }
+  if (unsanction_decision) {
+    const auto& from = unsanction_decision->first;
+    const auto& toward = unsanction_decision->second;
+    if (from == toward) {
+      std::cerr << "Invalid --unsanction: country cannot unsanction itself\n";
+      return 1;
+    }
+    if (!sim.world().set_sanction(from, toward, false)) {
+      std::cerr << "Unknown country for --unsanction: " << from << " / " << toward
+                << '\n';
+      return 1;
+    }
+    std::cout << "Decision: unsanction " << from << "->" << toward << '\n';
   }
 
   std::cout << "Start " << sim.clock().current_date().to_string()

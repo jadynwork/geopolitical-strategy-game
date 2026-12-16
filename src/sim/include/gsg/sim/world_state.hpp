@@ -347,9 +347,9 @@ namespace gsg {
 ///     clamp relation to [-1, 1]
 ///   alliances (unordered; default none):
 ///     form when both directed stances >= k_relation_friendly_threshold and
-///       relation > k_relation_hostile_threshold
+///       relation > k_relation_hostile_threshold and neither side sanctions
 ///     end when either stance < k_relation_friendly_threshold or
-///       relation <= k_relation_hostile_threshold
+///       relation <= k_relation_hostile_threshold or either side sanctions
 ///     while allied and relation < k_alliance_relation_target: relation also
 ///       moves toward that target by k_alliance_relation_step (in addition to
 ///       stance/decay; still clamped; does not pull down when already above)
@@ -363,6 +363,15 @@ namespace gsg {
 ///     does not form alliances by itself; hostile pairs may still receive aid
 ///     last_aid_sent / last_aid_received accumulate until cleared at advance_day start
 ///     default new game sends no aid
+///   sanctions (player decision via set_sanction / --sanction; PLACEHOLDER):
+///     directed: A sanctioning B is independent of B sanctioning A; reject self-sanction
+///     while either side sanctions the other: no international trade between them
+///       (in addition to the hostile-relation trade block)
+///     each day while either side sanctions: relation -= k_sanction_relation_step
+///       (clamp [-1, 1]; does not instantly jump to hostile)
+///     imposing sanctions ends any alliance between the pair immediately; lifting
+///       does not restore the alliance unless formation rules apply again
+///     default new game has no sanctions
 ///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
@@ -371,7 +380,8 @@ namespace gsg {
 ///     transfer conserves the resource; payment = qty * k_trade_X_price
 ///     buyer pays from treasury, else unpaid amount → debt; seller treasury += pay
 ///     no trade when relation(buyer, seller) <= k_relation_hostile_threshold
-///       (default relation 0 remains tradeable)
+///       or when either country sanctions the other
+///       (default relation 0 remains tradeable if no sanctions)
 ///     rebelling regions neither buy nor sell; no same-country trade here
 ///     deterministic country then region order
 ///     default new game (steady production + ~90-day stocks) does not trade
@@ -560,6 +570,8 @@ struct EconomyParams {
   static constexpr double k_alliance_relation_step = 0.001;
   /// PLACEHOLDER relation gain per treasury unit of foreign aid sent.
   static constexpr double k_aid_relation_per_treasury_unit = 0.001;
+  /// PLACEHOLDER daily relation worsening while either side sanctions the other.
+  static constexpr double k_sanction_relation_step = 0.001;
 };
 
 /// Live country entity.
@@ -713,12 +725,18 @@ public:
   /// Send treasury aid from donor to recipient. Conserved; capped by donor treasury.
   /// Rejects self-aid and negative amounts. Improves bilateral relation when sent > 0.
   bool send_aid(std::string_view from_id, std::string_view to_id, double amount) noexcept;
+  /// Directed sanctions: impose (`active=true`) or lift (`active=false`).
+  /// Rejects self-sanction. Imposing ends any alliance between the pair.
+  bool set_sanction(std::string_view from_id, std::string_view toward_id,
+                    bool active) noexcept;
 
   [[nodiscard]] double relation_between(std::string_view a_id,
                                         std::string_view b_id) const noexcept;
   [[nodiscard]] double stance_toward(std::string_view from_id,
                                      std::string_view toward_id) const noexcept;
   [[nodiscard]] bool allied(std::string_view a_id, std::string_view b_id) const noexcept;
+  [[nodiscard]] bool sanctioning(std::string_view from_id,
+                                 std::string_view toward_id) const noexcept;
 
   /// Flat unordered pair scores, index order i<j over country vector indices.
   [[nodiscard]] const std::vector<double>& relations() const noexcept { return relations_; }
@@ -729,6 +747,9 @@ public:
   /// Unordered alliance flags, same pair index order as relations_.
   [[nodiscard]] const std::vector<char>& alliances() const noexcept { return alliances_; }
   [[nodiscard]] std::vector<char>& alliances() noexcept { return alliances_; }
+  /// Directed sanctions, index from * n + toward (diagonal unused; 0/1).
+  [[nodiscard]] const std::vector<char>& sanctions() const noexcept { return sanctions_; }
+  [[nodiscard]] std::vector<char>& sanctions() noexcept { return sanctions_; }
 
   void clear() noexcept {
     countries_.clear();
@@ -736,6 +757,7 @@ public:
     relations_.clear();
     stances_.clear();
     alliances_.clear();
+    sanctions_.clear();
   }
 
   void set_countries(std::vector<CountryState> countries) {
@@ -766,7 +788,7 @@ public:
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
     return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
            a.relations_ == b.relations_ && a.stances_ == b.stances_ &&
-           a.alliances_ == b.alliances_;
+           a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_;
   }
 
 private:
@@ -778,12 +800,14 @@ private:
   [[nodiscard]] std::size_t find_country_index(std::string_view id) const noexcept;
   [[nodiscard]] static std::size_t pair_index(std::size_t i, std::size_t j,
                                              std::size_t n) noexcept;
+  [[nodiscard]] bool trade_blocked_between(std::size_t a, std::size_t b) const noexcept;
 
   std::vector<CountryState> countries_;
   std::vector<RegionState> regions_;
   std::vector<double> relations_;
   std::vector<double> stances_;
   std::vector<char> alliances_; // 0/1; same pair order as relations_
+  std::vector<char> sanctions_; // 0/1; from * n + toward
 };
 
 } // namespace gsg

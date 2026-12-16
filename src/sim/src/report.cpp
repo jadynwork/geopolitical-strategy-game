@@ -84,6 +84,12 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
     if (world.allied(country->id, other.id)) {
       report.allies.push_back(other.id);
     }
+    if (world.sanctioning(country->id, other.id)) {
+      report.sanctioning.push_back(other.id);
+    }
+    if (world.sanctioning(other.id, country->id)) {
+      report.sanctioned_by.push_back(other.id);
+    }
   }
   report.approval = country->approval;
   report.corruption = country->corruption;
@@ -175,6 +181,20 @@ std::string format_country_report(const CountryReport& report) {
       out << ',';
     }
     out << report.allies[i];
+  }
+  out << '\n' << "  sanctioning=";
+  for (std::size_t i = 0; i < report.sanctioning.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << report.sanctioning[i];
+  }
+  out << '\n' << "  sanctioned_by=";
+  for (std::size_t i = 0; i < report.sanctioned_by.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << report.sanctioned_by[i];
   }
   out << '\n'
       << "  gdp=" << report.gdp << '\n'

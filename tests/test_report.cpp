@@ -66,6 +66,8 @@ GSG_TEST(report_includes_required_fields_for_known_country) {
   GSG_EXPECT(text.find("allies=") != std::string::npos);
   GSG_EXPECT(text.find("aid_sent=") != std::string::npos);
   GSG_EXPECT(text.find("aid_received=") != std::string::npos);
+  GSG_EXPECT(text.find("sanctioning=") != std::string::npos);
+  GSG_EXPECT(text.find("sanctioned_by=") != std::string::npos);
   GSG_EXPECT(text.find("gdp=") != std::string::npos);
   GSG_EXPECT(text.find("population=") != std::string::npos);
   GSG_EXPECT(text.find("food=") != std::string::npos);

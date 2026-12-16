@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 37;
+constexpr int k_format_version = 38;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -215,6 +215,28 @@ std::string serialize_simulation(const Simulation& sim) {
       }
     }
     out << "alliance_count=" << alliance_i << '\n' << alliance_block.str();
+  }
+  // Active directed sanctions only (deterministic from/toward country-index order).
+  {
+    std::size_t sanction_i = 0;
+    std::ostringstream sanction_block;
+    for (std::size_t from = 0; from < n; ++from) {
+      for (std::size_t toward = 0; toward < n; ++toward) {
+        if (from == toward) {
+          continue;
+        }
+        if (!world.sanctioning(world.countries()[from].id,
+                               world.countries()[toward].id)) {
+          continue;
+        }
+        sanction_block << key_for("sanction", sanction_i, "from") << '='
+                       << world.countries()[from].id << '\n';
+        sanction_block << key_for("sanction", sanction_i, "toward") << '='
+                       << world.countries()[toward].id << '\n';
+        ++sanction_i;
+      }
+    }
+    out << "sanction_count=" << sanction_i << '\n' << sanction_block.str();
   }
 
   out << "region_count=" << world.region_count() << '\n';
@@ -708,6 +730,19 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v36 leave no alliances
+
+  if (version >= 38) {
+    const auto sanction_count = static_cast<std::size_t>(
+        parse_u64(require_key(map, "sanction_count"), "sanction_count"));
+    for (std::size_t i = 0; i < sanction_count; ++i) {
+      const auto from = require_key(map, key_for("sanction", i, "from"));
+      const auto toward = require_key(map, key_for("sanction", i, "toward"));
+      if (!world.set_sanction(from, toward, true)) {
+        throw SaveError("invalid sanction country ids");
+      }
+    }
+  }
+  // else: v2–v37 leave no sanctions
 
   sim.replace_state(std::move(clock), std::move(rng), std::move(world));
 }
