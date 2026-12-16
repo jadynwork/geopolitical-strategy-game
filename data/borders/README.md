@@ -33,6 +33,8 @@ Raw GeoJSON is **not** committed (several GB). The repo keeps:
   unique ADM0 segments (see `COUNTRY_SEGMENTS.md`)
 - `region_segments.gsbri` (+ under `lod1/` / `lod2/`) — per-region index of
   unique ADM1 segments (see `REGION_SEGMENTS.md`)
+- `fill_meshes.gsbfm` + `fill_packs/` (+ under `lod1/` / `lod2/`) —
+  triangulated country/region fill meshes (see `FILL.md`)
 - `ATTRIBUTION.md` — per-source ISO, level, source name, license, download URL
 - `ENTITIES.md` — territories / extras beyond UN member states
 - `FORMAT.md` — binary layout

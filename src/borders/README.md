@@ -145,6 +145,19 @@ Indexes unique ADM1 internal segments per `(ISO, region id)`. See
 `data/borders/REGION_SEGMENTS.md`. Rebuild with
 `gsg_borders_build_region_segments`.
 
+## Fill meshes
+
+```cpp
+#include "gsg/borders/fill_mesh.hpp"
+
+auto fills = gsg::borders::FillMeshIndex::load_lod("data/borders", 0);
+const auto& mesh = fills.triangles_for("ISL");
+// mesh.vertices / mesh.indices — CCW triangles in unwrapped lon/lat
+```
+
+Pretriangulated ADM0/ADM1 polygons (holes + antimeridian). See
+`data/borders/FILL.md`. Rebuild with `gsg_borders_build_fill_meshes`.
+
 ## Data
 
 See `data/borders/README.md` and `data/borders/ATTRIBUTION.md`.

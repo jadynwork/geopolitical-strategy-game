@@ -1,0 +1,17 @@
+GSBFILLMANIFEST 1
+snapshot 1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc
+level 1
+adm0_meshes 233
+adm1_meshes 3243
+adm0_triangles 4803042
+adm1_triangles 15381401
+packs 9
+pack fill_packs/fill_000.gsbf
+pack fill_packs/fill_001.gsbf
+pack fill_packs/fill_002.gsbf
+pack fill_packs/fill_003.gsbf
+pack fill_packs/fill_004.gsbf
+pack fill_packs/fill_005.gsbf
+pack fill_packs/fill_006.gsbf
+pack fill_packs/fill_007.gsbf
+pack fill_packs/fill_008.gsbf

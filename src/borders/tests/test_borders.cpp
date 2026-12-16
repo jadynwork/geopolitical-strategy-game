@@ -5,6 +5,7 @@
 #include "gsg/borders/lookup.hpp"
 #include "gsg/borders/neighbors.hpp"
 #include "gsg/borders/country_segments.hpp"
+#include "gsg/borders/fill_mesh.hpp"
 #include "gsg/borders/region_segments.hpp"
 #include "gsg/borders/segment_sides.hpp"
 #include "gsg/borders/segments.hpp"
@@ -857,6 +858,103 @@ int main() {
              "full region index has Kansas");
       expect(!by0.segments_for("USA", kWashingtonId).empty(),
              "full region index has Washington");
+    }
+
+    // --- Fill meshes ---
+    {
+      constexpr const char* kWashingtonId = "70603926B98555229882405";
+      const auto fills2 =
+          gsg::borders::FillMeshIndex::load_lod(data_dir, 2);
+      expect(fills2.country_mesh_count() > 200, "many country fill meshes");
+      expect(fills2.region_mesh_count() > 1000, "many region fill meshes");
+
+      const auto& isl = fills2.triangles_for("ISL");
+      expect(!isl.empty() && isl.triangle_count() > 0,
+             "Iceland fill mesh non-empty");
+      expect(isl.indices.size() % 3 == 0, "Iceland indices are triples");
+
+      // Containment must use the same LOD as the fill meshes.
+      gsg::borders::BorderIndex lod2_index(lod2);
+
+      auto triangle_signed_area = [](const gsg::borders::FillVertex& a,
+                                     const gsg::borders::FillVertex& b,
+                                     const gsg::borders::FillVertex& c) {
+        return 0.5 * ((b.lon - a.lon) * (c.lat - a.lat) -
+                      (c.lon - a.lon) * (b.lat - a.lat));
+      };
+      int winding_bad = 0;
+      int inside_bad = 0;
+      const int sample_n =
+          static_cast<int>(std::min<std::size_t>(isl.triangle_count(), 64));
+      for (int t = 0; t < sample_n; ++t) {
+        const auto i0 = isl.indices[static_cast<std::size_t>(t) * 3];
+        const auto i1 = isl.indices[static_cast<std::size_t>(t) * 3 + 1];
+        const auto i2 = isl.indices[static_cast<std::size_t>(t) * 3 + 2];
+        const auto& a = isl.vertices[i0];
+        const auto& b = isl.vertices[i1];
+        const auto& c = isl.vertices[i2];
+        if (triangle_signed_area(a, b, c) <= 0.0) {
+          ++winding_bad;
+        }
+        const double clon = (a.lon + b.lon + c.lon) / 3.0;
+        const double clat = (a.lat + b.lat + c.lat) / 3.0;
+        double qlon = clon;
+        while (qlon < -180.0) {
+          qlon += 360.0;
+        }
+        while (qlon >= 180.0) {
+          qlon -= 360.0;
+        }
+        const auto hit = lod2_index.query(clat, qlon);
+        if (!hit.found || hit.iso != "ISL") {
+          ++inside_bad;
+        }
+      }
+      expect(winding_bad == 0, "Iceland triangle winding CCW");
+      expect(inside_bad == 0,
+             "Iceland triangle centroids inside Iceland");
+
+      // Multi-part / islands: Australia has many parts at LOD2.
+      const auto& aus = fills2.triangles_for("AUS");
+      expect(!aus.empty() && aus.triangle_count() > isl.triangle_count(),
+             "Australia fill mesh larger than Iceland (islands/parts)");
+      int aus_wind_bad = 0;
+      const int aus_sample =
+          static_cast<int>(std::min<std::size_t>(aus.triangle_count(), 32));
+      for (int t = 0; t < aus_sample; ++t) {
+        const auto i0 = aus.indices[static_cast<std::size_t>(t) * 3];
+        const auto i1 = aus.indices[static_cast<std::size_t>(t) * 3 + 1];
+        const auto i2 = aus.indices[static_cast<std::size_t>(t) * 3 + 2];
+        if (triangle_signed_area(aus.vertices[i0], aus.vertices[i1],
+                                 aus.vertices[i2]) <= 0.0) {
+          ++aus_wind_bad;
+        }
+      }
+      expect(aus_wind_bad == 0, "Australia sample triangles CCW");
+
+      const auto& wa = fills2.triangles_for("USA", kWashingtonId);
+      expect(!wa.empty() && wa.triangle_count() > 0,
+             "Washington ADM1 fill mesh non-empty");
+      int wa_wind_bad = 0;
+      const int wa_sample =
+          static_cast<int>(std::min<std::size_t>(wa.triangle_count(), 32));
+      for (int t = 0; t < wa_sample; ++t) {
+        const auto i0 = wa.indices[static_cast<std::size_t>(t) * 3];
+        const auto i1 = wa.indices[static_cast<std::size_t>(t) * 3 + 1];
+        const auto i2 = wa.indices[static_cast<std::size_t>(t) * 3 + 2];
+        if (triangle_signed_area(wa.vertices[i0], wa.vertices[i1],
+                                 wa.vertices[i2]) <= 0.0) {
+          ++wa_wind_bad;
+        }
+      }
+      expect(wa_wind_bad == 0, "Washington triangles CCW");
+
+      expect(fills2.triangles_for("ZZZ").empty(),
+             "unknown ISO fill empty");
+      const auto fills0 =
+          gsg::borders::FillMeshIndex::load_lod(data_dir, 0);
+      expect(!fills0.triangles_for("ISL").empty(),
+             "full fill has Iceland");
     }
 
   } catch (const std::exception& ex) {

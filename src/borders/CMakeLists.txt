@@ -22,12 +22,15 @@ add_library(gsg_borders
   src/segment_sides.cpp
   src/country_segments.cpp
   src/region_segments.cpp
+  src/fill_mesh.cpp
 )
 add_library(gsg::borders ALIAS gsg_borders)
 
 target_include_directories(gsg_borders
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party
 )
 
 target_compile_features(gsg_borders PUBLIC cxx_std_20)
@@ -143,5 +146,15 @@ if(MSVC)
   target_compile_options(gsg_borders_build_region_segments PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()
   target_compile_options(gsg_borders_build_region_segments PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(gsg_borders_build_fill_meshes
+  tools/build_fill_meshes_main.cpp
+)
+target_link_libraries(gsg_borders_build_fill_meshes PRIVATE gsg_borders)
+if(MSVC)
+  target_compile_options(gsg_borders_build_fill_meshes PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_borders_build_fill_meshes PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
