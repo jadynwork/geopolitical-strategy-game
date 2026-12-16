@@ -43,6 +43,7 @@ struct RawRegion {
   std::optional<double> education;
   std::optional<double> healthcare;
   std::optional<double> crime;
+  std::optional<double> gdp;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -300,7 +301,7 @@ bool parse_file_into_raw(const std::string& path,
         } else {
           region->unemployment = parsed;
         }
-      } else if (key == "food" || key == "energy" || key == "materials") {
+      } else if (key == "food" || key == "energy" || key == "materials" || key == "gdp") {
         double parsed = 0.0;
         if (!parse_double(value, parsed)) {
           push_error(errors, path, line_no,
@@ -312,8 +313,10 @@ bool parse_file_into_raw(const std::string& path,
           region->food = parsed;
         } else if (key == "energy") {
           region->energy = parsed;
-        } else {
+        } else if (key == "materials") {
           region->materials = parsed;
+        } else {
+          region->gdp = parsed;
         }
       } else if (key == "education" || key == "healthcare" || key == "crime") {
         double parsed = 0.0;
@@ -530,6 +533,9 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.crime.has_value()) {
       region.crime = *raw.crime;
+    }
+    if (raw.gdp.has_value()) {
+      region.gdp = *raw.gdp;
     }
     world.regions.push_back(std::move(region));
   }

@@ -25,15 +25,16 @@ namespace gsg {
 ///   9) national inflation drift from debt + spending + high-inflation unrest
 ///  10) national interest rate drift from inflation + debt accrual
 ///  11) regional crime drift from unemployment + high-crime unrest
-///  12) rebellion tracking from unrest
-///  13) population growth from unrest (halved when healthcare is low)
-///  14) regional resource stocks (food/energy/materials) + scarcity unrest
+///  12) regional GDP drift from infrastructure / education / unemployment / unrest
+///  13) rebellion tracking from unrest
+///  14) population growth from unrest (halved when healthcare is low)
+///  15) regional resource stocks (food/energy/materials) + scarcity unrest
 ///
 /// Gross regional output (population not in income yet):
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
-///   (resource stocks, education, healthcare, crime, corruption, approval,
+///   (resource stocks, education, healthcare, crime, gdp, corruption, approval,
 ///    inflation, and interest_rate do not change income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
@@ -156,7 +157,17 @@ namespace gsg {
 ///   does not change unemployment, income, treasury, debt, interest, inflation,
 ///   approval, corruption, or population
 ///
-/// Rebellion (after crime; placeholder — no battles / ownership change):
+/// GDP (after crime; PLACEHOLDER — not real statistics):
+///   each region stores gdp >= 0 (default k_default_region_gdp)
+///   optional .gsd field gdp
+///   gdp += gdp * (k_gdp_infra_rate * infrastructure
+///                 + k_gdp_education_rate * education
+///                 - k_gdp_unemployment_rate * unemployment
+///                 - k_gdp_unrest_rate * unrest)
+///   gdp = max(0, gdp)
+///   does not change income, treasury, debt, crime, unemployment, or population
+///
+/// Rebellion (after gdp; placeholder — no battles / ownership change):
 ///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
@@ -249,6 +260,11 @@ struct EconomyParams {
   static constexpr double k_crime_adjust_step = 0.0003;
   static constexpr double k_crime_high_threshold = 0.6;
   static constexpr double k_crime_high_unrest = 0.001;
+  static constexpr double k_default_region_gdp = 1000.0;
+  static constexpr double k_gdp_infra_rate = 0.0001;
+  static constexpr double k_gdp_education_rate = 0.00005;
+  static constexpr double k_gdp_unemployment_rate = 0.0002;
+  static constexpr double k_gdp_unrest_rate = 0.0001;
 };
 
 /// Live country entity.
@@ -300,6 +316,7 @@ struct RegionState {
   double education{EconomyParams::k_default_education};
   double healthcare{EconomyParams::k_default_healthcare};
   double crime{EconomyParams::k_default_crime};
+  double gdp{EconomyParams::k_default_region_gdp};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
@@ -308,7 +325,7 @@ struct RegionState {
            a.population == b.population && a.infrastructure == b.infrastructure &&
            a.unemployment == b.unemployment && a.food == b.food && a.energy == b.energy &&
            a.materials == b.materials && a.education == b.education &&
-           a.healthcare == b.healthcare && a.crime == b.crime;
+           a.healthcare == b.healthcare && a.crime == b.crime && a.gdp == b.gdp;
   }
 };
 
@@ -353,6 +370,7 @@ public:
   void apply_inflation_day() noexcept;
   void apply_interest_rate_day() noexcept;
   void apply_crime_day() noexcept;
+  void apply_gdp_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void apply_resources_day() noexcept;

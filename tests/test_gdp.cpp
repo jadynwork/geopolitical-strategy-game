@@ -1,0 +1,225 @@
+#include "gsg/data/loader.hpp"
+#include "gsg/sim/save.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "gsg/sim/world_state.hpp"
+#include "test_harness.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+[[nodiscard]] bool nearly_equal(double a, double b, double eps = 1e-12) {
+  return std::fabs(a - b) < eps;
+}
+
+gsg::WorldState make_gdp_world(double gdp, double infrastructure, double education,
+                               double unemployment, double unrest) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "aaa";
+  country.name = "Alpha";
+  country.iso2 = "AA";
+  country.capital_region = "aaa_cap";
+  country.treasury = 100.0;
+  country.debt = 0.0;
+
+  gsg::RegionState region;
+  region.id = "aaa_cap";
+  region.country = "aaa";
+  region.name = "Cap";
+  region.unrest = unrest;
+  region.baseline_unrest = unrest;
+  region.infrastructure = infrastructure;
+  region.education = education;
+  region.unemployment = unemployment;
+  region.healthcare = 0.5;
+  region.crime = 0.3;
+  region.gdp = gdp;
+  region.population = 1000000.0;
+
+  world.set_countries({country});
+  world.set_regions({region});
+  return world;
+}
+
+} // namespace
+
+GSG_TEST(gdp_defaults_to_1000) {
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    const fs::path root = fs::path(env) / "world" / "example";
+    const auto result = gsg::data::load_world((root / "countries.gsd").string(),
+                                              (root / "regions.gsd").string());
+    GSG_EXPECT(result.ok());
+    const auto world = gsg::WorldState::from_world_data(*result.world);
+    for (const auto& r : world.regions()) {
+      GSG_EXPECT(nearly_equal(r.gdp, gsg::EconomyParams::k_default_region_gdp));
+    }
+  }
+}
+
+GSG_TEST(gdp_grows_with_positive_drivers) {
+  // infra=1, edu=1, unemp=0, unrest=0
+  // rate = 0.0001 + 0.00005 = 0.00015
+  // gdp 1000 → 1000 + 1000*0.00015 = 1000.15
+  auto world = make_gdp_world(1000.0, 1.0, 1.0, 0.0, 0.0);
+  const double treasury_before = world.countries()[0].treasury;
+  const double population_before = world.regions()[0].population;
+  const double crime_before = world.regions()[0].crime;
+  const double unemployment_before = world.regions()[0].unemployment;
+  world.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 1000.15));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, treasury_before));
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 0.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].population, population_before));
+  GSG_EXPECT(nearly_equal(world.regions()[0].crime, crime_before));
+  GSG_EXPECT(nearly_equal(world.regions()[0].unemployment, unemployment_before));
+}
+
+GSG_TEST(gdp_declines_with_negative_drivers) {
+  // infra=0, edu=0, unemp=1, unrest=1
+  // rate = -0.0002 - 0.0001 = -0.0003
+  // gdp 1000 → 1000 - 0.3 = 999.7
+  auto world = make_gdp_world(1000.0, 0.0, 0.0, 1.0, 1.0);
+  world.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.7));
+}
+
+GSG_TEST(gdp_floored_at_zero) {
+  // Start at 0 stays 0 even with positive drivers
+  auto zero = make_gdp_world(0.0, 1.0, 1.0, 0.0, 0.0);
+  zero.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(zero.regions()[0].gdp, 0.0));
+
+  // Declining path never goes below 0
+  auto tiny = make_gdp_world(0.0001, 0.0, 0.0, 1.0, 1.0);
+  tiny.apply_gdp_day();
+  GSG_EXPECT(tiny.regions()[0].gdp >= 0.0);
+  GSG_EXPECT(tiny.regions()[0].gdp < 0.0001);
+}
+
+GSG_TEST(gdp_optional_gsd_field) {
+  const fs::path tmp = fs::temp_directory_path() / "gsg_gdp_test";
+  fs::create_directories(tmp);
+  {
+    std::ofstream((tmp / "countries.gsd").string()) << R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+)";
+    std::ofstream((tmp / "regions.gsd").string()) << R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 0.0
+gdp = 2500
+)";
+  }
+  const auto result = gsg::data::load_world((tmp / "countries.gsd").string(),
+                                            (tmp / "regions.gsd").string());
+  GSG_EXPECT(result.ok());
+  GSG_EXPECT(result.world->regions[0].gdp.has_value());
+  GSG_EXPECT(*result.world->regions[0].gdp == 2500.0);
+
+  const auto world = gsg::WorldState::from_world_data(*result.world);
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 2500.0));
+
+  // Negative seed is clamped to 0 on load into live state
+  {
+    std::ofstream((tmp / "regions.gsd").string()) << R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 0.0
+gdp = -5
+)";
+  }
+  const auto bad = gsg::data::load_world((tmp / "countries.gsd").string(),
+                                         (tmp / "regions.gsd").string());
+  GSG_EXPECT(!bad.ok());
+
+  std::error_code ec;
+  fs::remove_all(tmp, ec);
+}
+
+GSG_TEST(gdp_older_save_loads_with_default) {
+  const std::string v22 = R"(GSGSAVE
+version=22
+start_year=2000
+start_month=1
+start_day=1
+current_year=2000
+current_month=1
+current_day=1
+day_index=0
+paused=0
+speed=1
+rng_state=1
+country_count=1
+country0_id=aaa
+country0_name=Alpha
+country0_iso2=AA
+country0_capital_region=aaa_cap
+country0_treasury=0x1.9p+6
+country0_debt=0x0p+0
+country0_debt_repayment=0x0p+0
+country0_spending_level=0x1p-1
+country0_tax_rate=0x1p-1
+country0_military_spending=0x1p-2
+country0_army_strength=0x1.4p+3
+country0_infrastructure_investment=0x0p+0
+country0_corruption=0x1.3333333333333p-2
+country0_approval=0x1p-1
+country0_inflation=0x1.47ae147ae147bp-6
+country0_interest_rate=0x1.47ae147ae147bp-5
+region_count=1
+region0_id=aaa_cap
+region0_country=aaa
+region0_name=Cap
+region0_unrest=0x1.999999999999ap-4
+region0_baseline_unrest=0x1.999999999999ap-4
+region0_production=0x1.4p+3
+region0_high_unrest_days=0
+region0_rebelling=0
+region0_population=0x1.e848p+19
+region0_infrastructure=0x1p-1
+region0_unemployment=0x1.999999999999ap-5
+region0_food=0x1.9p+6
+region0_energy=0x1.9p+6
+region0_materials=0x1.9p+6
+region0_education=0x1.999999999999ap-2
+region0_healthcare=0x1.999999999999ap-2
+region0_crime=0x1.3333333333333p-2
+)";
+
+  gsg::Simulation restored{};
+  gsg::deserialize_simulation(restored, v22);
+  GSG_EXPECT(nearly_equal(restored.world().regions()[0].gdp, 1000.0));
+
+  const auto text = gsg::serialize_simulation(restored);
+  GSG_EXPECT(text.find("version=23") != std::string::npos);
+  GSG_EXPECT(text.find("gdp") != std::string::npos);
+}
+
+GSG_TEST(gdp_save_load_preserves_value) {
+  gsg::Simulation original{};
+  auto world = make_gdp_world(1750.0, 0.5, 0.4, 0.05, 0.1);
+  original.world() = world;
+
+  const auto text = gsg::serialize_simulation(original);
+  GSG_EXPECT(text.find("version=23") != std::string::npos);
+
+  gsg::Simulation restored{};
+  gsg::deserialize_simulation(restored, text);
+  GSG_EXPECT(restored == original);
+  GSG_EXPECT(nearly_equal(restored.world().regions()[0].gdp, 1750.0));
+}

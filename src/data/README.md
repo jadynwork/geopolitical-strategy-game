@@ -25,7 +25,7 @@ unrest = 0.10
 | Block | Required fields | Notes |
 |-------|-----------------|-------|
 | `country` | `id`, `name`, `iso2`, `capital_region` | `iso2` is two letters (identifier). `capital_region` must be a region id owned by this country. Optional `debt` (≥ 0) → `0`. Optional `corruption` in `[0, 1]` → `0.3`. Optional `approval` in `[0, 1]` → `0.5`. Optional `inflation` in `[-0.05, 1]` → `0.02`. Optional `interest_rate` in `[0, 1]` → `0.04`. |
-| `region` | `id`, `country`, `name`, `unrest` | `unrest` in `[0, 1]`. Optional `population` (≥ 0) → `1_000_000`. Optional `infrastructure` / `unemployment` / `education` / `healthcare` / `crime` in `[0, 1]` → `0.5` / `0.05` / `0.4` / `0.4` / `0.3`. Optional `food` / `energy` / `materials` (≥ 0) → `100`. |
+| `region` | `id`, `country`, `name`, `unrest` | `unrest` in `[0, 1]`. Optional `population` (≥ 0) → `1_000_000`. Optional `infrastructure` / `unemployment` / `education` / `healthcare` / `crime` in `[0, 1]` → `0.5` / `0.05` / `0.4` / `0.4` / `0.3`. Optional `food` / `energy` / `materials` / `gdp` (≥ 0) → `100` / `100` / `100` / `1000`. |
 
 Ids use letters, digits, `_`, and `-`. Duplicate ids and unknown references are
 errors. The loader reports `file:line: message`.

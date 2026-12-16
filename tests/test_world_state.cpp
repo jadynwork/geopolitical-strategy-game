@@ -120,7 +120,7 @@ GSG_TEST(world_state_save_load_round_trip_continues_identically) {
   }
 
   const auto text = gsg::serialize_simulation(checkpointed);
-  GSG_EXPECT(text.find("version=22") != std::string::npos);
+  GSG_EXPECT(text.find("version=23") != std::string::npos);
   GSG_EXPECT(text.find("country_count=4") != std::string::npos);
   GSG_EXPECT(text.find("region_count=8") != std::string::npos);
 
