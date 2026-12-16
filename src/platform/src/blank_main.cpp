@@ -73,11 +73,11 @@ struct CountryChoice {
 /// Empty status-panel placeholder. Font is printable ASCII only (no em dash).
 constexpr const char* k_empty_place = "-";
 
-/// GPU border radii sit inside the tessellated unit sphere so limb chords
-/// cannot freckle outside the Earth disk.
-constexpr float k_gpu_border_radius = 0.997f;
-constexpr float k_gpu_country_hl_radius = 0.998f;
-constexpr float k_gpu_region_hl_radius = 0.999f;
+/// GPU border radii on the unit sphere. Void freckles are rejected by the
+/// Earth stencil mask in globe_gpu — do not sink these or face borders vanish.
+constexpr float k_gpu_border_radius = 1.0f;
+constexpr float k_gpu_country_hl_radius = 1.003f;
+constexpr float k_gpu_region_hl_radius = 1.004f;
 
 void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
   // Match the globe build: large Earth from +X (Africa / lon 0), sun upper-left.

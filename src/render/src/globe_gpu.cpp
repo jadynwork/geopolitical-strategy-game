@@ -62,20 +62,19 @@ float4 PSSphere(VSOut i) : SV_TARGET {
 }
 
 float4 PSLine(VSOut i) : SV_TARGET {
-  // Stencil keeps strokes on tessellated Earth pixels. The UV sphere is inside
-  // the mathematical unit ball, so unit-radius border chords still freckle the
-  // limb; pull well back from the conical silhouette and keep only shallow
-  // front-surface fragments.
+  // Stencil already restricts draws to Earth disk pixels (kills void freckles).
+  // Keep only near-surface front fragments so deep chord shortcuts cannot mark
+  // the limb — but do not inset so hard that continental borders disappear.
   float3 pc = i.world - center;
   float3 ec = eye - center;
   float lenP2 = dot(pc, pc);
   float lenE2 = dot(ec, ec);
-  clip(radiusSq * 1.00001 - lenP2);
-  clip(lenP2 - radiusSq * 0.996);
+  clip(radiusSq * 1.00005 - lenP2);
+  clip(lenP2 - radiusSq * 0.990);
   float cosA = dot(pc, ec) * rsqrt(max(lenP2 * lenE2, 1e-20));
   float cosH = sqrt(radiusSq) * rsqrt(max(lenE2, 1e-20));
-  // Aggressive limb inset: detached white coastline sits on these pixels.
-  clip(cosA - cosH - 0.018);
+  // Modest limb inset; stencil handles pixels outside the tessellated disk.
+  clip(cosA - cosH - 4e-3);
   float3 dir = normalize(i.world - eye);
   float3 eyeToC = center - eye;
   float tca = dot(eyeToC, dir);
@@ -84,7 +83,7 @@ float4 PSLine(VSOut i) : SV_TARGET {
   float thc = sqrt(max(radiusSq - d2, 0.0));
   float tFront = tca - thc;
   float tFrag = length(i.world - eye);
-  clip(0.02 - (tFrag - tFront));
+  clip(0.06 - (tFrag - tFront));
   return lineColor;
 }
 
