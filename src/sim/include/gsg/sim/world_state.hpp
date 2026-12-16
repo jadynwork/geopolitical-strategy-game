@@ -86,10 +86,14 @@ namespace gsg {
 ///   each owned region: education += k_research_education_gain * R  (clamped to [0, 1])
 ///   (k_research_education_gain < k_edu_invest_gain)
 ///
+/// Stability spending (St in [0, 1], default 0; distinct from post-economy stability):
+///   stability_cost(C) = k_stability_cost_per_region * St * owned
+///   each owned region: unrest -= k_stability_unrest_reduction * St  (clamped to [0, 1])
+///
 /// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
 ///   costs = upkeep + public_spend + military_cost + invest_cost + educate_cost
 ///           + healthcare_invest_cost + anti_corruption_cost + policing_cost
-///           + welfare_cost + research_cost
+///           + welfare_cost + research_cost + stability_cost
 ///   available = treasury + income
 ///   if costs <= available: treasury = available - costs
 ///   else: unpaid = costs - available; treasury = 0; debt += unpaid
@@ -102,6 +106,7 @@ namespace gsg {
 ///   treasury -= payment; debt -= payment
 ///
 /// Stability (after economy):
+///   (stability spending unrest reduction is applied earlier in economy; see above)
 ///   if treasury == 0: unrest += k_broke_unrest_raise
 ///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
 ///   unrest always clamped to [0, 1]
@@ -281,6 +286,9 @@ struct EconomyParams {
   static constexpr double k_default_research_spending = 0.0;
   static constexpr double k_placeholder_research_cost_per_region = 3.0;
   static constexpr double k_placeholder_research_education_gain = 0.001;
+  static constexpr double k_default_stability_spending = 0.0;
+  static constexpr double k_placeholder_stability_cost_per_region = 3.0;
+  static constexpr double k_placeholder_stability_unrest_reduction = 0.002;
   static constexpr double k_default_unemployment = 0.05;
   static constexpr double k_unemployment_unrest_weight = 0.25;
   static constexpr double k_unemployment_adjust_step = 0.002;
@@ -367,6 +375,7 @@ struct CountryState {
   double policing_spending{EconomyParams::k_default_policing_spending};
   double welfare_spending{EconomyParams::k_default_welfare_spending};
   double research_spending{EconomyParams::k_default_research_spending};
+  double stability_spending{EconomyParams::k_default_stability_spending};
   double corruption{EconomyParams::k_default_corruption};
   double approval{EconomyParams::k_default_approval};
   double inflation{EconomyParams::k_default_inflation};
@@ -385,6 +394,7 @@ struct CountryState {
            a.policing_spending == b.policing_spending &&
            a.welfare_spending == b.welfare_spending &&
            a.research_spending == b.research_spending &&
+           a.stability_spending == b.stability_spending &&
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate;
   }
@@ -448,6 +458,7 @@ public:
   bool set_policing_spending(std::string_view country_id, double level) noexcept;
   bool set_welfare_spending(std::string_view country_id, double level) noexcept;
   bool set_research_spending(std::string_view country_id, double level) noexcept;
+  bool set_stability_spending(std::string_view country_id, double level) noexcept;
   bool set_debt_repayment(std::string_view country_id, double level) noexcept;
 
   void clear() noexcept {

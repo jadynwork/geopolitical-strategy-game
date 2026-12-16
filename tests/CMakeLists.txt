@@ -20,6 +20,7 @@ add_executable(gsg_tests
   test_police.cpp
   test_welfare.cpp
   test_research.cpp
+  test_stability_spend.cpp
   test_unemployment.cpp
   test_debt.cpp
   test_repay.cpp

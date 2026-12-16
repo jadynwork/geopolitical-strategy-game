@@ -161,7 +161,7 @@ GSG_TEST(anticorrupt_save_load_preserves_level) {
   GSG_EXPECT(original.world().set_anti_corruption_spending("gbr", 0.55));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=29") != std::string::npos);
+  GSG_EXPECT(text.find("version=30") != std::string::npos);
   GSG_EXPECT(text.find("anti_corruption_spending") != std::string::npos);
 
   gsg::Simulation restored{};
