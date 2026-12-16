@@ -62,6 +62,13 @@ sorted land neighbors for an ADM0 ISO or an ADM1 `(iso, region_id)`.
 See `data/borders/NEIGHBORS.md` for the touch rule (0.001° cells, ≥2 shared)
 and file format. Rebuild with `gsg_borders_build_neighbors`.
 
+## Label points
+
+`gsg::borders::LabelIndex::load("data/borders/labels.txt")` returns an interior
+lat/lon for each ADM0 ISO and ADM1 `(iso, region_id)` (largest-polygon
+scanline midpoint; see `data/borders/LABELS.md`). Rebuild with
+`gsg_borders_build_labels`.
+
 ## Data
 
 See `data/borders/README.md` and `data/borders/ATTRIBUTION.md`.

@@ -1,4 +1,5 @@
 #include "gsg/borders/borders.hpp"
+#include "gsg/borders/labels.hpp"
 #include "gsg/borders/lookup.hpp"
 #include "gsg/borders/neighbors.hpp"
 
@@ -231,6 +232,62 @@ int main() {
       }
     }
     expect(wa_has_bc, "Washington neighbors British Columbia");
+
+    // --- Label points (interior anchors) ---
+    const auto labels =
+        gsg::borders::LabelIndex::load(data_dir + "/labels.txt");
+    expect(labels.country_count() == 233, "label ADM0 count");
+    expect(labels.region_count() == 3243, "label ADM1 count");
+
+    auto check_country_label = [&](const char* iso) {
+      const auto* pt = labels.country_label(iso);
+      expect(pt != nullptr, std::string(iso) + " label present");
+      if (!pt) {
+        return;
+      }
+      const auto hit = index.query(pt->lat, pt->lon);
+      expect(hit.found, std::string(iso) + " label inside some country");
+      expect(hit.iso == iso, std::string(iso) + " label inside that country");
+      std::cout << "info: " << iso << " label lat=" << pt->lat
+                << " lon=" << pt->lon << '\n';
+    };
+    check_country_label("USA");
+    check_country_label("CAN");
+    check_country_label("FRA");
+    check_country_label("ISL");
+
+    // Washington state label must resolve to USA / Washington via lookup.
+    {
+      constexpr const char* kWashingtonId = "70603926B98555229882405";
+      const auto* pt = labels.region_label("USA", kWashingtonId);
+      expect(pt != nullptr, "Washington label present");
+      if (pt) {
+        const auto hit = index.query(pt->lat, pt->lon);
+        expect(hit.found && hit.iso == "USA", "Washington label in USA");
+        expect(hit.has_region, "Washington label has ADM1");
+        expect(hit.region_id == kWashingtonId ||
+                   hit.region_name.find("Washington") != std::string::npos,
+               "Washington label inside Washington");
+        std::cout << "info: Washington label lat=" << pt->lat
+                  << " lon=" << pt->lon << " region=" << hit.region_name
+                  << '\n';
+      }
+    }
+
+    // Kansas label.
+    {
+      constexpr const char* kKansasId = "70603926B64014601259366";
+      const auto* pt = labels.region_label("USA", kKansasId);
+      expect(pt != nullptr, "Kansas label present");
+      if (pt) {
+        const auto hit = index.query(pt->lat, pt->lon);
+        expect(hit.found && hit.iso == "USA", "Kansas label in USA");
+        expect(hit.has_region && (hit.region_id == kKansasId ||
+                                  hit.region_name.find("Kansas") !=
+                                      std::string::npos),
+               "Kansas label inside Kansas");
+      }
+    }
 
   } catch (const std::exception& ex) {
     std::cerr << "FAIL: exception while loading borders: " << ex.what() << '\n';
