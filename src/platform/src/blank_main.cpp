@@ -435,7 +435,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                    window.height());
 
     gsg::globe::OrbitCamera camera;
-    camera.distance = 2.8f;
+    gsg::globe::apply_globe_view_framing(camera);
     // Higher-res sphere for the GPU path (transform-only while dragging).
     const auto gpu_mesh = gsg::globe::make_uv_sphere(48, 64, 1.f);
 

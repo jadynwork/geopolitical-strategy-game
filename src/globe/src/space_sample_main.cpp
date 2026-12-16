@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
   constexpr int k_doy = 1;  // 2026-01-01 start date
 
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
 
   gsg::draw::Image image(k_w, k_h);
   render_view(image, camera, k_year, k_doy);

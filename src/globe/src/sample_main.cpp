@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
   const auto mesh = gsg::globe::make_uv_sphere(k_lat, k_lon, 1.f);
 
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   if (rotation_a) {
     camera.yaw_radians = 1.570796327f + 0.55f;
     camera.pitch_radians = 0.20f;

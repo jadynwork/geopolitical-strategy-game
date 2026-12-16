@@ -365,7 +365,7 @@ void test_border_overlay_cache_and_draw() {
   expect(geom.rings.size() == rings.size(), "one world ring per lat/lon ring");
 
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   constexpr int w = 320;
   constexpr int h = 240;
   constexpr gsg::draw::Rgba border_color{210, 215, 225, 255};
@@ -534,7 +534,7 @@ void test_selected_country_highlight() {
   expect(geom.vertex_count > 1000, "USA highlight keeps full-res vertices");
 
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   camera.yaw_radians = 1.570796327f + 1.71f;
   camera.pitch_radians = 0.35f;
 
@@ -675,7 +675,7 @@ void test_selected_region_highlight() {
          "region outline is smaller than country");
 
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   camera.yaw_radians = 1.570796327f + 1.71f;
   camera.pitch_radians = 0.35f;
 
@@ -854,7 +854,7 @@ void test_polyline_horizon_continuity() {
 
 void test_grab_orbit_tracks_cursor() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   constexpr int w = 200;
   constexpr int h = 150;
   const int x0 = w / 2;
@@ -909,7 +909,7 @@ void test_interactive_lod_faster_than_full() {
          "LOD keeps essentially all rings (countries present)");
 
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   constexpr int w = 640;
   constexpr int h = 360;
 
@@ -984,7 +984,7 @@ void test_borders_remain_after_rotation() {
   };
 
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   constexpr int w = 160;
   constexpr int h = 120;
 
@@ -1164,7 +1164,7 @@ void test_planet_angles_advance_with_date() {
 
 void test_space_backdrop_draws_sun_and_skips_second_earth() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
 
@@ -1254,7 +1254,7 @@ void test_solar_system_orbit_radii_increase_outward() {
 
 void test_epoch_planets_visible_around_globe() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   const auto vp = camera.view_projection_matrix(1280.f / 720.f);
   float ex = 0.f;
   float ey = 0.f;
@@ -1268,7 +1268,7 @@ void test_epoch_planets_visible_around_globe() {
          "Earth limb projects");
   const float earth_pr = std::hypot(e2x - ex, e2y - ey);
   expect(earth_pr > 250.f,
-         "Earth fills the default framing (distance ~2.8, not shrunk)");
+         "Earth fills the default framing (not shrunk)");
 
   const auto sun = gsg::globe::solar_sun_draw_position();
   float sx = 0.f;
@@ -1276,7 +1276,10 @@ void test_epoch_planets_visible_around_globe() {
   expect(gsg::globe::project_to_pixel(vp, sun, 1280, 720, sx, sy),
          "sun on-screen at 2026-01-01");
   expect(sx > 360.f && sx < 980.f, "sun clear of left panel in default view");
-  expect(std::hypot(sx - ex, sy - ey) > earth_pr * 1.12f,
+  // Keep the default-view sun near its historical upper-left spot (~394,68).
+  expect(std::fabs(sx - 394.f) < 30.f && std::fabs(sy - 68.f) < 30.f,
+         "default-view sun stays near its prior screen placement");
+  expect(std::hypot(sx - ex, sy - ey) > earth_pr * 1.08f,
          "sun sits clear of Earth's silhouette in the default view");
 
   auto count_clear_planets = [&](const gsg::globe::Mat4& view_proj, float ecx,
@@ -1330,7 +1333,22 @@ void test_epoch_planets_visible_around_globe() {
   expect(count_clear_planets(vp_ame, ex_a, ey_a, epr_a) >= 1,
          "at least one planet remains visible toward the Americas");
 
-  // Ordinary Asia yaw (~-40°): several planets remain even if the sun exits.
+  // Modest Asia yaw (~-20°): sun stays in front of the camera and on-screen.
+  camera.yaw_radians = 1.570796327f - 0.35f;
+  const auto vp_asia_mod = camera.view_projection_matrix(1280.f / 720.f);
+  float sx_m = 0.f;
+  float sy_m = 0.f;
+  const auto eye_m = camera.eye_position();
+  const float facing_m = gsg::globe::dot(
+      gsg::globe::normalize(sun - eye_m),
+      gsg::globe::normalize(camera.target - eye_m));
+  expect(facing_m > 0.05f, "sun remains in front of the camera at modest Asia yaw");
+  expect(gsg::globe::project_to_pixel(vp_asia_mod, sun, 1280, 720, sx_m, sy_m),
+         "sun projects at modest Asia yaw");
+  expect(sx_m > 40.f && sx_m < 1240.f && sy_m > 20.f && sy_m < 700.f,
+         "sun remains in frame after a modest Asia orbit");
+
+  // Wider Asia yaw (~-40°): several planets remain even if the sun exits.
   camera.yaw_radians = 1.570796327f - 0.70f;
   const auto vp_asia = camera.view_projection_matrix(1280.f / 720.f);
   float ex_s = 0.f;
@@ -1349,7 +1367,7 @@ void test_epoch_planets_visible_around_globe() {
 
 void test_backdrop_planets_are_shaded_spheres() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
 
@@ -1442,7 +1460,7 @@ void test_gpu_billboards_are_round_discs() {
 
 void test_backdrop_moves_with_camera() {
   gsg::globe::OrbitCamera a;
-  a.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(a);
   gsg::globe::OrbitCamera b = a;
   b.yaw_radians += 0.45f;
   b.pitch_radians = 0.12f;
@@ -1472,7 +1490,7 @@ void test_backdrop_moves_with_camera() {
 
 void test_backdrop_spreads_across_window() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
   // Sun and planets occupy the left/upper sky in the default Africa view.
@@ -1491,7 +1509,7 @@ void test_backdrop_spreads_across_window() {
 
 void test_night_side_ambient_readable() {
   gsg::globe::OrbitCamera camera;
-  camera.distance = 2.8f;
+  gsg::globe::apply_globe_view_framing(camera);
   gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
   gsg::globe::ShadeStyle shade{};

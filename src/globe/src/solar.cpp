@@ -60,9 +60,13 @@ constexpr float k_albedo[static_cast<int>(Planet::Count)][3] = {
 constexpr Vec3 k_sun_pos{-9.2f, 3.8f, 3.2f};
 // Billboard is pushed farther along the same sky direction so the warm disk
 // clears the tessellated Earth limb (flat globe faces overdraw the true
-// silhouette and were swallowing the sun at distance 2.8).
-constexpr float k_sun_draw_extra = 3.5f;
-constexpr float k_sun_radius = 0.65f;
+// silhouette). Extra is kept modest under the wider 49° framing so the
+// default-view sun stays near its historical upper-left spot while ordinary
+// Asia yaw still leaves the disk on-screen.
+constexpr float k_sun_draw_extra = 6.0f;
+// World radius sized so the default-view disk stays ~37 px at the 49° / 2.545
+// framing (matches the prior 0.65 radius at 45° / 2.8).
+constexpr float k_sun_radius = 0.81f;
 
 [[nodiscard]] float earth_orbit_radius() noexcept {
   return length(k_sun_pos);
@@ -659,7 +663,7 @@ void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
 void draw_space_backdrop(gsg::draw::Image& image, std::int32_t year, int doy,
                          const SpaceBackdropStyle& style) noexcept {
   OrbitCamera camera;
-  camera.distance = 2.8f;
+  apply_globe_view_framing(camera);
   draw_space_backdrop(image, camera, year, doy, style);
 }
 
