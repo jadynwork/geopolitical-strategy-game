@@ -1,0 +1,50 @@
+#pragma once
+
+#include "gsg/ui/types.hpp"
+
+#include <optional>
+#include <vector>
+
+namespace gsg::ui {
+
+/// Small retained rectangle UI: panels, labels, buttons.
+/// CPU-only; no GPU upload and no window message pumping.
+class Ui {
+public:
+  Ui() = default;
+
+  [[nodiscard]] WidgetId add_panel(Rect bounds, int z = 0);
+  /// Label bounds size is taken from `gsg::text::measure(text)`.
+  [[nodiscard]] WidgetId add_label(int x, int y, std::string text, int z = 0);
+  [[nodiscard]] WidgetId add_button(Rect bounds, std::string text, int z = 0);
+
+  /// Replace label text and remeasure bounds (origin preserved).
+  bool set_label_text(WidgetId id, std::string text);
+
+  bool set_bounds(WidgetId id, Rect bounds);
+  bool set_z(WidgetId id, int z);
+  bool set_visible(WidgetId id, bool visible);
+
+  [[nodiscard]] const Widget* find(WidgetId id) const noexcept;
+  [[nodiscard]] Widget* find(WidgetId id) noexcept;
+
+  [[nodiscard]] const std::vector<Widget>& widgets() const noexcept {
+    return widgets_;
+  }
+
+  /// Topmost visible widget whose bounds contain (x, y). Ties broken by
+  /// higher `z`, then by later insertion order (deterministic).
+  [[nodiscard]] std::optional<WidgetId> hit_test(int x, int y) const noexcept;
+
+  /// Apply pointer state: refresh button hover/pressed from hit testing.
+  void update(const PointerInput& pointer);
+
+private:
+  [[nodiscard]] WidgetId add_widget(Widget widget);
+  void refresh_label_size(Widget& widget);
+
+  std::vector<Widget> widgets_;
+  WidgetId next_id_ = 1;
+};
+
+}  // namespace gsg::ui
