@@ -34,6 +34,7 @@ add_library(gsg_globe
   src/controls.cpp
   src/border_overlay.cpp
   src/solar.cpp
+  src/highlight.cpp
 )
 add_library(gsg::globe ALIAS gsg_globe)
 
@@ -57,6 +58,10 @@ add_executable(gsg_globe_tests
   tests/test_globe.cpp
 )
 target_link_libraries(gsg_globe_tests PRIVATE gsg_globe)
+target_compile_definitions(gsg_globe_tests PRIVATE
+  GSG_GLOBE_GPU_SRC="${CMAKE_CURRENT_SOURCE_DIR}/../render/src/globe_gpu.cpp"
+  GSG_BLANK_MAIN_SRC="${CMAKE_CURRENT_SOURCE_DIR}/../platform/src/blank_main.cpp"
+)
 if(MSVC)
   target_compile_options(gsg_globe_tests PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()

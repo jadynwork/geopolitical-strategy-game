@@ -60,6 +60,9 @@ struct GlobeGpuColorVertex {
 /// Border line vertices store the other segment endpoint in NORMAL; PSLine
 /// rejects far-side source segments and back-hemisphere chord samples using
 /// the same planar front metric as the CPU path (continuous at the horizon).
+/// Selection fill and outline are triangle meshes on a thin shell just
+/// outside the unit sphere and are drawn with PSHighlight, because PSLine's
+/// radius cap discards that shell.
 class GlobeGpu {
 public:
   template <typename T>
@@ -96,20 +99,38 @@ public:
                       std::span<const GlobeGpuVertex> positions,
                       std::span<const std::uint32_t> indices);
 
+  /// Selected-country outline ribbon (triangle list, not a PSLine line list).
   void set_country_hl_lines(ID3D12Device* device,
                             ID3D12GraphicsCommandList* upload_list,
                             ID3D12CommandQueue* queue,
                             std::span<const GlobeGpuVertex> positions,
                             std::span<const std::uint32_t> indices);
 
+  /// Selected-region outline ribbon (triangle list).
   void set_region_hl_lines(ID3D12Device* device,
                            ID3D12GraphicsCommandList* upload_list,
                            ID3D12CommandQueue* queue,
                            std::span<const GlobeGpuVertex> positions,
                            std::span<const std::uint32_t> indices);
 
+  /// Warm tint filling the selected country (triangle list on the shell).
+  void set_country_fill(ID3D12Device* device,
+                        ID3D12GraphicsCommandList* upload_list,
+                        ID3D12CommandQueue* queue,
+                        std::span<const GlobeGpuVertex> positions,
+                        std::span<const std::uint32_t> indices);
+
+  /// Tint filling the selected first-level region.
+  void set_region_fill(ID3D12Device* device,
+                       ID3D12GraphicsCommandList* upload_list,
+                       ID3D12CommandQueue* queue,
+                       std::span<const GlobeGpuVertex> positions,
+                       std::span<const std::uint32_t> indices);
+
   void clear_country_hl();
   void clear_region_hl();
+  void clear_country_fill();
+  void clear_region_fill();
 
   /// World-space solar backdrop (stars / bodies / rings). Upload when the
   /// simulation date changes; camera motion only updates constants.
@@ -189,6 +210,7 @@ private:
   ComPtr<ID3D12RootSignature> root_;
   ComPtr<ID3D12PipelineState> pso_sphere_;
   ComPtr<ID3D12PipelineState> pso_lines_;
+  ComPtr<ID3D12PipelineState> pso_highlight_;
   ComPtr<ID3D12PipelineState> pso_space_body_;
   ComPtr<ID3D12PipelineState> pso_space_emissive_;
   ComPtr<ID3D12PipelineState> pso_space_glow_;
@@ -205,6 +227,8 @@ private:
   GpuMesh adm1_;
   GpuMesh country_hl_;
   GpuMesh region_hl_;
+  GpuMesh country_fill_;
+  GpuMesh region_fill_;
   GpuMesh space_stars_;
   GpuMesh space_orbits_;
   GpuMesh space_sun_;
