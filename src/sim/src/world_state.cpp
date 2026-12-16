@@ -29,6 +29,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.iso2 = c.iso2;
     live.capital_region = c.capital_region;
     live.treasury = EconomyParams::k_placeholder_initial_treasury;
+    live.spending_level = EconomyParams::k_default_spending_level;
     world.countries_.push_back(std::move(live));
   }
 
@@ -40,7 +41,6 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.name = r.name;
     live.unrest = clamp01(r.unrest);
     live.baseline_unrest = live.unrest;
-    // Sample .gsd has no production field; use a clearly named placeholder.
     live.production = EconomyParams::k_placeholder_region_production;
     world.regions_.push_back(std::move(live));
   }
@@ -65,8 +65,16 @@ CountryState* WorldState::find_country(std::string_view id) noexcept {
   return nullptr;
 }
 
+bool WorldState::set_spending_level(std::string_view country_id, double level) noexcept {
+  auto* country = find_country(country_id);
+  if (country == nullptr) {
+    return false;
+  }
+  country->spending_level = clamp01(level);
+  return true;
+}
+
 void WorldState::apply_economy_day() noexcept {
-  // Deterministic: countries in vector order; regions scanned in vector order.
   for (auto& country : countries_) {
     double income = 0.0;
     std::size_t owned = 0;
@@ -75,17 +83,30 @@ void WorldState::apply_economy_day() noexcept {
         continue;
       }
       ++owned;
-      const double unrest = clamp01(region.unrest);
-      income += region.production * (1.0 - unrest);
+      income += region.production * (1.0 - clamp01(region.unrest));
     }
-    const double upkeep =
-        EconomyParams::k_placeholder_upkeep_per_region * static_cast<double>(owned);
-    country.treasury = clamp_low_zero(country.treasury + income - upkeep);
+    const double owned_d = static_cast<double>(owned);
+    const double upkeep = EconomyParams::k_placeholder_upkeep_per_region * owned_d;
+    const double spend_level = clamp01(country.spending_level);
+    const double public_spend =
+        EconomyParams::k_placeholder_public_spend_per_region * spend_level * owned_d;
+    country.treasury = clamp_low_zero(country.treasury + income - upkeep - public_spend);
+
+    // Higher-than-default spending lowers unrest a little; at/below default: no relief.
+    const double above_default = spend_level - EconomyParams::k_default_spending_level;
+    if (above_default > 0.0) {
+      const double relief = EconomyParams::k_placeholder_spend_unrest_relief * above_default;
+      for (auto& region : regions_) {
+        if (region.country != country.id) {
+          continue;
+        }
+        region.unrest = clamp01(region.unrest - relief);
+      }
+    }
   }
 }
 
 void WorldState::apply_stability_day() noexcept {
-  // After economy: broke → raise unrest; solvent → drift toward baseline.
   for (const auto& country : countries_) {
     const bool broke = country.treasury == 0.0;
     for (auto& region : regions_) {
@@ -111,7 +132,6 @@ void WorldState::apply_stability_day() noexcept {
 }
 
 void WorldState::advance_day(DeterministicRng& rng) noexcept {
-  // Placeholder daily unrest churn: ±0.001 from a uniform [0,1) draw, clamped.
   constexpr double k_span = 0.002;
   for (auto& region : regions_) {
     const double unit = static_cast<double>(rng.next_u32()) * (1.0 / 4294967296.0);

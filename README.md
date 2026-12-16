@@ -78,17 +78,19 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**
-  - Initial treasury per country: `100` (`EconomyParams::k_placeholder_initial_treasury`)
-  - Region production (loader has no production field yet): `10` (`k_placeholder_region_production`)
+  - Initial treasury per country: `100`; region production: `10`
+  - Player **public spending** `S` in `[0, 1]`, default `0.5` (`--spend COUNTRY LEVEL` on the headless runner)
   - Each day, after RNG unrest churn, for each country in stable order:
-    - `income = Σ production * (1 - unrest)` over owned regions
-    - `upkeep = 2 * owned_region_count` (`k_placeholder_upkeep_per_region`)
-    - `treasury = max(0, treasury + income - upkeep)` — **clamp at zero** (no deficit ledger)
+    - `income = Σ production * (1 - unrest)`
+    - `upkeep = 2 * owned`
+    - `public_spend = 3 * S * owned`
+    - `treasury = max(0, treasury + income - upkeep - public_spend)` — **clamp at zero**
+    - if `S > 0.5`: owned regions `unrest -= 0.004 * (S - 0.5)` (no relief at/below default)
 - **Placeholder stability (not rebellion):** after the economy step,
-  - if `treasury == 0`: owned regions `unrest += 0.01` (`k_placeholder_broke_unrest_raise`)
-  - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005` (`k_placeholder_stable_unrest_recover`)
+  - if `treasury == 0`: owned regions `unrest += 0.01`
+  - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005`
   - unrest always clamped to **`[0, 1]`**
-- **Save format:** `GSGSAVE` **v4** (adds `baseline_unrest`). **v2 and v3 still load** (missing fields get placeholder defaults; baseline defaults to saved unrest). **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v5** (adds `spending_level`). **v2–v4 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI

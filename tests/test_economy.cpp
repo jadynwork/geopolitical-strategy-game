@@ -43,12 +43,14 @@ GSG_TEST(economy_one_day_matches_documented_formula) {
   country.iso2 = "TL";
   country.capital_region = "test_a";
   country.treasury = 100.0;
+  country.spending_level = gsg::EconomyParams::k_default_spending_level; // 0.5
 
   gsg::RegionState a;
   a.id = "test_a";
   a.country = "testland";
   a.name = "A";
   a.unrest = 0.10;
+  a.baseline_unrest = 0.10;
   a.production = 10.0;
 
   gsg::RegionState b;
@@ -56,6 +58,7 @@ GSG_TEST(economy_one_day_matches_documented_formula) {
   b.country = "testland";
   b.name = "B";
   b.unrest = 0.20;
+  b.baseline_unrest = 0.20;
   b.production = 10.0;
 
   world.set_countries({country});
@@ -63,10 +66,11 @@ GSG_TEST(economy_one_day_matches_documented_formula) {
 
   // income = 10*(1-0.1) + 10*(1-0.2) = 9 + 8 = 17
   // upkeep = 2.0 * 2 = 4
-  // treasury = 100 + 17 - 4 = 113
+  // public_spend = 3.0 * 0.5 * 2 = 3
+  // treasury = 100 + 17 - 4 - 3 = 110
   world.apply_economy_day();
 
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 113.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 110.0));
 }
 
 GSG_TEST(economy_treasury_clamps_at_zero) {
@@ -127,7 +131,7 @@ GSG_TEST(economy_save_load_preserves_treasury) {
   }
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=4") != std::string::npos);
+  GSG_EXPECT(text.find("version=5") != std::string::npos);
   GSG_EXPECT(text.find("treasury") != std::string::npos);
   GSG_EXPECT(text.find("production") != std::string::npos);
 

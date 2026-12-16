@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -22,16 +23,30 @@ void print_usage(const char* argv0) {
   std::cerr
       << "Usage: " << argv0
       << " [--days N] [--speed S] [--seed SEED] [--world DIR]\n"
-      << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
-      << "  Headless runner: load placeholder world into live sim state, advance days.\n"
-      << "  --world DIR   Directory with countries.gsd and regions.gsd\n"
-      << "                (default: placeholder pack at data/world/example)\n";
+      << "       [--spend COUNTRY LEVEL] [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
+      << "  Headless runner: load placeholder world, optional public-spending decision, advance days.\n"
+      << "  --spend ID L  Set public spending_level in [0,1] for country ID (default level 0.5)\n"
+      << "  --world DIR   Directory with countries.gsd and regions.gsd\n";
 }
 
 [[nodiscard]] bool parse_u64_arg(std::string_view text, std::uint64_t& out) {
   try {
     std::size_t idx = 0;
     const auto value = std::stoull(std::string{text}, &idx, 10);
+    if (idx != text.size()) {
+      return false;
+    }
+    out = value;
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+[[nodiscard]] bool parse_f64_arg(std::string_view text, double& out) {
+  try {
+    std::size_t idx = 0;
+    const auto value = std::stod(std::string{text}, &idx);
     if (idx != text.size()) {
       return false;
     }
@@ -73,6 +88,7 @@ int main(int argc, char** argv) {
   std::string save_path;
   std::string load_path;
   fs::path world_dir{GSG_DEFAULT_WORLD_DIR};
+  std::optional<std::pair<std::string, double>> spend_decision;
 
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
@@ -115,6 +131,16 @@ int main(int argc, char** argv) {
     }
     if (arg == "--world") {
       world_dir = fs::path{std::string{need_value("--world")}};
+      continue;
+    }
+    if (arg == "--spend") {
+      const auto country = std::string{need_value("--spend")};
+      double level = 0.0;
+      if (!parse_f64_arg(need_value("--spend level"), level) || level < 0.0 || level > 1.0) {
+        std::cerr << "Invalid --spend level (need COUNTRY and LEVEL in [0,1])\n";
+        return 2;
+      }
+      spend_decision = std::make_pair(country, level);
       continue;
     }
     if (arg == "--skip-world") {
@@ -167,13 +193,21 @@ int main(int argc, char** argv) {
     }
   }
 
+  if (spend_decision) {
+    if (!sim.world().set_spending_level(spend_decision->first, spend_decision->second)) {
+      std::cerr << "Unknown country for --spend: " << spend_decision->first << '\n';
+      return 1;
+    }
+    std::cout << "Decision: spending_level " << spend_decision->first << "="
+              << spend_decision->second << '\n';
+  }
+
   std::cout << "Start " << sim.clock().current_date().to_string()
             << " day_index=" << sim.clock().day_index()
             << " speed=" << sim.clock().speed()
             << " paused=" << (sim.clock().paused() ? "yes" : "no")
             << " rng=" << sim.rng().state() << '\n';
 
-  // Advance exactly `days` ticks unless paused/speed 0. Speed controls ticks per step.
   std::uint64_t remaining = days;
   while (remaining > 0) {
     if (sim.clock().paused() || sim.clock().speed() == 0) {
@@ -196,10 +230,12 @@ int main(int argc, char** argv) {
             << " rng=" << sim.rng().state() << '\n';
 
   if (const auto* usa = sim.world().find_country("usa")) {
-    std::cout << "Treasury (PLACEHOLDER) usa=" << usa->treasury << '\n';
+    std::cout << "Treasury (PLACEHOLDER) usa=" << usa->treasury
+              << " spending_level=" << usa->spending_level << '\n';
   } else if (!sim.world().countries().empty()) {
     const auto& c = sim.world().countries().front();
-    std::cout << "Treasury (PLACEHOLDER) " << c.id << '=' << c.treasury << '\n';
+    std::cout << "Treasury (PLACEHOLDER) " << c.id << '=' << c.treasury
+              << " spending_level=" << c.spending_level << '\n';
   }
 
   if (!save_path.empty()) {
