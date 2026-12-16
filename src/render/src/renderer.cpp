@@ -1,5 +1,7 @@
 #include "gsg/render/renderer.hpp"
 
+#include <d3dcompiler.h>
+
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -261,6 +263,13 @@ void Renderer::resize(int width, int height) {
   upload_buffer_.Reset();
   staging_texture_.Reset();
   upload_buffer_size_ = 0;
+  ui_texture_.Reset();
+  ui_upload_.Reset();
+  ui_tex_w_ = 0;
+  ui_tex_h_ = 0;
+  if (globe_gpu_.ready()) {
+    globe_gpu_.resize(device_.Get(), width_, height_);
+  }
 }
 
 void Renderer::ensure_upload_resources(int width, int height) {
@@ -457,6 +466,377 @@ void Renderer::present_rgba(const std::uint8_t* rgba, int width, int height,
   ID3D12CommandList* lists[] = {command_list_.Get()};
   command_queue_->ExecuteCommandLists(1, lists);
 
+  throw_if_failed(swap_chain_->Present(1, 0), "SwapChain Present failed");
+  move_to_next_frame();
+}
+
+void Renderer::begin_upload_list() {
+  wait_for_gpu();
+  throw_if_failed(command_allocators_[frame_index_]->Reset(),
+                  "CommandAllocator Reset (upload) failed");
+  throw_if_failed(
+      command_list_->Reset(command_allocators_[frame_index_].Get(), nullptr),
+      "CommandList Reset (upload) failed");
+}
+
+void Renderer::end_upload_list() {
+  throw_if_failed(command_list_->Close(), "CommandList Close (upload) failed");
+  ID3D12CommandList* lists[] = {command_list_.Get()};
+  command_queue_->ExecuteCommandLists(1, lists);
+  wait_for_gpu();
+}
+
+bool Renderer::try_init_globe_gpu() {
+  if (globe_gpu_init_attempted_) {
+    return globe_gpu_.ready() && ui_pipeline_ready_;
+  }
+  globe_gpu_init_attempted_ = true;
+  if (!globe_gpu_.try_init(device_.Get())) {
+    return false;
+  }
+  globe_gpu_.resize(device_.Get(), width_, height_);
+  ensure_ui_overlay_pipeline();
+  if (!ui_pipeline_ready_) {
+    // Keep CPU present_rgba if the UI overlay PSO cannot be built.
+    return false;
+  }
+  return globe_gpu_.ready();
+}
+
+bool Renderer::globe_gpu_ready() const noexcept {
+  return globe_gpu_.ready();
+}
+
+void Renderer::upload_globe_sphere(std::span<const GlobeGpuVertex> vertices,
+                                   std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_sphere(device_.Get(), command_list_.Get(), command_queue_.Get(),
+                        vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_borders(std::span<const GlobeGpuVertex> vertices,
+                                    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_border_lines(device_.Get(), command_list_.Get(),
+                              command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_adm1(std::span<const GlobeGpuVertex> vertices,
+                                 std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_adm1_lines(device_.Get(), command_list_.Get(),
+                            command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_country_hl(
+    std::span<const GlobeGpuVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_country_hl_lines(device_.Get(), command_list_.Get(),
+                                  command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_region_hl(std::span<const GlobeGpuVertex> vertices,
+                                      std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_region_hl_lines(device_.Get(), command_list_.Get(),
+                                 command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::clear_globe_country_hl() { globe_gpu_.clear_country_hl(); }
+void Renderer::clear_globe_region_hl() { globe_gpu_.clear_region_hl(); }
+
+void Renderer::ensure_ui_overlay_pipeline() {
+  if (ui_pipeline_ready_ || !device_) {
+    return;
+  }
+
+  constexpr const char* k_ui_hlsl = R"HLSL(
+Texture2D uiTex : register(t0);
+SamplerState uiSamp : register(s0);
+struct VSOut { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
+VSOut VSMain(uint id : SV_VertexID) {
+  VSOut o;
+  float2 uv = float2((id << 1) & 2, id & 2);
+  o.uv = uv;
+  o.pos = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+  return o;
+}
+float4 PSMain(VSOut i) : SV_TARGET {
+  return uiTex.Sample(uiSamp, i.uv);
+}
+)HLSL";
+
+  ComPtr<ID3DBlob> vs;
+  ComPtr<ID3DBlob> ps;
+  ComPtr<ID3DBlob> err;
+  if (FAILED(D3DCompile(k_ui_hlsl, std::strlen(k_ui_hlsl), "ui.hlsl", nullptr,
+                        nullptr, "VSMain", "vs_5_0", 0, 0, &vs, &err)) ||
+      FAILED(D3DCompile(k_ui_hlsl, std::strlen(k_ui_hlsl), "ui.hlsl", nullptr,
+                        nullptr, "PSMain", "ps_5_0", 0, 0, &ps, &err))) {
+    return;
+  }
+
+  D3D12_DESCRIPTOR_RANGE range{};
+  range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+  range.NumDescriptors = 1;
+  range.BaseShaderRegister = 0;
+  range.RegisterSpace = 0;
+  range.OffsetInDescriptorsFromTableStart = 0;
+
+  D3D12_ROOT_PARAMETER param{};
+  param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+  param.DescriptorTable.NumDescriptorRanges = 1;
+  param.DescriptorTable.pDescriptorRanges = &range;
+  param.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+  D3D12_STATIC_SAMPLER_DESC samp{};
+  samp.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+  samp.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+  samp.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+  samp.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+  samp.ShaderRegister = 0;
+  samp.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+  D3D12_ROOT_SIGNATURE_DESC rs{};
+  rs.NumParameters = 1;
+  rs.pParameters = &param;
+  rs.NumStaticSamplers = 1;
+  rs.pStaticSamplers = &samp;
+  rs.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+  ComPtr<ID3DBlob> sig;
+  if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1,
+                                         &sig, &err))) {
+    return;
+  }
+  if (FAILED(device_->CreateRootSignature(0, sig->GetBufferPointer(),
+                                          sig->GetBufferSize(),
+                                          IID_PPV_ARGS(&ui_root_)))) {
+    return;
+  }
+
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC pso{};
+  pso.pRootSignature = ui_root_.Get();
+  pso.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
+  pso.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+  pso.BlendState.RenderTarget[0].BlendEnable = TRUE;
+  pso.BlendState.RenderTarget[0].SrcBlend = D3D12_BLEND_SRC_ALPHA;
+  pso.BlendState.RenderTarget[0].DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+  pso.BlendState.RenderTarget[0].BlendOp = D3D12_BLEND_OP_ADD;
+  pso.BlendState.RenderTarget[0].SrcBlendAlpha = D3D12_BLEND_ONE;
+  pso.BlendState.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+  pso.BlendState.RenderTarget[0].BlendOpAlpha = D3D12_BLEND_OP_ADD;
+  pso.BlendState.RenderTarget[0].RenderTargetWriteMask =
+      D3D12_COLOR_WRITE_ENABLE_ALL;
+  pso.SampleMask = UINT_MAX;
+  pso.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+  pso.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+  pso.DepthStencilState.DepthEnable = FALSE;
+  pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+  pso.NumRenderTargets = 1;
+  pso.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+  pso.SampleDesc.Count = 1;
+  if (FAILED(device_->CreateGraphicsPipelineState(&pso,
+                                                  IID_PPV_ARGS(&ui_pso_)))) {
+    return;
+  }
+
+  D3D12_DESCRIPTOR_HEAP_DESC heap{};
+  heap.NumDescriptors = 1;
+  heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+  heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+  if (FAILED(device_->CreateDescriptorHeap(&heap,
+                                           IID_PPV_ARGS(&ui_srv_heap_)))) {
+    return;
+  }
+
+  ui_pipeline_ready_ = true;
+}
+
+void Renderer::present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
+                             const std::uint8_t* ui_rgba, int ui_width,
+                             int ui_height) {
+  if (!globe_gpu_.ready() || width_ <= 0 || height_ <= 0) {
+    return;
+  }
+
+  globe_gpu_.resize(device_.Get(), width_, height_);
+  ensure_ui_overlay_pipeline();
+
+  const bool draw_ui = ui_rgba && ui_width == width_ && ui_height == height_ &&
+                       ui_pipeline_ready_;
+  if (draw_ui && (!ui_texture_ || ui_tex_w_ != width_ || ui_tex_h_ != height_)) {
+    wait_for_gpu();
+    ui_texture_.Reset();
+    ui_upload_.Reset();
+    ui_tex_w_ = width_;
+    ui_tex_h_ = height_;
+
+    D3D12_RESOURCE_DESC tex{};
+    tex.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    tex.Width = static_cast<UINT64>(width_);
+    tex.Height = static_cast<UINT>(height_);
+    tex.DepthOrArraySize = 1;
+    tex.MipLevels = 1;
+    tex.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    tex.SampleDesc.Count = 1;
+    tex.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+
+    D3D12_HEAP_PROPERTIES def{};
+    def.Type = D3D12_HEAP_TYPE_DEFAULT;
+    throw_if_failed(device_->CreateCommittedResource(
+                        &def, D3D12_HEAP_FLAG_NONE, &tex,
+                        D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                        IID_PPV_ARGS(&ui_texture_)),
+                    "Create UI texture failed");
+
+    UINT64 required = 0;
+    device_->GetCopyableFootprints(&tex, 0, 1, 0, nullptr, nullptr, nullptr,
+                                   &required);
+    D3D12_RESOURCE_DESC up{};
+    up.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    up.Width = required;
+    up.Height = 1;
+    up.DepthOrArraySize = 1;
+    up.MipLevels = 1;
+    up.SampleDesc.Count = 1;
+    up.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES up_heap{};
+    up_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    throw_if_failed(device_->CreateCommittedResource(
+                        &up_heap, D3D12_HEAP_FLAG_NONE, &up,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                        IID_PPV_ARGS(&ui_upload_)),
+                    "Create UI upload failed");
+
+    D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+    srv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    srv.Texture2D.MipLevels = 1;
+    device_->CreateShaderResourceView(
+        ui_texture_.Get(), &srv,
+        ui_srv_heap_->GetCPUDescriptorHandleForHeapStart());
+  }
+
+  throw_if_failed(command_allocators_[frame_index_]->Reset(),
+                  "CommandAllocator Reset (globe) failed");
+  throw_if_failed(
+      command_list_->Reset(command_allocators_[frame_index_].Get(), nullptr),
+      "CommandList Reset (globe) failed");
+
+  D3D12_RESOURCE_BARRIER to_rt{};
+  to_rt.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  to_rt.Transition.pResource = render_targets_[frame_index_].Get();
+  to_rt.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+  to_rt.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+  to_rt.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+  command_list_->ResourceBarrier(1, &to_rt);
+
+  D3D12_CPU_DESCRIPTOR_HANDLE rtv =
+      rtv_heap_->GetCPUDescriptorHandleForHeapStart();
+  rtv.ptr += static_cast<SIZE_T>(frame_index_) * rtv_descriptor_size_;
+
+  globe_gpu_.record(command_list_.Get(), rtv, width_, height_, constants,
+                    draw_adm1);
+
+  if (draw_ui) {
+    D3D12_RESOURCE_DESC tex_desc = ui_texture_->GetDesc();
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    UINT num_rows = 0;
+    UINT64 row_size = 0;
+    UINT64 total = 0;
+    device_->GetCopyableFootprints(&tex_desc, 0, 1, 0, &footprint, &num_rows,
+                                   &row_size, &total);
+
+    void* mapped = nullptr;
+    throw_if_failed(ui_upload_->Map(0, nullptr, &mapped), "UI Map failed");
+    auto* dst = static_cast<std::uint8_t*>(mapped);
+    const std::size_t src_pitch = static_cast<std::size_t>(width_) * 4u;
+    for (UINT row = 0; row < num_rows; ++row) {
+      std::memcpy(dst + footprint.Offset +
+                      static_cast<std::size_t>(row) *
+                          footprint.Footprint.RowPitch,
+                  ui_rgba + static_cast<std::size_t>(row) * src_pitch,
+                  src_pitch);
+    }
+    ui_upload_->Unmap(0, nullptr);
+
+    D3D12_TEXTURE_COPY_LOCATION dst_loc{};
+    dst_loc.pResource = ui_texture_.Get();
+    dst_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    D3D12_TEXTURE_COPY_LOCATION src_loc{};
+    src_loc.pResource = ui_upload_.Get();
+    src_loc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    src_loc.PlacedFootprint = footprint;
+    command_list_->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, nullptr);
+
+    D3D12_RESOURCE_BARRIER to_srv{};
+    to_srv.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    to_srv.Transition.pResource = ui_texture_.Get();
+    to_srv.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    to_srv.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    to_srv.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    command_list_->ResourceBarrier(1, &to_srv);
+
+    command_list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    command_list_->SetGraphicsRootSignature(ui_root_.Get());
+    command_list_->SetPipelineState(ui_pso_.Get());
+    ID3D12DescriptorHeap* heaps[] = {ui_srv_heap_.Get()};
+    command_list_->SetDescriptorHeaps(1, heaps);
+    command_list_->SetGraphicsRootDescriptorTable(
+        0, ui_srv_heap_->GetGPUDescriptorHandleForHeapStart());
+    command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    D3D12_VIEWPORT vp{};
+    vp.Width = static_cast<float>(width_);
+    vp.Height = static_cast<float>(height_);
+    vp.MaxDepth = 1.f;
+    command_list_->RSSetViewports(1, &vp);
+    D3D12_RECT sc{0, 0, width_, height_};
+    command_list_->RSSetScissorRects(1, &sc);
+    command_list_->DrawInstanced(3, 1, 0, 0);
+
+    D3D12_RESOURCE_BARRIER back{};
+    back.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    back.Transition.pResource = ui_texture_.Get();
+    back.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    back.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    back.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    command_list_->ResourceBarrier(1, &back);
+  }
+
+  D3D12_RESOURCE_BARRIER to_present{};
+  to_present.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  to_present.Transition.pResource = render_targets_[frame_index_].Get();
+  to_present.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+  to_present.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+  to_present.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+  command_list_->ResourceBarrier(1, &to_present);
+
+  throw_if_failed(command_list_->Close(), "CommandList Close (globe) failed");
+  ID3D12CommandList* lists[] = {command_list_.Get()};
+  command_queue_->ExecuteCommandLists(1, lists);
   throw_if_failed(swap_chain_->Present(1, 0), "SwapChain Present failed");
   move_to_next_frame();
 }

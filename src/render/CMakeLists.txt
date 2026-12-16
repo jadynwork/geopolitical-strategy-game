@@ -9,6 +9,7 @@ endif()
 
 add_library(gsg_render
   src/renderer.cpp
+  src/globe_gpu.cpp
 )
 add_library(gsg::render ALIAS gsg_render)
 
@@ -32,6 +33,7 @@ target_link_libraries(gsg_render
     d3d12
     dxgi
     dxguid
+    d3dcompiler
 )
 
 if(MSVC)

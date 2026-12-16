@@ -7,12 +7,15 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 
+#include "gsg/render/globe_gpu.hpp"
+
 #include <Windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace gsg::render {
@@ -25,8 +28,9 @@ struct ClearColor {
 };
 
 /// DirectX 12 device + flip-model swap chain.
-/// Can clear to a flat color or present a CPU RGBA8 framebuffer as a
-/// fullscreen copy (no globe shaders — CPU content is uploaded as-is).
+/// CPU path: present_rgba uploads a framebuffer.
+/// GPU path: present_globe draws a shaded sphere + border lines, then blends a
+/// CPU UI overlay (transparent where a==0).
 class Renderer {
 public:
   Renderer(HWND hwnd, int width, int height);
@@ -50,6 +54,32 @@ public:
   void present_rgba(const std::uint8_t* rgba, int width, int height,
                     std::size_t row_pitch_bytes = 0);
 
+  /// Try to build the GPU globe pipeline (shaders/PSOs). Safe to call once.
+  /// Returns false on failure — keep using present_rgba.
+  [[nodiscard]] bool try_init_globe_gpu();
+
+  [[nodiscard]] bool globe_gpu_ready() const noexcept;
+
+  /// Upload sphere mesh / border line lists (full detail). Heavy; call at load
+  /// or when selection geometry changes — not every drag frame.
+  void upload_globe_sphere(std::span<const GlobeGpuVertex> vertices,
+                           std::span<const std::uint32_t> indices);
+  void upload_globe_borders(std::span<const GlobeGpuVertex> vertices,
+                            std::span<const std::uint32_t> indices);
+  void upload_globe_adm1(std::span<const GlobeGpuVertex> vertices,
+                         std::span<const std::uint32_t> indices);
+  void upload_globe_country_hl(std::span<const GlobeGpuVertex> vertices,
+                               std::span<const std::uint32_t> indices);
+  void upload_globe_region_hl(std::span<const GlobeGpuVertex> vertices,
+                              std::span<const std::uint32_t> indices);
+  void clear_globe_country_hl();
+  void clear_globe_region_hl();
+
+  /// Draw GPU globe + borders, then alpha-blend optional UI RGBA overlay
+  /// (nullptr skips overlay).
+  void present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
+                     const std::uint8_t* ui_rgba, int ui_width, int ui_height);
+
 private:
   template <typename T>
   using ComPtr = Microsoft::WRL::ComPtr<T>;
@@ -61,8 +91,11 @@ private:
   void create_frame_resources();
   void release_frame_resources();
   void ensure_upload_resources(int width, int height);
+  void ensure_ui_overlay_pipeline();
   void wait_for_gpu();
   void move_to_next_frame();
+  void begin_upload_list();
+  void end_upload_list();
 
   static constexpr UINT k_frame_count = 2;
 
@@ -80,6 +113,19 @@ private:
   UINT64 upload_buffer_size_ = 0;
   int staging_width_ = 0;
   int staging_height_ = 0;
+
+  // UI overlay (alpha blend over GPU globe).
+  ComPtr<ID3D12RootSignature> ui_root_;
+  ComPtr<ID3D12PipelineState> ui_pso_;
+  ComPtr<ID3D12DescriptorHeap> ui_srv_heap_;
+  ComPtr<ID3D12Resource> ui_texture_;
+  ComPtr<ID3D12Resource> ui_upload_;
+  int ui_tex_w_ = 0;
+  int ui_tex_h_ = 0;
+  bool ui_pipeline_ready_ = false;
+
+  GlobeGpu globe_gpu_;
+  bool globe_gpu_init_attempted_ = false;
 
   UINT rtv_descriptor_size_ = 0;
   UINT frame_index_ = 0;
