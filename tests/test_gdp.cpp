@@ -143,6 +143,46 @@ GSG_TEST(gdp_inflation_penalty_floored_at_zero) {
   GSG_EXPECT(tiny.regions()[0].gdp < 0.0001);
 }
 
+GSG_TEST(gdp_high_corruption_reduces_gdp) {
+  // Neutral base drivers (rate=0); corruption=0.8 → penalty = 0.0002 * 0.5 = 0.0001
+  // gdp 1000 → 1000 - 0.1 = 999.9; corruption itself unchanged
+  auto world = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  world.countries()[0].corruption = 0.8;
+  world.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.9));
+  GSG_EXPECT(nearly_equal(world.countries()[0].corruption, 0.8));
+}
+
+GSG_TEST(gdp_corruption_at_or_below_default_leaves_penalty_off) {
+  // Neutral base drivers; corruption == 0.3 → no corruption penalty → gdp unchanged
+  auto at_default = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  at_default.countries()[0].corruption = 0.3;
+  at_default.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(at_default.regions()[0].gdp, 1000.0));
+
+  // corruption below 0.3 → no penalty either
+  auto below = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  below.countries()[0].corruption = 0.0;
+  below.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(below.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(below.countries()[0].corruption, 0.0));
+}
+
+GSG_TEST(gdp_corruption_penalty_floored_at_zero) {
+  // gdp already 0 stays 0 under high corruption
+  auto zero = make_gdp_world(0.0, 0.0, 0.0, 0.0, 0.0);
+  zero.countries()[0].corruption = 1.0;
+  zero.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(zero.regions()[0].gdp, 0.0));
+
+  // Positive GDP with corruption penalty stays >= 0
+  auto tiny = make_gdp_world(0.0001, 0.0, 0.0, 0.0, 0.0);
+  tiny.countries()[0].corruption = 1.0;
+  tiny.apply_gdp_day();
+  GSG_EXPECT(tiny.regions()[0].gdp >= 0.0);
+  GSG_EXPECT(tiny.regions()[0].gdp < 0.0001);
+}
+
 GSG_TEST(gdp_optional_gsd_field) {
   const fs::path tmp = fs::temp_directory_path() / "gsg_gdp_test";
   fs::create_directories(tmp);

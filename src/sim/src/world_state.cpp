@@ -511,12 +511,18 @@ void WorldState::apply_gdp_day() noexcept {
     double gdp = region.gdp + region.gdp * rate;
 
     double inflation = EconomyParams::k_default_inflation;
+    double corruption = EconomyParams::k_default_corruption;
     if (const auto* country = find_country(region.country)) {
       inflation = country->inflation;
+      corruption = country->corruption;
     }
     if (inflation > EconomyParams::k_default_inflation) {
       gdp -= region.gdp * EconomyParams::k_gdp_inflation_penalty_rate *
              (inflation - EconomyParams::k_default_inflation);
+    }
+    if (corruption > EconomyParams::k_default_corruption) {
+      gdp -= region.gdp * EconomyParams::k_gdp_corruption_penalty_rate *
+             (corruption - EconomyParams::k_default_corruption);
     }
     region.gdp = clamp_low_zero(gdp);
   }
