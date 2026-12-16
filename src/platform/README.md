@@ -12,7 +12,9 @@ with a small Windows executable `gsg_blank`. No UI, text, globe, or combat.
    test polyline), uploaded each frame as a DX12 texture copy — not a GPU
    globe shader.
 5. **Drag** with the left mouse button to orbit; **mouse wheel** to zoom.
-6. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
+6. **Click** (without dragging) picks a point: a red marker appears and a
+   corner status panel shows latitude/longitude (or clears on a miss).
+7. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
 
 If no hardware DX12 adapter is present, the device falls back to WARP.
 

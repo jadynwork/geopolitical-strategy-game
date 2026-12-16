@@ -1,5 +1,6 @@
 #include "gsg/platform/window.hpp"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -90,11 +91,15 @@ PointerFrame Window::consume_pointer() {
   frame.dy = accum_dy_;
   frame.wheel_delta = accum_wheel_;
   frame.primary_down = primary_down_;
-  frame.had_input = pointer_event_;
+  frame.had_input = pointer_event_ || pending_click_;
+  frame.click = pending_click_;
+  frame.click_x = pending_click_x_;
+  frame.click_y = pending_click_y_;
   accum_dx_ = 0.f;
   accum_dy_ = 0.f;
   accum_wheel_ = 0.f;
   pointer_event_ = false;
+  pending_click_ = false;
   return frame;
 }
 
@@ -127,16 +132,29 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
     case WM_LBUTTONDOWN: {
       primary_down_ = true;
       pointer_event_ = true;
-      last_x_ = static_cast<int>(static_cast<short>(LOWORD(lparam)));
-      last_y_ = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      gesture_is_drag_ = false;
+      gesture_dist_ = 0.f;
+      press_x_ = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+      press_y_ = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      last_x_ = press_x_;
+      last_y_ = press_y_;
       have_last_pos_ = true;
       SetCapture(hwnd_);
       return 0;
     }
     case WM_LBUTTONUP: {
+      const int x = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+      const int y = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      if (primary_down_ && !gesture_is_drag_) {
+        pending_click_ = true;
+        pending_click_x_ = x;
+        pending_click_y_ = y;
+      }
       primary_down_ = false;
       pointer_event_ = true;
       have_last_pos_ = false;
+      gesture_is_drag_ = false;
+      gesture_dist_ = 0.f;
       ReleaseCapture();
       return 0;
     }
@@ -144,8 +162,17 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       const int x = static_cast<int>(static_cast<short>(LOWORD(lparam)));
       const int y = static_cast<int>(static_cast<short>(HIWORD(lparam)));
       if (primary_down_ && have_last_pos_) {
-        accum_dx_ += static_cast<float>(x - last_x_);
-        accum_dy_ += static_cast<float>(y - last_y_);
+        const float ddx = static_cast<float>(x - last_x_);
+        const float ddy = static_cast<float>(y - last_y_);
+        gesture_dist_ += std::sqrt(ddx * ddx + ddy * ddy);
+        if (!gesture_is_drag_ && gesture_dist_ >= k_click_slop_px) {
+          gesture_is_drag_ = true;
+        }
+        // Only feed orbit deltas after the gesture is a drag (not a click).
+        if (gesture_is_drag_) {
+          accum_dx_ += ddx;
+          accum_dy_ += ddy;
+        }
         pointer_event_ = true;
       }
       last_x_ = x;
@@ -155,7 +182,6 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
     }
     case WM_MOUSEWHEEL: {
       const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
-      // WHEEL_DELTA (120) → ~1.0 step; positive = away/up = zoom in.
       accum_wheel_ += static_cast<float>(delta) / static_cast<float>(WHEEL_DELTA);
       pointer_event_ = true;
       return 0;
@@ -164,6 +190,8 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       if (reinterpret_cast<HWND>(lparam) != hwnd_) {
         primary_down_ = false;
         have_last_pos_ = false;
+        gesture_is_drag_ = false;
+        gesture_dist_ = 0.f;
       }
       return 0;
     }
