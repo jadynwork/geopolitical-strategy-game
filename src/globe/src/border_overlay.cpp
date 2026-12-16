@@ -15,13 +15,15 @@ bool nearly_equal(float a, float b) noexcept {
 
 void draw_world_polyline_vp(gsg::draw::Image& image, const OrbitCamera& camera,
                             std::span<const Vec3> points, gsg::draw::Rgba color,
-                            float radius, const Mat4& vp) noexcept {
+                            float radius, const Mat4& vp,
+                            int stroke_width) noexcept {
   if (points.size() < 2 || image.width() <= 0 || image.height() <= 0) {
     return;
   }
 
   const Vec3 center = camera.target;
   const Vec3 eye = camera.eye_position();
+  const int width = stroke_width < 1 ? 1 : stroke_width;
 
   for (std::size_t i = 0; i + 1 < points.size(); ++i) {
     const auto visible =
@@ -37,10 +39,10 @@ void draw_world_polyline_vp(gsg::draw::Image& image, const OrbitCamera& camera,
       if (!project_to_pixel(vp, seg.b, image.width(), image.height(), bx, by)) {
         continue;
       }
-      draw_image_line(image, static_cast<int>(std::lround(ax)),
-                      static_cast<int>(std::lround(ay)),
-                      static_cast<int>(std::lround(bx)),
-                      static_cast<int>(std::lround(by)), color);
+      draw_image_line_thick(image, static_cast<int>(std::lround(ax)),
+                            static_cast<int>(std::lround(ay)),
+                            static_cast<int>(std::lround(bx)),
+                            static_cast<int>(std::lround(by)), color, width);
     }
   }
 }
@@ -93,13 +95,14 @@ void draw_world_polyline(gsg::draw::Image& image, const OrbitCamera& camera,
   const float aspect = static_cast<float>(image.width()) /
                        static_cast<float>(image.height());
   const Mat4 vp = camera.view_projection_matrix(aspect);
-  draw_world_polyline_vp(image, camera, points, color, radius, vp);
+  draw_world_polyline_vp(image, camera, points, color, radius, vp, 1);
 }
 
 void project_border_overlay(BorderOverlayCache& cache,
                             const BorderGeometry& geometry,
                             const OrbitCamera& camera, int width, int height,
-                            gsg::draw::Rgba color, float radius) {
+                            gsg::draw::Rgba color, float radius,
+                            int stroke_width) {
   const auto t0 = std::chrono::steady_clock::now();
 
   cache.key = make_border_view_key(camera, width, height);
@@ -114,19 +117,20 @@ void project_border_overlay(BorderOverlayCache& cache,
 
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
   const Mat4 vp = camera.view_projection_matrix(aspect);
+  const int sw = stroke_width < 1 ? 1 : stroke_width;
 
   unsigned nthreads = std::thread::hardware_concurrency();
   if (nthreads < 1) {
     nthreads = 1;
   }
-  // Cap to avoid huge temporary framebuffers.
   if (nthreads > 8) {
     nthreads = 8;
   }
 
   if (nthreads == 1 || geometry.rings.size() < 32) {
     for (const auto& ring : geometry.rings) {
-      draw_world_polyline_vp(cache.overlay, camera, ring, color, radius, vp);
+      draw_world_polyline_vp(cache.overlay, camera, ring, color, radius, vp,
+                             sw);
     }
   } else {
     std::vector<gsg::draw::Image> locals;
@@ -145,7 +149,7 @@ void project_border_overlay(BorderOverlayCache& cache,
             n * static_cast<std::size_t>(t + 1) / nthreads;
         for (std::size_t i = begin; i < end; ++i) {
           draw_world_polyline_vp(locals[t], camera, geometry.rings[i], color,
-                                 radius, vp);
+                                 radius, vp, sw);
         }
       });
     }
@@ -176,13 +180,14 @@ void project_border_overlay(BorderOverlayCache& cache,
 void ensure_border_overlay(BorderOverlayCache& cache,
                            const BorderGeometry& geometry,
                            const OrbitCamera& camera, int width, int height,
-                           gsg::draw::Rgba color, float radius) {
+                           gsg::draw::Rgba color, float radius,
+                           int stroke_width) {
   const BorderViewKey key = make_border_view_key(camera, width, height);
   if (cache.valid && cache.key.matches(key)) {
     return;
   }
-  project_border_overlay(cache, geometry, camera, width, height, color,
-                         radius);
+  project_border_overlay(cache, geometry, camera, width, height, color, radius,
+                         stroke_width);
 }
 
 void blit_border_overlay(gsg::draw::Image& dest,

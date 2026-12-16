@@ -442,6 +442,68 @@ void test_border_overlay_cache_and_draw() {
   expect(full_px > 100, "full ADM0 draws visible border pixels");
   std::cout << "  full ADM0 verts=" << all_geom.vertex_count
             << " project_ms=" << full_cache.last_project_ms << '\n';
+
+  // ADM1 (first-level regions): full resolution, lighter stroke, own cache.
+  std::vector<gsg::globe::LatLonRing> adm1;
+  std::size_t region_count = 0;
+  for (const auto& country : dataset.countries) {
+    for (const auto& region : country.regions) {
+      ++region_count;
+      for (const auto& ring : region.rings) {
+        gsg::globe::LatLonRing out;
+        out.points.reserve(ring.points.size());
+        for (const auto& p : ring.points) {
+          out.points.push_back(gsg::globe::LatLon{
+              static_cast<float>(p.lat), static_cast<float>(p.lon)});
+        }
+        adm1.push_back(std::move(out));
+      }
+    }
+  }
+  expect(region_count > 1000, "dataset includes many ADM1 regions");
+  expect(!adm1.empty(), "ADM1 rings are non-empty");
+
+  const auto adm1_geom = gsg::globe::build_border_geometry(adm1, 1.f);
+  expect(adm1_geom.vertex_count > 1'000'000,
+         "full ADM1 keeps million+ vertices (no simplify)");
+
+  constexpr gsg::draw::Rgba adm1_color{130, 145, 160, 255};
+  gsg::globe::BorderOverlayCache adm1_cache;
+  camera.yaw_radians = 1.570796327f;
+  gsg::globe::project_border_overlay(adm1_cache, adm1_geom, camera, 160, 120,
+                                     adm1_color, 1.f, /*stroke_width=*/1);
+  expect(adm1_cache.valid, "full ADM1 overlay projects");
+  int adm1_px = 0;
+  for (int y = 0; y < 120; ++y) {
+    for (int x = 0; x < 160; ++x) {
+      if (adm1_cache.overlay.get(x, y).a != 0) {
+        ++adm1_px;
+      }
+    }
+  }
+  expect(adm1_px > 100, "full ADM1 draws visible border pixels");
+
+  // Composite: ADM1 under thicker ADM0; country strokes remain distinct.
+  gsg::draw::Image composite(160, 120);
+  gsg::globe::draw_shaded_globe(composite, camera);
+  gsg::globe::blit_border_overlay(composite, adm1_cache.overlay);
+  gsg::globe::BorderOverlayCache adm0_thick;
+  gsg::globe::project_border_overlay(adm0_thick, all_geom, camera, 160, 120,
+                                     border_color, 1.f, /*stroke_width=*/2);
+  gsg::globe::blit_border_overlay(composite, adm0_thick.overlay);
+  expect(adm0_thick.valid, "thick ADM0 overlay projects over ADM1");
+
+  const double adm1_ms = adm1_cache.last_project_ms;
+  const auto adm1_key = adm1_cache.key;
+  gsg::globe::ensure_border_overlay(adm1_cache, adm1_geom, camera, 160, 120,
+                                    adm1_color, 1.f, 1);
+  expect(adm1_cache.key.matches(adm1_key), "ADM1 cache hit keeps view key");
+  expect(adm1_cache.last_project_ms == adm1_ms,
+         "ADM1 cache hit does not re-project");
+
+  std::cout << "  full ADM1 regions=" << region_count
+            << " verts=" << adm1_geom.vertex_count
+            << " project_ms=" << adm1_cache.last_project_ms << '\n';
 #else
   expect(false, "GSG_BORDERS_MANIFEST is required for border drawing tests");
 #endif

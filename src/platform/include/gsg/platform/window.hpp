@@ -34,6 +34,13 @@ struct PointerFrame {
   int click_y = 0;
 };
 
+/// Keyboard edges since the last consume.
+struct KeyFrame {
+  bool had_input = false;
+  /// True once per physical press of R / 1 (toggle ADM1 region borders).
+  bool toggle_adm1 = false;
+};
+
 /// Minimal Win32 window: create, pump messages, track client size, close cleanly.
 class Window {
 public:
@@ -61,6 +68,9 @@ public:
 
   /// Snapshot and clear pointer deltas / click flags from `pump_events`.
   [[nodiscard]] PointerFrame consume_pointer();
+
+  /// Snapshot and clear key edges from `pump_events`.
+  [[nodiscard]] KeyFrame consume_keys();
 
 private:
   static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam,
@@ -90,6 +100,9 @@ private:
   bool pending_click_ = false;
   int pending_click_x_ = 0;
   int pending_click_y_ = 0;
+
+  bool key_event_ = false;
+  bool pending_toggle_adm1_ = false;
 };
 
 }  // namespace gsg::platform

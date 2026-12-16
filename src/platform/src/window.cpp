@@ -103,6 +103,15 @@ PointerFrame Window::consume_pointer() {
   return frame;
 }
 
+KeyFrame Window::consume_keys() {
+  KeyFrame frame{};
+  frame.had_input = key_event_;
+  frame.toggle_adm1 = pending_toggle_adm1_;
+  key_event_ = false;
+  pending_toggle_adm1_ = false;
+  return frame;
+}
+
 LRESULT CALLBACK Window::wnd_proc(HWND hwnd, UINT msg, WPARAM wparam,
                                   LPARAM lparam) {
   Window* self = nullptr;
@@ -184,6 +193,17 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
       accum_wheel_ += static_cast<float>(delta) / static_cast<float>(WHEEL_DELTA);
       pointer_event_ = true;
+      return 0;
+    }
+    case WM_KEYDOWN: {
+      // Ignore auto-repeat so one physical press toggles once.
+      if ((lparam & (1 << 30)) != 0) {
+        return 0;
+      }
+      if (wparam == 'R' || wparam == 'r' || wparam == '1') {
+        pending_toggle_adm1_ = true;
+        key_event_ = true;
+      }
       return 0;
     }
     case WM_CAPTURECHANGED: {

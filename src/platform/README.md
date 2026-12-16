@@ -12,10 +12,12 @@ pick, and a status panel.
 4. The client shows the **CPU shaded globe** with country outlines, uploaded
    each frame as a DX12 texture copy — not a GPU globe shader.
 5. **Drag** with the left mouse button to orbit; **mouse wheel** to zoom.
-   Borders refresh when the drag ends (projected overlay is cached).
-6. **Click** (without dragging) picks a point: a red marker appears and a
+   Borders refresh when the drag ends (projected overlays are cached).
+6. Press **R** or **1** to toggle first-level **region (ADM1)** borders
+   (lighter / thinner). Country borders stay on.
+7. **Click** (without dragging) picks a point: a red marker appears and a
    corner status panel shows latitude/longitude (or clears on a miss).
-7. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
+8. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
 
 If no hardware DX12 adapter is present, the device falls back to WARP.
 

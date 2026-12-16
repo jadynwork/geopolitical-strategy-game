@@ -57,16 +57,19 @@ struct BorderOverlayCache {
 /// Rebuild `cache.overlay` from `geometry` for this camera/size.
 /// Uses horizon clipping (same rules as `draw_lat_lon_polyline`).
 /// Parallelizes across rings. Records elapsed ms in `cache.last_project_ms`.
+/// `stroke_width` 1 = single-pixel (ADM1); 2 = thicker country strokes.
 void project_border_overlay(BorderOverlayCache& cache,
                             const BorderGeometry& geometry,
                             const OrbitCamera& camera, int width, int height,
-                            gsg::draw::Rgba color, float radius = 1.f);
+                            gsg::draw::Rgba color, float radius = 1.f,
+                            int stroke_width = 1);
 
 /// Ensure cache matches camera/size; rebuild only when the view key changes.
 void ensure_border_overlay(BorderOverlayCache& cache,
                            const BorderGeometry& geometry,
                            const OrbitCamera& camera, int width, int height,
-                           gsg::draw::Rgba color, float radius = 1.f);
+                           gsg::draw::Rgba color, float radius = 1.f,
+                           int stroke_width = 1);
 
 /// Copy opaque overlay pixels onto `dest` (same dimensions required).
 void blit_border_overlay(gsg::draw::Image& dest,

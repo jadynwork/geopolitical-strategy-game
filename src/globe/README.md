@@ -44,22 +44,30 @@ Increasing yaw from the default moves the center-hit longitude **negative**.
 `draw_lat_lon_polyline` projects a sequence of lat/lon vertices, hides the far
 hemisphere, and **splits** segments that cross the silhouette horizon.
 
-## ADM0 border overlay
+## ADM0 / ADM1 border overlays
 
-`border_overlay.hpp` draws full-resolution country outlines from
-`gsg::borders` (via lat/lon rings — no simplification):
+`border_overlay.hpp` draws full-resolution outlines from `gsg::borders` (via
+lat/lon rings — **no simplification**):
 
-1. `build_border_geometry` — lat/lon → sphere `Vec3` once (~19.5M ADM0 verts).
+1. `build_border_geometry` — lat/lon → sphere `Vec3` once.
 2. `ensure_border_overlay` / `project_border_overlay` — horizon-clipped
-   projection into a transparent overlay image.
+   projection into a transparent overlay (`stroke_width` 2 for countries,
+   1 for regions; regions use a lighter color).
 3. `blit_border_overlay` — copy opaque strokes onto the shaded framebuffer.
 
-**Measured** (Linux Release, 1280×720, full ADM0, 4 threads): naïve
-`draw_lat_lon_polyline` per ring ≈ **1400 ms**; world-point cache + parallel
-project ≈ **290–350 ms**. Overlay blit of a cached frame ≈ **0.25 ms**. The
-DX12 blank window therefore caches the projected overlay and rebuilds only
-when the camera or size changes; mid-drag skips the rebuild so orbit stays
-responsive, then refreshes borders on release.
+ADM1 is drawn under ADM0 so country borders stay readable. The DX12 window
+toggles ADM1 with **R** / **1**.
+
+**Measured** (Linux Release, parallel project, cached world points):
+
+| Layer | Vertices (full) | Project @ 640×480 |
+|-------|-----------------|-------------------|
+| ADM0  | ~19.5M          | ~460 ms           |
+| ADM1  | ~63.6M          | ~1510 ms          |
+
+Earlier naïve per-frame ADM0 draw was ~1400 ms @ 1280×720; cached ADM0
+project there was ~290–350 ms. Overlay blit ≈ **0.25 ms**. Rebuild only when
+camera/size changes; mid-drag skips rebuild so orbit stays responsive.
 
 ## Orbit controls (no window wiring)
 
@@ -81,11 +89,13 @@ false`) and the border overlay draw on top.
 | `samples/globe_polylines.ppm` | Wireframe + yellow test lat/lon polyline |
 | `samples/globe_shaded.ppm` | Shaded globe + faint wireframe + test polyline |
 | `samples/globe_borders.ppm` | Shaded globe + full-res ADM0 country borders |
+| `samples/globe_adm1.ppm` | Shaded globe + ADM1 regions under ADM0 |
 
 ```bash
 cmake -S src/globe -B build/globe -DCMAKE_CXX_COMPILER=g++
 cmake --build build/globe
 ctest --test-dir build/globe --output-on-failure
+./build/globe/gsg_globe_sample src/globe/samples/globe_adm1.ppm
 ./build/globe/gsg_globe_sample src/globe/samples/globe_borders.ppm
 ```
 

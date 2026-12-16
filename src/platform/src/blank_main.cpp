@@ -21,15 +21,31 @@
 #include <vector>
 
 #ifndef GSG_BORDERS_MANIFEST
-#error "GSG_BORDERS_MANIFEST must be set to the ADM0 manifest path"
+#error "GSG_BORDERS_MANIFEST must be set to the border manifest path"
 #endif
 
 namespace {
+
+constexpr gsg::draw::Rgba k_adm0_color{230, 235, 245, 255};
+constexpr gsg::draw::Rgba k_adm1_color{130, 145, 160, 255};
+constexpr int k_adm0_stroke = 2;
+constexpr int k_adm1_stroke = 1;
 
 void draw_marker(gsg::draw::Image& image, int cx, int cy,
                  gsg::draw::Rgba color) {
   image.fill_rect(cx - 4, cy - 1, 9, 3, color);
   image.fill_rect(cx - 1, cy - 4, 3, 9, color);
+}
+
+[[nodiscard]] gsg::globe::LatLonRing ring_to_latlon(
+    const gsg::borders::Ring& ring) {
+  gsg::globe::LatLonRing out;
+  out.points.reserve(ring.points.size());
+  for (const auto& p : ring.points) {
+    out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                            static_cast<float>(p.lon)});
+  }
+  return out;
 }
 
 [[nodiscard]] std::vector<gsg::globe::LatLonRing> adm0_rings_from_dataset(
@@ -38,15 +54,21 @@ void draw_marker(gsg::draw::Image& image, int cx, int cy,
   rings.reserve(4096);
   for (const auto& country : dataset.countries) {
     for (const auto& ring : country.rings) {
-      gsg::globe::LatLonRing out;
-      out.points.reserve(ring.points.size());
-      for (const auto& p : ring.points) {
-        out.points.push_back(gsg::globe::LatLon{
-            static_cast<float>(p.lat),
-            static_cast<float>(p.lon),
-        });
+      rings.push_back(ring_to_latlon(ring));
+    }
+  }
+  return rings;
+}
+
+[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm1_rings_from_dataset(
+    const gsg::borders::Dataset& dataset) {
+  std::vector<gsg::globe::LatLonRing> rings;
+  rings.reserve(16384);
+  for (const auto& country : dataset.countries) {
+    for (const auto& region : country.regions) {
+      for (const auto& ring : region.rings) {
+        rings.push_back(ring_to_latlon(ring));
       }
-      rings.push_back(std::move(out));
     }
   }
   return rings;
@@ -54,11 +76,14 @@ void draw_marker(gsg::draw::Image& image, int cx, int cy,
 
 void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
                   const gsg::globe::Mesh& mesh,
-                  const gsg::globe::BorderGeometry& borders,
-                  gsg::globe::BorderOverlayCache& border_cache,
-                  bool update_borders,
+                  const gsg::globe::BorderGeometry& adm0,
+                  gsg::globe::BorderOverlayCache& adm0_cache,
+                  const gsg::globe::BorderGeometry& adm1,
+                  gsg::globe::BorderOverlayCache& adm1_cache,
+                  bool show_adm1, bool update_borders,
                   const std::optional<gsg::globe::GlobeHit>& selection,
-                  gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label) {
+                  gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
+                  gsg::ui::WidgetId adm1_label) {
   gsg::globe::draw_shaded_globe(image, camera);
 
   gsg::globe::WireframeStyle wire{};
@@ -66,13 +91,20 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   wire.line = {70, 85, 100, 255};
   gsg::globe::draw_wireframe(image, mesh, camera, wire);
 
-  constexpr gsg::draw::Rgba k_border{210, 215, 225, 255};
   if (update_borders) {
-    gsg::globe::ensure_border_overlay(border_cache, borders, camera,
-                                      image.width(), image.height(), k_border,
-                                      1.f);
-    if (border_cache.valid) {
-      gsg::globe::blit_border_overlay(image, border_cache.overlay);
+    if (show_adm1) {
+      gsg::globe::ensure_border_overlay(adm1_cache, adm1, camera, image.width(),
+                                        image.height(), k_adm1_color, 1.f,
+                                        k_adm1_stroke);
+      if (adm1_cache.valid) {
+        gsg::globe::blit_border_overlay(image, adm1_cache.overlay);
+      }
+    }
+    gsg::globe::ensure_border_overlay(adm0_cache, adm0, camera, image.width(),
+                                      image.height(), k_adm0_color, 1.f,
+                                      k_adm0_stroke);
+    if (adm0_cache.valid) {
+      gsg::globe::blit_border_overlay(image, adm0_cache.overlay);
     }
   }
 
@@ -98,6 +130,8 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   } else {
     (void)status_ui.set_label_text(status_label, "No selection");
   }
+  (void)status_ui.set_label_text(adm1_label,
+                                 show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
 
   gsg::draw::UiTheme theme{};
   theme.panel = {28, 32, 38, 255};
@@ -123,15 +157,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const auto mesh = gsg::globe::make_uv_sphere(16, 24, 1.f);
 
     const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
-    const auto latlon_rings = adm0_rings_from_dataset(dataset);
-    const auto border_geom =
-        gsg::globe::build_border_geometry(latlon_rings, 1.f);
-    gsg::globe::BorderOverlayCache border_cache;
+    const auto adm0_geom =
+        gsg::globe::build_border_geometry(adm0_rings_from_dataset(dataset), 1.f);
+    const auto adm1_geom =
+        gsg::globe::build_border_geometry(adm1_rings_from_dataset(dataset), 1.f);
+    gsg::globe::BorderOverlayCache adm0_cache;
+    gsg::globe::BorderOverlayCache adm1_cache;
+    bool show_adm1 = false;
 
     gsg::ui::Ui status_ui;
-    (void)status_ui.add_panel({8, 8, 200, 28}, /*z=*/10);
+    (void)status_ui.add_panel({8, 8, 220, 44}, /*z=*/10);
     const auto status_label =
-        status_ui.add_label(16, 16, "No selection", /*z=*/11);
+        status_ui.add_label(16, 14, "No selection", /*z=*/11);
+    const auto adm1_label =
+        status_ui.add_label(16, 30, "Regions OFF (R)", /*z=*/11);
 
     std::optional<gsg::globe::GlobeHit> selection;
 
@@ -147,8 +186,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         borders_need_refresh = true;
       }
 
+      const auto keys = window.consume_keys();
+      if (keys.toggle_adm1) {
+        show_adm1 = !show_adm1;
+        dirty = true;
+        // Turning ADM1 on may need a fresh project for the current view.
+        borders_need_refresh = true;
+      }
+
       const auto pointer = window.consume_pointer();
-      bool primary_down = pointer.primary_down;
+      const bool primary_down = pointer.primary_down;
       if (pointer.had_input) {
         const bool drag_orbit =
             pointer.primary_down &&
@@ -173,7 +220,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           borders_need_refresh = true;
         }
 
-        // On button release after a drag/zoom, force a redraw with fresh borders.
         if (!pointer.primary_down && borders_need_refresh) {
           dirty = true;
         }
@@ -184,10 +230,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
 
       if (dirty) {
-        // Full-res ADM0 project is expensive; do it when not mid-drag.
         const bool update_borders = borders_need_refresh && !primary_down;
-        redraw_scene(framebuffer, camera, mesh, border_geom, border_cache,
-                     update_borders, selection, status_ui, status_label);
+        redraw_scene(framebuffer, camera, mesh, adm0_geom, adm0_cache,
+                     adm1_geom, adm1_cache, show_adm1, update_borders,
+                     selection, status_ui, status_label, adm1_label);
         if (update_borders) {
           borders_need_refresh = false;
         }
