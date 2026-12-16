@@ -45,6 +45,8 @@ struct CountryReport {
   std::vector<std::string> sanctioning;
   /// Countries sanctioning this country (deterministic country order).
   std::vector<std::string> sanctioned_by;
+  /// Countries this country is at war with (deterministic country order).
+  std::vector<std::string> wars;
   double gdp{0.0};          // sum of owned regional gdp
   double population{0.0};   // sum of owned regional population
   double food{0.0};         // sum of owned regional food

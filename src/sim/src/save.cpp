@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 38;
+constexpr int k_format_version = 39;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -237,6 +237,24 @@ std::string serialize_simulation(const Simulation& sim) {
       }
     }
     out << "sanction_count=" << sanction_i << '\n' << sanction_block.str();
+  }
+  // Active wars only (unordered; deterministic country-index order i < j).
+  {
+    std::size_t war_i = 0;
+    std::ostringstream war_block;
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = i + 1; j < n; ++j) {
+        if (!world.at_war(world.countries()[i].id, world.countries()[j].id)) {
+          continue;
+        }
+        war_block << key_for("war", war_i, "a") << '=' << world.countries()[i].id
+                  << '\n';
+        war_block << key_for("war", war_i, "b") << '=' << world.countries()[j].id
+                  << '\n';
+        ++war_i;
+      }
+    }
+    out << "war_count=" << war_i << '\n' << war_block.str();
   }
 
   out << "region_count=" << world.region_count() << '\n';
@@ -743,6 +761,19 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v37 leave no sanctions
+
+  if (version >= 39) {
+    const auto war_count = static_cast<std::size_t>(
+        parse_u64(require_key(map, "war_count"), "war_count"));
+    for (std::size_t i = 0; i < war_count; ++i) {
+      const auto a = require_key(map, key_for("war", i, "a"));
+      const auto b = require_key(map, key_for("war", i, "b"));
+      if (!world.set_war(a, b, true)) {
+        throw SaveError("invalid war country ids");
+      }
+    }
+  }
+  // else: v2–v38 leave at peace
 
   sim.replace_state(std::move(clock), std::move(rng), std::move(world));
 }

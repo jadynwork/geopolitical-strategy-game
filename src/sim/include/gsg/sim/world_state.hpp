@@ -348,8 +348,10 @@ namespace gsg {
 ///   alliances (unordered; default none):
 ///     form when both directed stances >= k_relation_friendly_threshold and
 ///       relation > k_relation_hostile_threshold and neither side sanctions
+///       and the pair is not at war
 ///     end when either stance < k_relation_friendly_threshold or
 ///       relation <= k_relation_hostile_threshold or either side sanctions
+///       or the pair is at war
 ///     while allied and relation < k_alliance_relation_target: relation also
 ///       moves toward that target by k_alliance_relation_step (in addition to
 ///       stance/decay; still clamped; does not pull down when already above)
@@ -372,6 +374,14 @@ namespace gsg {
 ///     imposing sanctions ends any alliance between the pair immediately; lifting
 ///       does not restore the alliance unless formation rules apply again
 ///     default new game has no sanctions
+///   war / peace (player decision via set_war / --war; PLACEHOLDER; political only):
+///     mutual unordered: declaring war makes both at war; reject self-war
+///     declare: relation = min(relation, k_relation_hostile_threshold); end alliance
+///     sanctions between the pair are left unchanged (trade already blocked by war)
+///     while at war: no international trade; after daily relation updates, clamp
+///       relation to <= k_relation_hostile_threshold (stance drift cannot raise it)
+///     peace: clears war only; does not restore alliance or make relation friendly
+///     default new game has no wars
 ///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
@@ -381,7 +391,8 @@ namespace gsg {
 ///     buyer pays from treasury, else unpaid amount → debt; seller treasury += pay
 ///     no trade when relation(buyer, seller) <= k_relation_hostile_threshold
 ///       or when either country sanctions the other
-///       (default relation 0 remains tradeable if no sanctions)
+///       or when the pair is at war
+///       (default relation 0 remains tradeable if no sanctions/war)
 ///     rebelling regions neither buy nor sell; no same-country trade here
 ///     deterministic country then region order
 ///     default new game (steady production + ~90-day stocks) does not trade
@@ -729,6 +740,9 @@ public:
   /// Rejects self-sanction. Imposing ends any alliance between the pair.
   bool set_sanction(std::string_view from_id, std::string_view toward_id,
                     bool active) noexcept;
+  /// Mutual war: declare (`at_war=true`) or make peace (`at_war=false`).
+  /// Rejects self-war. Declaring sets relation <= hostile and ends any alliance.
+  bool set_war(std::string_view a_id, std::string_view b_id, bool at_war) noexcept;
 
   [[nodiscard]] double relation_between(std::string_view a_id,
                                         std::string_view b_id) const noexcept;
@@ -737,6 +751,7 @@ public:
   [[nodiscard]] bool allied(std::string_view a_id, std::string_view b_id) const noexcept;
   [[nodiscard]] bool sanctioning(std::string_view from_id,
                                  std::string_view toward_id) const noexcept;
+  [[nodiscard]] bool at_war(std::string_view a_id, std::string_view b_id) const noexcept;
 
   /// Flat unordered pair scores, index order i<j over country vector indices.
   [[nodiscard]] const std::vector<double>& relations() const noexcept { return relations_; }
@@ -750,6 +765,9 @@ public:
   /// Directed sanctions, index from * n + toward (diagonal unused; 0/1).
   [[nodiscard]] const std::vector<char>& sanctions() const noexcept { return sanctions_; }
   [[nodiscard]] std::vector<char>& sanctions() noexcept { return sanctions_; }
+  /// Mutual war flags, same pair index order as relations_.
+  [[nodiscard]] const std::vector<char>& wars() const noexcept { return wars_; }
+  [[nodiscard]] std::vector<char>& wars() noexcept { return wars_; }
 
   void clear() noexcept {
     countries_.clear();
@@ -758,6 +776,7 @@ public:
     stances_.clear();
     alliances_.clear();
     sanctions_.clear();
+    wars_.clear();
   }
 
   void set_countries(std::vector<CountryState> countries) {
@@ -788,7 +807,8 @@ public:
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
     return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
            a.relations_ == b.relations_ && a.stances_ == b.stances_ &&
-           a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_;
+           a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
+           a.wars_ == b.wars_;
   }
 
 private:
@@ -808,6 +828,7 @@ private:
   std::vector<double> stances_;
   std::vector<char> alliances_; // 0/1; same pair order as relations_
   std::vector<char> sanctions_; // 0/1; from * n + toward
+  std::vector<char> wars_;      // 0/1; same pair order as relations_
 };
 
 } // namespace gsg

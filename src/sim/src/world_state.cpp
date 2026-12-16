@@ -139,6 +139,7 @@ void WorldState::rebuild_relations() noexcept {
   stances_.assign(n * n, EconomyParams::k_default_stance);
   alliances_.assign(pairs, 0);
   sanctions_.assign(n * n, 0);
+  wars_.assign(pairs, 0);
 }
 
 std::size_t WorldState::pair_index(std::size_t i, std::size_t j, std::size_t n) noexcept {
@@ -355,6 +356,11 @@ bool WorldState::set_relation(std::string_view a_id, std::string_view b_id,
     return false;
   }
   relations_[idx] = clamp11(score);
+  // Wartime relations cannot rise above the hostile threshold.
+  if (idx < wars_.size() && wars_[idx] != 0 &&
+      relations_[idx] > EconomyParams::k_relation_hostile_threshold) {
+    relations_[idx] = EconomyParams::k_relation_hostile_threshold;
+  }
   // Hostile pairs cannot remain allied.
   if (idx < alliances_.size() &&
       relations_[idx] <= EconomyParams::k_relation_hostile_threshold) {
@@ -455,6 +461,10 @@ bool WorldState::send_aid(std::string_view from_id, std::string_view to_id,
     if (idx < relations_.size()) {
       relations_[idx] = clamp11(
           relations_[idx] + sent * EconomyParams::k_aid_relation_per_treasury_unit);
+      if (idx < wars_.size() && wars_[idx] != 0 &&
+          relations_[idx] > EconomyParams::k_relation_hostile_threshold) {
+        relations_[idx] = EconomyParams::k_relation_hostile_threshold;
+      }
     }
   }
   return true;
@@ -495,6 +505,52 @@ bool WorldState::sanctioning(std::string_view from_id,
   return sanctions_[from * n + toward] != 0;
 }
 
+bool WorldState::set_war(std::string_view a_id, std::string_view b_id,
+                         bool at_war_flag) noexcept {
+  if (a_id == b_id) {
+    return false;
+  }
+  const std::size_t a = find_country_index(a_id);
+  const std::size_t b = find_country_index(b_id);
+  const std::size_t n = countries_.size();
+  if (a >= n || b >= n) {
+    return false;
+  }
+  const std::size_t idx = pair_index(a, b, n);
+  if (idx >= wars_.size()) {
+    return false;
+  }
+  wars_[idx] = at_war_flag ? 1 : 0;
+  if (at_war_flag) {
+    if (idx < alliances_.size()) {
+      alliances_[idx] = 0;
+    }
+    if (idx < relations_.size() &&
+        relations_[idx] > EconomyParams::k_relation_hostile_threshold) {
+      relations_[idx] = EconomyParams::k_relation_hostile_threshold;
+    }
+    // Sanctions between the pair are left unchanged (trade already blocked).
+  }
+  return true;
+}
+
+bool WorldState::at_war(std::string_view a_id, std::string_view b_id) const noexcept {
+  if (a_id == b_id) {
+    return false;
+  }
+  const std::size_t a = find_country_index(a_id);
+  const std::size_t b = find_country_index(b_id);
+  const std::size_t n = countries_.size();
+  if (a >= n || b >= n) {
+    return false;
+  }
+  const std::size_t idx = pair_index(a, b, n);
+  if (idx >= wars_.size()) {
+    return false;
+  }
+  return wars_[idx] != 0;
+}
+
 bool WorldState::trade_blocked_between(std::size_t a, std::size_t b) const noexcept {
   const std::size_t n = countries_.size();
   if (a >= n || b >= n || a == b) {
@@ -503,6 +559,9 @@ bool WorldState::trade_blocked_between(std::size_t a, std::size_t b) const noexc
   const std::size_t idx = pair_index(a, b, n);
   if (idx < relations_.size() &&
       relations_[idx] <= EconomyParams::k_relation_hostile_threshold) {
+    return true;
+  }
+  if (idx < wars_.size() && wars_[idx] != 0) {
     return true;
   }
   if (sanctions_.size() == n * n &&
@@ -1019,6 +1078,7 @@ void WorldState::append_country_preserving_relations(CountryState country) {
   std::vector<double> new_stances(n * n, EconomyParams::k_default_stance);
   std::vector<char> new_alliances(new_pairs, 0);
   std::vector<char> new_sanctions(n * n, 0);
+  std::vector<char> new_wars(new_pairs, 0);
   for (std::size_t i = 0; i < old_n; ++i) {
     for (std::size_t j = i + 1; j < old_n; ++j) {
       const std::size_t old_idx = pair_index(i, j, old_n);
@@ -1028,6 +1088,9 @@ void WorldState::append_country_preserving_relations(CountryState country) {
       }
       if (old_idx < alliances_.size() && new_idx < new_alliances.size()) {
         new_alliances[new_idx] = alliances_[old_idx];
+      }
+      if (old_idx < wars_.size() && new_idx < new_wars.size()) {
+        new_wars[new_idx] = wars_[old_idx];
       }
     }
   }
@@ -1055,6 +1118,7 @@ void WorldState::append_country_preserving_relations(CountryState country) {
   stances_ = std::move(new_stances);
   alliances_ = std::move(new_alliances);
   sanctions_ = std::move(new_sanctions);
+  wars_ = std::move(new_wars);
 }
 
 std::string WorldState::make_breakaway_country_id(const RegionState& region) const {
@@ -1385,7 +1449,8 @@ void WorldState::apply_relations_day() noexcept {
   const std::size_t n = countries_.size();
   const std::size_t pairs = n < 2 ? 0 : (n * (n - 1)) / 2;
   if (n < 2 || relations_.size() != pairs || stances_.size() != n * n ||
-      alliances_.size() != pairs || sanctions_.size() != n * n) {
+      alliances_.size() != pairs || sanctions_.size() != n * n ||
+      wars_.size() != pairs) {
     rebuild_relations();
   }
   for (std::size_t i = 0; i < n; ++i) {
@@ -1407,16 +1472,24 @@ void WorldState::apply_relations_day() noexcept {
                                   EconomyParams::k_sanction_relation_step);
       }
 
+      const bool wartime = wars_[idx] != 0;
+      // Wartime relations cannot drift above the hostile threshold.
+      if (wartime &&
+          relations_[idx] > EconomyParams::k_relation_hostile_threshold) {
+        relations_[idx] = EconomyParams::k_relation_hostile_threshold;
+      }
+
       const bool stances_friendly =
           stance_ij >= EconomyParams::k_relation_friendly_threshold &&
           stance_ji >= EconomyParams::k_relation_friendly_threshold;
       const bool not_hostile =
           relations_[idx] > EconomyParams::k_relation_hostile_threshold;
       if (alliances_[idx] != 0) {
-        if (!stances_friendly || !not_hostile || either_sanctions) {
+        if (!stances_friendly || !not_hostile || either_sanctions || wartime) {
           alliances_[idx] = 0;
         }
-      } else if (stances_friendly && not_hostile && !either_sanctions) {
+      } else if (stances_friendly && not_hostile && !either_sanctions &&
+                 !wartime) {
         alliances_[idx] = 1;
       }
       // Improve toward the friendly level when below it (do not pull down).

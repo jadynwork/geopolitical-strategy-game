@@ -34,6 +34,7 @@ void print_usage(const char* argv0) {
       << "       [--materials COUNTRY LEVEL] [--repay COUNTRY LEVEL]\n"
       << "       [--stance FROM TO LEVEL] [--aid FROM TO AMOUNT]\n"
       << "       [--sanction FROM TO] [--unsanction FROM TO]\n"
+      << "       [--war FROM TO] [--peace FROM TO]\n"
       << "       [--report ISO] [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
@@ -55,6 +56,8 @@ void print_usage(const char* argv0) {
       << "  --aid A B N      Send treasury aid from A to B (N >= 0; capped by A's treasury)\n"
       << "  --sanction A B   A imposes sanctions on B\n"
       << "  --unsanction A B A lifts sanctions on B\n"
+      << "  --war A B        A and B enter mutual war (political state only)\n"
+      << "  --peace A B      A and B make peace\n"
       << "  --report ISO     After days, print country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
 }
@@ -137,6 +140,8 @@ int main(int argc, char** argv) {
   std::optional<std::tuple<std::string, std::string, double>> aid_decision;
   std::optional<std::pair<std::string, std::string>> sanction_decision;
   std::optional<std::pair<std::string, std::string>> unsanction_decision;
+  std::optional<std::pair<std::string, std::string>> war_decision;
+  std::optional<std::pair<std::string, std::string>> peace_decision;
   std::optional<std::string> report_iso;
 
   for (int i = 1; i < argc; ++i) {
@@ -374,6 +379,18 @@ int main(int argc, char** argv) {
       const auto from = std::string{need_value("--unsanction")};
       const auto toward = std::string{need_value("--unsanction toward")};
       unsanction_decision = std::make_pair(from, toward);
+      continue;
+    }
+    if (arg == "--war") {
+      const auto a = std::string{need_value("--war")};
+      const auto b = std::string{need_value("--war other")};
+      war_decision = std::make_pair(a, b);
+      continue;
+    }
+    if (arg == "--peace") {
+      const auto a = std::string{need_value("--peace")};
+      const auto b = std::string{need_value("--peace other")};
+      peace_decision = std::make_pair(a, b);
       continue;
     }
     if (arg == "--report") {
@@ -621,7 +638,32 @@ int main(int argc, char** argv) {
                 << '\n';
       return 1;
     }
-    std::cout << "Decision: unsanction " << from << "->" << toward << '\n';
+    std::cout << "Decision: unsanction " << from << "->" << toward << '\n';  }
+  if (war_decision) {
+    const auto& a = war_decision->first;
+    const auto& b = war_decision->second;
+    if (a == b) {
+      std::cerr << "Invalid --war: country cannot declare war on itself\n";
+      return 1;
+    }
+    if (!sim.world().set_war(a, b, true)) {
+      std::cerr << "Unknown country for --war: " << a << " / " << b << '\n';
+      return 1;
+    }
+    std::cout << "Decision: war " << a << "<->" << b << '\n';
+  }
+  if (peace_decision) {
+    const auto& a = peace_decision->first;
+    const auto& b = peace_decision->second;
+    if (a == b) {
+      std::cerr << "Invalid --peace: country cannot make peace with itself\n";
+      return 1;
+    }
+    if (!sim.world().set_war(a, b, false)) {
+      std::cerr << "Unknown country for --peace: " << a << " / " << b << '\n';
+      return 1;
+    }
+    std::cout << "Decision: peace " << a << "<->" << b << '\n';
   }
 
   std::cout << "Start " << sim.clock().current_date().to_string()
