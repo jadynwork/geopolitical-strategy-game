@@ -92,6 +92,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - Player **research spending** `Rs` in `[0, 1]`, default `0` (`--research COUNTRY LEVEL`; distinct from `--educate`)
   - Player **stability spending** `St` in `[0, 1]`, default `0` (`--stability COUNTRY LEVEL`)
   - Player **agriculture spending** `Ag` in `[0, 1]`, default `0` (`--agriculture COUNTRY LEVEL`)
+  - Player **energy spending** `En` in `[0, 1]`, default `0` (`--energy COUNTRY LEVEL`)
   - National **debt** ≥ `0`, default `0` (optional `.gsd` `debt`); daily interest rate `0.0001`
   - Player **debt repayment** `R` in `[0, 1]`, default `0` (`--repay COUNTRY LEVEL`)
   - Each day, after RNG unrest churn, for each country in stable order:
@@ -111,7 +112,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - `research_cost = 3 * Rs * owned`
     - `stability_cost = 3 * St * owned`
     - `agriculture_cost = 3 * Ag * owned`
-    - `costs = upkeep + public_spend + military_cost + invest_cost + educate_cost + healthcare_invest_cost + anti_corruption_cost + policing_cost + welfare_cost + research_cost + stability_cost + agriculture_cost`
+    - `energy_cost = 3 * En * owned`
+    - `costs = upkeep + public_spend + military_cost + invest_cost + educate_cost + healthcare_invest_cost + anti_corruption_cost + policing_cost + welfare_cost + research_cost + stability_cost + agriculture_cost + energy_cost`
     - if `costs <= treasury + income`: `treasury = treasury + income - costs`; else unpaid → `debt`, `treasury = 0`
     - interest = `debt * 0.0001`; paid from treasury when possible, else unpaid interest → `debt`
     - after interest: `payment = min(debt, treasury, 10 * R)`; subtract from treasury and debt
@@ -125,6 +127,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
     - owned regions: `unrest -= 0.002 * St` (clamped to `[0, 1]`)
     - owned regions: `food += 1.0 * Ag` (clamped to `≥ 0`; no upper cap)
+    - owned regions: `energy += 1.0 * En` (clamped to `≥ 0`; no upper cap)
 - **Placeholder stability:** after the economy step,
   - player **stability spending** `St` in `[0, 1]`, default `0` (`--stability COUNTRY LEVEL`)
   - each day in economy: `stability_cost = 3 * St * owned`; owned regions `unrest -= 0.002 * St`
@@ -153,7 +156,9 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Placeholder regional resources (not real statistics):** after population,
   - each region stores `food`, `energy`, `materials` ≥ `0`, default **`100`** (optional `.gsd` fields)
   - player **agriculture** `Ag` in `[0, 1]`, default `0` (`--agriculture COUNTRY LEVEL`)
+  - player **energy spending** `En` in `[0, 1]`, default `0` (`--energy COUNTRY LEVEL`)
   - each day in economy: `agriculture_cost = 3 * Ag * owned`; owned regions `food += 1.0 * Ag` (clamped to `≥ 0`)
+  - each day in economy: `energy_cost = 3 * En * owned`; owned regions `energy += 1.0 * En` (clamped to `≥ 0`)
   - each day: each stock `+= production * 0.1`, then `-= population / 1_000_000`, clamp at **`≥ 0`**
   - if any stock is `0`: unrest `+= 0.002` **once** (not per empty stock); unrest clamped to `[0, 1]`
   - does **not** change income
@@ -212,7 +217,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `crime > 0.6`: also `gdp -= gdp * 0.0002 * (crime - 0.6)`
   - if `unrest > 0.5`: also `gdp -= gdp * 0.0003 * (unrest - 0.5)` (in addition to the base unrest term); clamp at **`≥ 0`**
   - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, or unemployment
-- **Save format:** `GSGSAVE` **v31** (adds country `agriculture_spending`). **v2–v30 still load** with defaults for missing fields. **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v32** (adds country `energy_spending`). **v2–v31 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

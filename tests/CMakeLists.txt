@@ -22,6 +22,7 @@ add_executable(gsg_tests
   test_research.cpp
   test_stability_spend.cpp
   test_agriculture.cpp
+  test_energy.cpp
   test_unemployment.cpp
   test_debt.cpp
   test_repay.cpp

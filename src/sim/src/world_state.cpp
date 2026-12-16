@@ -54,6 +54,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.research_spending = EconomyParams::k_default_research_spending;
     live.stability_spending = EconomyParams::k_default_stability_spending;
     live.agriculture_spending = EconomyParams::k_default_agriculture_spending;
+    live.energy_spending = EconomyParams::k_default_energy_spending;
     live.corruption = c.corruption.has_value() ? clamp01(*c.corruption)
                                                : EconomyParams::k_default_corruption;
     live.approval = c.approval.has_value() ? clamp01(*c.approval)
@@ -236,6 +237,16 @@ bool WorldState::set_agriculture_spending(std::string_view country_id,
   return true;
 }
 
+bool WorldState::set_energy_spending(std::string_view country_id,
+                                     double level) noexcept {
+  auto* country = find_country(country_id);
+  if (country == nullptr) {
+    return false;
+  }
+  country->energy_spending = clamp01(level);
+  return true;
+}
+
 bool WorldState::set_debt_repayment(std::string_view country_id, double level) noexcept {
   auto* country = find_country(country_id);
   if (country == nullptr) {
@@ -325,11 +336,15 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_agriculture_cost_per_region * agriculture *
         owned_d;
 
+    const double energy_spend = clamp01(country.energy_spending);
+    const double energy_cost =
+        EconomyParams::k_placeholder_energy_cost_per_region * energy_spend * owned_d;
+
     // Treasury never goes below 0; unpaid daily costs become debt.
     const double costs = upkeep + public_spend + military_cost + invest_cost +
                          educate_cost + health_invest_cost + anti_cost + police_cost +
                          welfare_cost + research_cost + stability_cost +
-                         agriculture_cost;
+                         agriculture_cost + energy_cost;
     const double available = country.treasury + income;
     if (costs <= available) {
       country.treasury = available - costs;
@@ -390,6 +405,8 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_stability_unrest_reduction * stability_spend;
     const double food_gain =
         EconomyParams::k_placeholder_agriculture_food_gain * agriculture;
+    const double energy_gain =
+        EconomyParams::k_placeholder_energy_stock_gain * energy_spend;
 
     for (auto& region : regions_) {
       if (region.country != country.id) {
@@ -403,6 +420,7 @@ void WorldState::apply_economy_day() noexcept {
       region.crime = clamp01(region.crime - police_reduction);
       region.unemployment = clamp01(region.unemployment - welfare_reduction);
       region.food = clamp_low_zero(region.food + food_gain);
+      region.energy = clamp_low_zero(region.energy + energy_gain);
     }
   }
 }
