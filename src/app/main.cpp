@@ -37,6 +37,7 @@ void print_usage(const char* argv0) {
       << "       [--war FROM TO] [--peace FROM TO]\n"
       << "       [--player COUNTRY] [--player-action ACTION TARGET [AMOUNT]]\n"
       << "       [--player-budget AG EN MAT RS MIL]\n"
+      << "       [--player-tax RATE] [--player-stability LEVEL]\n"
       << "       [--budget-readout [ISO]] [--summary [ISO]] [--report ISO]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
@@ -68,6 +69,8 @@ void print_usage(const char* argv0) {
       << "  --player-budget AG EN MAT RS MIL\n"
       << "                   set_domestic_budget for --player: agriculture, energy,\n"
       << "                   materials, research, military (each in [0,1])\n"
+      << "  --player-tax RATE  Set player tax_rate in [0,1]\n"
+      << "  --player-stability LEVEL  Set player stability_spending in [0,1]\n"
       << "  --budget-readout [ISO]\n"
       << "                   Print domestic budget levels + PLACEHOLDER daily deltas\n"
       << "                   (defaults to --player)\n"
@@ -180,6 +183,8 @@ int main(int argc, char** argv) {
   std::optional<std::tuple<gsg::WorldState::PlayerAction, std::string, double>>
       player_action_decision;
   std::optional<gsg::WorldState::PlayerDomesticBudget> player_budget_decision;
+  std::optional<double> player_tax_decision;
+  std::optional<double> player_stability_decision;
   bool budget_readout_requested = false;
   std::optional<std::string> budget_readout_iso;
   bool summary_requested = false;
@@ -475,6 +480,25 @@ int main(int argc, char** argv) {
         return 2;
       }
       player_budget_decision = budget;
+      continue;
+    }
+    if (arg == "--player-tax") {
+      double rate = 0.0;
+      if (!parse_f64_arg(need_value("--player-tax"), rate) || rate < 0.0 || rate > 1.0) {
+        std::cerr << "Invalid --player-tax (need RATE in [0,1])\n";
+        return 2;
+      }
+      player_tax_decision = rate;
+      continue;
+    }
+    if (arg == "--player-stability") {
+      double level = 0.0;
+      if (!parse_f64_arg(need_value("--player-stability"), level) || level < 0.0 ||
+          level > 1.0) {
+        std::cerr << "Invalid --player-stability (need LEVEL in [0,1])\n";
+        return 2;
+      }
+      player_stability_decision = level;
       continue;
     }
     if (arg == "--budget-readout") {
@@ -799,6 +823,21 @@ int main(int argc, char** argv) {
     std::cout << "Decision: set_domestic_budget agriculture=" << b.agriculture
               << " energy=" << b.energy << " materials=" << b.materials
               << " research=" << b.research << " military=" << b.military << '\n';
+  }
+  if (player_tax_decision) {
+    if (!sim.world().apply_player_tax_rate(*player_tax_decision)) {
+      std::cerr << "Invalid --player-tax (need --player and RATE in [0,1])\n";
+      return 1;
+    }
+    std::cout << "Decision: player_tax_rate=" << *player_tax_decision << '\n';
+  }
+  if (player_stability_decision) {
+    if (!sim.world().apply_player_stability_spending(*player_stability_decision)) {
+      std::cerr << "Invalid --player-stability (need --player and LEVEL in [0,1])\n";
+      return 1;
+    }
+    std::cout << "Decision: player_stability_spending=" << *player_stability_decision
+              << '\n';
   }
 
   std::cout << "Start " << sim.clock().current_date().to_string()

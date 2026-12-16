@@ -264,6 +264,20 @@ bool WorldState::apply_player_domestic_budget(
          set_military_spending(player_country_id_, budget.military);
 }
 
+bool WorldState::apply_player_tax_rate(double rate) noexcept {
+  if (player_country_id_.empty() || rate < 0.0 || rate > 1.0) {
+    return false;
+  }
+  return set_tax_rate(player_country_id_, rate);
+}
+
+bool WorldState::apply_player_stability_spending(double level) noexcept {
+  if (player_country_id_.empty() || level < 0.0 || level > 1.0) {
+    return false;
+  }
+  return set_stability_spending(player_country_id_, level);
+}
+
 bool WorldState::set_spending_level(std::string_view country_id, double level) noexcept {
   auto* country = find_country(country_id);
   if (country == nullptr) {

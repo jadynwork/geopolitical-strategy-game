@@ -266,6 +266,8 @@ std::optional<CountrySummary> make_country_summary(const WorldState& world,
   summary.gdp = report->gdp;
   summary.unrest = report->unrest;
   summary.rebelling_regions = report->rebelling_regions;
+  summary.tax_rate = report->tax_rate;
+  summary.stability_spending = report->stability_spending;
   summary.allies = report->allies;
   summary.wars = report->wars;
   summary.sanctioning = report->sanctioning;
@@ -282,6 +284,8 @@ std::string format_country_summary(const CountrySummary& summary) {
       << "  gdp=" << summary.gdp << '\n'
       << "  unrest=" << summary.unrest << '\n'
       << "  rebelling_regions=" << summary.rebelling_regions << '\n'
+      << "  tax_rate=" << summary.tax_rate << '\n'
+      << "  stability_spending=" << summary.stability_spending << '\n'
       << "  allies=";
   for (std::size_t i = 0; i < summary.allies.size(); ++i) {
     if (i > 0) {
@@ -326,6 +330,8 @@ std::optional<PlayerBudgetReadout> make_player_budget_readout(const WorldState& 
   readout.iso2 = country->iso2;
   readout.name = country->name;
   readout.date = date;
+  readout.tax_rate = country->tax_rate;
+  readout.stability_spending = country->stability_spending;
   readout.agriculture_spending = country->agriculture_spending;
   readout.energy_spending = country->energy_spending;
   readout.materials_spending = country->materials_spending;
@@ -344,6 +350,8 @@ std::string format_player_budget_readout(const PlayerBudgetReadout& readout) {
   std::ostringstream out;
   out << "Budget " << readout.iso2 << " (" << readout.id << ") " << readout.name << '\n'
       << "  date=" << readout.date.to_string() << '\n'
+      << "  tax_rate=" << readout.tax_rate << '\n'
+      << "  stability_spending=" << readout.stability_spending << '\n'
       << "  agriculture_spending=" << readout.agriculture_spending << '\n'
       << "  energy_spending=" << readout.energy_spending << '\n'
       << "  materials_spending=" << readout.materials_spending << '\n'

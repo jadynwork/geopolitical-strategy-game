@@ -392,10 +392,15 @@ namespace gsg {
 ///     agriculture / energy / materials / research / military spending levels
 ///     (each in [0, 1]) via existing setters; reject missing player or any
 ///     invalid level (atomic); no new economy rules; no save-format bump
+///   apply_player_tax_rate / apply_player_stability_spending: set the player
+///     country's existing tax_rate / stability_spending in [0, 1]; reject
+///     missing player or out-of-range (no change); daily unrest/treasury
+///     effects unchanged; already persisted (no save bump)
 ///   domestic budget readout (ephemeral last_* fields / --budget-readout):
 ///     PLACEHOLDER daily effects already applied in economy — food/energy/
 ///     materials stock gains, research_level delta, army_strength delta, and
-///     the sum of those five spend costs (not saved)
+///     the sum of those five spend costs (not saved); also shows tax_rate and
+///     stability_spending for menus
 ///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
@@ -772,6 +777,15 @@ public:
   /// military spending. Rejects when no player country is set or any level is
   /// outside [0, 1] (no partial apply). Reuses existing spend setters.
   bool apply_player_domestic_budget(const PlayerDomesticBudget& budget) noexcept;
+
+  /// Set the player country's tax rate in [0, 1]. Rejects missing player or
+  /// out-of-range values (no change). Reuses existing tax_rate / daily effects.
+  bool apply_player_tax_rate(double rate) noexcept;
+
+  /// Set the player country's stability spending in [0, 1]. Rejects missing
+  /// player or out-of-range values (no change). Reuses existing stability
+  /// spending / daily unrest and treasury effects.
+  bool apply_player_stability_spending(double level) noexcept;
 
   bool set_spending_level(std::string_view country_id, double level) noexcept;
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;
