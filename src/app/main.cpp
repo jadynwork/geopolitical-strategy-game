@@ -1,4 +1,5 @@
 #include "gsg/data/loader.hpp"
+#include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 
@@ -30,7 +31,7 @@ void print_usage(const char* argv0) {
       << "       [--research COUNTRY LEVEL] [--stability COUNTRY LEVEL]\n"
       << "       [--agriculture COUNTRY LEVEL] [--energy COUNTRY LEVEL]\n"
       << "       [--materials COUNTRY LEVEL] [--repay COUNTRY LEVEL]\n"
-      << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
+      << "       [--report ISO] [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
       << "  --tax ID R       Set tax_rate in [0,1] (default 0.5)\n"
@@ -47,6 +48,7 @@ void print_usage(const char* argv0) {
       << "  --energy ID L    Set energy_spending in [0,1] (default 0)\n"
       << "  --materials ID L Set materials_spending in [0,1] (default 0)\n"
       << "  --repay ID L     Set debt_repayment in [0,1] (default 0)\n"
+      << "  --report ISO     After days, print country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
 }
 
@@ -124,6 +126,7 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, double>> energy_decision;
   std::optional<std::pair<std::string, double>> materials_decision;
   std::optional<std::pair<std::string, double>> repay_decision;
+  std::optional<std::string> report_iso;
 
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
@@ -325,6 +328,14 @@ int main(int argc, char** argv) {
         return 2;
       }
       repay_decision = std::make_pair(country, level);
+      continue;
+    }
+    if (arg == "--report") {
+      report_iso = std::string{need_value("--report")};
+      if (report_iso->empty()) {
+        std::cerr << "Invalid --report (need ISO country id or iso2)\n";
+        return 2;
+      }
       continue;
     }
     if (arg == "--skip-world") {
@@ -566,6 +577,16 @@ int main(int argc, char** argv) {
               << " agriculture_spending=" << sample->agriculture_spending
               << " energy_spending=" << sample->energy_spending
               << " materials_spending=" << sample->materials_spending << '\n';
+  }
+
+  if (report_iso) {
+    const auto report =
+        gsg::make_country_report(sim.world(), sim.clock().current_date(), *report_iso);
+    if (!report) {
+      std::cerr << "Unknown country for --report: " << *report_iso << '\n';
+      return 1;
+    }
+    std::cout << gsg::format_country_report(*report);
   }
 
   if (!save_path.empty()) {

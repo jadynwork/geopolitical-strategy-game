@@ -38,6 +38,7 @@ Headless runner (loads `data/world/roster` by default):
 ```powershell
 .\build\src\app\Release\gsg_headless.exe --days 30 --speed 1 --seed 1
 .\build\src\app\Release\gsg_headless.exe --world data\world\example --days 10
+.\build\src\app\Release\gsg_headless.exe --world data\world\example --days 10 --report US
 .\build\src\app\Release\gsg_headless.exe --days 10 --save save.txt
 .\build\src\app\Release\gsg_headless.exe --load save.txt --days 10
 ```
@@ -49,6 +50,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DGSG_BU
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ./build/src/app/gsg_headless --days 30 --speed 1 --seed 1
+./build/src/app/gsg_headless --world data/world/example --days 10 --report US
 ```
 
 Root `ctest` runs both simulation tests (`gsg_tests`) and the data loader tests (`gsg_data_loader`).
@@ -76,6 +78,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 ## Simulation notes
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. Default start is **2026-01-01** (saves keep their stored date). `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
+- **Headless report:** `--report ISO` prints date, treasury, GDP, population, food, energy, materials, unrest, and approval for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**

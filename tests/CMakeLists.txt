@@ -36,6 +36,7 @@ add_executable(gsg_tests
   test_interest_rate.cpp
   test_crime.cpp
   test_gdp.cpp
+  test_report.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
