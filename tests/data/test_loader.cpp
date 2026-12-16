@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace fs = std::filesystem;
@@ -111,20 +112,52 @@ void test_roster_load() {
     return;
   }
   expect(result.world->countries.size() == 195, "roster has 195 countries");
-  expect(result.world->regions.size() == 195, "roster has 195 regions");
+  expect(result.world->regions.size() == 1756, "roster has 1756 grouped regions");
 
   std::unordered_set<std::string> ids;
   std::unordered_set<std::string> iso2s;
+  std::unordered_map<std::string, std::string> capital_of;
   for (const auto& c : result.world->countries) {
     expect(c.id.size() == 3, "country id is ISO alpha-3 length");
     expect(ids.insert(c.id).second, "unique country id " + c.id);
     expect(iso2s.insert(c.iso2).second, "unique iso2 " + c.iso2);
+    capital_of.emplace(c.id, c.capital_region);
   }
   expect(ids.size() == 195, "195 unique country ids");
   expect(iso2s.size() == 195, "195 unique iso2 codes");
   expect(ids.count("USA") == 1, "USA present");
   expect(ids.count("VAT") == 1, "Holy See VAT present");
   expect(ids.count("PSE") == 1, "Palestine PSE present");
+
+  std::unordered_set<std::string> region_ids;
+  std::unordered_map<std::string, int> regions_by_country;
+  double people = 0.0;
+  double usa_people = 0.0;
+  bool vat_has_population = false;
+  bool usa_has_population = false;
+  for (const auto& r : result.world->regions) {
+    expect(region_ids.insert(r.id).second, "unique region id " + r.id);
+    expect(ids.count(r.country) == 1, "region country exists " + r.country);
+    regions_by_country[r.country] += 1;
+    if (r.population.has_value()) {
+      people += *r.population;
+      if (r.country == "USA") {
+        usa_people += *r.population;
+        usa_has_population = true;
+      }
+    }
+    if (r.id == "VAT_main") {
+      vat_has_population = r.population.has_value();
+    }
+  }
+  for (const auto& [id, capital] : capital_of) {
+    expect(region_ids.count(capital) == 1, "capital_region exists for " + id);
+  }
+  expect(regions_by_country["USA"] > 1, "USA has more than one region");
+  expect(usa_has_population, "USA population is sourced");
+  expect(usa_people > 300000000.0 && usa_people < 360000000.0, "USA population is a real national total");
+  expect(!vat_has_population, "Holy See has no invented population");
+  expect(people > 8000000000.0 && people < 8300000000.0, "roster population is a world total");
 }
 
 void test_optional_population(const fs::path& tmp) {

@@ -3,6 +3,7 @@
 #include "gsg/sim/simulation.hpp"
 #include "test_harness.hpp"
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -136,4 +137,58 @@ GSG_TEST(world_state_save_load_round_trip_continues_identically) {
   GSG_EXPECT(restored.clock().day_index() == uninterrupted.clock().day_index());
   GSG_EXPECT(restored.world() == uninterrupted.world());
   GSG_EXPECT(restored == uninterrupted);
+}
+
+GSG_TEST(roster_world_ticks_and_saves_deterministically) {
+  fs::path root = example_world_dir().parent_path() / "roster";
+  const auto result = gsg::data::load_world((root / "countries.gsd").string(),
+                                            (root / "regions.gsd").string());
+  GSG_EXPECT(result.ok());
+  GSG_EXPECT(result.world.has_value());
+  const auto& data = *result.world;
+  GSG_EXPECT(data.countries.size() == 195);
+  GSG_EXPECT(data.regions.size() == 1756);
+
+  gsg::SimulationConfig cfg{};
+  cfg.rng_seed = 1;
+  cfg.initial_speed = 1;
+
+  gsg::Simulation a{cfg};
+  gsg::Simulation b{cfg};
+  a.load_world_data(data);
+  b.load_world_data(data);
+
+  bool saw_usa = false;
+  for (const auto& country : a.world().countries()) {
+    GSG_EXPECT(country.army_strength == gsg::EconomyParams::k_placeholder_initial_army_strength);
+    GSG_EXPECT(std::isfinite(country.treasury));
+    if (country.id == "USA") {
+      saw_usa = true;
+    }
+  }
+  GSG_EXPECT(saw_usa);
+
+  for (int i = 0; i < 5; ++i) {
+    a.tick_one_day();
+    b.tick_one_day();
+  }
+  GSG_EXPECT(a == b);
+  for (const auto& country : a.world().countries()) {
+    GSG_EXPECT(std::isfinite(country.treasury));
+    GSG_EXPECT(std::isfinite(country.debt));
+  }
+  for (const auto& region : a.world().regions()) {
+    GSG_EXPECT(std::isfinite(region.population));
+    GSG_EXPECT(std::isfinite(region.gdp));
+  }
+
+  const auto text = gsg::serialize_simulation(a);
+  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("country_count=195") != std::string::npos);
+  GSG_EXPECT(text.find("region_count=1756") != std::string::npos);
+
+  gsg::Simulation restored{cfg};
+  restored.rng().set_state(1);
+  gsg::deserialize_simulation(restored, text);
+  GSG_EXPECT(restored == a);
 }

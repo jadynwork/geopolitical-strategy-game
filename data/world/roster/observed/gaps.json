@@ -1,0 +1,98 @@
+{
+  "no_adm1": [
+    "VAT"
+  ],
+  "area_fallback": [
+    "MCO",
+    "NRU"
+  ],
+  "area_gap": [
+    "AND",
+    "ATG",
+    "BHR",
+    "BRB",
+    "DMA",
+    "ESP",
+    "FSM",
+    "GMB",
+    "GRD",
+    "HND",
+    "JAM",
+    "KIR",
+    "KNA",
+    "KOR",
+    "KWT",
+    "LBN",
+    "LCA",
+    "LIE",
+    "MHL",
+    "MLT",
+    "MMR",
+    "MUS",
+    "MYS",
+    "PLW",
+    "SGP",
+    "SLB",
+    "SMR",
+    "STP",
+    "SYC",
+    "TON",
+    "TTO",
+    "TUV",
+    "VCT"
+  ],
+  "gaps": {
+    "population": [
+      "VAT"
+    ],
+    "gdp": [
+      "ERI",
+      "PRK",
+      "SSD",
+      "VAT"
+    ],
+    "unemployment": [
+      "AND",
+      "ATG",
+      "DMA",
+      "FSM",
+      "GRD",
+      "KIR",
+      "KNA",
+      "LIE",
+      "MCO",
+      "MHL",
+      "NRU",
+      "PLW",
+      "SMR",
+      "SYC",
+      "TUV",
+      "VAT"
+    ],
+    "healthcare": [
+      "LIE",
+      "VAT"
+    ],
+    "corruption": [
+      "AND",
+      "ATG",
+      "FSM",
+      "KIR",
+      "KNA",
+      "LIE",
+      "MCO",
+      "MHL",
+      "NRU",
+      "PLW",
+      "PSE",
+      "SMR",
+      "TON",
+      "TUV",
+      "VAT",
+      "WSM"
+    ]
+  },
+  "region_count": 1756,
+  "allocated_people": 8164849234,
+  "ghsl_cell_sum": 8191986080.480398
+}

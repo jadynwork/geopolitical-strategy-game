@@ -38,15 +38,17 @@ hand-editable.
 
 | Pack | Role |
 |------|------|
-| `data/world/roster/` | Default headless world: **195** real countries (193 UN members + 2 observers). See that pack’s README for sources. |
+| `data/world/roster/` | Default headless world: **195** real countries and **1756** regions. Sources, licenses, and the fields left at defaults are in that pack’s `SOURCES.md`. |
 | `data/world/example/` | Small placeholder pack kept for tests and `--world`. |
 
 ### Sample data policy
 
 Country **identifiers** in the roster are real (UN membership + ISO 3166 codes).
-Numeric gameplay fields remain **placeholder** — do not invent real population,
-GDP, military, or boundary statistics here. First-level regions from licensed
-border data will replace the one-region-per-country stubs later.
+The roster now also stores open-data population, a GDP-per-capita index,
+unemployment, healthcare, and corruption, and groups geoBoundaries ADM1 units
+into sim regions. Fields with no usable open source are left absent so the
+simulation default applies. Do not invent military, debt, or approval figures.
+`data/world/example/` stays placeholder-only.
 
 ## Loader
 

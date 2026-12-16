@@ -454,7 +454,7 @@ int main(int argc, char** argv) {
       return 1;
     }
     sim.load_world_data(*world);
-    std::cout << "World (PLACEHOLDER data from " << world_dir << ")\n"
+    std::cout << "World (data from " << world_dir << ")\n"
               << "  countries=" << sim.world().country_count()
               << "  regions=" << sim.world().region_count() << '\n';
   }

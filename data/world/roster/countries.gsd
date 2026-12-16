@@ -1,1119 +1,1293 @@
 # Real-country roster: 193 UN Member States + 2 UN observer States (195).
-# Source: United Nations Member States list and Non-Member States observers;
-# ISO 3166-1 alpha-2/alpha-3 from the ISO 3166 country codes dataset
-# (lukes/ISO-3166-Countries-with-Regional-Codes, derived from ISO 3166).
-# Numeric gameplay fields are NOT set here — simulation defaults apply
-# (PLACEHOLDER, not real statistics).
+# Identifiers are unchanged (UN membership + ISO 3166-1 alpha-2/alpha-3).
+# Numeric fields that are present are real statistics or a documented
+# conversion of them. See SOURCES.md. Fields that are absent have no
+# usable open source and keep the simulation placeholder.
+#
+# corruption = (100 - Transparency International CPI 2025 score) / 100.
+# CPI 100 is 'very clean'; this field rises as perceived corruption rises.
+# Countries with no CPI score omit corruption.
 
 [country]
 id = AFG
 name = Afghanistan
 iso2 = AF
-capital_region = AFG_main
+capital_region = AFG_kabul
+corruption = 0.8400
 
 [country]
 id = AGO
 name = Angola
 iso2 = AO
-capital_region = AGO_main
+capital_region = AGO_luanda
+corruption = 0.6800
 
 [country]
 id = ALB
 name = Albania
 iso2 = AL
-capital_region = ALB_main
+capital_region = ALB_tirane
+corruption = 0.6100
 
 [country]
 id = AND
 name = Andorra
 iso2 = AD
-capital_region = AND_main
+capital_region = AND_andorra_la_vella
 
 [country]
 id = ARE
 name = United Arab Emirates
 iso2 = AE
-capital_region = ARE_main
+capital_region = ARE_abu_dhabi
+corruption = 0.3100
 
 [country]
 id = ARG
 name = Argentina
 iso2 = AR
-capital_region = ARG_main
+capital_region = ARG_entre_rios
+corruption = 0.6400
 
 [country]
 id = ARM
 name = Armenia
 iso2 = AM
-capital_region = ARM_main
+capital_region = ARM_yerevan
+corruption = 0.5400
 
 [country]
 id = ATG
 name = Antigua and Barbuda
 iso2 = AG
-capital_region = ATG_main
+capital_region = ATG_saint_john
 
 [country]
 id = AUS
 name = Australia
 iso2 = AU
-capital_region = AUS_main
+capital_region = AUS_australian_capital_territory
+corruption = 0.2400
 
 [country]
 id = AUT
 name = Austria
 iso2 = AT
-capital_region = AUT_main
+capital_region = AUT_wien
+corruption = 0.3100
 
 [country]
 id = AZE
 name = Azerbaijan
 iso2 = AZ
-capital_region = AZE_main
+capital_region = AZE_contiguous_azerbaijan
+corruption = 0.7000
 
 [country]
 id = BDI
 name = Burundi
 iso2 = BI
-capital_region = BDI_main
+capital_region = BDI_bujumbura_mairie
+corruption = 0.8300
 
 [country]
 id = BEL
 name = Belgium
 iso2 = BE
-capital_region = BEL_main
+capital_region = BEL_brussels_hoofdstedelijk
+corruption = 0.3100
 
 [country]
 id = BEN
 name = Benin
 iso2 = BJ
-capital_region = BEN_main
+capital_region = BEN_oueme
+corruption = 0.5500
 
 [country]
 id = BFA
 name = Burkina Faso
 iso2 = BF
-capital_region = BFA_main
+capital_region = BFA_centre
+corruption = 0.6000
 
 [country]
 id = BGD
 name = Bangladesh
 iso2 = BD
-capital_region = BGD_main
+capital_region = BGD_dhaka
+corruption = 0.7600
 
 [country]
 id = BGR
 name = Bulgaria
 iso2 = BG
-capital_region = BGR_main
+capital_region = BGR_sofia_city
+corruption = 0.6000
 
 [country]
 id = BHR
 name = Bahrain
 iso2 = BH
-capital_region = BHR_main
+capital_region = BHR_capital_governorate
+corruption = 0.5000
 
 [country]
 id = BHS
 name = Bahamas
 iso2 = BS
-capital_region = BHS_main
+capital_region = BHS_new_providence
+corruption = 0.3600
 
 [country]
 id = BIH
 name = Bosnia and Herzegovina
 iso2 = BA
-capital_region = BIH_main
+capital_region = BIH_federation_of_bosnia_and_herzegovina
+corruption = 0.6600
 
 [country]
 id = BLR
 name = Belarus
 iso2 = BY
-capital_region = BLR_main
+capital_region = BLR_minsk_city
+corruption = 0.6900
 
 [country]
 id = BLZ
 name = Belize
 iso2 = BZ
-capital_region = BLZ_main
+capital_region = BLZ_cayo
+corruption = 0.6400
 
 [country]
 id = BOL
 name = Bolivia (Plurinational State of)
 iso2 = BO
-capital_region = BOL_main
+capital_region = BOL_la_paz
+corruption = 0.7200
 
 [country]
 id = BRA
 name = Brazil
 iso2 = BR
-capital_region = BRA_main
+capital_region = BRA_sao_paulo
+corruption = 0.6500
 
 [country]
 id = BRB
 name = Barbados
 iso2 = BB
-capital_region = BRB_main
+capital_region = BRB_saint_michael
+corruption = 0.3200
 
 [country]
 id = BRN
 name = Brunei Darussalam
 iso2 = BN
-capital_region = BRN_main
+capital_region = BRN_brunei_muara
+corruption = 0.3700
 
 [country]
 id = BTN
 name = Bhutan
 iso2 = BT
-capital_region = BTN_main
+capital_region = BTN_thimpu
+corruption = 0.2900
 
 [country]
 id = BWA
 name = Botswana
 iso2 = BW
-capital_region = BWA_main
+capital_region = BWA_south_east_district
+corruption = 0.4200
 
 [country]
 id = CAF
 name = Central African Republic
 iso2 = CF
-capital_region = CAF_main
+capital_region = CAF_bangui
+corruption = 0.7600
 
 [country]
 id = CAN
 name = Canada
 iso2 = CA
-capital_region = CAN_main
+capital_region = CAN_ontario
+corruption = 0.2500
 
 [country]
 id = CHE
 name = Switzerland
 iso2 = CH
-capital_region = CHE_main
+capital_region = CHE_bern
+corruption = 0.2000
 
 [country]
 id = CHL
 name = Chile
 iso2 = CL
-capital_region = CHL_main
+capital_region = CHL_regia3n_metropolitana_de_santiago
+corruption = 0.3700
 
 [country]
 id = CHN
 name = China
 iso2 = CN
-capital_region = CHN_main
+capital_region = CHN_henan_province
+corruption = 0.5700
 
 [country]
 id = CIV
 name = Côte D'Ivoire
 iso2 = CI
-capital_region = CIV_main
+capital_region = CIV_district_autonome_d_abidjan
+corruption = 0.5700
 
 [country]
 id = CMR
 name = Cameroon
 iso2 = CM
-capital_region = CMR_main
+capital_region = CMR_centre
+corruption = 0.7400
 
 [country]
 id = COD
 name = Democratic Republic of the Congo
 iso2 = CD
-capital_region = COD_main
+capital_region = COD_kinshasa
+corruption = 0.8000
 
 [country]
 id = COG
 name = Congo
 iso2 = CG
-capital_region = COG_main
+capital_region = COG_brazzaville
+corruption = 0.7700
 
 [country]
 id = COL
 name = Colombia
 iso2 = CO
-capital_region = COL_main
+capital_region = COL_distrito_capital_de_bogota
+corruption = 0.6300
 
 [country]
 id = COM
 name = Comoros
 iso2 = KM
-capital_region = COM_main
+capital_region = COM_grande_comore
+corruption = 0.8000
 
 [country]
 id = CPV
 name = Cabo Verde
 iso2 = CV
-capital_region = CPV_main
+capital_region = CPV_ribeira_grande_de_santiago
+corruption = 0.3800
 
 [country]
 id = CRI
 name = Costa Rica
 iso2 = CR
-capital_region = CRI_main
+capital_region = CRI_provincia_san_jose
+corruption = 0.4400
 
 [country]
 id = CUB
 name = Cuba
 iso2 = CU
-capital_region = CUB_main
+capital_region = CUB_havana
+corruption = 0.6000
 
 [country]
 id = CYP
 name = Cyprus
 iso2 = CY
-capital_region = CYP_main
+capital_region = CYP_nicosia
+corruption = 0.4500
 
 [country]
 id = CZE
 name = Czechia
 iso2 = CZ
-capital_region = CZE_main
+capital_region = CZE_hlavni_mesto_praha
+corruption = 0.4100
 
 [country]
 id = DEU
 name = Germany
 iso2 = DE
-capital_region = DEU_main
+capital_region = DEU_berlin
+corruption = 0.2300
 
 [country]
 id = DJI
 name = Djibouti
 iso2 = DJ
-capital_region = DJI_main
+capital_region = DJI_djibouti
+corruption = 0.6900
 
 [country]
 id = DMA
 name = Dominica
 iso2 = DM
-capital_region = DMA_main
+capital_region = DMA_saint_george
+corruption = 0.4000
 
 [country]
 id = DNK
 name = Denmark
 iso2 = DK
-capital_region = DNK_main
+capital_region = DNK_hovedstaden
+corruption = 0.1100
 
 [country]
 id = DOM
 name = Dominican Republic
 iso2 = DO
-capital_region = DOM_main
+capital_region = DOM_santo_domingo
+corruption = 0.6300
 
 [country]
 id = DZA
 name = Algeria
 iso2 = DZ
-capital_region = DZA_main
+capital_region = DZA_algiers
+corruption = 0.6600
 
 [country]
 id = ECU
 name = Ecuador
 iso2 = EC
-capital_region = ECU_main
+capital_region = ECU_pichincha
+corruption = 0.6700
 
 [country]
 id = EGY
 name = Egypt
 iso2 = EG
-capital_region = EGY_main
+capital_region = EGY_qalyubia_governorate
+corruption = 0.7000
 
 [country]
 id = ERI
 name = Eritrea
 iso2 = ER
-capital_region = ERI_main
+capital_region = ERI_maekel_region
+corruption = 0.8700
 
 [country]
 id = ESP
 name = Spain
 iso2 = ES
-capital_region = ESP_main
+capital_region = ESP_comunidad_de_madrid
+corruption = 0.4500
 
 [country]
 id = EST
 name = Estonia
 iso2 = EE
-capital_region = EST_main
+capital_region = EST_harju_maakond
+corruption = 0.2400
 
 [country]
 id = ETH
 name = Ethiopia
 iso2 = ET
-capital_region = ETH_main
+capital_region = ETH_addis_ababa
+corruption = 0.6200
 
 [country]
 id = FIN
 name = Finland
 iso2 = FI
-capital_region = FIN_main
+capital_region = FIN_uusimaa
+corruption = 0.1200
 
 [country]
 id = FJI
 name = Fiji
 iso2 = FJ
-capital_region = FJI_main
+capital_region = FJI_central
+corruption = 0.4500
 
 [country]
 id = FRA
 name = France
 iso2 = FR
-capital_region = FRA_main
+capital_region = FRA_ile_de_france
+corruption = 0.3400
 
 [country]
 id = FSM
 name = Micronesia (Federated States of)
 iso2 = FM
-capital_region = FSM_main
+capital_region = FSM_pohnpei
 
 [country]
 id = GAB
 name = Gabon
 iso2 = GA
-capital_region = GAB_main
+capital_region = GAB_estuaire
+corruption = 0.7100
 
 [country]
 id = GBR
 name = United Kingdom of Great Britain and Northern Ireland
 iso2 = GB
-capital_region = GBR_main
+capital_region = GBR_england
+corruption = 0.3000
 
 [country]
 id = GEO
 name = Georgia
 iso2 = GE
-capital_region = GEO_main
+capital_region = GEO_tbilisi
+corruption = 0.5000
 
 [country]
 id = GHA
 name = Ghana
 iso2 = GH
-capital_region = GHA_main
+capital_region = GHA_greater_accra_region
+corruption = 0.5700
 
 [country]
 id = GIN
 name = Guinea
 iso2 = GN
-capital_region = GIN_main
+capital_region = GIN_conakry
+corruption = 0.7400
 
 [country]
 id = GMB
 name = Gambia
 iso2 = GM
-capital_region = GMB_main
+capital_region = GMB_banjul
+corruption = 0.6300
 
 [country]
 id = GNB
 name = Guinea-Bissau
 iso2 = GW
-capital_region = GNB_main
+capital_region = GNB_bissau
+corruption = 0.7900
 
 [country]
 id = GNQ
 name = Equatorial Guinea
 iso2 = GQ
-capital_region = GNQ_main
+capital_region = GNQ_bioko_norte
+corruption = 0.8500
 
 [country]
 id = GRC
 name = Greece
 iso2 = GR
-capital_region = GRC_main
+capital_region = GRC_attica
+corruption = 0.5000
 
 [country]
 id = GRD
 name = Grenada
 iso2 = GD
-capital_region = GRD_main
+capital_region = GRD_saint_george
+corruption = 0.4400
 
 [country]
 id = GTM
 name = Guatemala
 iso2 = GT
-capital_region = GTM_main
+capital_region = GTM_guatemala
+corruption = 0.7400
 
 [country]
 id = GUY
 name = Guyana
 iso2 = GY
-capital_region = GUY_main
+capital_region = GUY_demerara_mahaica
+corruption = 0.6000
 
 [country]
 id = HND
 name = Honduras
 iso2 = HN
-capital_region = HND_main
+capital_region = HND_francisco_morazan
+corruption = 0.7800
 
 [country]
 id = HRV
 name = Croatia
 iso2 = HR
-capital_region = HRV_main
+capital_region = HRV_city_of_zagreb
+corruption = 0.5300
 
 [country]
 id = HTI
 name = Haiti
 iso2 = HT
-capital_region = HTI_main
+capital_region = HTI_departement_de_l_ouest
+corruption = 0.8400
 
 [country]
 id = HUN
 name = Hungary
 iso2 = HU
-capital_region = HUN_main
+capital_region = HUN_pest
+corruption = 0.6000
 
 [country]
 id = IDN
 name = Indonesia
 iso2 = ID
-capital_region = IDN_main
+capital_region = IDN_west_java
+corruption = 0.6600
 
 [country]
 id = IND
 name = India
 iso2 = IN
-capital_region = IND_main
+capital_region = IND_punjab
+corruption = 0.6100
 
 [country]
 id = IRL
 name = Ireland
 iso2 = IE
-capital_region = IRL_main
+capital_region = IRL_dublin
+corruption = 0.2400
 
 [country]
 id = IRN
 name = Iran (Islamic Republic of)
 iso2 = IR
-capital_region = IRN_main
+capital_region = IRN_tehran
+corruption = 0.7700
 
 [country]
 id = IRQ
 name = Iraq
 iso2 = IQ
-capital_region = IRQ_main
+capital_region = IRQ_baghdad
+corruption = 0.7200
 
 [country]
 id = ISL
 name = Iceland
 iso2 = IS
-capital_region = ISL_main
+capital_region = ISL_capital_region
+corruption = 0.2300
 
 [country]
 id = ISR
 name = Israel
 iso2 = IL
-capital_region = ISR_main
+capital_region = ISR_tel_aviv
+corruption = 0.3800
 
 [country]
 id = ITA
 name = Italy
 iso2 = IT
-capital_region = ITA_main
+capital_region = ITA_centro
+corruption = 0.4700
 
 [country]
 id = JAM
 name = Jamaica
 iso2 = JM
-capital_region = JAM_main
+capital_region = JAM_kingston
+corruption = 0.5600
 
 [country]
 id = JOR
 name = Jordan
 iso2 = JO
-capital_region = JOR_main
+capital_region = JOR_amman
+corruption = 0.5000
 
 [country]
 id = JPN
 name = Japan
 iso2 = JP
-capital_region = JPN_main
+capital_region = JPN_tokyo
+corruption = 0.2900
 
 [country]
 id = KAZ
 name = Kazakhstan
 iso2 = KZ
-capital_region = KAZ_main
+capital_region = KAZ_astana
+corruption = 0.6200
 
 [country]
 id = KEN
 name = Kenya
 iso2 = KE
-capital_region = KEN_main
+capital_region = KEN_nairobi
+corruption = 0.7000
 
 [country]
 id = KGZ
 name = Kyrgyzstan
 iso2 = KG
-capital_region = KGZ_main
+capital_region = KGZ_chuy_region
+corruption = 0.7400
 
 [country]
 id = KHM
 name = Cambodia
 iso2 = KH
-capital_region = KHM_main
+capital_region = KHM_phnom_penh
+corruption = 0.8000
 
 [country]
 id = KIR
 name = Kiribati
 iso2 = KI
-capital_region = KIR_main
+capital_region = KIR_gilbert_islands
 
 [country]
 id = KNA
 name = Saint Kitts and Nevis
 iso2 = KN
-capital_region = KNA_main
+capital_region = KNA_saint_george_basseterre
 
 [country]
 id = KOR
 name = Republic of Korea
 iso2 = KR
-capital_region = KOR_main
+capital_region = KOR_seoul
+corruption = 0.3700
 
 [country]
 id = KWT
 name = Kuwait
 iso2 = KW
-capital_region = KWT_main
+capital_region = KWT_al_asimah
+corruption = 0.5400
 
 [country]
 id = LAO
 name = Lao People's Democratic Republic
 iso2 = LA
-capital_region = LAO_main
+capital_region = LAO_vientiane_capital
+corruption = 0.6600
 
 [country]
 id = LBN
 name = Lebanon
 iso2 = LB
-capital_region = LBN_main
+capital_region = LBN_beyrouth
+corruption = 0.7700
 
 [country]
 id = LBR
 name = Liberia
 iso2 = LR
-capital_region = LBR_main
+capital_region = LBR_montserrado
+corruption = 0.7200
 
 [country]
 id = LBY
 name = Libya
 iso2 = LY
-capital_region = LBY_main
+capital_region = LBY_tajura_wa_an_nawahi_al_arba
+corruption = 0.8700
 
 [country]
 id = LCA
 name = Saint Lucia
 iso2 = LC
-capital_region = LCA_main
+capital_region = LCA_castries
+corruption = 0.4100
 
 [country]
 id = LIE
 name = Liechtenstein
 iso2 = LI
-capital_region = LIE_main
+capital_region = LIE_vaduz
 
 [country]
 id = LKA
 name = Sri Lanka
 iso2 = LK
-capital_region = LKA_main
+capital_region = LKA_western_province
+corruption = 0.6500
 
 [country]
 id = LSO
 name = Lesotho
 iso2 = LS
-capital_region = LSO_main
+capital_region = LSO_maseru_district
+corruption = 0.6300
 
 [country]
 id = LTU
 name = Lithuania
 iso2 = LT
-capital_region = LTU_main
+capital_region = LTU_vilnius_county
+corruption = 0.3500
 
 [country]
 id = LUX
 name = Luxembourg
 iso2 = LU
-capital_region = LUX_main
+capital_region = LUX_canton_luxembourg
+corruption = 0.2200
 
 [country]
 id = LVA
 name = Latvia
 iso2 = LV
-capital_region = LVA_main
+capital_region = LVA_riga
+corruption = 0.4000
 
 [country]
 id = MAR
 name = Morocco
 iso2 = MA
-capital_region = MAR_main
+capital_region = MAR_rabat_sale_kenitra
+corruption = 0.6100
 
 [country]
 id = MCO
 name = Monaco
 iso2 = MC
-capital_region = MCO_main
+capital_region = MCO_monaco
 
 [country]
 id = MDA
 name = Republic of Moldova
 iso2 = MD
-capital_region = MDA_main
+capital_region = MDA_chisinau
+corruption = 0.5800
 
 [country]
 id = MDG
 name = Madagascar
 iso2 = MG
-capital_region = MDG_main
+capital_region = MDG_analamanga
+corruption = 0.7500
 
 [country]
 id = MDV
 name = Maldives
 iso2 = MV
-capital_region = MDV_main
+capital_region = MDV_lhaviyani
+corruption = 0.6100
 
 [country]
 id = MEX
 name = Mexico
 iso2 = MX
-capital_region = MEX_main
+capital_region = MEX_mexico
+corruption = 0.7300
 
 [country]
 id = MHL
 name = Marshall Islands
 iso2 = MH
-capital_region = MHL_main
+capital_region = MHL_mili
 
 [country]
 id = MKD
 name = North Macedonia
 iso2 = MK
-capital_region = MKD_main
+capital_region = MKD_northeast
+corruption = 0.6000
 
 [country]
 id = MLI
 name = Mali
 iso2 = ML
-capital_region = MLI_main
+capital_region = MLI_bamako
+corruption = 0.7200
 
 [country]
 id = MLT
 name = Malta
 iso2 = MT
-capital_region = MLT_main
+capital_region = MLT_marsaskala
+corruption = 0.5100
 
 [country]
 id = MMR
 name = Myanmar
 iso2 = MM
-capital_region = MMR_main
+capital_region = MMR_yangon
+corruption = 0.8400
 
 [country]
 id = MNE
 name = Montenegro
 iso2 = ME
-capital_region = MNE_main
+capital_region = MNE_podgorica_municipality
+corruption = 0.5400
 
 [country]
 id = MNG
 name = Mongolia
 iso2 = MN
-capital_region = MNG_main
+capital_region = MNG_ulaanbaatar
+corruption = 0.6900
 
 [country]
 id = MOZ
 name = Mozambique
 iso2 = MZ
-capital_region = MOZ_main
+capital_region = MOZ_maputo
+corruption = 0.7900
 
 [country]
 id = MRT
 name = Mauritania
 iso2 = MR
-capital_region = MRT_main
+capital_region = MRT_nouakchott
+corruption = 0.7000
 
 [country]
 id = MUS
 name = Mauritius
 iso2 = MU
-capital_region = MUS_main
+capital_region = MUS_port_louis
+corruption = 0.5200
 
 [country]
 id = MWI
 name = Malawi
 iso2 = MW
-capital_region = MWI_main
+capital_region = MWI_central_region
+corruption = 0.6600
 
 [country]
 id = MYS
 name = Malaysia
 iso2 = MY
-capital_region = MYS_main
+capital_region = MYS_kuala_lumpur
+corruption = 0.4800
 
 [country]
 id = NAM
 name = Namibia
 iso2 = NA
-capital_region = NAM_main
+capital_region = NAM_khomas
+corruption = 0.5400
 
 [country]
 id = NER
 name = Niger
 iso2 = NE
-capital_region = NER_main
+capital_region = NER_niamey
+corruption = 0.6900
 
 [country]
 id = NGA
 name = Nigeria
 iso2 = NG
-capital_region = NGA_main
+capital_region = NGA_lagos
+corruption = 0.7400
 
 [country]
 id = NIC
 name = Nicaragua
 iso2 = NI
-capital_region = NIC_main
+capital_region = NIC_managua
+corruption = 0.8600
 
 [country]
 id = NLD
 name = Netherlands
 iso2 = NL
-capital_region = NLD_main
+capital_region = NLD_zuid_holland
+corruption = 0.2200
 
 [country]
 id = NOR
 name = Norway
 iso2 = NO
-capital_region = NOR_main
+capital_region = NOR_oslo
+corruption = 0.1900
 
 [country]
 id = NPL
 name = Nepal
 iso2 = NP
-capital_region = NPL_main
+capital_region = NPL_bagmati
+corruption = 0.6600
 
 [country]
 id = NRU
 name = Nauru
 iso2 = NR
-capital_region = NRU_main
+capital_region = NRU_anabar
 
 [country]
 id = NZL
 name = New Zealand
 iso2 = NZ
-capital_region = NZL_main
+capital_region = NZL_wellington_region
+corruption = 0.1900
 
 [country]
 id = OMN
 name = Oman
 iso2 = OM
-capital_region = OMN_main
+capital_region = OMN_muscat
+corruption = 0.4800
 
 [country]
 id = PAK
 name = Pakistan
 iso2 = PK
-capital_region = PAK_main
+capital_region = PAK_islamabad_capital_territory
+corruption = 0.7200
 
 [country]
 id = PAN
 name = Panama
 iso2 = PA
-capital_region = PAN_main
+capital_region = PAN_provincia_de_panama
+corruption = 0.6700
 
 [country]
 id = PER
 name = Peru
 iso2 = PE
-capital_region = PER_main
+capital_region = PER_municipalidad_metropolitana_de_lima
+corruption = 0.7000
 
 [country]
 id = PHL
 name = Philippines
 iso2 = PH
-capital_region = PHL_main
+capital_region = PHL_ncr
+corruption = 0.6800
 
 [country]
 id = PLW
 name = Palau
 iso2 = PW
-capital_region = PLW_main
+capital_region = PLW_melekeok
 
 [country]
 id = PNG
 name = Papua New Guinea
 iso2 = PG
-capital_region = PNG_main
+capital_region = PNG_national_capital_district
+corruption = 0.7400
 
 [country]
 id = POL
 name = Poland
 iso2 = PL
-capital_region = POL_main
+capital_region = POL_masovian_voivodeship
+corruption = 0.4700
 
 [country]
 id = PRK
 name = Democratic People's Republic of Korea
 iso2 = KP
-capital_region = PRK_main
+capital_region = PRK_pyongyang
+corruption = 0.8500
 
 [country]
 id = PRT
 name = Portugal
 iso2 = PT
-capital_region = PRT_main
+capital_region = PRT_lisboa
+corruption = 0.4400
 
 [country]
 id = PRY
 name = Paraguay
 iso2 = PY
-capital_region = PRY_main
+capital_region = PRY_asuncion
+corruption = 0.7600
 
 [country]
 id = PSE
 name = State of Palestine
 iso2 = PS
-capital_region = PSE_main
+capital_region = PSE_west_bank
 
 [country]
 id = QAT
 name = Qatar
 iso2 = QA
-capital_region = QAT_main
+capital_region = QAT_doha
+corruption = 0.4200
 
 [country]
 id = ROU
 name = Romania
 iso2 = RO
-capital_region = ROU_main
+capital_region = ROU_bucuresti
+corruption = 0.5500
 
 [country]
 id = RUS
 name = Russian Federation
 iso2 = RU
-capital_region = RUS_main
+capital_region = RUS_moscow
+corruption = 0.7800
 
 [country]
 id = RWA
 name = Rwanda
 iso2 = RW
-capital_region = RWA_main
+capital_region = RWA_city_of_kigali
+corruption = 0.4200
 
 [country]
 id = SAU
 name = Saudi Arabia
 iso2 = SA
-capital_region = SAU_main
+capital_region = SAU_riyadh_region
+corruption = 0.4300
 
 [country]
 id = SDN
 name = Sudan
 iso2 = SD
-capital_region = SDN_main
+capital_region = SDN_khartoum
+corruption = 0.8600
 
 [country]
 id = SEN
 name = Senegal
 iso2 = SN
-capital_region = SEN_main
+capital_region = SEN_dakar
+corruption = 0.5400
 
 [country]
 id = SGP
 name = Singapore
 iso2 = SG
-capital_region = SGP_main
+capital_region = SGP_central_region
+corruption = 0.1600
 
 [country]
 id = SLB
 name = Solomon Islands
 iso2 = SB
-capital_region = SLB_main
+capital_region = SLB_capital_territory_honiara
+corruption = 0.5600
 
 [country]
 id = SLE
 name = Sierra Leone
 iso2 = SL
-capital_region = SLE_main
+capital_region = SLE_western_area
+corruption = 0.6600
 
 [country]
 id = SLV
 name = El Salvador
 iso2 = SV
-capital_region = SLV_main
+capital_region = SLV_departamento_de_san_salvador
+corruption = 0.6800
 
 [country]
 id = SMR
 name = San Marino
 iso2 = SM
-capital_region = SMR_main
+capital_region = SMR_citta_di_san_marino
 
 [country]
 id = SOM
 name = Somalia
 iso2 = SO
-capital_region = SOM_main
+capital_region = SOM_banadir
+corruption = 0.9100
 
 [country]
 id = SRB
 name = Serbia
 iso2 = RS
-capital_region = SRB_main
+capital_region = SRB_belgrade
+corruption = 0.6700
 
 [country]
 id = SSD
 name = South Sudan
 iso2 = SS
-capital_region = SSD_main
+capital_region = SSD_central_equatoria
+corruption = 0.9100
 
 [country]
 id = STP
 name = Sao Tome and Principe
 iso2 = ST
-capital_region = STP_main
+capital_region = STP_sao_tome_province
+corruption = 0.5500
 
 [country]
 id = SUR
 name = Suriname
 iso2 = SR
-capital_region = SUR_main
+capital_region = SUR_paramaribo
+corruption = 0.6200
 
 [country]
 id = SVK
 name = Slovakia
 iso2 = SK
-capital_region = SVK_main
+capital_region = SVK_region_of_bratislava
+corruption = 0.5200
 
 [country]
 id = SVN
 name = Slovenia
 iso2 = SI
-capital_region = SVN_main
+capital_region = SVN_zahodna_slovenija
+corruption = 0.4200
 
 [country]
 id = SWE
 name = Sweden
 iso2 = SE
-capital_region = SWE_main
+capital_region = SWE_stockholms_lan
+corruption = 0.2000
 
 [country]
 id = SWZ
 name = Eswatini
 iso2 = SZ
-capital_region = SWZ_main
+capital_region = SWZ_hhohho
+corruption = 0.7700
 
 [country]
 id = SYC
 name = Seychelles
 iso2 = SC
-capital_region = SYC_main
+capital_region = SYC_bel_air
+corruption = 0.3200
 
 [country]
 id = SYR
 name = Syrian Arab Republic
 iso2 = SY
-capital_region = SYR_main
+capital_region = SYR_damascus
+corruption = 0.8500
 
 [country]
 id = TCD
 name = Chad
 iso2 = TD
-capital_region = TCD_main
+capital_region = TCD_ville_de_ndjamena
+corruption = 0.7800
 
 [country]
 id = TGO
 name = Togo
 iso2 = TG
-capital_region = TGO_main
+capital_region = TGO_maritime_region
+corruption = 0.6800
 
 [country]
 id = THA
 name = Thailand
 iso2 = TH
-capital_region = THA_main
+capital_region = THA_bangkok
+corruption = 0.6700
 
 [country]
 id = TJK
 name = Tajikistan
 iso2 = TJ
-capital_region = TJK_main
+capital_region = TJK_dushanbe
+corruption = 0.8100
 
 [country]
 id = TKM
 name = Turkmenistan
 iso2 = TM
-capital_region = TKM_main
+capital_region = TKM_ahai
+corruption = 0.8300
 
 [country]
 id = TLS
 name = Timor-Leste
 iso2 = TL
-capital_region = TLS_main
+capital_region = TLS_dili
+corruption = 0.5600
 
 [country]
 id = TON
 name = Tonga
 iso2 = TO
-capital_region = TON_main
+capital_region = TON_tongatapu
 
 [country]
 id = TTO
 name = Trinidad and Tobago
 iso2 = TT
-capital_region = TTO_main
+capital_region = TTO_port_of_spain
+corruption = 0.5900
 
 [country]
 id = TUN
 name = Tunisia
 iso2 = TN
-capital_region = TUN_main
+capital_region = TUN_tunis
+corruption = 0.6100
 
 [country]
 id = TUR
 name = Türkiye
 iso2 = TR
-capital_region = TUR_main
+capital_region = TUR_ankara
+corruption = 0.6900
 
 [country]
 id = TUV
 name = Tuvalu
 iso2 = TV
-capital_region = TUV_main
+capital_region = TUV_funafuti
 
 [country]
 id = TZA
 name = United Republic of Tanzania
 iso2 = TZ
-capital_region = TZA_main
+capital_region = TZA_dar_es_salaam
+corruption = 0.6000
 
 [country]
 id = UGA
 name = Uganda
 iso2 = UG
-capital_region = UGA_main
+capital_region = UGA_central_region
+corruption = 0.7500
 
 [country]
 id = UKR
 name = Ukraine
 iso2 = UA
-capital_region = UKR_main
+capital_region = UKR_kyiv
+corruption = 0.6400
 
 [country]
 id = URY
 name = Uruguay
 iso2 = UY
-capital_region = URY_main
+capital_region = URY_montevideo
+corruption = 0.2700
 
 [country]
 id = USA
 name = United States of America
 iso2 = US
-capital_region = USA_main
+capital_region = USA_north_carolina
+corruption = 0.3600
 
 [country]
 id = UZB
 name = Uzbekistan
 iso2 = UZ
-capital_region = UZB_main
+capital_region = UZB_tashkent
+corruption = 0.6900
 
 [country]
 id = VAT
@@ -1125,53 +1299,60 @@ capital_region = VAT_main
 id = VCT
 name = Saint Vincent and the Grenadines
 iso2 = VC
-capital_region = VCT_main
+capital_region = VCT_saint_george
+corruption = 0.3700
 
 [country]
 id = VEN
 name = Venezuela (Bolivarian Republic of)
 iso2 = VE
-capital_region = VEN_main
+capital_region = VEN_miranda
+corruption = 0.9000
 
 [country]
 id = VNM
 name = Viet Nam
 iso2 = VN
-capital_region = VNM_main
+capital_region = VNM_ha_noi
+corruption = 0.5900
 
 [country]
 id = VUT
 name = Vanuatu
 iso2 = VU
-capital_region = VUT_main
+capital_region = VUT_shefa_province
+corruption = 0.5300
 
 [country]
 id = WSM
 name = Samoa
 iso2 = WS
-capital_region = WSM_main
+capital_region = WSM_tuamasaga
 
 [country]
 id = YEM
 name = Yemen
 iso2 = YE
-capital_region = YEM_main
+capital_region = YEM_san_a
+corruption = 0.8700
 
 [country]
 id = ZAF
 name = South Africa
 iso2 = ZA
-capital_region = ZAF_main
+capital_region = ZAF_gauteng
+corruption = 0.5900
 
 [country]
 id = ZMB
 name = Zambia
 iso2 = ZM
-capital_region = ZMB_main
+capital_region = ZMB_lusaka
+corruption = 0.6300
 
 [country]
 id = ZWE
 name = Zimbabwe
 iso2 = ZW
-capital_region = ZWE_main
-
+capital_region = ZWE_harare
+corruption = 0.7800
