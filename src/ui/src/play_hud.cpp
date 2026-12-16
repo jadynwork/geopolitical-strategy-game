@@ -1,5 +1,7 @@
 #include "gsg/ui/play_hud.hpp"
 
+#include "gsg/text/font.hpp"
+
 #include <algorithm>
 
 namespace gsg::ui {
@@ -7,9 +9,10 @@ namespace {
 
 constexpr int k_margin = 12;
 constexpr int k_col_w = 340;
-constexpr int k_top_h = 36;
-constexpr int k_line = 16;
-constexpr int k_row_h = 26;
+constexpr int k_top_h = 44;
+constexpr int k_btn_h = 24;
+constexpr int k_line = 18;
+constexpr int k_row_h = 28;
 constexpr int k_z_panel = 20;
 constexpr int k_z_label = 21;
 constexpr int k_z_button = 22;
@@ -28,29 +31,70 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   const int bar_y = 8;
   (void)hud.ui.set_bounds(hud.top_panel, {bar_x, bar_y, bar_w, k_top_h});
 
-  const int by = bar_y + 8;
-  const int policy_w = 84;
-  const int menu_w = 64;
-  const int save_w = 64;
-  const int right = bar_x + bar_w - 8;
-  const int save_left = right - policy_w - 8 - menu_w - 8 - save_w;
-  (void)hud.ui.set_bounds(hud.date_label, {bar_x + 12, bar_y + 14, 0, 0});
-  (void)hud.ui.set_bounds(hud.pause_btn, {bar_x + 188, by, 64, 20});
-  (void)hud.ui.set_bounds(hud.speed_day_btn, {bar_x + 260, by, 52, 20});
-  (void)hud.ui.set_bounds(hud.speed_week_btn, {bar_x + 316, by, 52, 20});
-  (void)hud.ui.set_bounds(hud.speed_month_btn, {bar_x + 372, by, 56, 20});
-  const int info_x = bar_x + 440;
-  const bool info_fits = info_x + 200 < save_left;
-  (void)hud.ui.set_bounds(hud.adm1_label, {info_x, bar_y + 8, 0, 0});
-  (void)hud.ui.set_bounds(hud.frame_label, {info_x, bar_y + 20, 0, 0});
-  (void)hud.ui.set_visible(hud.adm1_label, info_fits);
-  (void)hud.ui.set_visible(hud.frame_label, info_fits);
+  const int text_y = bar_y + (k_top_h - gsg::text::k_glyph_height) / 2;
+  const int btn_y = bar_y + (k_top_h - k_btn_h) / 2;
+  const int advance = gsg::text::k_glyph_advance;
 
+  // Fixed slots, not the current string, so a longer pause word cannot
+  // grow into the next control.
+  int x = bar_x + 14;
+  (void)hud.ui.set_bounds(hud.date_label, {x, text_y, 0, 0});
+  x += 10 * advance + 20;  // YYYY-MM-DD, then a clear gap
+  (void)hud.ui.set_bounds(hud.state_label, {x, text_y, 0, 0});
+  x += 6 * advance + 18;  // PAUSED
+
+  const int pause_w = 76;
+  (void)hud.ui.set_bounds(hud.pause_btn, {x, btn_y, pause_w, k_btn_h});
+  x += pause_w + 12;
+
+  const int speed_w = 72;
+  const int speed_gap = 10;
+  (void)hud.ui.set_bounds(hud.speed_day_btn, {x, btn_y, speed_w, k_btn_h});
+  x += speed_w + speed_gap;
+  (void)hud.ui.set_bounds(hud.speed_week_btn, {x, btn_y, speed_w, k_btn_h});
+  x += speed_w + speed_gap;
+  (void)hud.ui.set_bounds(hud.speed_month_btn, {x, btn_y, speed_w, k_btn_h});
+  x += speed_w;
+
+  const int policy_w = 88;
+  const int menu_w = 72;
+  const int save_w = 72;
+  const int right = bar_x + bar_w - 10;
+  const int policy_x = right - policy_w;
+  const int menu_x = policy_x - 10 - menu_w;
+  const int save_x = menu_x - 10 - save_w;
   (void)hud.ui.set_bounds(hud.policy_toggle_btn,
-                          {right - policy_w, by, policy_w, 20});
-  (void)hud.ui.set_bounds(hud.menu_btn,
-                          {right - policy_w - 8 - menu_w, by, menu_w, 20});
-  (void)hud.ui.set_bounds(hud.save_btn, {save_left, by, save_w, 20});
+                          {policy_x, btn_y, policy_w, k_btn_h});
+  (void)hud.ui.set_bounds(hud.menu_btn, {menu_x, btn_y, menu_w, k_btn_h});
+  (void)hud.ui.set_bounds(hud.save_btn, {save_x, btn_y, save_w, k_btn_h});
+
+  // Regions and frame time share one baseline. They never stack.
+  const int mid_left = x + 20;
+  const int mid_right = save_x - 16;
+  int regions_w = 0;
+  int frame_w = 0;
+  if (const auto* region = hud.ui.find(hud.adm1_label)) {
+    regions_w = region->bounds.width;
+  }
+  if (const auto* frame = hud.ui.find(hud.frame_label)) {
+    frame_w = frame->bounds.width;
+  }
+  const bool both = regions_w > 0 && frame_w > 0 &&
+                    mid_left + regions_w + 20 + frame_w <= mid_right;
+  if (both) {
+    (void)hud.ui.set_bounds(hud.adm1_label, {mid_left, text_y, 0, 0});
+    (void)hud.ui.set_bounds(hud.frame_label,
+                            {mid_left + regions_w + 20, text_y, 0, 0});
+    (void)hud.ui.set_visible(hud.adm1_label, true);
+    (void)hud.ui.set_visible(hud.frame_label, true);
+  } else if (regions_w > 0 && mid_left + regions_w <= mid_right) {
+    (void)hud.ui.set_bounds(hud.adm1_label, {mid_left, text_y, 0, 0});
+    (void)hud.ui.set_visible(hud.adm1_label, true);
+    (void)hud.ui.set_visible(hud.frame_label, false);
+  } else {
+    (void)hud.ui.set_visible(hud.adm1_label, false);
+    (void)hud.ui.set_visible(hud.frame_label, false);
+  }
 
   const int col_x = k_margin;
   // Leave the bottom-right legend a column of its own.
@@ -109,7 +153,8 @@ PlayHud build_play_hud(int width, int height) {
   auto& ui = hud.ui;
 
   hud.top_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
-  hud.date_label = ui.add_label(0, 0, "Date unavailable", k_z_label);
+  hud.date_label = ui.add_label(0, 0, "0000-00-00", k_z_label);
+  hud.state_label = ui.add_label(0, 0, "PAUSED", k_z_label);
   hud.pause_btn = ui.add_button({0, 0, 10, 10}, "Pause", k_z_button);
   hud.speed_day_btn = ui.add_button({0, 0, 10, 10}, "1d/s", k_z_button);
   hud.speed_week_btn = ui.add_button({0, 0, 10, 10}, "7d/s", k_z_button);

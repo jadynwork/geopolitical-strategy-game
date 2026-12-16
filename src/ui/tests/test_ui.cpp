@@ -162,7 +162,12 @@ void test_controls_legend_toggle() {
 }
 
 void test_play_hud_layout() {
-  const auto hud = gsg::ui::build_play_hud(1280, 720);
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  (void)hud.ui.set_label_text(hud.date_label, "2026-01-01");
+  (void)hud.ui.set_label_text(hud.state_label, "PAUSED");
+  (void)hud.ui.set_label_text(hud.adm1_label, "Regions OFF (R)");
+  (void)hud.ui.set_label_text(hud.frame_label, "GPU frame 2.6 ms");
+  gsg::ui::layout_play_hud(hud, 1280, 720);
   expect(hud.policy_open, "policy column starts open");
 
   const auto* top = hud.ui.find(hud.top_panel);
@@ -198,6 +203,31 @@ void test_play_hud_layout() {
   expect(top->bounds.contains(month->bounds.x + month->bounds.width - 1,
                               month->bounds.y),
          "30d/s sits on the top bar");
+
+  auto gap_before = [](const gsg::ui::Widget* left, const gsg::ui::Widget* right) {
+    return right->bounds.x - (left->bounds.x + left->bounds.width);
+  };
+  const auto* date = hud.ui.find(hud.date_label);
+  const auto* state = hud.ui.find(hud.state_label);
+  const auto* regions = hud.ui.find(hud.adm1_label);
+  const auto* frame = hud.ui.find(hud.frame_label);
+  const auto* save = hud.ui.find(hud.save_btn);
+  expect(date && state && regions && frame && save, "top bar labels exist");
+  expect(date && state && gap_before(date, state) >= 12,
+         "date and pause state have a gap");
+  expect(state && pause && gap_before(state, pause) >= 8,
+         "pause state does not touch the Play button");
+  expect(pause && day && gap_before(pause, day) >= 8,
+         "Play does not overlap the speed buttons");
+  expect(day && week && gap_before(day, week) >= 8, "speed buttons have a gap");
+  expect(week && month && gap_before(week, month) >= 8,
+         "week and month speeds have a gap");
+  expect(regions && frame && regions->bounds.y == frame->bounds.y,
+         "regions and frame time share one line");
+  expect(regions && frame && gap_before(regions, frame) >= 12,
+         "regions does not wrap onto the frame time");
+  expect(frame && save && gap_before(frame, save) >= 8,
+         "frame time stays left of Save");
 
   const auto* row0 = hud.ui.find(hud.rows[0].name);
   const auto* row1 = hud.ui.find(hud.rows[1].name);

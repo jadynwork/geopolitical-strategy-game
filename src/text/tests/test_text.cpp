@@ -124,6 +124,44 @@ void test_clipping_stays_inside() {
          "edge buffer size stays 16");
 }
 
+int glyph_hamming(char a, char b) {
+  const auto ga = gsg::text::lookup_glyph(a);
+  const auto gb = gsg::text::lookup_glyph(b);
+  if (!ga || !gb) {
+    return -1;
+  }
+  int diff = 0;
+  for (int row = 0; row < gsg::text::k_glyph_height; ++row) {
+    const unsigned bits =
+        static_cast<unsigned>(ga->rows[static_cast<std::size_t>(row)]) ^
+        static_cast<unsigned>(gb->rows[static_cast<std::size_t>(row)]);
+    for (int bit = 0; bit < gsg::text::k_glyph_width; ++bit) {
+      if ((bits & (1u << bit)) != 0) {
+        ++diff;
+      }
+    }
+  }
+  return diff;
+}
+
+void test_d_and_g_are_not_zero() {
+  expect(glyph_hamming('D', '0') >= 8, "D differs from 0 by at least 8 pixels");
+  expect(glyph_hamming('G', '0') >= 5, "G differs from 0");
+  expect(glyph_hamming('D', 'O') >= 6, "D differs from O");
+  expect(glyph_hamming('G', 'O') >= 4, "G differs from O");
+
+  const auto g = gsg::text::lookup_glyph('G');
+  expect(g.has_value(), "G glyph exists");
+  if (g) {
+    // Rows 1 and 2 (0-based) leave the right two columns empty.
+    const unsigned open = static_cast<unsigned>(g->rows[1]) |
+                          static_cast<unsigned>(g->rows[2]);
+    expect((open & 0x03) == 0, "G stays open on the upper right");
+    expect((static_cast<unsigned>(g->rows[3]) & 0x01) != 0,
+           "G has a spur on the right");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -131,6 +169,7 @@ int main() {
   test_measure_short_string();
   test_rasterize_nonzero_coverage();
   test_clipping_stays_inside();
+  test_d_and_g_are_not_zero();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

@@ -25,6 +25,8 @@ struct PlayHud {
 
   WidgetId top_panel = k_invalid_id;
   WidgetId date_label = k_invalid_id;
+  /// Pause state, separate from the date so the two never share a string.
+  WidgetId state_label = k_invalid_id;
   WidgetId pause_btn = k_invalid_id;
   WidgetId speed_day_btn = k_invalid_id;
   WidgetId speed_week_btn = k_invalid_id;

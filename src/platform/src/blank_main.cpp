@@ -601,7 +601,7 @@ constexpr const char* k_unavailable = "unavailable";
 
 void set_hud_line(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* label,
                   const std::string& value) {
-  std::string line = std::string(label) + "  " + value;
+  std::string line = std::string(label) + "    " + value;
   // Bitmap glyphs are 6px wide; keep a line inside the 340px column.
   constexpr std::size_t k_max_chars = 50;
   if (line.size() > k_max_chars) {
@@ -633,9 +633,8 @@ void refresh_top_bar(gsg::ui::PlayHud& hud,
                      const gsg::ui::SimTimeController& sim_time, bool show_adm1,
                      const char* frame_text) {
   const auto& clock = sim_time.clock();
-  const std::string date = clock.current_date().to_string() +
-                           (clock.paused() ? "  PAUSED" : "  PLAY");
-  (void)hud.ui.set_label_text(hud.date_label, date);
+  (void)hud.ui.set_label_text(hud.date_label, clock.current_date().to_string());
+  (void)hud.ui.set_label_text(hud.state_label, clock.paused() ? "PAUSED" : "PLAY");
   set_button_text(hud.ui, hud.pause_btn, clock.paused() ? "Play" : "Pause");
   mark_speed_buttons(hud, clock.speed());
   (void)hud.ui.set_label_text(hud.adm1_label,
@@ -1053,6 +1052,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         refresh_policy_rows(hud, sim.world());
         refresh_diplomacy(hud, sim.world(), selection);
       }
+      // Place the top bar from the strings just written so a longer frame
+      // time cannot sit on top of Regions or the Save button.
+      gsg::ui::layout_play_hud(hud, window.width(), window.height());
     };
 
     auto enter_playing = [&] {
@@ -1161,13 +1163,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     // Opaque navy panels. CPU fill replaces pixels, so alpha would punch holes.
     gsg::draw::UiTheme theme{};
-    theme.panel = {18, 32, 46, 255};
-    theme.panel_edge = {48, 78, 102, 255};
-    theme.label = {214, 224, 230, 255};
-    theme.button_normal = {36, 64, 84, 255};
-    theme.button_hover = {52, 88, 112, 255};
-    theme.button_pressed = {24, 48, 66, 255};
-    theme.button_text = {232, 238, 242, 255};
+    theme.panel = {24, 46, 64, 255};
+    theme.panel_edge = {132, 176, 204, 255};
+    theme.label = {255, 255, 255, 255};
+    theme.button_normal = {52, 96, 128, 255};
+    theme.button_hover = {72, 124, 160, 255};
+    theme.button_pressed = {36, 72, 98, 255};
+    theme.button_text = {255, 255, 255, 255};
 
     using clock = std::chrono::steady_clock;
     auto last_tick = clock::now();
