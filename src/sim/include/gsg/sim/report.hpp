@@ -17,6 +17,7 @@ struct CountryReport {
   CalendarDate date{};
   double treasury{0.0};
   double debt{0.0};
+  double debt_interest{0.0}; // interest charged on the last economy day (0 if debt was 0)
   double gdp{0.0};          // sum of owned regional gdp
   double population{0.0};   // sum of owned regional population
   double food{0.0};         // sum of owned regional food

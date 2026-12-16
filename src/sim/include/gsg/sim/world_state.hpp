@@ -425,6 +425,9 @@ struct CountryState {
   double treasury{EconomyParams::k_placeholder_initial_treasury};
   double debt{EconomyParams::k_default_debt};
   double debt_repayment{EconomyParams::k_default_debt_repayment};
+  /// Interest charged in the most recent economy day (`debt * k_debt_daily_interest_rate`).
+  /// Ephemeral for `--report` (not saved; omitted from equality).
+  double last_debt_interest{0.0};
   double spending_level{EconomyParams::k_default_spending_level};
   double tax_rate{EconomyParams::k_default_tax_rate};
   double military_spending{EconomyParams::k_default_military_spending};

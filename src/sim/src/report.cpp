@@ -53,6 +53,7 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.date = date;
   report.treasury = country->treasury;
   report.debt = country->debt;
+  report.debt_interest = country->last_debt_interest;
   report.approval = country->approval;
   report.corruption = country->corruption;
   report.military = country->military_spending;
@@ -112,6 +113,7 @@ std::string format_country_report(const CountryReport& report) {
       << "  date=" << report.date.to_string() << '\n'
       << "  treasury=" << report.treasury << '\n'
       << "  debt=" << report.debt << '\n'
+      << "  debt_interest=" << report.debt_interest << '\n'
       << "  gdp=" << report.gdp << '\n'
       << "  population=" << report.population << '\n'
       << "  food=" << report.food << '\n'

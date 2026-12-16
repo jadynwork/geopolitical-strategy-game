@@ -372,8 +372,11 @@ void WorldState::apply_economy_day() noexcept {
       country.treasury = 0.0;
     }
 
-    // Daily interest on outstanding debt (PLACEHOLDER rate).
+    // Daily interest on outstanding debt (PLACEHOLDER rate), before repayment.
+    // interest = debt * k_debt_daily_interest_rate; paid from treasury when possible,
+    // else unpaid interest is added to debt. (Separate later accrual uses interest_rate/365.)
     const double interest = country.debt * EconomyParams::k_debt_daily_interest_rate;
+    country.last_debt_interest = interest;
     if (interest > 0.0) {
       if (country.treasury >= interest) {
         country.treasury -= interest;

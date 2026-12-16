@@ -1,5 +1,6 @@
 #include "gsg/data/loader.hpp"
 #include "gsg/data/types.hpp"
+#include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -173,6 +174,65 @@ region0_unemployment=0x1.999999999999ap-5
   const auto text = gsg::serialize_simulation(restored);
   GSG_EXPECT(text.find("version=33") != std::string::npos);
   GSG_EXPECT(text.find("debt") != std::string::npos);
+}
+
+GSG_TEST(debt_nonzero_grows_by_daily_interest_without_repayment) {
+  // Isolate daily interest: no owned regions → no upkeep/spend costs.
+  // With empty treasury, unpaid interest is added to debt (repayment default 0).
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "debtor";
+  country.name = "Debtor";
+  country.iso2 = "DB";
+  country.capital_region = "none";
+  country.treasury = 0.0;
+  country.debt = 1000.0;
+  country.debt_repayment = 0.0;
+  world.set_countries({country});
+  world.set_regions({});
+
+  world.apply_economy_day();
+  const double interest = 1000.0 * gsg::EconomyParams::k_debt_daily_interest_rate;
+  GSG_EXPECT(nearly_equal(world.countries()[0].last_debt_interest, interest));
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 1000.0 + interest));
+}
+
+GSG_TEST(debt_zero_stays_zero_and_interest_is_zero) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "clear";
+  country.name = "Clear";
+  country.iso2 = "CL";
+  country.capital_region = "none";
+  country.treasury = 50.0;
+  country.debt = 0.0;
+  world.set_countries({country});
+  world.set_regions({});
+
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 0.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].last_debt_interest, 0.0));
+}
+
+GSG_TEST(report_includes_debt_interest) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "aaa";
+  country.name = "Alpha";
+  country.iso2 = "AA";
+  country.capital_region = "none";
+  country.treasury = 0.0;
+  country.debt = 500.0;
+  world.set_countries({country});
+  world.set_regions({});
+  world.apply_economy_day();
+
+  const double interest = 500.0 * gsg::EconomyParams::k_debt_daily_interest_rate;
+  const auto report = gsg::make_country_report(world, gsg::CalendarDate{2026, 1, 2}, "AA");
+  GSG_EXPECT(report.has_value());
+  GSG_EXPECT(nearly_equal(report->debt_interest, interest));
+  const auto text = gsg::format_country_report(*report);
+  GSG_EXPECT(text.find("debt_interest=") != std::string::npos);
 }
 
 GSG_TEST(debt_save_load_preserves_value) {
