@@ -56,6 +56,8 @@ struct KeyFrame {
   bool speed_slower = false;
   /// H — show / hide the on-screen controls legend.
   bool toggle_legend = false;
+  /// D — show / hide the in-game decisions panel.
+  bool toggle_decisions = false;
   /// S — save the current game (in-game only).
   bool save_game = false;
   /// Escape — return to the main menu (in-game) or back from country select.
@@ -136,6 +138,7 @@ private:
   bool pending_speed_faster_ = false;
   bool pending_speed_slower_ = false;
   bool pending_toggle_legend_ = false;
+  bool pending_toggle_decisions_ = false;
   bool pending_save_game_ = false;
   bool pending_menu_back_ = false;
   bool pending_quit_ = false;

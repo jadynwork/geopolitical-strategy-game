@@ -117,6 +117,7 @@ KeyFrame Window::consume_keys() {
   frame.speed_faster = pending_speed_faster_;
   frame.speed_slower = pending_speed_slower_;
   frame.toggle_legend = pending_toggle_legend_;
+  frame.toggle_decisions = pending_toggle_decisions_;
   frame.save_game = pending_save_game_;
   frame.menu_back = pending_menu_back_;
   frame.quit = pending_quit_;
@@ -129,6 +130,7 @@ KeyFrame Window::consume_keys() {
   pending_speed_faster_ = false;
   pending_speed_slower_ = false;
   pending_toggle_legend_ = false;
+  pending_toggle_decisions_ = false;
   pending_save_game_ = false;
   pending_menu_back_ = false;
   pending_quit_ = false;
@@ -255,6 +257,9 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
         key_event_ = true;
       } else if (wparam == 'H' || wparam == 'h') {
         pending_toggle_legend_ = true;
+        key_event_ = true;
+      } else if (wparam == 'D' || wparam == 'd') {
+        pending_toggle_decisions_ = true;
         key_event_ = true;
       } else if (wparam == 'S' || wparam == 's') {
         pending_save_game_ = true;

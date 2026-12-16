@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -30,6 +31,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -523,6 +525,264 @@ void refresh_country_page(CountrySelectUi& sel,
   }
 }
 
+/// Domestic policy knobs the decisions panel edits (player country only).
+enum class DecisionField : std::uint8_t {
+  Agriculture,
+  Energy,
+  Materials,
+  Research,
+  Military,
+  Tax,
+  Stability,
+  Education,
+  Healthcare,
+};
+
+struct DecisionRow {
+  DecisionField field = DecisionField::Agriculture;
+  const char* name = "";
+  gsg::ui::WidgetId name_label = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId value_label = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId minus_btn = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId plus_btn = gsg::ui::k_invalid_id;
+};
+
+struct DecisionsUi {
+  gsg::ui::Ui ui;
+  bool open = false;
+  gsg::ui::WidgetId panel = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId title = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId close_btn = gsg::ui::k_invalid_id;
+  std::vector<DecisionRow> rows;
+  gsg::ui::WidgetId foreign_title = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId foreign_status = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId sanction_btn = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId lift_btn = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId aid_btn = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId war_btn = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId peace_btn = gsg::ui::k_invalid_id;
+};
+
+constexpr double k_decision_step = 0.05;
+constexpr double k_aid_amount = 10.0;
+
+[[nodiscard]] const gsg::CountryState* find_sim_country(
+    const gsg::WorldState& world, std::string_view iso_or_id) noexcept {
+  if (iso_or_id.empty()) {
+    return nullptr;
+  }
+  if (const auto* by_id = world.find_country(iso_or_id)) {
+    return by_id;
+  }
+  for (const auto& c : world.countries()) {
+    if (c.iso2 == iso_or_id) {
+      return &c;
+    }
+  }
+  return nullptr;
+}
+
+[[nodiscard]] double read_decision_value(const gsg::CountryState& c,
+                                         DecisionField field) noexcept {
+  switch (field) {
+    case DecisionField::Agriculture:
+      return c.agriculture_spending;
+    case DecisionField::Energy:
+      return c.energy_spending;
+    case DecisionField::Materials:
+      return c.materials_spending;
+    case DecisionField::Research:
+      return c.research_spending;
+    case DecisionField::Military:
+      return c.military_spending;
+    case DecisionField::Tax:
+      return c.tax_rate;
+    case DecisionField::Stability:
+      return c.stability_spending;
+    case DecisionField::Education:
+      return c.education_investment;
+    case DecisionField::Healthcare:
+      return c.healthcare_investment;
+  }
+  return 0.0;
+}
+
+bool apply_decision_value(gsg::WorldState& world, std::string_view country_id,
+                          DecisionField field, double value) noexcept {
+  switch (field) {
+    case DecisionField::Agriculture:
+      return world.set_agriculture_spending(country_id, value);
+    case DecisionField::Energy:
+      return world.set_energy_spending(country_id, value);
+    case DecisionField::Materials:
+      return world.set_materials_spending(country_id, value);
+    case DecisionField::Research:
+      return world.set_research_spending(country_id, value);
+    case DecisionField::Military:
+      return world.set_military_spending(country_id, value);
+    case DecisionField::Tax:
+      return world.set_tax_rate(country_id, value);
+    case DecisionField::Stability:
+      return world.set_stability_spending(country_id, value);
+    case DecisionField::Education:
+      return world.set_education_investment(country_id, value);
+    case DecisionField::Healthcare:
+      return world.set_healthcare_investment(country_id, value);
+  }
+  return false;
+}
+
+[[nodiscard]] std::string format_decision_value(double v) {
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "%.2f", v);
+  return buf;
+}
+
+DecisionsUi build_decisions_ui() {
+  DecisionsUi d;
+  constexpr int panel_x = 8;
+  constexpr int panel_y = 184;
+  constexpr int panel_w = 360;
+  constexpr int row_h = 22;
+  constexpr int rows_n = 9;
+  constexpr int foreign_block = 96;
+  const int panel_h = 36 + rows_n * row_h + foreign_block + 36;
+
+  d.panel = d.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 30);
+  d.title = d.ui.add_label(panel_x + 10, panel_y + 8, "Decisions (you)", 31);
+  d.close_btn =
+      d.ui.add_button({panel_x + panel_w - 70, panel_y + 6, 60, 18}, "Close", 32);
+
+  static constexpr DecisionField k_fields[] = {
+      DecisionField::Agriculture, DecisionField::Energy,
+      DecisionField::Materials,   DecisionField::Research,
+      DecisionField::Military,    DecisionField::Tax,
+      DecisionField::Stability,   DecisionField::Education,
+      DecisionField::Healthcare,
+  };
+  static constexpr const char* k_names[] = {
+      "Agriculture", "Energy",    "Materials", "Research", "Military",
+      "Tax rate",    "Stability", "Education", "Healthcare",
+  };
+  d.rows.reserve(rows_n);
+  for (int i = 0; i < rows_n; ++i) {
+    const int y = panel_y + 32 + i * row_h;
+    DecisionRow row;
+    row.field = k_fields[i];
+    row.name = k_names[i];
+    row.name_label = d.ui.add_label(panel_x + 10, y + 4, k_names[i], 31);
+    row.value_label = d.ui.add_label(panel_x + 130, y + 4, "0.00", 31);
+    row.minus_btn =
+        d.ui.add_button({panel_x + 190, y, 28, 18}, "-", 32);
+    row.plus_btn =
+        d.ui.add_button({panel_x + 224, y, 28, 18}, "+", 32);
+    d.rows.push_back(row);
+  }
+
+  const int fy = panel_y + 32 + rows_n * row_h + 8;
+  d.foreign_title =
+      d.ui.add_label(panel_x + 10, fy, "Foreign: select a country", 31);
+  d.foreign_status = d.ui.add_label(panel_x + 10, fy + 16, "-", 31);
+  d.sanction_btn =
+      d.ui.add_button({panel_x + 10, fy + 36, 100, 20}, "Sanction", 32);
+  d.lift_btn =
+      d.ui.add_button({panel_x + 118, fy + 36, 100, 20}, "Lift sanct.", 32);
+  d.aid_btn =
+      d.ui.add_button({panel_x + 226, fy + 36, 100, 20}, "Send aid", 32);
+  d.war_btn =
+      d.ui.add_button({panel_x + 10, fy + 60, 100, 20}, "Declare war", 32);
+  d.peace_btn =
+      d.ui.add_button({panel_x + 118, fy + 60, 100, 20}, "Make peace", 32);
+
+  d.open = false;
+  // Hide until opened (set via set_decisions_open).
+  (void)d.ui.set_visible(d.panel, false);
+  (void)d.ui.set_visible(d.title, false);
+  (void)d.ui.set_visible(d.close_btn, false);
+  for (const auto& row : d.rows) {
+    (void)d.ui.set_visible(row.name_label, false);
+    (void)d.ui.set_visible(row.value_label, false);
+    (void)d.ui.set_visible(row.minus_btn, false);
+    (void)d.ui.set_visible(row.plus_btn, false);
+  }
+  (void)d.ui.set_visible(d.foreign_title, false);
+  (void)d.ui.set_visible(d.foreign_status, false);
+  (void)d.ui.set_visible(d.sanction_btn, false);
+  (void)d.ui.set_visible(d.lift_btn, false);
+  (void)d.ui.set_visible(d.aid_btn, false);
+  (void)d.ui.set_visible(d.war_btn, false);
+  (void)d.ui.set_visible(d.peace_btn, false);
+  return d;
+}
+
+void set_decisions_open(DecisionsUi& d, bool open) {
+  d.open = open;
+  (void)d.ui.set_visible(d.panel, open);
+  (void)d.ui.set_visible(d.title, open);
+  (void)d.ui.set_visible(d.close_btn, open);
+  for (const auto& row : d.rows) {
+    (void)d.ui.set_visible(row.name_label, open);
+    (void)d.ui.set_visible(row.value_label, open);
+    (void)d.ui.set_visible(row.minus_btn, open);
+    (void)d.ui.set_visible(row.plus_btn, open);
+  }
+  (void)d.ui.set_visible(d.foreign_title, open);
+  (void)d.ui.set_visible(d.foreign_status, open);
+  (void)d.ui.set_visible(d.sanction_btn, open);
+  (void)d.ui.set_visible(d.lift_btn, open);
+  (void)d.ui.set_visible(d.aid_btn, open);
+  (void)d.ui.set_visible(d.war_btn, open);
+  (void)d.ui.set_visible(d.peace_btn, open);
+}
+
+void refresh_decisions_values(DecisionsUi& d, const gsg::WorldState& world) {
+  const auto& player_id = world.player_country();
+  const auto* player = world.find_country(player_id);
+  for (const auto& row : d.rows) {
+    if (!player) {
+      (void)d.ui.set_label_text(row.value_label, "-");
+      continue;
+    }
+    (void)d.ui.set_label_text(
+        row.value_label, format_decision_value(read_decision_value(*player, row.field)));
+  }
+}
+
+void refresh_decisions_foreign(DecisionsUi& d, const gsg::WorldState& world,
+                               const std::optional<PlaceSelection>& selection) {
+  const auto& player_id = world.player_country();
+  if (!selection || !selection->place.found || selection->place.iso.empty()) {
+    (void)d.ui.set_label_text(d.foreign_title, "Foreign: select a country");
+    (void)d.ui.set_label_text(d.foreign_status, "Click the globe to aim");
+    return;
+  }
+  const auto* target =
+      find_sim_country(world, selection->place.iso);
+  if (!target) {
+    (void)d.ui.set_label_text(d.foreign_title, "Foreign: unknown country");
+    (void)d.ui.set_label_text(d.foreign_status, "-");
+    return;
+  }
+  if (!player_id.empty() && target->id == player_id) {
+    (void)d.ui.set_label_text(d.foreign_title, "Foreign: (your country)");
+    (void)d.ui.set_label_text(d.foreign_status, "Select another country");
+    return;
+  }
+  char title[96];
+  std::snprintf(title, sizeof(title), "Foreign: %s",
+                display_or_id(target->name, target->id).c_str());
+  (void)d.ui.set_label_text(d.foreign_title, title);
+
+  const bool sanctioned =
+      !player_id.empty() && world.sanctioning(player_id, target->id);
+  const bool wartime =
+      !player_id.empty() && world.at_war(player_id, target->id);
+  char status[96];
+  std::snprintf(status, sizeof(status), "Sanction %s  War %s",
+                sanctioned ? "ON" : "off", wartime ? "ON" : "off");
+  (void)d.ui.set_label_text(d.foreign_status, status);
+}
+
 void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
                   const gsg::draw::Image& space_backdrop,
                   const gsg::globe::BorderGeometry& adm0,
@@ -752,6 +1012,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         status_ui.add_button({320, 8, 72, 22}, "Save", /*z=*/12);
     const auto menu_btn =
         status_ui.add_button({400, 8, 72, 22}, "Menu", /*z=*/12);
+    const auto decisions_btn =
+        status_ui.add_button({480, 8, 96, 22}, "Decisions", /*z=*/12);
+
+    DecisionsUi decisions = build_decisions_ui();
 
     gsg::ui::ControlsLegend legend;
     gsg::ui::build_controls_legend(status_ui, legend, window.width(),
@@ -875,6 +1139,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       selection = std::nullopt;
       grab_point.reset();
       was_primary_down = false;
+      set_decisions_open(decisions, false);
       // Always reopen on the default Africa framing with sun + planets visible.
       reset_default_camera(camera);
       clear_highlights();
@@ -900,7 +1165,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       selection = std::nullopt;
       grab_point.reset();
       was_primary_down = false;
+      set_decisions_open(decisions, false);
       clear_highlights();
+      dirty = true;
+    };
+
+    auto toggle_decisions_panel = [&] {
+      set_decisions_open(decisions, !decisions.open);
+      if (decisions.open) {
+        refresh_decisions_values(decisions, sim.world());
+        refresh_decisions_foreign(decisions, sim.world(), selection);
+      }
       dirty = true;
     };
 
@@ -1084,6 +1359,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             (void)gsg::ui::toggle_controls_legend(status_ui, legend);
             dirty = true;
           }
+          if (keys.toggle_decisions) {
+            toggle_decisions_panel();
+          }
           if (keys.toggle_adm1) {
             show_adm1 = !show_adm1;
             borders_need_refresh = true;
@@ -1134,19 +1412,119 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
         gsg::ui::PointerInput pin{pointer.x, pointer.y, primary_down};
         status_ui.update(pin);
+        if (decisions.open) {
+          decisions.ui.update(pin);
+          refresh_decisions_values(decisions, sim.world());
+          refresh_decisions_foreign(decisions, sim.world(), selection);
+        }
         bool clicked_ui = false;
         if (pointer.click) {
-          const auto hit =
-              status_ui.hit_test(pointer.click_x, pointer.click_y);
-          if (hit == save_btn) {
-            try_save_game();
-            clicked_ui = true;
-          } else if (hit == menu_btn) {
-            return_to_menu();
-            clicked_ui = true;
-          } else if (hit) {
-            // Click on status panel / legend - don't pick the globe.
-            clicked_ui = true;
+          if (decisions.open) {
+            const auto dhit =
+                decisions.ui.hit_test(pointer.click_x, pointer.click_y);
+            if (dhit) {
+              clicked_ui = true;
+              if (dhit == decisions.close_btn) {
+                set_decisions_open(decisions, false);
+                dirty = true;
+              } else {
+                const auto& player_id = sim.world().player_country();
+                for (const auto& row : decisions.rows) {
+                  if (dhit != row.minus_btn && dhit != row.plus_btn) {
+                    continue;
+                  }
+                  if (player_id.empty()) {
+                    break;
+                  }
+                  const auto* player = sim.world().find_country(player_id);
+                  if (!player) {
+                    break;
+                  }
+                  double v = read_decision_value(*player, row.field);
+                  if (dhit == row.minus_btn) {
+                    v -= k_decision_step;
+                  } else {
+                    v += k_decision_step;
+                  }
+                  (void)apply_decision_value(sim.world(), player_id, row.field,
+                                             v);
+                  refresh_decisions_values(decisions, sim.world());
+                  dirty = true;
+                  break;
+                }
+
+                const auto* target =
+                    (selection && selection->place.found)
+                        ? find_sim_country(sim.world(), selection->place.iso)
+                        : nullptr;
+                const bool foreign_ok =
+                    target && !player_id.empty() && target->id != player_id;
+                if (foreign_ok) {
+                  if (dhit == decisions.sanction_btn) {
+                    (void)sim.world().set_sanction(player_id, target->id, true);
+                    (void)decisions.ui.set_label_text(decisions.foreign_status,
+                                                      "Imposed sanction");
+                    dirty = true;
+                  } else if (dhit == decisions.lift_btn) {
+                    (void)sim.world().set_sanction(player_id, target->id,
+                                                   false);
+                    (void)decisions.ui.set_label_text(decisions.foreign_status,
+                                                      "Lifted sanction");
+                    dirty = true;
+                  } else if (dhit == decisions.aid_btn) {
+                    if (sim.world().send_aid(player_id, target->id,
+                                             k_aid_amount)) {
+                      char msg[64];
+                      std::snprintf(msg, sizeof(msg), "Sent aid %.0f",
+                                    k_aid_amount);
+                      (void)decisions.ui.set_label_text(
+                          decisions.foreign_status, msg);
+                    } else {
+                      (void)decisions.ui.set_label_text(
+                          decisions.foreign_status, "Aid failed");
+                    }
+                    dirty = true;
+                  } else if (dhit == decisions.war_btn) {
+                    (void)sim.world().set_war(player_id, target->id, true);
+                    (void)decisions.ui.set_label_text(decisions.foreign_status,
+                                                      "War declared");
+                    dirty = true;
+                  } else if (dhit == decisions.peace_btn) {
+                    (void)sim.world().set_war(player_id, target->id, false);
+                    (void)decisions.ui.set_label_text(decisions.foreign_status,
+                                                      "Peace made");
+                    dirty = true;
+                  }
+                  refresh_decisions_foreign(decisions, sim.world(), selection);
+                } else if (dhit == decisions.sanction_btn ||
+                           dhit == decisions.lift_btn ||
+                           dhit == decisions.aid_btn ||
+                           dhit == decisions.war_btn ||
+                           dhit == decisions.peace_btn) {
+                  (void)decisions.ui.set_label_text(
+                      decisions.foreign_status,
+                      "Select a foreign country first");
+                  dirty = true;
+                }
+              }
+            }
+          }
+          if (!clicked_ui) {
+            const auto hit =
+                status_ui.hit_test(pointer.click_x, pointer.click_y);
+            if (hit == save_btn) {
+              try_save_game();
+              clicked_ui = true;
+            } else if (hit == menu_btn) {
+              return_to_menu();
+              clicked_ui = true;
+            } else if (hit == decisions_btn) {
+              toggle_decisions_panel();
+              clicked_ui = true;
+            } else if (hit) {
+              // Click on status panel / legend - don't pick the globe.
+              clicked_ui = true;
+            }
           }
         }
 
@@ -1312,6 +1690,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           (void)status_ui.set_label_text(frame_label, frame_buf);
 
           gsg::draw::paint_ui(framebuffer, status_ui, theme);
+          if (decisions.open) {
+            refresh_decisions_values(decisions, sim.world());
+            refresh_decisions_foreign(decisions, sim.world(), selection);
+            gsg::draw::paint_ui(framebuffer, decisions.ui, theme);
+          }
 
           const float aspect = static_cast<float>(window.width()) /
                                static_cast<float>(window.height());
@@ -1336,9 +1719,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                        update_borders, interactive, &border_ms, selection,
                        sim_time, status_ui, status_label, place_label,
                        region_label, adm1_label, time_label);
-          // Player HUD + save/menu buttons are part of status_ui; paint again
-          // after redraw_scene so buttons stay on top of the panel.
+          // Player HUD + save/menu/decisions buttons are part of status_ui;
+          // paint again after redraw_scene so buttons stay on top of the panel.
           gsg::draw::paint_ui(framebuffer, status_ui, theme);
+          if (decisions.open) {
+            refresh_decisions_values(decisions, sim.world());
+            refresh_decisions_foreign(decisions, sim.world(), selection);
+            gsg::draw::paint_ui(framebuffer, decisions.ui, theme);
+          }
           const double frame_ms =
               std::chrono::duration<double, std::milli>(clock::now() - frame_t0)
                   .count();
@@ -1354,6 +1742,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           (void)status_ui.set_label_text(frame_label, frame_buf);
           gsg::draw::paint_ui(framebuffer, status_ui, theme);
+          if (decisions.open) {
+            gsg::draw::paint_ui(framebuffer, decisions.ui, theme);
+          }
           if (update_borders) {
             borders_need_refresh = false;
           }
