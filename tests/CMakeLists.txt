@@ -4,6 +4,48 @@ add_executable(gsg_tests
   test_rng.cpp
   test_determinism.cpp
   test_save_load.cpp
+  test_world_state.cpp
+  test_economy.cpp
+  test_economy_pass.cpp
+  test_stability.cpp
+  test_spending.cpp
+  test_tax.cpp
+  test_rebellion.cpp
+  test_military.cpp
+  test_population.cpp
+  test_infrastructure.cpp
+  test_invest.cpp
+  test_educate.cpp
+  test_healthcare_invest.cpp
+  test_anticorrupt.cpp
+  test_police.cpp
+  test_welfare.cpp
+  test_research.cpp
+  test_stability_spend.cpp
+  test_agriculture.cpp
+  test_energy.cpp
+  test_materials.cpp
+  test_unemployment.cpp
+  test_debt.cpp
+  test_repay.cpp
+  test_resources.cpp
+  test_trade.cpp
+  test_relations.cpp
+  test_alliances.cpp
+  test_aid.cpp
+  test_sanctions.cpp
+  test_war.cpp
+  test_player_summary.cpp
+  test_secession.cpp
+  test_education.cpp
+  test_healthcare.cpp
+  test_corruption.cpp
+  test_approval.cpp
+  test_inflation.cpp
+  test_interest_rate.cpp
+  test_crime.cpp
+  test_gdp.cpp
+  test_report.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
@@ -17,3 +59,10 @@ else()
 endif()
 
 add_test(NAME gsg_tests COMMAND gsg_tests)
+
+if(NOT GSG_DATA_ROOT)
+  message(FATAL_ERROR "GSG_DATA_ROOT unset; src/data must run before tests.")
+endif()
+set_tests_properties(gsg_tests PROPERTIES
+  ENVIRONMENT "GSG_DATA_ROOT=${GSG_DATA_ROOT}"
+)

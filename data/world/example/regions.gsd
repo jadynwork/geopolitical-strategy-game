@@ -1,0 +1,50 @@
+# PLACEHOLDER / EXAMPLE DATA — not real statistics.
+# Region names are labels for the unrest unit. unrest values are fake (0..1).
+
+[region]
+id = usa_dc
+country = usa
+name = Capital District
+unrest = 0.10
+
+[region]
+id = usa_west
+country = usa
+name = Western Reach
+unrest = 0.22
+
+[region]
+id = can_on
+country = can
+name = Central Province
+unrest = 0.08
+
+[region]
+id = can_west
+country = can
+name = Prairie Belt
+unrest = 0.15
+
+[region]
+id = mex_cmx
+country = mex
+name = Capital Basin
+unrest = 0.18
+
+[region]
+id = mex_north
+country = mex
+name = Northern Frontier
+unrest = 0.25
+
+[region]
+id = gbr_eng
+country = gbr
+name = Home Counties
+unrest = 0.12
+
+[region]
+id = gbr_north
+country = gbr
+name = Northern Shires
+unrest = 0.19

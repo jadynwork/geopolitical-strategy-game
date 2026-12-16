@@ -1,15 +1,19 @@
 #include "gsg/sim/save.hpp"
 
+#include <cmath>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 1;
+constexpr int k_format_version = 40;
+constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
   std::unordered_map<std::string, std::string> map;
@@ -36,7 +40,7 @@ constexpr int k_format_version = 1;
 }
 
 [[nodiscard]] const std::string& require_key(const std::unordered_map<std::string, std::string>& map,
-                                             const char* key) {
+                                             const std::string& key) {
   const auto it = map.find(key);
   if (it == map.end()) {
     throw SaveError(std::string{"missing save field: "} + key);
@@ -74,12 +78,32 @@ constexpr int k_format_version = 1;
   }
 }
 
+[[nodiscard]] double parse_f64(const std::string& s, const char* field) {
+  try {
+    std::size_t idx = 0;
+    const double value = std::stod(s, &idx);
+    if (idx != s.size() || !std::isfinite(value)) {
+      throw SaveError(std::string{"invalid float for "} + field);
+    }
+    return value;
+  } catch (const SaveError&) {
+    throw;
+  } catch (...) {
+    throw SaveError(std::string{"invalid float for "} + field);
+  }
+}
+
+[[nodiscard]] std::string key_for(const char* prefix, std::size_t index, const char* suffix) {
+  return std::string{prefix} + std::to_string(index) + "_" + suffix;
+}
+
 } // namespace
 
 std::string serialize_simulation(const Simulation& sim) {
   const auto& clock = sim.clock();
   const auto& start = clock.start_date();
   const auto& current = clock.current_date();
+  const auto& world = sim.world();
 
   std::ostringstream out;
   out << k_magic << '\n';
@@ -94,6 +118,169 @@ std::string serialize_simulation(const Simulation& sim) {
   out << "paused=" << (clock.paused() ? 1 : 0) << '\n';
   out << "speed=" << clock.speed() << '\n';
   out << "rng_state=" << sim.rng().state() << '\n';
+  out << "player_country=" << world.player_country() << '\n';
+
+  out << "country_count=" << world.country_count() << '\n';
+  out << std::hexfloat << std::setprecision(13);
+  for (std::size_t i = 0; i < world.countries().size(); ++i) {
+    const auto& c = world.countries()[i];
+    out << key_for("country", i, "id") << '=' << c.id << '\n';
+    out << key_for("country", i, "name") << '=' << c.name << '\n';
+    out << key_for("country", i, "iso2") << '=' << c.iso2 << '\n';
+    out << key_for("country", i, "capital_region") << '=' << c.capital_region << '\n';
+    out << key_for("country", i, "treasury") << '=' << c.treasury << '\n';
+    out << key_for("country", i, "debt") << '=' << c.debt << '\n';
+    out << key_for("country", i, "debt_repayment") << '=' << c.debt_repayment << '\n';
+    out << key_for("country", i, "spending_level") << '=' << c.spending_level << '\n';
+    out << key_for("country", i, "tax_rate") << '=' << c.tax_rate << '\n';
+    out << key_for("country", i, "military_spending") << '=' << c.military_spending << '\n';
+    out << key_for("country", i, "army_strength") << '=' << c.army_strength << '\n';
+    out << key_for("country", i, "infrastructure_investment") << '='
+        << c.infrastructure_investment << '\n';
+    out << key_for("country", i, "education_investment") << '='
+        << c.education_investment << '\n';
+    out << key_for("country", i, "healthcare_investment") << '='
+        << c.healthcare_investment << '\n';
+    out << key_for("country", i, "anti_corruption_spending") << '='
+        << c.anti_corruption_spending << '\n';
+    out << key_for("country", i, "policing_spending") << '=' << c.policing_spending
+        << '\n';
+    out << key_for("country", i, "welfare_spending") << '=' << c.welfare_spending
+        << '\n';
+    out << key_for("country", i, "research_spending") << '=' << c.research_spending
+        << '\n';
+    out << key_for("country", i, "research_level") << '=' << c.research_level << '\n';
+    out << key_for("country", i, "stability_spending") << '=' << c.stability_spending
+        << '\n';
+    out << key_for("country", i, "agriculture_spending") << '='
+        << c.agriculture_spending << '\n';
+    out << key_for("country", i, "energy_spending") << '=' << c.energy_spending
+        << '\n';
+    out << key_for("country", i, "materials_spending") << '=' << c.materials_spending
+        << '\n';
+    out << key_for("country", i, "corruption") << '=' << c.corruption << '\n';
+    out << key_for("country", i, "approval") << '=' << c.approval << '\n';
+    out << key_for("country", i, "inflation") << '=' << c.inflation << '\n';
+    out << key_for("country", i, "interest_rate") << '=' << c.interest_rate << '\n';
+    out << key_for("country", i, "seceded_from") << '=' << c.seceded_from << '\n';
+  }
+
+  // Bilateral relations (unordered pairs) and directed stances. Deterministic
+  // order follows country vector indices (i < j for pairs; from/toward for stances).
+  const std::size_t n = world.countries().size();
+  out << "relation_pair_count=" << world.relations().size() << '\n';
+  {
+    std::size_t pair = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = i + 1; j < n; ++j) {
+        out << key_for("relation", pair, "a") << '=' << world.countries()[i].id << '\n';
+        out << key_for("relation", pair, "b") << '=' << world.countries()[j].id << '\n';
+        out << key_for("relation", pair, "score") << '=' << world.relations()[pair]
+            << '\n';
+        ++pair;
+      }
+    }
+  }
+  out << "stance_count=" << (n < 2 ? 0 : n * (n - 1)) << '\n';
+  {
+    std::size_t stance_i = 0;
+    for (std::size_t from = 0; from < n; ++from) {
+      for (std::size_t toward = 0; toward < n; ++toward) {
+        if (from == toward) {
+          continue;
+        }
+        out << key_for("stance", stance_i, "from") << '=' << world.countries()[from].id
+            << '\n';
+        out << key_for("stance", stance_i, "toward") << '='
+            << world.countries()[toward].id << '\n';
+        out << key_for("stance", stance_i, "value") << '='
+            << world.stances()[from * n + toward] << '\n';
+        ++stance_i;
+      }
+    }
+  }
+  // Active alliances only (unordered; deterministic country-index order i < j).
+  {
+    std::size_t alliance_i = 0;
+    std::ostringstream alliance_block;
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = i + 1; j < n; ++j) {
+        if (!world.allied(world.countries()[i].id, world.countries()[j].id)) {
+          continue;
+        }
+        alliance_block << key_for("alliance", alliance_i, "a") << '='
+                       << world.countries()[i].id << '\n';
+        alliance_block << key_for("alliance", alliance_i, "b") << '='
+                       << world.countries()[j].id << '\n';
+        ++alliance_i;
+      }
+    }
+    out << "alliance_count=" << alliance_i << '\n' << alliance_block.str();
+  }
+  // Active directed sanctions only (deterministic from/toward country-index order).
+  {
+    std::size_t sanction_i = 0;
+    std::ostringstream sanction_block;
+    for (std::size_t from = 0; from < n; ++from) {
+      for (std::size_t toward = 0; toward < n; ++toward) {
+        if (from == toward) {
+          continue;
+        }
+        if (!world.sanctioning(world.countries()[from].id,
+                               world.countries()[toward].id)) {
+          continue;
+        }
+        sanction_block << key_for("sanction", sanction_i, "from") << '='
+                       << world.countries()[from].id << '\n';
+        sanction_block << key_for("sanction", sanction_i, "toward") << '='
+                       << world.countries()[toward].id << '\n';
+        ++sanction_i;
+      }
+    }
+    out << "sanction_count=" << sanction_i << '\n' << sanction_block.str();
+  }
+  // Active wars only (unordered; deterministic country-index order i < j).
+  {
+    std::size_t war_i = 0;
+    std::ostringstream war_block;
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = i + 1; j < n; ++j) {
+        if (!world.at_war(world.countries()[i].id, world.countries()[j].id)) {
+          continue;
+        }
+        war_block << key_for("war", war_i, "a") << '=' << world.countries()[i].id
+                  << '\n';
+        war_block << key_for("war", war_i, "b") << '=' << world.countries()[j].id
+                  << '\n';
+        ++war_i;
+      }
+    }
+    out << "war_count=" << war_i << '\n' << war_block.str();
+  }
+
+  out << "region_count=" << world.region_count() << '\n';
+  for (std::size_t i = 0; i < world.regions().size(); ++i) {
+    const auto& r = world.regions()[i];
+    out << key_for("region", i, "id") << '=' << r.id << '\n';
+    out << key_for("region", i, "country") << '=' << r.country << '\n';
+    out << key_for("region", i, "name") << '=' << r.name << '\n';
+    out << key_for("region", i, "unrest") << '=' << r.unrest << '\n';
+    out << key_for("region", i, "baseline_unrest") << '=' << r.baseline_unrest << '\n';
+    out << key_for("region", i, "production") << '=' << r.production << '\n';
+    out << key_for("region", i, "high_unrest_days") << '=' << r.high_unrest_days << '\n';
+    out << key_for("region", i, "rebelling") << '=' << (r.rebelling ? 1 : 0) << '\n';
+    out << key_for("region", i, "rebelling_days") << '=' << r.rebelling_days << '\n';
+    out << key_for("region", i, "population") << '=' << r.population << '\n';
+    out << key_for("region", i, "infrastructure") << '=' << r.infrastructure << '\n';
+    out << key_for("region", i, "unemployment") << '=' << r.unemployment << '\n';
+    out << key_for("region", i, "food") << '=' << r.food << '\n';
+    out << key_for("region", i, "energy") << '=' << r.energy << '\n';
+    out << key_for("region", i, "materials") << '=' << r.materials << '\n';
+    out << key_for("region", i, "education") << '=' << r.education << '\n';
+    out << key_for("region", i, "healthcare") << '=' << r.healthcare << '\n';
+    out << key_for("region", i, "crime") << '=' << r.crime << '\n';
+    out << key_for("region", i, "gdp") << '=' << r.gdp << '\n';
+  }
   return out.str();
 }
 
@@ -110,7 +297,7 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
 
   const auto map = parse_kv(text);
   const int version = static_cast<int>(parse_i64(require_key(map, "version"), "version"));
-  if (version != k_format_version) {
+  if (version < k_min_supported_version || version > k_format_version) {
     throw SaveError("unsupported save version");
   }
 
@@ -136,11 +323,471 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   const auto speed = static_cast<std::uint32_t>(parse_u64(require_key(map, "speed"), "speed"));
   const auto rng_state = parse_u64(require_key(map, "rng_state"), "rng_state");
 
+  const auto country_count = parse_u64(require_key(map, "country_count"), "country_count");
+  std::vector<CountryState> countries;
+  countries.reserve(static_cast<std::size_t>(country_count));
+  for (std::uint64_t i = 0; i < country_count; ++i) {
+    const auto idx = static_cast<std::size_t>(i);
+    CountryState c;
+    c.id = require_key(map, key_for("country", idx, "id"));
+    c.name = require_key(map, key_for("country", idx, "name"));
+    c.iso2 = require_key(map, key_for("country", idx, "iso2"));
+    c.capital_region = require_key(map, key_for("country", idx, "capital_region"));
+    if (version >= 3) {
+      const auto treasury_key = key_for("country", idx, "treasury");
+      c.treasury = parse_f64(require_key(map, treasury_key), treasury_key.c_str());
+    } else {
+      // v2: fill PLACEHOLDER defaults (not present in older saves).
+      c.treasury = EconomyParams::k_placeholder_initial_treasury;
+    }
+    if (version >= 5) {
+      const auto spend_key = key_for("country", idx, "spending_level");
+      c.spending_level = parse_f64(require_key(map, spend_key), spend_key.c_str());
+      if (c.spending_level < 0.0 || c.spending_level > 1.0) {
+        throw SaveError("country spending_level out of range");
+      }
+    } else {
+      c.spending_level = EconomyParams::k_default_spending_level;
+    }
+    if (version >= 6) {
+      const auto tax_key = key_for("country", idx, "tax_rate");
+      c.tax_rate = parse_f64(require_key(map, tax_key), tax_key.c_str());
+      if (c.tax_rate < 0.0 || c.tax_rate > 1.0) {
+        throw SaveError("country tax_rate out of range");
+      }
+    } else {
+      c.tax_rate = EconomyParams::k_default_tax_rate;
+    }
+    if (version >= 8) {
+      const auto mil_key = key_for("country", idx, "military_spending");
+      c.military_spending = parse_f64(require_key(map, mil_key), mil_key.c_str());
+      if (c.military_spending < 0.0 || c.military_spending > 1.0) {
+        throw SaveError("country military_spending out of range");
+      }
+      const auto army_key = key_for("country", idx, "army_strength");
+      c.army_strength = parse_f64(require_key(map, army_key), army_key.c_str());
+      if (c.army_strength < 0.0) {
+        throw SaveError("country army_strength out of range");
+      }
+    } else {
+      c.military_spending = EconomyParams::k_default_military_spending;
+      c.army_strength = EconomyParams::k_placeholder_initial_army_strength;
+    }
+    if (version >= 11) {
+      const auto invest_key = key_for("country", idx, "infrastructure_investment");
+      c.infrastructure_investment =
+          parse_f64(require_key(map, invest_key), invest_key.c_str());
+      if (c.infrastructure_investment < 0.0 || c.infrastructure_investment > 1.0) {
+        throw SaveError("country infrastructure_investment out of range");
+      }
+    } else {
+      c.infrastructure_investment = EconomyParams::k_default_infrastructure_investment;
+    }
+    if (version >= 24) {
+      const auto edu_invest_key = key_for("country", idx, "education_investment");
+      c.education_investment =
+          parse_f64(require_key(map, edu_invest_key), edu_invest_key.c_str());
+      if (c.education_investment < 0.0 || c.education_investment > 1.0) {
+        throw SaveError("country education_investment out of range");
+      }
+    } else {
+      c.education_investment = EconomyParams::k_default_education_investment;
+    }
+    if (version >= 25) {
+      const auto health_invest_key = key_for("country", idx, "healthcare_investment");
+      c.healthcare_investment =
+          parse_f64(require_key(map, health_invest_key), health_invest_key.c_str());
+      if (c.healthcare_investment < 0.0 || c.healthcare_investment > 1.0) {
+        throw SaveError("country healthcare_investment out of range");
+      }
+    } else {
+      c.healthcare_investment = EconomyParams::k_default_healthcare_investment;
+    }
+    if (version >= 26) {
+      const auto anti_key = key_for("country", idx, "anti_corruption_spending");
+      c.anti_corruption_spending =
+          parse_f64(require_key(map, anti_key), anti_key.c_str());
+      if (c.anti_corruption_spending < 0.0 || c.anti_corruption_spending > 1.0) {
+        throw SaveError("country anti_corruption_spending out of range");
+      }
+    } else {
+      c.anti_corruption_spending = EconomyParams::k_default_anti_corruption_spending;
+    }
+    if (version >= 27) {
+      const auto police_key = key_for("country", idx, "policing_spending");
+      c.policing_spending = parse_f64(require_key(map, police_key), police_key.c_str());
+      if (c.policing_spending < 0.0 || c.policing_spending > 1.0) {
+        throw SaveError("country policing_spending out of range");
+      }
+    } else {
+      c.policing_spending = EconomyParams::k_default_policing_spending;
+    }
+    if (version >= 28) {
+      const auto welfare_key = key_for("country", idx, "welfare_spending");
+      c.welfare_spending =
+          parse_f64(require_key(map, welfare_key), welfare_key.c_str());
+      if (c.welfare_spending < 0.0 || c.welfare_spending > 1.0) {
+        throw SaveError("country welfare_spending out of range");
+      }
+    } else {
+      c.welfare_spending = EconomyParams::k_default_welfare_spending;
+    }
+    if (version >= 29) {
+      const auto research_key = key_for("country", idx, "research_spending");
+      c.research_spending =
+          parse_f64(require_key(map, research_key), research_key.c_str());
+      if (c.research_spending < 0.0 || c.research_spending > 1.0) {
+        throw SaveError("country research_spending out of range");
+      }
+    } else {
+      c.research_spending = EconomyParams::k_default_research_spending;
+    }
+    if (version >= 30) {
+      const auto stability_key = key_for("country", idx, "stability_spending");
+      c.stability_spending =
+          parse_f64(require_key(map, stability_key), stability_key.c_str());
+      if (c.stability_spending < 0.0 || c.stability_spending > 1.0) {
+        throw SaveError("country stability_spending out of range");
+      }
+    } else {
+      c.stability_spending = EconomyParams::k_default_stability_spending;
+    }
+    if (version >= 31) {
+      const auto agri_key = key_for("country", idx, "agriculture_spending");
+      c.agriculture_spending = parse_f64(require_key(map, agri_key), agri_key.c_str());
+      if (c.agriculture_spending < 0.0 || c.agriculture_spending > 1.0) {
+        throw SaveError("country agriculture_spending out of range");
+      }
+    } else {
+      c.agriculture_spending = EconomyParams::k_default_agriculture_spending;
+    }
+    if (version >= 32) {
+      const auto energy_key = key_for("country", idx, "energy_spending");
+      c.energy_spending = parse_f64(require_key(map, energy_key), energy_key.c_str());
+      if (c.energy_spending < 0.0 || c.energy_spending > 1.0) {
+        throw SaveError("country energy_spending out of range");
+      }
+    } else {
+      c.energy_spending = EconomyParams::k_default_energy_spending;
+    }
+    if (version >= 33) {
+      const auto materials_key = key_for("country", idx, "materials_spending");
+      c.materials_spending =
+          parse_f64(require_key(map, materials_key), materials_key.c_str());
+      if (c.materials_spending < 0.0 || c.materials_spending > 1.0) {
+        throw SaveError("country materials_spending out of range");
+      }
+    } else {
+      c.materials_spending = EconomyParams::k_default_materials_spending;
+    }
+    if (version >= 34) {
+      const auto research_level_key = key_for("country", idx, "research_level");
+      c.research_level =
+          parse_f64(require_key(map, research_level_key), research_level_key.c_str());
+      if (c.research_level < 0.0) {
+        throw SaveError("country research_level out of range");
+      }
+    } else {
+      c.research_level = EconomyParams::k_default_research_level;
+    }
+    if (version >= 13) {
+      const auto debt_key = key_for("country", idx, "debt");
+      c.debt = parse_f64(require_key(map, debt_key), debt_key.c_str());
+      if (c.debt < 0.0) {
+        throw SaveError("country debt out of range");
+      }
+    } else {
+      c.debt = EconomyParams::k_default_debt;
+    }
+    if (version >= 14) {
+      const auto repay_key = key_for("country", idx, "debt_repayment");
+      c.debt_repayment = parse_f64(require_key(map, repay_key), repay_key.c_str());
+      if (c.debt_repayment < 0.0 || c.debt_repayment > 1.0) {
+        throw SaveError("country debt_repayment out of range");
+      }
+    } else {
+      c.debt_repayment = EconomyParams::k_default_debt_repayment;
+    }
+    if (version >= 18) {
+      const auto corr_key = key_for("country", idx, "corruption");
+      c.corruption = parse_f64(require_key(map, corr_key), corr_key.c_str());
+      if (c.corruption < 0.0 || c.corruption > 1.0) {
+        throw SaveError("country corruption out of range");
+      }
+    } else {
+      c.corruption = EconomyParams::k_default_corruption;
+    }
+    if (version >= 19) {
+      const auto approval_key = key_for("country", idx, "approval");
+      c.approval = parse_f64(require_key(map, approval_key), approval_key.c_str());
+      if (c.approval < 0.0 || c.approval > 1.0) {
+        throw SaveError("country approval out of range");
+      }
+    } else {
+      c.approval = EconomyParams::k_default_approval;
+    }
+    if (version >= 20) {
+      const auto inflation_key = key_for("country", idx, "inflation");
+      c.inflation = parse_f64(require_key(map, inflation_key), inflation_key.c_str());
+      if (c.inflation < EconomyParams::k_inflation_min ||
+          c.inflation > EconomyParams::k_inflation_max) {
+        throw SaveError("country inflation out of range");
+      }
+    } else {
+      c.inflation = EconomyParams::k_default_inflation;
+    }
+    if (version >= 21) {
+      const auto ir_key = key_for("country", idx, "interest_rate");
+      c.interest_rate = parse_f64(require_key(map, ir_key), ir_key.c_str());
+      if (c.interest_rate < 0.0 || c.interest_rate > 1.0) {
+        throw SaveError("country interest_rate out of range");
+      }
+    } else {
+      c.interest_rate = EconomyParams::k_default_interest_rate;
+    }
+    if (version >= 36) {
+      c.seceded_from = require_key(map, key_for("country", idx, "seceded_from"));
+    } else {
+      c.seceded_from.clear();
+    }
+    countries.push_back(std::move(c));
+  }
+
+  const auto region_count = parse_u64(require_key(map, "region_count"), "region_count");
+  std::vector<RegionState> regions;
+  regions.reserve(static_cast<std::size_t>(region_count));
+  for (std::uint64_t i = 0; i < region_count; ++i) {
+    const auto idx = static_cast<std::size_t>(i);
+    RegionState r;
+    r.id = require_key(map, key_for("region", idx, "id"));
+    r.country = require_key(map, key_for("region", idx, "country"));
+    r.name = require_key(map, key_for("region", idx, "name"));
+    const auto unrest_key = key_for("region", idx, "unrest");
+    r.unrest = parse_f64(require_key(map, unrest_key), unrest_key.c_str());
+    if (r.unrest < 0.0 || r.unrest > 1.0) {
+      throw SaveError("region unrest out of range");
+    }
+    if (version >= 4) {
+      const auto baseline_key = key_for("region", idx, "baseline_unrest");
+      r.baseline_unrest = parse_f64(require_key(map, baseline_key), baseline_key.c_str());
+      if (r.baseline_unrest < 0.0 || r.baseline_unrest > 1.0) {
+        throw SaveError("region baseline_unrest out of range");
+      }
+    } else {
+      // v2/v3: recovery target defaults to the saved live unrest.
+      r.baseline_unrest = r.unrest;
+    }
+    if (version >= 3) {
+      const auto production_key = key_for("region", idx, "production");
+      r.production = parse_f64(require_key(map, production_key), production_key.c_str());
+    } else {
+      r.production = EconomyParams::k_placeholder_region_production;
+    }
+    if (version >= 7) {
+      const auto days_key = key_for("region", idx, "high_unrest_days");
+      r.high_unrest_days =
+          static_cast<std::uint32_t>(parse_u64(require_key(map, days_key), days_key.c_str()));
+      const auto rebel_key = key_for("region", idx, "rebelling");
+      r.rebelling = parse_u64(require_key(map, rebel_key), rebel_key.c_str()) != 0;
+    } else {
+      r.high_unrest_days = 0;
+      r.rebelling = false;
+    }
+    if (version >= 36) {
+      const auto rd_key = key_for("region", idx, "rebelling_days");
+      r.rebelling_days =
+          static_cast<std::uint32_t>(parse_u64(require_key(map, rd_key), rd_key.c_str()));
+    } else {
+      r.rebelling_days = 0;
+    }
+    if (version >= 9) {
+      const auto pop_key = key_for("region", idx, "population");
+      r.population = parse_f64(require_key(map, pop_key), pop_key.c_str());
+      if (r.population < 0.0) {
+        throw SaveError("region population out of range");
+      }
+    } else {
+      r.population = EconomyParams::k_default_region_population;
+    }
+    if (version >= 10) {
+      const auto infra_key = key_for("region", idx, "infrastructure");
+      r.infrastructure = parse_f64(require_key(map, infra_key), infra_key.c_str());
+      if (r.infrastructure < 0.0 || r.infrastructure > 1.0) {
+        throw SaveError("region infrastructure out of range");
+      }
+    } else {
+      r.infrastructure = EconomyParams::k_default_infrastructure;
+    }
+    if (version >= 12) {
+      const auto unemp_key = key_for("region", idx, "unemployment");
+      r.unemployment = parse_f64(require_key(map, unemp_key), unemp_key.c_str());
+      if (r.unemployment < 0.0 || r.unemployment > 1.0) {
+        throw SaveError("region unemployment out of range");
+      }
+    } else {
+      r.unemployment = EconomyParams::k_default_unemployment;
+    }
+    if (version >= 15) {
+      const auto food_key = key_for("region", idx, "food");
+      r.food = parse_f64(require_key(map, food_key), food_key.c_str());
+      if (r.food < 0.0) {
+        throw SaveError("region food out of range");
+      }
+      const auto energy_key = key_for("region", idx, "energy");
+      r.energy = parse_f64(require_key(map, energy_key), energy_key.c_str());
+      if (r.energy < 0.0) {
+        throw SaveError("region energy out of range");
+      }
+      const auto materials_key = key_for("region", idx, "materials");
+      r.materials = parse_f64(require_key(map, materials_key), materials_key.c_str());
+      if (r.materials < 0.0) {
+        throw SaveError("region materials out of range");
+      }
+    } else {
+      r.food = EconomyParams::k_default_resource_stock;
+      r.energy = EconomyParams::k_default_resource_stock;
+      r.materials = EconomyParams::k_default_resource_stock;
+    }
+    if (version >= 16) {
+      const auto edu_key = key_for("region", idx, "education");
+      r.education = parse_f64(require_key(map, edu_key), edu_key.c_str());
+      if (r.education < 0.0 || r.education > 1.0) {
+        throw SaveError("region education out of range");
+      }
+    } else {
+      r.education = EconomyParams::k_default_education;
+    }
+    if (version >= 17) {
+      const auto health_key = key_for("region", idx, "healthcare");
+      r.healthcare = parse_f64(require_key(map, health_key), health_key.c_str());
+      if (r.healthcare < 0.0 || r.healthcare > 1.0) {
+        throw SaveError("region healthcare out of range");
+      }
+    } else {
+      r.healthcare = EconomyParams::k_default_healthcare;
+    }
+    if (version >= 22) {
+      const auto crime_key = key_for("region", idx, "crime");
+      r.crime = parse_f64(require_key(map, crime_key), crime_key.c_str());
+      if (r.crime < 0.0 || r.crime > 1.0) {
+        throw SaveError("region crime out of range");
+      }
+    } else {
+      r.crime = EconomyParams::k_default_crime;
+    }
+    if (version >= 23) {
+      const auto gdp_key = key_for("region", idx, "gdp");
+      r.gdp = parse_f64(require_key(map, gdp_key), gdp_key.c_str());
+      if (r.gdp < 0.0) {
+        throw SaveError("region gdp out of range");
+      }
+    } else {
+      r.gdp = EconomyParams::k_default_region_gdp;
+    }
+    regions.push_back(std::move(r));
+  }
+
   GameClock clock{start};
   clock.set_state(current, day_index, paused, speed);
   DeterministicRng rng{1};
   rng.set_state(rng_state);
-  sim.replace_state(std::move(clock), std::move(rng));
+  WorldState world;
+  world.set_countries(std::move(countries));
+  world.set_regions(std::move(regions));
+
+  if (version >= 35) {
+    const auto pair_count =
+        static_cast<std::size_t>(parse_u64(require_key(map, "relation_pair_count"),
+                                           "relation_pair_count"));
+    const std::size_t n = world.countries().size();
+    const std::size_t expected_pairs = n < 2 ? 0 : (n * (n - 1)) / 2;
+    if (pair_count != expected_pairs || world.relations().size() != expected_pairs) {
+      throw SaveError("relation_pair_count mismatch");
+    }
+    for (std::size_t pair = 0; pair < pair_count; ++pair) {
+      const auto a = require_key(map, key_for("relation", pair, "a"));
+      const auto b = require_key(map, key_for("relation", pair, "b"));
+      const auto score_key = key_for("relation", pair, "score");
+      const double score = parse_f64(require_key(map, score_key), score_key.c_str());
+      if (score < -1.0 || score > 1.0) {
+        throw SaveError("relation score out of range");
+      }
+      if (!world.set_relation(a, b, score)) {
+        throw SaveError("invalid relation country ids");
+      }
+    }
+    const auto stance_count = static_cast<std::size_t>(
+        parse_u64(require_key(map, "stance_count"), "stance_count"));
+    const std::size_t expected_stances = n < 2 ? 0 : n * (n - 1);
+    if (stance_count != expected_stances) {
+      throw SaveError("stance_count mismatch");
+    }
+    for (std::size_t i = 0; i < stance_count; ++i) {
+      const auto from = require_key(map, key_for("stance", i, "from"));
+      const auto toward = require_key(map, key_for("stance", i, "toward"));
+      const auto value_key = key_for("stance", i, "value");
+      const double value = parse_f64(require_key(map, value_key), value_key.c_str());
+      if (value < -1.0 || value > 1.0) {
+        throw SaveError("stance value out of range");
+      }
+      if (!world.set_stance(from, toward, value)) {
+        throw SaveError("invalid stance country ids");
+      }
+    }
+  }
+  // else: v2–v34 leave rebuild_relations defaults (neutral 0)
+
+  if (version >= 37) {
+    const auto alliance_count = static_cast<std::size_t>(
+        parse_u64(require_key(map, "alliance_count"), "alliance_count"));
+    for (std::size_t i = 0; i < alliance_count; ++i) {
+      const auto a = require_key(map, key_for("alliance", i, "a"));
+      const auto b = require_key(map, key_for("alliance", i, "b"));
+      if (!world.set_alliance(a, b, true)) {
+        throw SaveError("invalid alliance country ids");
+      }
+    }
+  }
+  // else: v2–v36 leave no alliances
+
+  if (version >= 38) {
+    const auto sanction_count = static_cast<std::size_t>(
+        parse_u64(require_key(map, "sanction_count"), "sanction_count"));
+    for (std::size_t i = 0; i < sanction_count; ++i) {
+      const auto from = require_key(map, key_for("sanction", i, "from"));
+      const auto toward = require_key(map, key_for("sanction", i, "toward"));
+      if (!world.set_sanction(from, toward, true)) {
+        throw SaveError("invalid sanction country ids");
+      }
+    }
+  }
+  // else: v2–v37 leave no sanctions
+
+  if (version >= 39) {
+    const auto war_count = static_cast<std::size_t>(
+        parse_u64(require_key(map, "war_count"), "war_count"));
+    for (std::size_t i = 0; i < war_count; ++i) {
+      const auto a = require_key(map, key_for("war", i, "a"));
+      const auto b = require_key(map, key_for("war", i, "b"));
+      if (!world.set_war(a, b, true)) {
+        throw SaveError("invalid war country ids");
+      }
+    }
+  }
+  // else: v2–v38 leave at peace
+
+  if (version >= 40) {
+    const auto player = require_key(map, "player_country");
+    if (!player.empty()) {
+      if (!world.set_player_country(player)) {
+        // Unknown id in a v40+ save: treat as no player country.
+        world.set_player_country("");
+      }
+    }
+  }
+  // else: v2–v39 leave no player country
+
+  sim.replace_state(std::move(clock), std::move(rng), std::move(world));
 }
 
 void save_simulation(const Simulation& sim, const std::filesystem::path& path) {

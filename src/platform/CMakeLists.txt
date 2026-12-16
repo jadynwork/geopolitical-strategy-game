@@ -26,9 +26,10 @@ if(NOT WIN32)
 endif()
 
 if(_gsg_platform_standalone)
-  # CPU content stack used by gsg_blank (GameClock via ui; borders + globe).
-  # Do not add_subdirectory(src/sim): foundation sim may require gsg::data.
-  # ui embeds calendar/clock sources when gsg::sim is absent.
+  # Build 1.0 stack: world data + full simulation, then UI/text/draw/globe.
+  # Add data before sim (gsg_sim links gsg_data). UI prefers gsg::sim when present.
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../data" gsg_data_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sim" gsg_sim_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../text" gsg_text_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ui" gsg_ui_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../draw" gsg_draw_build)
@@ -72,7 +73,7 @@ add_executable(gsg_blank WIN32
   src/blank_main.cpp
 )
 target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render gsg::globe
-                      gsg::borders)
+                      gsg::borders gsg::sim gsg::data gsg::ui gsg::draw)
 target_compile_features(gsg_blank PRIVATE cxx_std_20)
 if(MSVC)
   target_compile_options(gsg_blank PRIVATE /W4 /permissive- /Zc:__cplusplus)
@@ -82,7 +83,12 @@ if(NOT GSG_BORDERS_DATA_DIR)
   set(GSG_BORDERS_DATA_DIR
       "${CMAKE_CURRENT_SOURCE_DIR}/../../data/borders")
 endif()
+if(NOT GSG_DATA_ROOT)
+  set(GSG_DATA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../data")
+  get_filename_component(GSG_DATA_ROOT "${GSG_DATA_ROOT}" ABSOLUTE)
+endif()
 target_compile_definitions(gsg_blank
   PRIVATE
     GSG_BORDERS_MANIFEST="${GSG_BORDERS_DATA_DIR}/manifest.gsgbm"
+    GSG_DEFAULT_WORLD_DIR="${GSG_DATA_ROOT}/world/roster"
 )

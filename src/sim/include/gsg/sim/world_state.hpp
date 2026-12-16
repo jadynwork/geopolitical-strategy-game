@@ -1,0 +1,844 @@
+#pragma once
+
+#include "gsg/data/types.hpp"
+#include "gsg/sim/rng.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace gsg {
+
+/// PLACEHOLDER economy / stability / rebellion / player-decision constants — not real statistics.
+///
+/// Daily order in advance_day:
+///   1) tiny RNG unrest churn
+///   2) economy + tax + public spending + military (see below)
+///   3) stability link from treasury → unrest
+///   4) unemployment drift + unrest feedback
+///   5) education gain from spending × infrastructure + low-education unrest
+///   6) healthcare gain from spending × infrastructure + low-healthcare unrest
+///   7) national corruption drift from spending + high-corruption unrest
+///   8) national approval drift from unrest + spending + low-approval unrest
+///   9) national inflation drift from debt + spending + high-inflation unrest
+///  10) national interest rate drift from inflation + debt accrual
+///  11) regional crime drift from unemployment + high-crime unrest
+///  12) regional GDP drift from infrastructure / education / unemployment / unrest
+///      (energy/materials empty+shortage GDP penalties wait for resources step)
+///  13) rebellion tracking from unrest
+///  14) population growth from unrest (halved when healthcare is low)
+///  15) bilateral relations drift from stances (unordered scores; directed stances)
+///  16) regional resources: produce/consume, domestic share, international trade,
+///      then food unrest + energy/materials GDP penalties on post-trade stocks
+///
+/// Gross regional output:
+///   effective_production(R) = R.production * (0.5 + R.infrastructure)
+///                             * (R.population / k_default_region_population)
+///                             * (1 + k_research_production_factor
+///                                  * owner.research_level)
+///     so default infrastructure 0.5, default population, and research_level 0
+///     leave prior income unchanged. Population scale uses a fixed reference
+///     (k_default_region_population) equal to the new-game start when .gsd omits
+///     population — not a stored per-region start population (avoids a save bump
+///     for that field). Regions with a non-default loaded population already
+///     scale on day 1.
+///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
+///   national_gdp(C) = Σ_{owned R, not rebelling} R.gdp  (derived; not stored)
+///     rebelling regions contribute 0 GDP to the country that day
+///   (resource stocks, education, healthcare, crime, corruption,
+///    inflation, and interest_rate do not change income; gdp and low approval
+///    scale tax income)
+///
+/// Tax (tax_rate T in [0, 1], default 0.5):
+///   income(C) = base(C) * (T / k_default_tax_rate)
+///   if owned > 0:
+///     income *= national_gdp(C) / (k_default_region_gdp * owned)
+///     so every owned region at default gdp leaves prior income unchanged.
+///   if owned == 0: income unchanged (no gdp scale; base is already 0)
+///   if approval < k_default_approval:
+///     income -= income * k_approval_low_income_penalty
+///               * (k_default_approval - approval)
+///     (does not change spending; default approval leaves income unchanged)
+///   tax_pressure = k_tax_unrest_pressure * (T - k_default_tax_rate)
+///     applied to each owned region (higher tax → more unrest; lower → less).
+///
+/// Public spending (spending_level S in [0, 1], default 0.5):
+///   upkeep(C)       = k_upkeep_per_region * owned
+///   public_spend(C) = k_public_spend_per_region * S * owned
+///   unrest_relief   = k_spend_unrest_relief * max(0, S - k_default_spending)
+///
+/// Military (military_spending M in [0, 1], default 0.25; no combat):
+///   military_cost(C) = k_military_cost_per_region * M * owned
+///   army_strength += k_army_growth_per_region * (M - k_default_military_spending) * owned
+///   army_strength = max(0, army_strength)  (initial k_placeholder_initial_army_strength)
+///   army_upkeep(C) = army_strength * k_army_upkeep_per_strength
+///     (paid with other costs; unpaid becomes debt; default army does not deficit day 1)
+///
+/// Infrastructure investment (I in [0, 1], default 0):
+///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned
+///   each owned region: infrastructure -= k_infra_decay  (wear; clamped to [0, 1])
+///   each owned region: infrastructure += k_infra_invest_gain * I  (clamped to [0, 1])
+///     so investment can offset decay (gain 0.002*I vs decay 0.0001)
+///
+/// Education investment (E in [0, 1], default 0):
+///   educate_cost(C) = k_edu_invest_cost_per_region * E * owned
+///   each owned region: education += k_edu_invest_gain * E  (clamped to [0, 1])
+///
+/// Healthcare investment (H in [0, 1], default 0):
+///   healthcare_invest_cost(C) = k_health_invest_cost_per_region * H * owned
+///   each owned region: healthcare += k_health_invest_gain * H  (clamped to [0, 1])
+///
+/// Anti-corruption spending (A in [0, 1], default 0):
+///   anti_corruption_cost(C) = k_anti_corruption_cost_per_region * A * owned
+///   corruption -= k_anti_corruption_reduction * A  (clamped to [0, 1])
+///
+/// Policing spending (P in [0, 1], default 0):
+///   policing_cost(C) = k_policing_cost_per_region * P * owned
+///   each owned region: crime -= k_policing_crime_reduction * P  (clamped to [0, 1])
+///   each owned region: unrest -= k_policing_unrest_reduction * P  (clamped to [0, 1])
+///
+/// Welfare spending (W in [0, 1], default 0):
+///   welfare_cost(C) = k_welfare_cost_per_region * W * owned
+///   each owned region: unemployment -= k_welfare_unemployment_reduction * W  (clamped to [0, 1])
+///
+/// Research spending (R in [0, 1], default 0; distinct from education investment):
+///   research_cost(C) = k_research_cost_per_region * R * owned
+///   each owned region: education += k_research_education_gain * R  (clamped to [0, 1])
+///   (k_research_education_gain < k_edu_invest_gain)
+///   country stores research_level >= 0 (default 0; saved)
+///   research_level += k_research_level_gain * R - k_research_level_decay
+///     (clamped to >= 0; R=0 and level 0 → unchanged on day 1)
+///   effective production uses production * (1 + k_research_production_factor *
+///     research_level) for income and regional resource output
+///
+/// Stability spending (St in [0, 1], default 0; distinct from post-economy stability):
+///   stability_cost(C) = k_stability_cost_per_region * St * owned
+///   each owned region: unrest -= k_stability_unrest_reduction * St  (clamped to [0, 1])
+///
+/// Agriculture spending (Ag in [0, 1], default 0):
+///   agriculture_cost(C) = k_agriculture_cost_per_region * Ag * owned
+///   each owned region: food += k_agriculture_food_gain * Ag  (clamped to >= 0; no upper cap)
+///
+/// Energy spending (En in [0, 1], default 0):
+///   energy_cost(C) = k_energy_cost_per_region * En * owned
+///   each owned region: energy += k_energy_stock_gain * En  (clamped to >= 0; no upper cap)
+///
+/// Materials spending (Mt in [0, 1], default 0):
+///   materials_cost(C) = k_materials_cost_per_region * Mt * owned
+///   each owned region: materials += k_materials_stock_gain * Mt  (clamped to >= 0; no upper cap)
+///
+/// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
+///   costs = upkeep + public_spend + military_cost + invest_cost + educate_cost
+///           + healthcare_invest_cost + anti_corruption_cost + policing_cost
+///           + welfare_cost + research_cost + stability_cost + agriculture_cost
+///           + energy_cost + materials_cost + army_upkeep
+///   available = treasury + income
+///   if costs <= available: treasury = available - costs
+///   else: unpaid = costs - available; treasury = 0; debt += unpaid
+///   interest = debt * interest_rate / k_interest_rate_days_per_year
+///     (single daily charge; last_debt_interest stores it for --report)
+///   if treasury >= interest: treasury -= interest
+///   else: unpaid_interest = interest - treasury; treasury = 0; debt += unpaid_interest
+///
+/// Debt repayment (debt_repayment R in [0, 1], default 0; after interest):
+///   payment = min(debt, treasury, k_debt_repayment_scale * R)
+///   treasury -= payment; debt -= payment
+///
+/// Stability (after economy):
+///   (stability spending unrest reduction is applied earlier in economy; see above)
+///   if treasury == 0: unrest += k_broke_unrest_raise
+///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
+///     rebelling regions do not drift unrest downward (recovery toward baseline)
+///   unrest always clamped to [0, 1]
+///
+/// Unemployment (after stability; PLACEHOLDER):
+///   default when .gsd omits it: k_default_unemployment
+///   (welfare spending reduction is applied earlier in economy; see above)
+///   target = clamp(k_default_unemployment + k_unemployment_unrest_weight * unrest, 0, 1)
+///   unemployment moves toward target by ≤ k_unemployment_adjust_step
+///   if unemployment > k_default_unemployment:
+///     unrest += k_unemployment_unrest_pressure * (unemployment - k_default_unemployment)
+///   unemployment and unrest clamped to [0, 1]
+///
+/// Education (after unemployment; PLACEHOLDER — not real statistics):
+///   each region stores education in [0, 1] (default k_default_education)
+///   optional .gsd field education
+///   education -= k_education_decay  (slow wear; before spending gain)
+///   education += k_education_gain_rate * S * (0.5 + infrastructure)  (S = owner spending_level)
+///   (education investment and research spending gains are applied earlier in economy; see above)
+///   education clamped to [0, 1]
+///   if education < k_education_low_threshold: unrest += k_education_low_unrest
+///   does not change income, population growth, or resource stocks
+///
+/// Healthcare (after education; PLACEHOLDER — not real statistics):
+///   each region stores healthcare in [0, 1] (default k_default_healthcare)
+///   optional .gsd field healthcare
+///   healthcare -= k_healthcare_decay  (slow wear; before spending gain)
+///   healthcare += k_healthcare_gain_rate * S * (0.5 + infrastructure)
+///   (healthcare investment gain is applied earlier in economy; see above)
+///   healthcare clamped to [0, 1]
+///   if healthcare < k_healthcare_low_threshold:
+///     unrest += k_healthcare_low_unrest
+///     that day's population growth is multiplied by k_healthcare_low_growth_factor
+///   does not change income, education, or resource stocks
+///
+/// Corruption (after healthcare; PLACEHOLDER — not real statistics):
+///   each country stores corruption in [0, 1] (default k_default_corruption)
+///   optional .gsd field corruption
+///   (anti-corruption spending reduction is applied earlier in economy; see above)
+///   if S > k_default_spending_level:
+///     corruption -= k_corruption_spend_rate * (S - k_default_spending_level)
+///   if S < k_default_spending_level:
+///     corruption += k_corruption_spend_rate * (k_default_spending_level - S)
+///   corruption clamped to [0, 1]
+///   if corruption > k_corruption_high_threshold:
+///     each owned region: unrest += k_corruption_high_unrest
+///   does not change income, education, healthcare, population, or resource stocks
+///
+/// Approval (after corruption; PLACEHOLDER — not real statistics):
+///   each country stores approval in [0, 1] (default k_default_approval)
+///   optional .gsd field approval
+///   if country owns no regions: approval unchanged
+///   else:
+///     avg_unrest = mean unrest of owned regions
+///     target = clamp(k_default_approval
+///                    - k_approval_unrest_weight * avg_unrest
+///                    + k_approval_spend_weight * (S - k_default_spending_level), 0, 1)
+///     approval moves toward target by ≤ k_approval_adjust_step
+///   if approval < k_approval_low_threshold:
+///     each owned region: unrest += k_approval_low_unrest
+///   (rebellion later subtracts k_rebellion_approval_penalty per rebelling region)
+///   low approval reduces that day's tax income (see Tax); does not change
+///   spending, corruption, education, healthcare, population, or resource stocks
+///
+/// Inflation (after approval; PLACEHOLDER — yearly rate, not real statistics):
+///   each country stores inflation in [k_inflation_min, k_inflation_max]
+///     (default k_default_inflation)
+///   optional .gsd field inflation
+///   target = clamp(k_default_inflation
+///                  + k_inflation_debt_weight * max(0, debt / k_inflation_debt_scale)
+///                  + k_inflation_spend_weight * max(0, S - k_default_spending_level),
+///                  k_inflation_min, k_inflation_max)
+///   inflation moves toward target by ≤ k_inflation_adjust_step
+///   if inflation > k_inflation_high_threshold:
+///     each owned region: unrest += k_inflation_high_unrest
+///   does not change income, treasury, debt, approval, corruption, or population
+///
+/// Interest rate (after inflation; PLACEHOLDER — yearly rate, not real statistics):
+///   each country stores interest_rate in [0, 1] (default k_default_interest_rate)
+///   optional .gsd field interest_rate
+///   target = clamp(k_interest_rate_base + inflation, 0, 1)
+///   interest_rate moves toward target by ≤ k_interest_rate_adjust_step
+///   does not accrue debt interest here (charged once in economy; see National debt)
+///   does not change inflation, income, treasury, debt, approval, corruption, or population
+///
+/// Crime (after interest rate; PLACEHOLDER — not real statistics):
+///   each region stores crime in [0, 1] (default k_default_crime)
+///   optional .gsd field crime
+///   (policing spending reduction is applied earlier in economy; see above)
+///   target = clamp(k_crime_base + k_crime_unemployment_weight * unemployment, 0, 1)
+///   crime moves toward target by ≤ k_crime_adjust_step
+///   if crime > k_crime_high_threshold: unrest += k_crime_high_unrest
+///   does not change unemployment, income, treasury, debt, interest, inflation,
+///   approval, corruption, or population
+///
+/// GDP (after crime; PLACEHOLDER — not real statistics):
+///   each region stores gdp >= 0 (default k_default_region_gdp)
+///   optional .gsd field gdp
+///   gdp += gdp * (k_gdp_infra_rate * infrastructure
+///                 + k_gdp_education_rate * education
+///                 - k_gdp_unemployment_rate * unemployment
+///                 - k_gdp_unrest_rate * unrest)
+///   if owner inflation > k_default_inflation:
+///     gdp -= gdp * k_gdp_inflation_penalty_rate * (inflation - k_default_inflation)
+///   if owner corruption > k_default_corruption:
+///     gdp -= gdp * k_gdp_corruption_penalty_rate * (corruption - k_default_corruption)
+///   if healthcare < k_gdp_healthcare_threshold:
+///     gdp -= gdp * k_gdp_healthcare_penalty_rate
+///            * (k_gdp_healthcare_threshold - healthcare)
+///   if education < k_gdp_education_threshold:
+///     gdp -= gdp * k_gdp_education_penalty_rate
+///            * (k_gdp_education_threshold - education)
+///   if crime > k_default_crime:
+///     gdp -= gdp * k_gdp_crime_penalty_rate * (crime - k_default_crime)
+///   if unrest > k_gdp_unrest_threshold:
+///     gdp -= gdp * k_gdp_unrest_penalty_rate
+///            * (unrest - k_gdp_unrest_threshold)
+///   energy/materials empty+shortage GDP penalties are applied later in the
+///     resources step (after produce/consume/share/trade) so they use same-day
+///     stocks; rates unchanged (see Regional resources)
+///   gdp = max(0, gdp)
+///   does not change unrest, crime, education, healthcare, corruption,
+///   inflation, treasury, debt, unemployment, energy, or materials
+///   (tax income uses national_gdp derived from current gdp; see Tax above)
+///
+/// Rebellion (after gdp; placeholder — no battles):
+///   if unrest >= k_rebellion_unrest_threshold (0.75): high_unrest_days += 1
+///   else: high_unrest_days = 0
+///   if high_unrest_days >= k_rebellion_days_required (30): rebelling = true
+///   if unrest < k_rebellion_end_unrest (0.40):
+///     rebelling = false; rebelling_days = 0
+///   while rebelling: region GDP is excluded from national_gdp; unrest does not
+///     drift down in the stability step; rebelling_days += 1 each day
+///   after flags update: each rebelling region adds k_rebellion_spread_unrest
+///     to every other region with the same country id (not across countries);
+///     unrest clamped to [0, 1]
+///   each country: approval -= k_rebellion_approval_penalty * (owned rebelling
+///     region count); clamp to [0, 1]; no rebelling regions → unchanged
+///   secession (deterministic region order; no battles):
+///     if rebelling_days >= k_secession_rebelling_days_required (60):
+///       region becomes a new country (id "s_" + region.id; unique iso2)
+///       ownership moves; parent no longer owns the region
+///       treasury/debt/army_strength split by region.gdp / sum(parent owned
+///         regional gdp) (conserved; if parent gdp sum is 0, share = 1/owned_count)
+///       breakaway starts with default spending/tax; army is only the GDP share
+///         (no default starting army on top); inherits region stocks, population,
+///         unrest, gdp; seceded_from = parent id
+///       relation(parent, breakaway) = k_relation_hostile_threshold
+///       region clears rebelling / rebelling_days / high_unrest_days
+///       completed secession is not reversed if unrest later falls
+///   each owned rebelling region (before same-day secession) ties down
+///     k_rebellion_army_tie_down_per_region army from the owner (clamp ≥ 0);
+///     last_army_tied_down records that day's total (ephemeral; --report)
+///
+/// Population (after rebellion; PLACEHOLDER — not real statistics):
+///   default starting population when .gsd omits it: k_default_region_population
+///   growth = population * k_population_growth_rate * (1 - unrest)
+///   if healthcare < k_healthcare_low_threshold: growth *= k_healthcare_low_growth_factor
+///   population = max(0, population + growth)
+///
+/// Regional resources (after population; PLACEHOLDER — not real statistics):
+///   each region stores food, energy, materials >= 0
+///   optional .gsd fields food / energy / materials
+///   when .gsd omits a stock (new game): starting_resource_stock(population)
+///     = population * k_food_consumption_per_population * k_starting_resource_days
+///     (~90 days of daily use; day-1 default game does not empty stocks)
+///   k_default_resource_stock remains the fallback for older saves missing stock fields
+///   spending flat gains (agriculture / energy / materials) applied in economy
+///   each non-rebelling region also produces differentiated stocks:
+///     daily_use_X = population * k_X_consumption_per_population
+///     prod_factor = (production / k_placeholder_region_production)
+///                  * (0.5 + infrastructure)
+///                  * (1 + k_research_production_factor * owner.research_level)
+///     base_X = daily_use_X * prod_factor
+///       (defaults → base_X == daily_use_X, so stocks hold roughly steady)
+///     food_out = base_food * (1 + k_resource_primary_boost * Ag
+///                              + k_resource_secondary_boost * En
+///                              + k_resource_secondary_boost * Mt)
+///     energy_out / materials_out: same form with En / Mt as the primary spend
+///     rebelling regions produce 0
+///   each day: food -= daily_use_food; food = max(0, food); same for energy/materials
+///   domestic sharing (same country, non-rebelling only; deterministic order):
+///     reserve_X = daily_use_X * k_resource_shortage_coverage_days
+///     donors with stock > reserve cover receivers with stock < reserve
+///     transfer conserves the resource (donor loses what receiver gains)
+///     no cross-country sharing; rebelling regions neither give nor receive
+/// Bilateral relations (after population; PLACEHOLDER):
+///   unordered pair score in [-1, 1], default 0 (neutral); deterministic pair order
+///     by country vector indices (i < j)
+///   each country stores a directed stance toward every other country in [-1, 1],
+///     default 0 (simulation decision via set_stance / --stance)
+///   each day for pair (i, j):
+///     target = 0.5 * (stance_i→j + stance_j→i)
+///     if either stance != 0: relation moves toward target by k_relation_stance_step
+///     else: relation drifts toward 0 by k_relation_decay_step
+///     clamp relation to [-1, 1]
+///   alliances (unordered; default none):
+///     form when both directed stances >= k_relation_friendly_threshold and
+///       relation > k_relation_hostile_threshold and neither side sanctions
+///       and the pair is not at war
+///     end when either stance < k_relation_friendly_threshold or
+///       relation <= k_relation_hostile_threshold or either side sanctions
+///       or the pair is at war
+///     while allied and relation < k_alliance_relation_target: relation also
+///       moves toward that target by k_alliance_relation_step (in addition to
+///       stance/decay; still clamped; does not pull down when already above)
+///     does not add a separate trade rule (hostile already blocks trade; allies
+///       are never hostile by construction)
+///     default new game has no alliances; breakaways start hostile → not allied
+///   foreign aid (player decision via send_aid / --aid; PLACEHOLDER):
+///     donor sends treasury to recipient; amount conserved (min(request, donor treasury))
+///     reject self-aid and negative amounts; never creates money or debt for aid
+///     relation += sent * k_aid_relation_per_treasury_unit (clamp [-1, 1])
+///     does not form alliances by itself; hostile pairs may still receive aid
+///     last_aid_sent / last_aid_received accumulate until cleared at advance_day start
+///     default new game sends no aid
+///   sanctions (player decision via set_sanction / --sanction; PLACEHOLDER):
+///     directed: A sanctioning B is independent of B sanctioning A; reject self-sanction
+///     while either side sanctions the other: no international trade between them
+///       (in addition to the hostile-relation trade block)
+///     each day while either side sanctions: relation -= k_sanction_relation_step
+///       (clamp [-1, 1]; does not instantly jump to hostile)
+///     imposing sanctions ends any alliance between the pair immediately; lifting
+///       does not restore the alliance unless formation rules apply again
+///     default new game has no sanctions
+///   war / peace (player decision via set_war / --war; PLACEHOLDER; political only):
+///     mutual unordered: declaring war makes both at war; reject self-war
+///     declare: relation = min(relation, k_relation_hostile_threshold); end alliance
+///     sanctions between the pair are left unchanged (trade already blocked by war)
+///     while at war: no international trade; after daily relation updates, clamp
+///       relation to <= k_relation_hostile_threshold (stance drift cannot raise it)
+///     peace: clears war only; does not restore alliance or make relation friendly
+///     default new game has no wars
+///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
+///
+///   international trade (after domestic sharing; PLACEHOLDER prices):
+///     a country whose non-rebelling regions are still short may buy from
+///       another country's non-rebelling surplus above reserve
+///     transfer conserves the resource; payment = qty * k_trade_X_price
+///     buyer pays from treasury, else unpaid amount → debt; seller treasury += pay
+///     no trade when relation(buyer, seller) <= k_relation_hostile_threshold
+///       or when either country sanctions the other
+///       or when the pair is at war
+///       (default relation 0 remains tradeable if no sanctions/war)
+///     rebelling regions neither buy nor sell; no same-country trade here
+///     deterministic country then region order
+///     default new game (steady production + ~90-day stocks) does not trade
+///     ephemeral last_trade_balance / per-resource import+export qty for --report
+///     (daily flow only; not saved)
+///   after trade:
+///     if food == 0: unrest += k_food_empty_unrest
+///     else if food < reserve_food:
+///       unrest += k_food_shortage_unrest * (1 - food / reserve_food)
+///     if energy == 0: gdp -= gdp * k_gdp_energy_empty_penalty_rate
+///     else if energy < reserve_energy:
+///       gdp -= gdp * k_gdp_energy_shortage_penalty_rate * severity
+///     same empty/shortage form for materials; gdp = max(0, gdp)
+///     (shortage rate < empty rate; empty stays at least as strong)
+///   unrest clamped to [0, 1]
+struct EconomyParams {
+  static constexpr double k_placeholder_initial_treasury = 100.0;
+  static constexpr double k_placeholder_region_production = 10.0;
+  static constexpr double k_placeholder_upkeep_per_region = 2.0;
+  static constexpr double k_placeholder_broke_unrest_raise = 0.01;
+  static constexpr double k_placeholder_stable_unrest_recover = 0.0005;
+  static constexpr double k_default_spending_level = 0.5;
+  static constexpr double k_placeholder_public_spend_per_region = 3.0;
+  static constexpr double k_placeholder_spend_unrest_relief = 0.004;
+  static constexpr double k_default_tax_rate = 0.5;
+  static constexpr double k_placeholder_tax_unrest_pressure = 0.004;
+  static constexpr double k_default_military_spending = 0.25;
+  static constexpr double k_placeholder_military_cost_per_region = 4.0;
+  static constexpr double k_placeholder_army_growth_per_region = 0.5;
+  static constexpr double k_placeholder_initial_army_strength = 10.0;
+  static constexpr double k_army_upkeep_per_strength = 0.1;
+  static constexpr double k_rebellion_unrest_threshold = 0.75;
+  static constexpr double k_rebellion_end_unrest = 0.40;
+  static constexpr std::uint32_t k_rebellion_days_required = 30;
+  /// Further consecutive days spent rebelling before secession (after the
+  /// 30-day start threshold has already made the region rebelling).
+  static constexpr std::uint32_t k_secession_rebelling_days_required = 60;
+  static constexpr double k_rebellion_spread_unrest = 0.002;
+  static constexpr double k_rebellion_approval_penalty = 0.001;
+  /// PLACEHOLDER army tied down per owned rebelling region each day.
+  static constexpr double k_rebellion_army_tie_down_per_region = 0.05;
+  static constexpr double k_default_region_population = 1000000.0;
+  static constexpr double k_population_growth_rate = 0.00005;
+  static constexpr double k_default_infrastructure = 0.5;
+  static constexpr double k_default_infrastructure_investment = 0.0;
+  static constexpr double k_placeholder_infra_invest_cost_per_region = 3.0;
+  static constexpr double k_placeholder_infra_invest_gain = 0.002;
+  static constexpr double k_placeholder_infra_decay = 0.0001;
+  static constexpr double k_default_education_investment = 0.0;
+  static constexpr double k_placeholder_edu_invest_cost_per_region = 3.0;
+  static constexpr double k_placeholder_edu_invest_gain = 0.002;
+  static constexpr double k_default_healthcare_investment = 0.0;
+  static constexpr double k_placeholder_health_invest_cost_per_region = 3.0;
+  static constexpr double k_placeholder_health_invest_gain = 0.002;
+  static constexpr double k_default_anti_corruption_spending = 0.0;
+  static constexpr double k_placeholder_anti_corruption_cost_per_region = 3.0;
+  static constexpr double k_placeholder_anti_corruption_reduction = 0.002;
+  static constexpr double k_default_policing_spending = 0.0;
+  static constexpr double k_placeholder_policing_cost_per_region = 3.0;
+  static constexpr double k_placeholder_policing_crime_reduction = 0.002;
+  static constexpr double k_placeholder_policing_unrest_reduction = 0.002;
+  static constexpr double k_default_welfare_spending = 0.0;
+  static constexpr double k_placeholder_welfare_cost_per_region = 3.0;
+  static constexpr double k_placeholder_welfare_unemployment_reduction = 0.002;
+  static constexpr double k_default_research_spending = 0.0;
+  static constexpr double k_placeholder_research_cost_per_region = 3.0;
+  static constexpr double k_placeholder_research_education_gain = 0.001;
+  static constexpr double k_default_research_level = 0.0;
+  static constexpr double k_research_level_gain = 0.002;
+  static constexpr double k_research_level_decay = 0.0001;
+  static constexpr double k_research_production_factor = 0.5;
+  /// Matching national spend boosts that resource's regional output.
+  static constexpr double k_resource_primary_boost = 1.0;
+  /// Cross-resource spend boost (weaker than primary).
+  static constexpr double k_resource_secondary_boost = 0.1;
+  static constexpr double k_default_stability_spending = 0.0;
+  static constexpr double k_placeholder_stability_cost_per_region = 3.0;
+  static constexpr double k_placeholder_stability_unrest_reduction = 0.002;
+  static constexpr double k_default_agriculture_spending = 0.0;
+  static constexpr double k_placeholder_agriculture_cost_per_region = 3.0;
+  static constexpr double k_placeholder_agriculture_food_gain = 1.0;
+  static constexpr double k_default_energy_spending = 0.0;
+  static constexpr double k_placeholder_energy_cost_per_region = 3.0;
+  static constexpr double k_placeholder_energy_stock_gain = 1.0;
+  static constexpr double k_default_materials_spending = 0.0;
+  static constexpr double k_placeholder_materials_cost_per_region = 3.0;
+  static constexpr double k_placeholder_materials_stock_gain = 1.0;
+  static constexpr double k_default_unemployment = 0.05;
+  static constexpr double k_unemployment_unrest_weight = 0.25;
+  static constexpr double k_unemployment_adjust_step = 0.002;
+  static constexpr double k_unemployment_unrest_pressure = 0.002;
+  static constexpr double k_default_debt = 0.0;
+  static constexpr double k_default_debt_repayment = 0.0;
+  static constexpr double k_debt_repayment_scale = 10.0;
+  static constexpr double k_default_resource_stock = 100.0;
+  static constexpr double k_food_consumption_per_population = 0.0001;
+  static constexpr double k_food_empty_unrest = 0.001;
+  static constexpr double k_food_shortage_unrest = 0.0005;
+  static constexpr double k_energy_consumption_per_population = 0.0001;
+  static constexpr double k_materials_consumption_per_population = 0.0001;
+  /// Shortage band: stock below this many days of local daily use.
+  static constexpr double k_resource_shortage_coverage_days = 1.0;
+  /// Days of self-consumption covered by default starting stocks in new games.
+  static constexpr double k_starting_resource_days = 90.0;
+
+  /// New-game default stock when .gsd omits food/energy/materials.
+  [[nodiscard]] static constexpr double starting_resource_stock(double population) noexcept {
+    return population * k_food_consumption_per_population * k_starting_resource_days;
+  }
+  static constexpr double k_default_education = 0.4;
+  static constexpr double k_education_gain_rate = 0.0004;
+  static constexpr double k_education_decay = 0.00005;
+  static constexpr double k_education_low_threshold = 0.3;
+  static constexpr double k_education_low_unrest = 0.001;
+  static constexpr double k_default_healthcare = 0.4;
+  static constexpr double k_healthcare_gain_rate = 0.0004;
+  static constexpr double k_healthcare_decay = 0.00005;
+  static constexpr double k_healthcare_low_threshold = 0.3;
+  static constexpr double k_healthcare_low_unrest = 0.001;
+  static constexpr double k_healthcare_low_growth_factor = 0.5;
+  static constexpr double k_default_corruption = 0.3;
+  static constexpr double k_corruption_spend_rate = 0.0003;
+  static constexpr double k_corruption_high_threshold = 0.6;
+  static constexpr double k_corruption_high_unrest = 0.001;
+  static constexpr double k_default_approval = 0.5;
+  static constexpr double k_approval_unrest_weight = 0.4;
+  static constexpr double k_approval_spend_weight = 0.1;
+  static constexpr double k_approval_adjust_step = 0.002;
+  static constexpr double k_approval_low_threshold = 0.3;
+  static constexpr double k_approval_low_unrest = 0.001;
+  static constexpr double k_approval_low_income_penalty = 0.10;
+  static constexpr double k_default_inflation = 0.02;
+  static constexpr double k_inflation_min = -0.05;
+  static constexpr double k_inflation_max = 1.0;
+  static constexpr double k_inflation_debt_weight = 0.04;
+  static constexpr double k_inflation_debt_scale = 1000.0;
+  static constexpr double k_inflation_spend_weight = 0.02;
+  static constexpr double k_inflation_adjust_step = 0.0002;
+  static constexpr double k_inflation_high_threshold = 0.10;
+  static constexpr double k_inflation_high_unrest = 0.001;
+  static constexpr double k_default_interest_rate = 0.04;
+  static constexpr double k_interest_rate_base = 0.02;
+  static constexpr double k_interest_rate_adjust_step = 0.0002;
+  static constexpr double k_interest_rate_days_per_year = 365.0;
+  static constexpr double k_default_crime = 0.3;
+  static constexpr double k_crime_base = 0.2;
+  static constexpr double k_crime_unemployment_weight = 0.5;
+  static constexpr double k_crime_adjust_step = 0.0003;
+  static constexpr double k_crime_high_threshold = 0.6;
+  static constexpr double k_crime_high_unrest = 0.001;
+  static constexpr double k_default_region_gdp = 1000.0;
+  static constexpr double k_gdp_infra_rate = 0.0001;
+  static constexpr double k_gdp_education_rate = 0.00005;
+  static constexpr double k_gdp_unemployment_rate = 0.0002;
+  static constexpr double k_gdp_unrest_rate = 0.0001;
+  static constexpr double k_gdp_inflation_penalty_rate = 0.0005;
+  static constexpr double k_gdp_corruption_penalty_rate = 0.0002;
+  static constexpr double k_gdp_healthcare_threshold = 0.5;
+  static constexpr double k_gdp_healthcare_penalty_rate = 0.0002;
+  static constexpr double k_gdp_education_threshold = 0.5;
+  static constexpr double k_gdp_education_penalty_rate = 0.0002;
+  static constexpr double k_gdp_crime_penalty_rate = 0.0002;
+  static constexpr double k_gdp_unrest_threshold = 0.5;
+  static constexpr double k_gdp_unrest_penalty_rate = 0.0003;
+  static constexpr double k_gdp_energy_empty_penalty_rate = 0.0002;
+  static constexpr double k_gdp_materials_empty_penalty_rate = 0.0002;
+  static constexpr double k_gdp_energy_shortage_penalty_rate = 0.0001;
+  static constexpr double k_gdp_materials_shortage_penalty_rate = 0.0001;
+  /// PLACEHOLDER unit prices for international resource trade (treasury per unit).
+  static constexpr double k_trade_food_price = 0.10;
+  static constexpr double k_trade_energy_price = 0.12;
+  static constexpr double k_trade_materials_price = 0.15;
+  static constexpr double k_default_relation = 0.0;
+  static constexpr double k_default_stance = 0.0;
+  static constexpr double k_relation_stance_step = 0.002;
+  static constexpr double k_relation_decay_step = 0.0005;
+  /// Relation at or below this blocks international trade between the pair.
+  static constexpr double k_relation_hostile_threshold = -0.5;
+  /// Report lists partners at or above this as friendly; also the mutual stance
+  /// floor required to form/keep an alliance.
+  static constexpr double k_relation_friendly_threshold = 0.5;
+  /// Allied pairs drift relation toward this level (in addition to stance/decay).
+  static constexpr double k_alliance_relation_target =
+      k_relation_friendly_threshold;
+  /// PLACEHOLDER daily step toward k_alliance_relation_target while allied.
+  static constexpr double k_alliance_relation_step = 0.001;
+  /// PLACEHOLDER relation gain per treasury unit of foreign aid sent.
+  static constexpr double k_aid_relation_per_treasury_unit = 0.001;
+  /// PLACEHOLDER daily relation worsening while either side sanctions the other.
+  static constexpr double k_sanction_relation_step = 0.001;
+};
+
+/// Live country entity.
+struct CountryState {
+  std::string id;
+  std::string name;
+  std::string iso2;
+  std::string capital_region;
+  double treasury{EconomyParams::k_placeholder_initial_treasury};
+  double debt{EconomyParams::k_default_debt};
+  double debt_repayment{EconomyParams::k_default_debt_repayment};
+  /// Interest charged in the most recent economy day
+  /// (`debt * interest_rate / k_interest_rate_days_per_year`).
+  /// Ephemeral for `--report` (not saved; omitted from equality).
+  double last_debt_interest{0.0};
+  /// Net cash from the most recent international trade day
+  /// (exports − imports; seller +, buyer −). Ephemeral; not saved.
+  double last_trade_balance{0.0};
+  double last_food_exported{0.0};
+  double last_food_imported{0.0};
+  double last_energy_exported{0.0};
+  double last_energy_imported{0.0};
+  double last_materials_exported{0.0};
+  double last_materials_imported{0.0};
+  /// Army strength reduced by rebelling regions on the most recent rebellion day.
+  /// Ephemeral for `--report` (not saved; omitted from equality).
+  double last_army_tied_down{0.0};
+  /// Treasury aid sent/received since the last advance_day clear (ephemeral).
+  double last_aid_sent{0.0};
+  double last_aid_received{0.0};
+  double spending_level{EconomyParams::k_default_spending_level};
+  double tax_rate{EconomyParams::k_default_tax_rate};
+  double military_spending{EconomyParams::k_default_military_spending};
+  double army_strength{EconomyParams::k_placeholder_initial_army_strength};
+  double infrastructure_investment{EconomyParams::k_default_infrastructure_investment};
+  double education_investment{EconomyParams::k_default_education_investment};
+  double healthcare_investment{EconomyParams::k_default_healthcare_investment};
+  double anti_corruption_spending{EconomyParams::k_default_anti_corruption_spending};
+  double policing_spending{EconomyParams::k_default_policing_spending};
+  double welfare_spending{EconomyParams::k_default_welfare_spending};
+  double research_spending{EconomyParams::k_default_research_spending};
+  double research_level{EconomyParams::k_default_research_level};
+  double stability_spending{EconomyParams::k_default_stability_spending};
+  double agriculture_spending{EconomyParams::k_default_agriculture_spending};
+  double energy_spending{EconomyParams::k_default_energy_spending};
+  double materials_spending{EconomyParams::k_default_materials_spending};
+  double corruption{EconomyParams::k_default_corruption};
+  double approval{EconomyParams::k_default_approval};
+  double inflation{EconomyParams::k_default_inflation};
+  double interest_rate{EconomyParams::k_default_interest_rate};
+  /// Parent country id if this country was created by secession; else empty.
+  std::string seceded_from;
+
+  [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
+    return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
+           a.capital_region == b.capital_region && a.treasury == b.treasury && a.debt == b.debt &&
+           a.debt_repayment == b.debt_repayment && a.spending_level == b.spending_level &&
+           a.tax_rate == b.tax_rate && a.military_spending == b.military_spending &&
+           a.army_strength == b.army_strength &&
+           a.infrastructure_investment == b.infrastructure_investment &&
+           a.education_investment == b.education_investment &&
+           a.healthcare_investment == b.healthcare_investment &&
+           a.anti_corruption_spending == b.anti_corruption_spending &&
+           a.policing_spending == b.policing_spending &&
+           a.welfare_spending == b.welfare_spending &&
+           a.research_spending == b.research_spending &&
+           a.research_level == b.research_level &&
+           a.stability_spending == b.stability_spending &&
+           a.agriculture_spending == b.agriculture_spending &&
+           a.energy_spending == b.energy_spending &&
+           a.materials_spending == b.materials_spending &&
+           a.corruption == b.corruption && a.approval == b.approval &&
+           a.inflation == b.inflation && a.interest_rate == b.interest_rate &&
+           a.seceded_from == b.seceded_from;
+  }
+};
+
+struct RegionState {
+  std::string id;
+  std::string country;
+  std::string name;
+  double unrest{0.0};
+  double baseline_unrest{0.0};
+  double production{EconomyParams::k_placeholder_region_production};
+  std::uint32_t high_unrest_days{0};
+  bool rebelling{false};
+  /// Consecutive days spent rebelling (resets when rebellion ends).
+  std::uint32_t rebelling_days{0};
+  double population{EconomyParams::k_default_region_population};
+  double infrastructure{EconomyParams::k_default_infrastructure};
+  double unemployment{EconomyParams::k_default_unemployment};
+  double food{EconomyParams::k_default_resource_stock};
+  double energy{EconomyParams::k_default_resource_stock};
+  double materials{EconomyParams::k_default_resource_stock};
+  double education{EconomyParams::k_default_education};
+  double healthcare{EconomyParams::k_default_healthcare};
+  double crime{EconomyParams::k_default_crime};
+  double gdp{EconomyParams::k_default_region_gdp};
+
+  [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
+    return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
+           a.baseline_unrest == b.baseline_unrest && a.production == b.production &&
+           a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling &&
+           a.rebelling_days == b.rebelling_days &&
+           a.population == b.population && a.infrastructure == b.infrastructure &&
+           a.unemployment == b.unemployment && a.food == b.food && a.energy == b.energy &&
+           a.materials == b.materials && a.education == b.education &&
+           a.healthcare == b.healthcare && a.crime == b.crime && a.gdp == b.gdp;
+  }
+};
+
+class WorldState {
+public:
+  WorldState() = default;
+
+  static WorldState from_world_data(const data::WorldData& data);
+
+  [[nodiscard]] const std::vector<CountryState>& countries() const noexcept { return countries_; }
+  [[nodiscard]] const std::vector<RegionState>& regions() const noexcept { return regions_; }
+  [[nodiscard]] std::vector<CountryState>& countries() noexcept { return countries_; }
+  [[nodiscard]] std::vector<RegionState>& regions() noexcept { return regions_; }
+
+  [[nodiscard]] std::size_t country_count() const noexcept { return countries_.size(); }
+  [[nodiscard]] std::size_t region_count() const noexcept { return regions_.size(); }
+
+  [[nodiscard]] const CountryState* find_country(std::string_view id) const noexcept;
+  [[nodiscard]] CountryState* find_country(std::string_view id) noexcept;
+
+  /// Country the player controls (`id`); empty means none. Accepts `id` or `iso2`.
+  /// Pass empty to clear. Returns false if a non-empty id/iso2 is unknown.
+  bool set_player_country(std::string_view id_or_iso2) noexcept;
+  [[nodiscard]] const std::string& player_country() const noexcept {
+    return player_country_id_;
+  }
+
+  bool set_spending_level(std::string_view country_id, double level) noexcept;
+  bool set_tax_rate(std::string_view country_id, double rate) noexcept;
+  bool set_military_spending(std::string_view country_id, double level) noexcept;
+  bool set_infrastructure_investment(std::string_view country_id, double level) noexcept;
+  bool set_education_investment(std::string_view country_id, double level) noexcept;
+  bool set_healthcare_investment(std::string_view country_id, double level) noexcept;
+  bool set_anti_corruption_spending(std::string_view country_id, double level) noexcept;
+  bool set_policing_spending(std::string_view country_id, double level) noexcept;
+  bool set_welfare_spending(std::string_view country_id, double level) noexcept;
+  bool set_research_spending(std::string_view country_id, double level) noexcept;
+  bool set_stability_spending(std::string_view country_id, double level) noexcept;
+  bool set_agriculture_spending(std::string_view country_id, double level) noexcept;
+  bool set_energy_spending(std::string_view country_id, double level) noexcept;
+  bool set_materials_spending(std::string_view country_id, double level) noexcept;
+  bool set_debt_repayment(std::string_view country_id, double level) noexcept;
+  /// Directed stance from one country toward another in [-1, 1].
+  bool set_stance(std::string_view from_id, std::string_view toward_id,
+                  double stance) noexcept;
+  /// Unordered bilateral relation score in [-1, 1] (tests / load helpers).
+  bool set_relation(std::string_view a_id, std::string_view b_id, double score) noexcept;
+  /// Unordered mutual alliance flag (tests / load helpers).
+  bool set_alliance(std::string_view a_id, std::string_view b_id, bool allied) noexcept;
+  /// Send treasury aid from donor to recipient. Conserved; capped by donor treasury.
+  /// Rejects self-aid and negative amounts. Improves bilateral relation when sent > 0.
+  bool send_aid(std::string_view from_id, std::string_view to_id, double amount) noexcept;
+  /// Directed sanctions: impose (`active=true`) or lift (`active=false`).
+  /// Rejects self-sanction. Imposing ends any alliance between the pair.
+  bool set_sanction(std::string_view from_id, std::string_view toward_id,
+                    bool active) noexcept;
+  /// Mutual war: declare (`at_war=true`) or make peace (`at_war=false`).
+  /// Rejects self-war. Declaring sets relation <= hostile and ends any alliance.
+  bool set_war(std::string_view a_id, std::string_view b_id, bool at_war) noexcept;
+
+  [[nodiscard]] double relation_between(std::string_view a_id,
+                                        std::string_view b_id) const noexcept;
+  [[nodiscard]] double stance_toward(std::string_view from_id,
+                                     std::string_view toward_id) const noexcept;
+  [[nodiscard]] bool allied(std::string_view a_id, std::string_view b_id) const noexcept;
+  [[nodiscard]] bool sanctioning(std::string_view from_id,
+                                 std::string_view toward_id) const noexcept;
+  [[nodiscard]] bool at_war(std::string_view a_id, std::string_view b_id) const noexcept;
+
+  /// Flat unordered pair scores, index order i<j over country vector indices.
+  [[nodiscard]] const std::vector<double>& relations() const noexcept { return relations_; }
+  [[nodiscard]] std::vector<double>& relations() noexcept { return relations_; }
+  /// Directed stances, index from * n + toward (diagonal unused).
+  [[nodiscard]] const std::vector<double>& stances() const noexcept { return stances_; }
+  [[nodiscard]] std::vector<double>& stances() noexcept { return stances_; }
+  /// Unordered alliance flags, same pair index order as relations_.
+  [[nodiscard]] const std::vector<char>& alliances() const noexcept { return alliances_; }
+  [[nodiscard]] std::vector<char>& alliances() noexcept { return alliances_; }
+  /// Directed sanctions, index from * n + toward (diagonal unused; 0/1).
+  [[nodiscard]] const std::vector<char>& sanctions() const noexcept { return sanctions_; }
+  [[nodiscard]] std::vector<char>& sanctions() noexcept { return sanctions_; }
+  /// Mutual war flags, same pair index order as relations_.
+  [[nodiscard]] const std::vector<char>& wars() const noexcept { return wars_; }
+  [[nodiscard]] std::vector<char>& wars() noexcept { return wars_; }
+
+  void clear() noexcept {
+    countries_.clear();
+    regions_.clear();
+    relations_.clear();
+    stances_.clear();
+    alliances_.clear();
+    sanctions_.clear();
+    wars_.clear();
+    player_country_id_.clear();
+  }
+
+  void set_countries(std::vector<CountryState> countries) {
+    countries_ = std::move(countries);
+    rebuild_relations();
+  }
+  void set_regions(std::vector<RegionState> regions) { regions_ = std::move(regions); }
+
+  void apply_economy_day() noexcept;
+  void apply_stability_day() noexcept;
+  void apply_unemployment_day() noexcept;
+  void apply_education_day() noexcept;
+  void apply_healthcare_day() noexcept;
+  void apply_corruption_day() noexcept;
+  void apply_approval_day() noexcept;
+  void apply_inflation_day() noexcept;
+  void apply_interest_rate_day() noexcept;
+  void apply_crime_day() noexcept;
+  void apply_gdp_day() noexcept;
+  void apply_rebellion_day() noexcept;
+  void apply_population_day() noexcept;
+  void apply_relations_day() noexcept;
+  void apply_resources_day() noexcept;
+  void apply_international_trade_day() noexcept;
+  void apply_resource_gdp_penalties_day() noexcept;
+  void advance_day(DeterministicRng& rng) noexcept;
+
+  [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
+    return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
+           a.relations_ == b.relations_ && a.stances_ == b.stances_ &&
+           a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
+           a.wars_ == b.wars_ && a.player_country_id_ == b.player_country_id_;
+  }
+
+private:
+  void rebuild_relations() noexcept;
+  void append_country_preserving_relations(CountryState country);
+  void secede_region_at(std::size_t region_index);
+  [[nodiscard]] std::string make_breakaway_country_id(const RegionState& region) const;
+  [[nodiscard]] std::string make_breakaway_iso2() const;
+  [[nodiscard]] std::size_t find_country_index(std::string_view id) const noexcept;
+  [[nodiscard]] static std::size_t pair_index(std::size_t i, std::size_t j,
+                                             std::size_t n) noexcept;
+  [[nodiscard]] bool trade_blocked_between(std::size_t a, std::size_t b) const noexcept;
+
+  std::vector<CountryState> countries_;
+  std::vector<RegionState> regions_;
+  std::vector<double> relations_;
+  std::vector<double> stances_;
+  std::vector<char> alliances_; // 0/1; same pair order as relations_
+  std::vector<char> sanctions_; // 0/1; from * n + toward
+  std::vector<char> wars_;      // 0/1; same pair order as relations_
+  /// Empty = no player country (default new game / older saves).
+  std::string player_country_id_;
+};
+
+} // namespace gsg

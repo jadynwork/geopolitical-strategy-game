@@ -1,5 +1,6 @@
 #include "gsg/borders/borders.hpp"
 #include "gsg/borders/lookup.hpp"
+#include "gsg/data/loader.hpp"
 #include "gsg/draw/image.hpp"
 #include "gsg/draw/paint.hpp"
 #include "gsg/globe/border_overlay.hpp"
@@ -12,6 +13,9 @@
 #include "gsg/platform/window.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/sim/report.hpp"
+#include "gsg/sim/save.hpp"
+#include "gsg/sim/simulation.hpp"
 #include "gsg/ui/controls_legend.hpp"
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
@@ -22,6 +26,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -30,6 +35,10 @@
 
 #ifndef GSG_BORDERS_MANIFEST
 #error "GSG_BORDERS_MANIFEST must be set to the border manifest path"
+#endif
+
+#ifndef GSG_DEFAULT_WORLD_DIR
+#error "GSG_DEFAULT_WORLD_DIR must be set to the world roster directory"
 #endif
 
 namespace {
@@ -45,9 +54,20 @@ constexpr int k_adm1_stroke = 1;
 constexpr int k_country_hl_stroke = 3;
 constexpr int k_region_hl_stroke = 2;
 
+constexpr const char* k_save_path = "gsg_save.txt";
+constexpr int k_country_page_size = 12;
+
+enum class AppScreen { MainMenu, CountrySelect, Playing };
+
 struct PlaceSelection {
   gsg::globe::GlobeHit hit{};
   gsg::borders::LookupResult place{};
+};
+
+struct CountryChoice {
+  std::string id;
+  std::string iso2;
+  std::string name;
 };
 
 [[nodiscard]] std::string display_or_id(const std::string& name,
@@ -283,6 +303,203 @@ void blit_image(gsg::draw::Image& dst, const gsg::draw::Image& src) {
               src.bytes().size());
 }
 
+[[nodiscard]] gsg::data::WorldData load_roster_world() {
+  namespace fs = std::filesystem;
+  const fs::path world_dir{GSG_DEFAULT_WORLD_DIR};
+  const auto countries = world_dir / "countries.gsd";
+  const auto regions = world_dir / "regions.gsd";
+  const auto result =
+      gsg::data::load_world(countries.string(), regions.string());
+  if (!result.ok() || !result.world) {
+    std::string msg = "Failed to load world roster from ";
+    msg += world_dir.string();
+    if (!result.errors.empty()) {
+      msg += ": ";
+      msg += result.errors.front().message;
+    }
+    throw std::runtime_error(msg);
+  }
+  return *result.world;
+}
+
+[[nodiscard]] std::vector<CountryChoice> build_country_choices(
+    const gsg::data::WorldData& world) {
+  std::vector<CountryChoice> out;
+  out.reserve(world.countries.size());
+  for (const auto& c : world.countries) {
+    out.push_back(CountryChoice{c.id, c.iso2, c.name});
+  }
+  std::sort(out.begin(), out.end(),
+            [](const CountryChoice& a, const CountryChoice& b) {
+              if (a.name != b.name) {
+                return a.name < b.name;
+              }
+              return a.id < b.id;
+            });
+  return out;
+}
+
+[[nodiscard]] bool save_exists() {
+  return std::filesystem::exists(k_save_path);
+}
+
+void sync_sim_time_from_sim(gsg::ui::SimTimeController& sim_time,
+                            const gsg::Simulation& sim) {
+  sim_time.clock().set_state(sim.clock().current_date(), sim.clock().day_index(),
+                             sim.clock().paused(), sim.clock().speed());
+}
+
+void sync_sim_from_sim_time(gsg::Simulation& sim,
+                            const gsg::ui::SimTimeController& sim_time) {
+  sim.clock().set_state(
+      sim_time.clock().current_date(), sim_time.clock().day_index(),
+      sim_time.clock().paused(), sim_time.clock().speed());
+}
+
+[[nodiscard]] std::string format_summary_hud_line(
+    const gsg::CountrySummary& s, int line) {
+  char buf[128];
+  switch (line) {
+    case 0:
+      std::snprintf(buf, sizeof(buf), "%s (%s)", s.name.c_str(), s.id.c_str());
+      return buf;
+    case 1:
+      std::snprintf(buf, sizeof(buf), "Date %s", s.date.to_string().c_str());
+      return buf;
+    case 2:
+      std::snprintf(buf, sizeof(buf), "Treasury %.1f", s.treasury);
+      return buf;
+    case 3:
+      std::snprintf(buf, sizeof(buf), "Debt %.1f  GDP %.1f", s.debt, s.gdp);
+      return buf;
+    case 4:
+      std::snprintf(buf, sizeof(buf), "Unrest %.3f  Rebel %zu", s.unrest,
+                    s.rebelling_regions);
+      return buf;
+    default:
+      return {};
+  }
+}
+
+void apply_player_country_highlight(
+    const gsg::borders::Dataset& dataset, const std::string& player_id,
+    std::string& highlight_iso, gsg::globe::BorderGeometry& country_hl_geom,
+    gsg::globe::BorderOverlayCache& country_hl_cache, bool use_gpu,
+    gsg::render::Renderer& renderer) {
+  highlight_iso = player_id;
+  country_hl_geom = gsg::globe::build_border_geometry(
+      adm0_rings_for_iso(dataset, highlight_iso), 1.f);
+  country_hl_cache = {};
+  if (use_gpu) {
+    std::vector<gsg::render::GlobeGpuVertex> verts;
+    std::vector<std::uint32_t> indices;
+    if (country_hl_geom.rings.empty()) {
+      renderer.clear_globe_country_hl();
+    } else {
+      border_geometry_to_gpu_lines(country_hl_geom, verts, indices, 1.003f);
+      renderer.upload_globe_country_hl(verts, indices);
+    }
+  }
+}
+
+struct MainMenuUi {
+  gsg::ui::Ui ui;
+  gsg::ui::WidgetId title = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId status = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId new_game = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId load_game = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId quit = gsg::ui::k_invalid_id;
+};
+
+struct CountrySelectUi {
+  gsg::ui::Ui ui;
+  gsg::ui::WidgetId title = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId page_label = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId prev = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId next = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId back = gsg::ui::k_invalid_id;
+  std::vector<gsg::ui::WidgetId> country_buttons;
+};
+
+MainMenuUi build_main_menu(int width, int height) {
+  MainMenuUi menu;
+  const int panel_w = 320;
+  const int panel_h = 220;
+  const int panel_x = std::max(8, (width - panel_w) / 2);
+  const int panel_y = std::max(8, (height - panel_h) / 2);
+  (void)menu.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10);
+  menu.title =
+      menu.ui.add_label(panel_x + 24, panel_y + 16, "Geopolitical Strategy", 11);
+  menu.status = menu.ui.add_label(panel_x + 24, panel_y + 40, "Build 1.0", 11);
+  menu.new_game =
+      menu.ui.add_button({panel_x + 40, panel_y + 72, 240, 28}, "New Game", 12);
+  menu.load_game = menu.ui.add_button({panel_x + 40, panel_y + 112, 240, 28},
+                                      "Load Game", 12);
+  menu.quit =
+      menu.ui.add_button({panel_x + 40, panel_y + 152, 240, 28}, "Quit", 12);
+  return menu;
+}
+
+void layout_main_menu(MainMenuUi& menu, int width, int height) {
+  menu = build_main_menu(width, height);
+}
+
+CountrySelectUi build_country_select(int width, int height) {
+  CountrySelectUi sel;
+  const int panel_w = 420;
+  const int panel_h = 420;
+  const int panel_x = std::max(8, (width - panel_w) / 2);
+  const int panel_y = std::max(8, (height - panel_h) / 2);
+  (void)sel.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10);
+  sel.title =
+      sel.ui.add_label(panel_x + 20, panel_y + 14, "Choose your country", 11);
+  sel.page_label = sel.ui.add_label(panel_x + 20, panel_y + 34, "Page 1", 11);
+  sel.country_buttons.reserve(static_cast<std::size_t>(k_country_page_size));
+  for (int i = 0; i < k_country_page_size; ++i) {
+    const int by = panel_y + 58 + i * 26;
+    sel.country_buttons.push_back(
+        sel.ui.add_button({panel_x + 20, by, 380, 22}, "—", 12));
+  }
+  const int nav_y = panel_y + panel_h - 44;
+  sel.prev = sel.ui.add_button({panel_x + 20, nav_y, 100, 26}, "Prev", 12);
+  sel.next = sel.ui.add_button({panel_x + 130, nav_y, 100, 26}, "Next", 12);
+  sel.back = sel.ui.add_button({panel_x + 300, nav_y, 100, 26}, "Back", 12);
+  return sel;
+}
+
+void refresh_country_page(CountrySelectUi& sel,
+                          const std::vector<CountryChoice>& choices,
+                          int page) {
+  const int page_count = std::max(
+      1, (static_cast<int>(choices.size()) + k_country_page_size - 1) /
+             k_country_page_size);
+  const int clamped = std::clamp(page, 0, page_count - 1);
+  char page_buf[64];
+  std::snprintf(page_buf, sizeof(page_buf), "Page %d / %d", clamped + 1,
+                page_count);
+  (void)sel.ui.set_label_text(sel.page_label, page_buf);
+
+  const int start = clamped * k_country_page_size;
+  for (int i = 0; i < k_country_page_size; ++i) {
+    const int idx = start + i;
+    auto* widget = sel.ui.find(sel.country_buttons[static_cast<std::size_t>(i)]);
+    if (!widget) {
+      continue;
+    }
+    if (idx >= 0 && idx < static_cast<int>(choices.size())) {
+      const auto& c = choices[static_cast<std::size_t>(idx)];
+      char label[96];
+      std::snprintf(label, sizeof(label), "%s (%s)", c.name.c_str(),
+                    c.id.c_str());
+      widget->text = label;
+      widget->visible = true;
+    } else {
+      widget->text = "—";
+      widget->visible = false;
+    }
+  }
+}
+
 void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
                   const gsg::draw::Image& space_backdrop,
                   const gsg::globe::BorderGeometry& adm0,
@@ -474,10 +691,24 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::cerr << "GPU globe init failed; using CPU present_rgba fallback\n";
     }
 
-    gsg::ui::SimTimeController sim_time(gsg::CalendarDate{2026, 1, 1});
+    const auto roster = load_roster_world();
+    const auto country_choices = build_country_choices(roster);
+
+    gsg::SimulationConfig sim_config{};
+    sim_config.start_paused = true;
+    gsg::Simulation sim{sim_config};
+    gsg::ui::SimTimeController sim_time(sim_config.start_date);
+
+    AppScreen screen = AppScreen::MainMenu;
+    MainMenuUi main_menu = build_main_menu(window.width(), window.height());
+    CountrySelectUi country_select =
+        build_country_select(window.width(), window.height());
+    int country_page = 0;
+    refresh_country_page(country_select, country_choices, country_page);
+    std::string menu_status = "Build 1.0";
 
     gsg::ui::Ui status_ui;
-    (void)status_ui.add_panel({8, 8, 280, 108}, /*z=*/10);
+    (void)status_ui.add_panel({8, 8, 300, 168}, /*z=*/10);
     const auto status_label =
         status_ui.add_label(16, 12, "No selection", /*z=*/11);
     const auto place_label = status_ui.add_label(16, 28, "—", /*z=*/11);
@@ -486,8 +717,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         status_ui.add_label(16, 60, "Regions OFF (R)", /*z=*/11);
     const auto time_label =
         status_ui.add_label(16, 76, sim_time.status_line(), /*z=*/11);
+    const auto player_line0 =
+        status_ui.add_label(16, 96, "Player —", /*z=*/11);
+    const auto player_line1 =
+        status_ui.add_label(16, 112, "Treasury —", /*z=*/11);
+    const auto player_line2 =
+        status_ui.add_label(16, 128, "Debt —", /*z=*/11);
     const auto frame_label =
-        status_ui.add_label(16, 92, "frame -- ms", /*z=*/11);
+        status_ui.add_label(16, 148, "frame -- ms", /*z=*/11);
+    const auto save_btn =
+        status_ui.add_button({320, 8, 72, 22}, "Save", /*z=*/12);
+    const auto menu_btn =
+        status_ui.add_button({400, 8, 72, 22}, "Menu", /*z=*/12);
 
     gsg::ui::ControlsLegend legend;
     gsg::ui::build_controls_legend(status_ui, legend, window.width(),
@@ -505,44 +746,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool was_primary_down = false;
     double last_gpu_frame_ms = 0.0;
     std::optional<gsg::globe::Vec3> grab_point;
-
-    auto refresh_space_backdrop = [&](const gsg::globe::OrbitCamera& cam,
-                                      bool camera_moved) {
-      const auto& date = sim_time.clock().current_date();
-      const int doy =
-          gsg::globe::day_of_year(date.year, date.month, date.day);
-      const bool date_changed =
-          date.year != space_year || doy != space_doy || space_backdrop_dirty;
-      const bool size_changed = space_backdrop.width() != window.width() ||
-                                space_backdrop.height() != window.height();
-
-      if (use_gpu) {
-        // World-space GPU meshes: rebuild only when the date (or first load)
-        // changes. Camera orbit/zoom updates viewProj each frame — no
-        // screen-space underlay, so drag stays transform-only.
-        if (date_changed) {
-          upload_space_backdrop_gpu(renderer, date.year, doy);
-          space_year = date.year;
-          space_doy = doy;
-          space_backdrop_dirty = false;
-        }
-        return;
-      }
-
-      // CPU path: reproject the world-space backdrop whenever the camera or
-      // date moves so stars/planets slide with the orbit.
-      if (!date_changed && !camera_moved && !size_changed) {
-        return;
-      }
-      space_backdrop = gsg::draw::Image(window.width(), window.height());
-      gsg::globe::draw_space_backdrop(space_backdrop, cam, date.year, doy);
-      space_year = date.year;
-      space_doy = doy;
-      space_backdrop_dirty = false;
-    };
-
-    using clock = std::chrono::steady_clock;
-    auto last_tick = clock::now();
 
     auto clear_highlights = [&] {
       highlight_iso.clear();
@@ -581,185 +784,463 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
     };
 
+    auto refresh_space_backdrop = [&](const gsg::globe::OrbitCamera& cam,
+                                      bool camera_moved) {
+      const auto& date = sim_time.clock().current_date();
+      const int doy =
+          gsg::globe::day_of_year(date.year, date.month, date.day);
+      const bool date_changed =
+          date.year != space_year || doy != space_doy || space_backdrop_dirty;
+      const bool size_changed = space_backdrop.width() != window.width() ||
+                                space_backdrop.height() != window.height();
+
+      if (use_gpu) {
+        // World-space GPU meshes: rebuild only when the date (or first load)
+        // changes. Camera orbit/zoom updates viewProj each frame — no
+        // screen-space underlay, so drag stays transform-only.
+        if (date_changed) {
+          upload_space_backdrop_gpu(renderer, date.year, doy);
+          space_year = date.year;
+          space_doy = doy;
+          space_backdrop_dirty = false;
+        }
+        return;
+      }
+
+      // CPU path: reproject the world-space backdrop whenever the camera or
+      // date moves so stars/planets slide with the orbit.
+      if (!date_changed && !camera_moved && !size_changed) {
+        return;
+      }
+      space_backdrop = gsg::draw::Image(window.width(), window.height());
+      gsg::globe::draw_space_backdrop(space_backdrop, cam, date.year, doy);
+      space_year = date.year;
+      space_doy = doy;
+      space_backdrop_dirty = false;
+    };
+
+    auto update_player_hud = [&] {
+      const auto& player_id = sim.world().player_country();
+      if (player_id.empty()) {
+        (void)status_ui.set_label_text(player_line0, "Player (none)");
+        (void)status_ui.set_label_text(player_line1, "Treasury —");
+        (void)status_ui.set_label_text(player_line2, "Debt —  GDP —");
+        return;
+      }
+      const auto summary = gsg::make_country_summary(
+          sim.world(), sim_time.clock().current_date(), player_id);
+      if (!summary) {
+        (void)status_ui.set_label_text(player_line0, "Player (unknown)");
+        (void)status_ui.set_label_text(player_line1, "Treasury —");
+        (void)status_ui.set_label_text(player_line2, "Debt —  GDP —");
+        return;
+      }
+      (void)status_ui.set_label_text(player_line0,
+                                     format_summary_hud_line(*summary, 0));
+      char tbuf[96];
+      std::snprintf(tbuf, sizeof(tbuf), "Treasury %.1f", summary->treasury);
+      (void)status_ui.set_label_text(player_line1, tbuf);
+      std::snprintf(tbuf, sizeof(tbuf), "Debt %.1f  GDP %.1f", summary->debt,
+                    summary->gdp);
+      (void)status_ui.set_label_text(player_line2, tbuf);
+    };
+
+    auto enter_playing = [&] {
+      screen = AppScreen::Playing;
+      selection = std::nullopt;
+      clear_highlights();
+      const auto& player_id = sim.world().player_country();
+      if (!player_id.empty()) {
+        apply_player_country_highlight(dataset, player_id, highlight_iso,
+                                       country_hl_geom, country_hl_cache,
+                                       use_gpu, renderer);
+      }
+      sync_sim_time_from_sim(sim_time, sim);
+      space_backdrop_dirty = true;
+      borders_need_refresh = true;
+      dirty = true;
+    };
+
+    auto return_to_menu = [&] {
+      screen = AppScreen::MainMenu;
+      menu_status = "Build 1.0";
+      layout_main_menu(main_menu, window.width(), window.height());
+      (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
+      selection = std::nullopt;
+      grab_point.reset();
+      was_primary_down = false;
+      clear_highlights();
+      dirty = true;
+    };
+
+    auto start_new_game_with_country = [&](const CountryChoice& choice) {
+      gsg::SimulationConfig cfg{};
+      cfg.start_paused = true;
+      sim = gsg::Simulation{cfg};
+      sim.load_world_data(roster);
+      if (!sim.world().set_player_country(choice.id)) {
+        menu_status = "Could not set player country.";
+        screen = AppScreen::MainMenu;
+        layout_main_menu(main_menu, window.width(), window.height());
+        (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
+        dirty = true;
+        return;
+      }
+      sim_time = gsg::ui::SimTimeController(cfg.start_date);
+      enter_playing();
+    };
+
+    auto try_load_game = [&] {
+      if (!save_exists()) {
+        menu_status = "No save file found (gsg_save.txt).";
+        (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
+        dirty = true;
+        return;
+      }
+      try {
+        gsg::SimulationConfig cfg{};
+        cfg.start_paused = true;
+        sim = gsg::Simulation{cfg};
+        gsg::load_simulation(sim, k_save_path);
+        if (sim.world().player_country().empty()) {
+          menu_status = "Save has no player country.";
+          (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
+          dirty = true;
+          return;
+        }
+        enter_playing();
+        menu_status = "Loaded gsg_save.txt";
+      } catch (const std::exception& ex) {
+        menu_status = std::string("Load failed: ") + ex.what();
+        if (menu_status.size() > 48) {
+          menu_status.resize(48);
+        }
+        (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
+        dirty = true;
+      }
+    };
+
+    auto try_save_game = [&] {
+      try {
+        sync_sim_from_sim_time(sim, sim_time);
+        gsg::save_simulation(sim, k_save_path);
+        (void)status_ui.set_label_text(frame_label, "Saved gsg_save.txt");
+      } catch (const std::exception& ex) {
+        (void)status_ui.set_label_text(frame_label,
+                                       std::string("Save failed: ") + ex.what());
+      }
+      dirty = true;
+    };
+
+    gsg::draw::UiTheme theme{};
+    theme.panel = {28, 32, 38, 255};
+    theme.label = {230, 230, 230, 255};
+    theme.button_normal = {70, 90, 110, 255};
+    theme.button_hover = {90, 120, 150, 255};
+    theme.button_pressed = {50, 70, 90, 255};
+    theme.button_text = {240, 240, 240, 255};
+
+    using clock = std::chrono::steady_clock;
+    auto last_tick = clock::now();
+
     while (window.pump_events()) {
       const auto now = clock::now();
       const double dt =
           std::chrono::duration<double>(now - last_tick).count();
       last_tick = now;
-      if (sim_time.update(dt) > 0) {
-        dirty = true;
-      }
 
       if (window.consume_resize() && !window.is_minimized()) {
         renderer.resize(window.width(), window.height());
         framebuffer = gsg::draw::Image(window.width(), window.height());
         space_backdrop_dirty = true;
-        gsg::ui::layout_controls_legend(status_ui, legend, window.width(),
-                                        window.height());
+        if (screen == AppScreen::MainMenu) {
+          layout_main_menu(main_menu, window.width(), window.height());
+          (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
+        } else if (screen == AppScreen::CountrySelect) {
+          country_select = build_country_select(window.width(), window.height());
+          refresh_country_page(country_select, country_choices, country_page);
+        } else {
+          gsg::ui::layout_controls_legend(status_ui, legend, window.width(),
+                                          window.height());
+        }
         dirty = true;
         borders_need_refresh = true;
       }
 
       const auto keys = window.consume_keys();
-      if (keys.had_input) {
-        if (keys.quit) {
-          window.request_close();
-        }
-        if (keys.toggle_legend) {
-          (void)gsg::ui::toggle_controls_legend(status_ui, legend);
-          dirty = true;
-        }
-        if (keys.toggle_adm1) {
-          show_adm1 = !show_adm1;
-          borders_need_refresh = true;
-          if (use_gpu && show_adm1 && !gpu_adm1_uploaded) {
-            std::vector<gsg::render::GlobeGpuVertex> verts;
-            std::vector<std::uint32_t> indices;
-            border_geometry_to_gpu_lines(adm1_geom, verts, indices);
-            renderer.upload_globe_adm1(verts, indices);
-            gpu_adm1_uploaded = true;
-          }
-        }
-        if (keys.toggle_pause) {
-          sim_time.toggle_pause();
-        }
-        if (keys.speed_1) {
-          sim_time.set_speed_days_per_second(
-              gsg::ui::SimTimeController::k_speed_day);
-        }
-        if (keys.speed_7) {
-          sim_time.set_speed_days_per_second(
-              gsg::ui::SimTimeController::k_speed_week);
-        }
-        if (keys.speed_30) {
-          sim_time.set_speed_days_per_second(
-              gsg::ui::SimTimeController::k_speed_month);
-        }
-        if (keys.speed_faster) {
-          sim_time.cycle_speed_faster();
-        }
-        if (keys.speed_slower) {
-          sim_time.cycle_speed_slower();
-        }
-        dirty = true;
-      }
-
       const auto pointer = window.consume_pointer();
       const bool primary_down = pointer.primary_down;
-      if (pointer.had_input) {
-        if (pointer.wheel_delta != 0.f) {
-          gsg::globe::apply_orbit_zoom(camera, pointer.wheel_delta);
-          dirty = true;
-          borders_need_refresh = true;
-        }
 
-        if (primary_down && pointer.dragging) {
-          if (!grab_point) {
-            if (const auto hit = gsg::globe::pick_globe(
-                    camera, pointer.x, pointer.y, window.width(),
-                    window.height(), 1.f)) {
-              grab_point = hit->point;
+      if (keys.had_input && keys.quit) {
+        window.request_close();
+      }
+
+      if (screen == AppScreen::MainMenu) {
+        gsg::ui::PointerInput pin{pointer.x, pointer.y, primary_down};
+        main_menu.ui.update(pin);
+        if (pointer.click) {
+          const auto hit =
+              main_menu.ui.hit_test(pointer.click_x, pointer.click_y);
+          if (hit == main_menu.new_game) {
+            screen = AppScreen::CountrySelect;
+            country_page = 0;
+            country_select =
+                build_country_select(window.width(), window.height());
+            refresh_country_page(country_select, country_choices, country_page);
+            dirty = true;
+          } else if (hit == main_menu.load_game) {
+            try_load_game();
+          } else if (hit == main_menu.quit) {
+            window.request_close();
+          }
+        }
+        dirty = true;
+      } else if (screen == AppScreen::CountrySelect) {
+        if (keys.menu_back) {
+          return_to_menu();
+        }
+        gsg::ui::PointerInput pin{pointer.x, pointer.y, primary_down};
+        country_select.ui.update(pin);
+        if (pointer.click) {
+          const auto hit =
+              country_select.ui.hit_test(pointer.click_x, pointer.click_y);
+          const int page_count = std::max(
+              1, (static_cast<int>(country_choices.size()) +
+                  k_country_page_size - 1) /
+                     k_country_page_size);
+          if (hit == country_select.back) {
+            return_to_menu();
+          } else if (hit == country_select.prev) {
+            country_page = std::max(0, country_page - 1);
+            refresh_country_page(country_select, country_choices, country_page);
+            dirty = true;
+          } else if (hit == country_select.next) {
+            country_page = std::min(page_count - 1, country_page + 1);
+            refresh_country_page(country_select, country_choices, country_page);
+            dirty = true;
+          } else {
+            for (std::size_t i = 0; i < country_select.country_buttons.size();
+                 ++i) {
+              if (hit != country_select.country_buttons[i]) {
+                continue;
+              }
+              const int idx = country_page * k_country_page_size +
+                              static_cast<int>(i);
+              if (idx >= 0 && idx < static_cast<int>(country_choices.size())) {
+                start_new_game_with_country(
+                    country_choices[static_cast<std::size_t>(idx)]);
+              }
+              break;
             }
           }
-          if (grab_point) {
-            if (gsg::globe::apply_grab_orbit(camera, *grab_point, pointer.x,
-                                             pointer.y, window.width(),
-                                             window.height(), 1.f)) {
-              dirty = true;
-              borders_need_refresh = true;
+        }
+        dirty = true;
+      } else if (screen == AppScreen::Playing) {
+        // Wall-clock → day ticks via SimTimeController, then catch the live
+        // simulation up so economy/politics advance with the displayed date.
+        if (sim_time.update(dt) > 0) {
+          dirty = true;
+        }
+        while (sim.clock().day_index() < sim_time.clock().day_index()) {
+          sim.world().advance_day(sim.rng());
+          sim.clock().tick_one_day();
+        }
+        sim.clock().set_paused(sim_time.clock().paused());
+        sim.clock().set_speed(sim_time.clock().speed());
+
+        if (keys.had_input) {
+          if (keys.toggle_legend) {
+            (void)gsg::ui::toggle_controls_legend(status_ui, legend);
+            dirty = true;
+          }
+          if (keys.toggle_adm1) {
+            show_adm1 = !show_adm1;
+            borders_need_refresh = true;
+            if (use_gpu && show_adm1 && !gpu_adm1_uploaded) {
+              std::vector<gsg::render::GlobeGpuVertex> verts;
+              std::vector<std::uint32_t> indices;
+              border_geometry_to_gpu_lines(adm1_geom, verts, indices);
+              renderer.upload_globe_adm1(verts, indices);
+              gpu_adm1_uploaded = true;
             }
-          } else if (std::fabs(pointer.dx) > 0.f ||
-                     std::fabs(pointer.dy) > 0.f) {
-            // Missed the sphere at grab start — fall back to yaw/pitch deltas.
-            gsg::globe::OrbitControlInput input{};
-            input.dx = pointer.dx;
-            input.dy = pointer.dy;
-            input.primary_down = true;
-            gsg::globe::apply_orbit_controls(camera, input);
+            dirty = true;
+          }
+          if (keys.toggle_pause) {
+            sim_time.toggle_pause();
+            dirty = true;
+          }
+          if (keys.speed_1) {
+            sim_time.set_speed_days_per_second(
+                gsg::ui::SimTimeController::k_speed_day);
+            dirty = true;
+          }
+          if (keys.speed_7) {
+            sim_time.set_speed_days_per_second(
+                gsg::ui::SimTimeController::k_speed_week);
+            dirty = true;
+          }
+          if (keys.speed_30) {
+            sim_time.set_speed_days_per_second(
+                gsg::ui::SimTimeController::k_speed_month);
+            dirty = true;
+          }
+          if (keys.speed_faster) {
+            sim_time.cycle_speed_faster();
+            dirty = true;
+          }
+          if (keys.speed_slower) {
+            sim_time.cycle_speed_slower();
+            dirty = true;
+          }
+          if (keys.save_game) {
+            try_save_game();
+          }
+          if (keys.menu_back) {
+            return_to_menu();
+          }
+        }
+
+        gsg::ui::PointerInput pin{pointer.x, pointer.y, primary_down};
+        status_ui.update(pin);
+        bool clicked_ui = false;
+        if (pointer.click) {
+          const auto hit =
+              status_ui.hit_test(pointer.click_x, pointer.click_y);
+          if (hit == save_btn) {
+            try_save_game();
+            clicked_ui = true;
+          } else if (hit == menu_btn) {
+            return_to_menu();
+            clicked_ui = true;
+          } else if (hit) {
+            // Click on status panel / legend — don't pick the globe.
+            clicked_ui = true;
+          }
+        }
+
+        if (!clicked_ui && screen == AppScreen::Playing && pointer.had_input) {
+          if (pointer.wheel_delta != 0.f) {
+            gsg::globe::apply_orbit_zoom(camera, pointer.wheel_delta);
             dirty = true;
             borders_need_refresh = true;
           }
-        } else if (!primary_down) {
-          grab_point.reset();
-        }
 
-        if (pointer.click) {
-          const auto hit =
-              gsg::globe::pick_globe(camera, pointer.click_x, pointer.click_y,
-                                    window.width(), window.height(), 1.f);
-          if (hit) {
-            PlaceSelection sel;
-            sel.hit = *hit;
-            sel.place = border_index.query(
-                static_cast<double>(hit->latitude_deg),
-                static_cast<double>(hit->longitude_deg));
-            selection = std::move(sel);
-
-            if (selection->place.found && !selection->place.iso.empty()) {
-              const bool country_changed =
-                  selection->place.iso != highlight_iso;
-              bool region_changed = false;
-              if (country_changed) {
-                highlight_iso = selection->place.iso;
-                country_hl_geom = gsg::globe::build_border_geometry(
-                    adm0_rings_for_iso(dataset, highlight_iso), 1.f);
-                country_hl_cache = {};
+          if (primary_down && pointer.dragging) {
+            if (!grab_point) {
+              if (const auto hit = gsg::globe::pick_globe(
+                      camera, pointer.x, pointer.y, window.width(),
+                      window.height(), 1.f)) {
+                grab_point = hit->point;
               }
-              if (selection->place.has_region &&
-                  !selection->place.region_id.empty()) {
-                if (country_changed ||
-                    selection->place.region_id != highlight_region_id) {
-                  highlight_region_id = selection->place.region_id;
-                  region_hl_geom = gsg::globe::build_border_geometry(
-                      adm1_rings_for_region(dataset, highlight_iso,
-                                            highlight_region_id),
-                      1.f);
+            }
+            if (grab_point) {
+              if (gsg::globe::apply_grab_orbit(camera, *grab_point, pointer.x,
+                                               pointer.y, window.width(),
+                                               window.height(), 1.f)) {
+                dirty = true;
+                borders_need_refresh = true;
+              }
+            } else if (std::fabs(pointer.dx) > 0.f ||
+                       std::fabs(pointer.dy) > 0.f) {
+              gsg::globe::OrbitControlInput input{};
+              input.dx = pointer.dx;
+              input.dy = pointer.dy;
+              input.primary_down = true;
+              gsg::globe::apply_orbit_controls(camera, input);
+              dirty = true;
+              borders_need_refresh = true;
+            }
+          } else if (!primary_down) {
+            grab_point.reset();
+          }
+
+          if (pointer.click) {
+            const auto hit = gsg::globe::pick_globe(
+                camera, pointer.click_x, pointer.click_y, window.width(),
+                window.height(), 1.f);
+            if (hit) {
+              PlaceSelection sel;
+              sel.hit = *hit;
+              sel.place = border_index.query(
+                  static_cast<double>(hit->latitude_deg),
+                  static_cast<double>(hit->longitude_deg));
+              selection = std::move(sel);
+
+              if (selection->place.found && !selection->place.iso.empty()) {
+                const bool country_changed =
+                    selection->place.iso != highlight_iso;
+                bool region_changed = false;
+                if (country_changed) {
+                  highlight_iso = selection->place.iso;
+                  country_hl_geom = gsg::globe::build_border_geometry(
+                      adm0_rings_for_iso(dataset, highlight_iso), 1.f);
+                  country_hl_cache = {};
+                }
+                if (selection->place.has_region &&
+                    !selection->place.region_id.empty()) {
+                  if (country_changed ||
+                      selection->place.region_id != highlight_region_id) {
+                    highlight_region_id = selection->place.region_id;
+                    region_hl_geom = gsg::globe::build_border_geometry(
+                        adm1_rings_for_region(dataset, highlight_iso,
+                                              highlight_region_id),
+                        1.f);
+                    region_hl_cache = {};
+                    region_changed = true;
+                  }
+                } else {
+                  if (!highlight_region_id.empty()) {
+                    region_changed = true;
+                  }
+                  highlight_region_id.clear();
+                  region_hl_geom = {};
                   region_hl_cache = {};
-                  region_changed = true;
                 }
+                upload_hl_gpu(country_changed, region_changed || country_changed);
               } else {
-                if (!highlight_region_id.empty()) {
-                  region_changed = true;
-                }
-                highlight_region_id.clear();
-                region_hl_geom = {};
-                region_hl_cache = {};
+                clear_highlights();
               }
-              upload_hl_gpu(country_changed, region_changed || country_changed);
             } else {
+              selection = std::nullopt;
               clear_highlights();
             }
-          } else {
-            selection = std::nullopt;
-            clear_highlights();
+            dirty = true;
+            borders_need_refresh = true;
           }
-          dirty = true;
-          borders_need_refresh = true;
         }
-      }
 
-      // Leaving drag: rebuild full-stroke overlays (interactive→idle key).
-      if (was_primary_down && !primary_down) {
-        borders_need_refresh = true;
-        dirty = true;
-        grab_point.reset();
+        if (was_primary_down && !primary_down) {
+          borders_need_refresh = true;
+          dirty = true;
+          grab_point.reset();
+        }
+        was_primary_down = primary_down;
       }
-      was_primary_down = primary_down;
 
       if (window.is_minimized()) {
         continue;
       }
 
-      if (dirty) {
+      if (screen == AppScreen::MainMenu || screen == AppScreen::CountrySelect) {
+        framebuffer.clear(gsg::draw::Rgba{18, 22, 28, 255});
+        if (screen == AppScreen::MainMenu) {
+          gsg::draw::paint_ui(framebuffer, main_menu.ui, theme);
+        } else {
+          gsg::draw::paint_ui(framebuffer, country_select.ui, theme);
+        }
+        renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
+                              framebuffer.height());
+        dirty = false;
+        continue;
+      }
+
+      if (dirty && screen == AppScreen::Playing) {
         const bool interactive = primary_down && pointer.dragging;
         const auto frame_t0 = clock::now();
-        // GPU: world meshes rebuild on date only; camera is viewProj each frame.
-        // CPU: reproject world backdrop whenever this frame is dirty.
         refresh_space_backdrop(camera, /*camera_moved=*/true);
+        update_player_hud();
 
         if (use_gpu) {
-          // UI + marker only on a transparent overlay; globe/borders are GPU.
-          // Camera motion updates a constant buffer — backdrop is world-space.
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           if (selection) {
             char buf[64];
@@ -798,9 +1279,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         last_gpu_frame_ms);
           (void)status_ui.set_label_text(frame_label, frame_buf);
 
-          gsg::draw::UiTheme theme{};
-          theme.panel = {28, 32, 38, 255};
-          theme.label = {230, 230, 230, 255};
           gsg::draw::paint_ui(framebuffer, status_ui, theme);
 
           const float aspect = static_cast<float>(window.width()) /
@@ -826,6 +1304,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                        update_borders, interactive, &border_ms, selection,
                        sim_time, status_ui, status_label, place_label,
                        region_label, adm1_label, time_label);
+          // Player HUD + save/menu buttons are part of status_ui; paint again
+          // after redraw_scene so buttons stay on top of the panel.
+          gsg::draw::paint_ui(framebuffer, status_ui, theme);
           const double frame_ms =
               std::chrono::duration<double, std::milli>(clock::now() - frame_t0)
                   .count();
@@ -840,12 +1321,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                           border_ms);
           }
           (void)status_ui.set_label_text(frame_label, frame_buf);
-          {
-            gsg::draw::UiTheme theme{};
-            theme.panel = {28, 32, 38, 255};
-            theme.label = {230, 230, 230, 255};
-            gsg::draw::paint_ui(framebuffer, status_ui, theme);
-          }
+          gsg::draw::paint_ui(framebuffer, status_ui, theme);
           if (update_borders) {
             borders_need_refresh = false;
           }

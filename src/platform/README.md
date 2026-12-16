@@ -1,28 +1,23 @@
-# Platform + DirectX 12 window (CPU globe + borders)
+# Platform + DirectX 12 window (build 1.0)
 
 Win32 windowing (`gsg::platform`), DirectX 12 present (`gsg::render`), and
-`gsg_blank`: the CPU shaded globe with **ADM0 country borders**, orbit, click
-pick, and a status panel.
+`gsg_blank`: menu → live simulation on the globe with **ADM0 country borders**,
+orbit, click pick, player `CountrySummary` HUD, and GSGSAVE v40 save/load.
 
 ## What Jadyn should see on a Windows PC
 
-1. Build with MSVC (see below). Requires `data/borders` packs in the repo.
-2. Run `gsg_blank.exe`.
-3. A window titled **Geopolitical Strategy Game** opens at 1280×720.
-4. The client shows the **CPU shaded globe** with country outlines, uploaded
-   each frame as a DX12 texture copy — not a GPU globe shader.
-5. **Drag** with the left mouse button to orbit; **mouse wheel** to zoom.
-   Borders refresh when the drag ends (projected overlays are cached).
-6. Press **R** or **1** to toggle first-level **region (ADM1)** borders
-   (lighter / thinner). Country borders stay on.
-7. **Space** pauses/resumes simulation time (starts paused). **2** / **3** /
-   **4** set speed to 1 / 7 / 30 days per second; **+** / **-** cycle presets.
-   The status panel shows date, PAUSED/PLAY, and speed.
-8. **Click** (without dragging) picks a point: a red marker appears, the
-   selected **country** highlights in amber and the **ADM1 region** in cyan
-   (even if region borders are toggled off). The status panel shows
-   latitude/longitude plus names (or ids). Ocean / miss clears both highlights.
-9. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
+1. Build with MSVC (see below). Requires `data/borders` packs and
+   `data/world/roster` in the repo.
+2. Run `gsg_blank.exe` → **basic menu**: New Game, Load Game, Quit.
+3. **New Game** opens a country list; picking one starts the globe with that
+   country as `player_country` (persisted in saves).
+4. **Load Game** loads `gsg_save.txt` if present (including saved player
+   country); otherwise the menu says plainly that no save exists.
+5. In-game: **drag** orbit, **wheel** zoom, **click** select country/region,
+   **Space** / **2–4** / **+/-** pause and speed, **S** or **Save** writes
+   `gsg_save.txt`, **Esc** or **Menu** returns to the menu, **X** quits.
+6. Status panel shows selection plus a small player readout from
+   `CountrySummary` (date/name, treasury, debt, GDP) — simulation values only.
 
 If no hardware DX12 adapter is present, the device falls back to WARP.
 

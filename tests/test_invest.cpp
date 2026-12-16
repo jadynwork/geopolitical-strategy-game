@@ -1,0 +1,154 @@
+#include "gsg/data/loader.hpp"
+#include "gsg/sim/save.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "gsg/sim/world_state.hpp"
+#include "test_harness.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path example_world_dir() {
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    return fs::path(env) / "world" / "example";
+  }
+  return fs::path("data") / "world" / "example";
+}
+
+gsg::data::WorldData load_example_world() {
+  const fs::path root = example_world_dir();
+  const auto result = gsg::data::load_world((root / "countries.gsd").string(),
+                                            (root / "regions.gsd").string());
+  GSG_EXPECT(result.ok());
+  return *result.world;
+}
+
+[[nodiscard]] bool nearly_equal(double a, double b) {
+  return std::fabs(a - b) < 1e-12;
+}
+
+gsg::WorldState make_two_region_country() {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "testland";
+  country.name = "Testland";
+  country.iso2 = "TL";
+  country.capital_region = "test_a";
+  country.treasury = 100.0;
+
+  gsg::RegionState a;
+  a.id = "test_a";
+  a.country = "testland";
+  a.name = "A";
+  a.unrest = 0.0;
+  a.baseline_unrest = 0.0;
+  a.production = 10.0;
+  a.infrastructure = 0.5;
+
+  gsg::RegionState b;
+  b.id = "test_b";
+  b.country = "testland";
+  b.name = "B";
+  b.unrest = 0.0;
+  b.baseline_unrest = 0.0;
+  b.production = 10.0;
+  b.infrastructure = 0.5;
+
+  world.set_countries({country});
+  world.set_regions({a, b});
+  return world;
+}
+
+} // namespace
+
+GSG_TEST(invest_defaults_to_zero) {
+  const auto data = load_example_world();
+  const auto world = gsg::WorldState::from_world_data(data);
+  for (const auto& c : world.countries()) {
+    GSG_EXPECT(c.infrastructure_investment ==
+               gsg::EconomyParams::k_default_infrastructure_investment);
+  }
+}
+
+GSG_TEST(invest_cli_setter_clamps_level) {
+  auto world = make_two_region_country();
+  GSG_EXPECT(world.set_infrastructure_investment("testland", 0.4));
+  GSG_EXPECT(nearly_equal(world.countries()[0].infrastructure_investment, 0.4));
+  GSG_EXPECT(world.set_infrastructure_investment("testland", 1.5));
+  GSG_EXPECT(nearly_equal(world.countries()[0].infrastructure_investment, 1.0));
+  GSG_EXPECT(world.set_infrastructure_investment("testland", -0.2));
+  GSG_EXPECT(nearly_equal(world.countries()[0].infrastructure_investment, 0.0));
+  GSG_EXPECT(!world.set_infrastructure_investment("missing", 0.5));
+}
+
+GSG_TEST(invest_daily_cost_and_infra_gain) {
+  auto none = make_two_region_country();
+  auto full = make_two_region_country();
+  GSG_EXPECT(full.set_infrastructure_investment("testland", 1.0));
+
+  none.apply_economy_day();
+  full.apply_economy_day();
+
+  // invest_cost = 3 * 1 * 2 = 6; same income otherwise.
+  GSG_EXPECT(full.countries()[0].treasury < none.countries()[0].treasury);
+  GSG_EXPECT(nearly_equal(none.countries()[0].treasury - full.countries()[0].treasury, 6.0));
+
+  // net = -0.0001 decay + 0.002 * I gain per region
+  GSG_EXPECT(nearly_equal(full.regions()[0].infrastructure, 0.5019));
+  GSG_EXPECT(nearly_equal(full.regions()[1].infrastructure, 0.5019));
+  GSG_EXPECT(nearly_equal(none.regions()[0].infrastructure, 0.4999));
+}
+
+GSG_TEST(invest_infrastructure_clamped_at_one) {
+  auto world = make_two_region_country();
+  world.regions()[0].infrastructure = 0.999;
+  world.regions()[1].infrastructure = 1.0;
+  GSG_EXPECT(world.set_infrastructure_investment("testland", 1.0));
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].infrastructure, 1.0));
+  GSG_EXPECT(nearly_equal(world.regions()[1].infrastructure, 1.0));
+}
+
+GSG_TEST(invest_same_seed_and_decisions_match) {
+  const auto data = load_example_world();
+  gsg::SimulationConfig cfg{};
+  cfg.rng_seed = 0x1A7E01ULL;
+
+  gsg::Simulation a{cfg};
+  gsg::Simulation b{cfg};
+  a.load_world_data(data);
+  b.load_world_data(data);
+  GSG_EXPECT(a.world().set_infrastructure_investment("usa", 0.7));
+  GSG_EXPECT(b.world().set_infrastructure_investment("usa", 0.7));
+
+  for (int i = 0; i < 18; ++i) {
+    a.tick_one_day();
+    b.tick_one_day();
+  }
+  GSG_EXPECT(a == b);
+  GSG_EXPECT(a.world().find_country("usa")->infrastructure_investment == 0.7);
+  GSG_EXPECT(a.world().find_country("can")->infrastructure_investment ==
+             gsg::EconomyParams::k_default_infrastructure_investment);
+}
+
+GSG_TEST(invest_save_load_preserves_level) {
+  const auto data = load_example_world();
+  gsg::Simulation original{};
+  original.load_world_data(data);
+  GSG_EXPECT(original.world().set_infrastructure_investment("gbr", 0.55));
+
+  const auto text = gsg::serialize_simulation(original);
+  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("infrastructure_investment") != std::string::npos);
+
+  gsg::Simulation restored{};
+  gsg::deserialize_simulation(restored, text);
+  GSG_EXPECT(restored == original);
+  GSG_EXPECT(restored.world().find_country("gbr")->infrastructure_investment == 0.55);
+  GSG_EXPECT(restored.world().find_country("usa")->infrastructure_investment ==
+             gsg::EconomyParams::k_default_infrastructure_investment);
+}

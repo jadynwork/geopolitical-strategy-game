@@ -8,7 +8,7 @@ namespace gsg {
 /// Simple Gregorian calendar date used as the simulation start / current day.
 /// Days are discrete ticks; this type is only a human-readable labeling of those ticks.
 struct CalendarDate {
-  std::int32_t year{2000};
+  std::int32_t year{2026};
   std::uint8_t month{1}; // 1–12
   std::uint8_t day{1};   // 1–31
 

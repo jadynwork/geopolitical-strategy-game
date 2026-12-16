@@ -1,4 +1,5 @@
 #include "gsg/sim/clock.hpp"
+#include "gsg/sim/simulation.hpp"
 #include "test_harness.hpp"
 
 GSG_TEST(calendar_leap_day_rolls_correctly) {
@@ -7,6 +8,18 @@ GSG_TEST(calendar_leap_day_rolls_correctly) {
   GSG_EXPECT(d == gsg::CalendarDate{2020, 2, 29});
   gsg::advance_one_day(d);
   GSG_EXPECT(d == gsg::CalendarDate{2020, 3, 1});
+}
+
+GSG_TEST(calendar_and_clock_default_start_is_2026_01_01) {
+  GSG_EXPECT(gsg::CalendarDate{} == gsg::CalendarDate{2026, 1, 1});
+  gsg::GameClock clock{};
+  GSG_EXPECT(clock.start_date() == gsg::CalendarDate{2026, 1, 1});
+  GSG_EXPECT(clock.current_date() == gsg::CalendarDate{2026, 1, 1});
+  gsg::SimulationConfig cfg{};
+  GSG_EXPECT(cfg.start_date == gsg::CalendarDate{2026, 1, 1});
+  gsg::Simulation sim{};
+  GSG_EXPECT(sim.clock().start_date() == gsg::CalendarDate{2026, 1, 1});
+  GSG_EXPECT(sim.clock().current_date() == gsg::CalendarDate{2026, 1, 1});
 }
 
 GSG_TEST(clock_pause_advances_zero_ticks) {

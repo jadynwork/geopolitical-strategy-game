@@ -1,0 +1,1175 @@
+# One placeholder region per roster country (first-level border regions later).
+# Region names match the country English short name.
+# unrest and other numerics use simulation / loader defaults or seeds below.
+# PLACEHOLDER unrest seeds only — not real statistics.
+
+[region]
+id = AFG_main
+country = AFG
+name = Afghanistan
+unrest = 0.10
+
+[region]
+id = AGO_main
+country = AGO
+name = Angola
+unrest = 0.10
+
+[region]
+id = ALB_main
+country = ALB
+name = Albania
+unrest = 0.10
+
+[region]
+id = AND_main
+country = AND
+name = Andorra
+unrest = 0.10
+
+[region]
+id = ARE_main
+country = ARE
+name = United Arab Emirates
+unrest = 0.10
+
+[region]
+id = ARG_main
+country = ARG
+name = Argentina
+unrest = 0.10
+
+[region]
+id = ARM_main
+country = ARM
+name = Armenia
+unrest = 0.10
+
+[region]
+id = ATG_main
+country = ATG
+name = Antigua and Barbuda
+unrest = 0.10
+
+[region]
+id = AUS_main
+country = AUS
+name = Australia
+unrest = 0.10
+
+[region]
+id = AUT_main
+country = AUT
+name = Austria
+unrest = 0.10
+
+[region]
+id = AZE_main
+country = AZE
+name = Azerbaijan
+unrest = 0.10
+
+[region]
+id = BDI_main
+country = BDI
+name = Burundi
+unrest = 0.10
+
+[region]
+id = BEL_main
+country = BEL
+name = Belgium
+unrest = 0.10
+
+[region]
+id = BEN_main
+country = BEN
+name = Benin
+unrest = 0.10
+
+[region]
+id = BFA_main
+country = BFA
+name = Burkina Faso
+unrest = 0.10
+
+[region]
+id = BGD_main
+country = BGD
+name = Bangladesh
+unrest = 0.10
+
+[region]
+id = BGR_main
+country = BGR
+name = Bulgaria
+unrest = 0.10
+
+[region]
+id = BHR_main
+country = BHR
+name = Bahrain
+unrest = 0.10
+
+[region]
+id = BHS_main
+country = BHS
+name = Bahamas
+unrest = 0.10
+
+[region]
+id = BIH_main
+country = BIH
+name = Bosnia and Herzegovina
+unrest = 0.10
+
+[region]
+id = BLR_main
+country = BLR
+name = Belarus
+unrest = 0.10
+
+[region]
+id = BLZ_main
+country = BLZ
+name = Belize
+unrest = 0.10
+
+[region]
+id = BOL_main
+country = BOL
+name = Bolivia (Plurinational State of)
+unrest = 0.10
+
+[region]
+id = BRA_main
+country = BRA
+name = Brazil
+unrest = 0.10
+
+[region]
+id = BRB_main
+country = BRB
+name = Barbados
+unrest = 0.10
+
+[region]
+id = BRN_main
+country = BRN
+name = Brunei Darussalam
+unrest = 0.10
+
+[region]
+id = BTN_main
+country = BTN
+name = Bhutan
+unrest = 0.10
+
+[region]
+id = BWA_main
+country = BWA
+name = Botswana
+unrest = 0.10
+
+[region]
+id = CAF_main
+country = CAF
+name = Central African Republic
+unrest = 0.10
+
+[region]
+id = CAN_main
+country = CAN
+name = Canada
+unrest = 0.10
+
+[region]
+id = CHE_main
+country = CHE
+name = Switzerland
+unrest = 0.10
+
+[region]
+id = CHL_main
+country = CHL
+name = Chile
+unrest = 0.10
+
+[region]
+id = CHN_main
+country = CHN
+name = China
+unrest = 0.10
+
+[region]
+id = CIV_main
+country = CIV
+name = Côte D'Ivoire
+unrest = 0.10
+
+[region]
+id = CMR_main
+country = CMR
+name = Cameroon
+unrest = 0.10
+
+[region]
+id = COD_main
+country = COD
+name = Democratic Republic of the Congo
+unrest = 0.10
+
+[region]
+id = COG_main
+country = COG
+name = Congo
+unrest = 0.10
+
+[region]
+id = COL_main
+country = COL
+name = Colombia
+unrest = 0.10
+
+[region]
+id = COM_main
+country = COM
+name = Comoros
+unrest = 0.10
+
+[region]
+id = CPV_main
+country = CPV
+name = Cabo Verde
+unrest = 0.10
+
+[region]
+id = CRI_main
+country = CRI
+name = Costa Rica
+unrest = 0.10
+
+[region]
+id = CUB_main
+country = CUB
+name = Cuba
+unrest = 0.10
+
+[region]
+id = CYP_main
+country = CYP
+name = Cyprus
+unrest = 0.10
+
+[region]
+id = CZE_main
+country = CZE
+name = Czechia
+unrest = 0.10
+
+[region]
+id = DEU_main
+country = DEU
+name = Germany
+unrest = 0.10
+
+[region]
+id = DJI_main
+country = DJI
+name = Djibouti
+unrest = 0.10
+
+[region]
+id = DMA_main
+country = DMA
+name = Dominica
+unrest = 0.10
+
+[region]
+id = DNK_main
+country = DNK
+name = Denmark
+unrest = 0.10
+
+[region]
+id = DOM_main
+country = DOM
+name = Dominican Republic
+unrest = 0.10
+
+[region]
+id = DZA_main
+country = DZA
+name = Algeria
+unrest = 0.10
+
+[region]
+id = ECU_main
+country = ECU
+name = Ecuador
+unrest = 0.10
+
+[region]
+id = EGY_main
+country = EGY
+name = Egypt
+unrest = 0.10
+
+[region]
+id = ERI_main
+country = ERI
+name = Eritrea
+unrest = 0.10
+
+[region]
+id = ESP_main
+country = ESP
+name = Spain
+unrest = 0.10
+
+[region]
+id = EST_main
+country = EST
+name = Estonia
+unrest = 0.10
+
+[region]
+id = ETH_main
+country = ETH
+name = Ethiopia
+unrest = 0.10
+
+[region]
+id = FIN_main
+country = FIN
+name = Finland
+unrest = 0.10
+
+[region]
+id = FJI_main
+country = FJI
+name = Fiji
+unrest = 0.10
+
+[region]
+id = FRA_main
+country = FRA
+name = France
+unrest = 0.10
+
+[region]
+id = FSM_main
+country = FSM
+name = Micronesia (Federated States of)
+unrest = 0.10
+
+[region]
+id = GAB_main
+country = GAB
+name = Gabon
+unrest = 0.10
+
+[region]
+id = GBR_main
+country = GBR
+name = United Kingdom of Great Britain and Northern Ireland
+unrest = 0.10
+
+[region]
+id = GEO_main
+country = GEO
+name = Georgia
+unrest = 0.10
+
+[region]
+id = GHA_main
+country = GHA
+name = Ghana
+unrest = 0.10
+
+[region]
+id = GIN_main
+country = GIN
+name = Guinea
+unrest = 0.10
+
+[region]
+id = GMB_main
+country = GMB
+name = Gambia
+unrest = 0.10
+
+[region]
+id = GNB_main
+country = GNB
+name = Guinea-Bissau
+unrest = 0.10
+
+[region]
+id = GNQ_main
+country = GNQ
+name = Equatorial Guinea
+unrest = 0.10
+
+[region]
+id = GRC_main
+country = GRC
+name = Greece
+unrest = 0.10
+
+[region]
+id = GRD_main
+country = GRD
+name = Grenada
+unrest = 0.10
+
+[region]
+id = GTM_main
+country = GTM
+name = Guatemala
+unrest = 0.10
+
+[region]
+id = GUY_main
+country = GUY
+name = Guyana
+unrest = 0.10
+
+[region]
+id = HND_main
+country = HND
+name = Honduras
+unrest = 0.10
+
+[region]
+id = HRV_main
+country = HRV
+name = Croatia
+unrest = 0.10
+
+[region]
+id = HTI_main
+country = HTI
+name = Haiti
+unrest = 0.10
+
+[region]
+id = HUN_main
+country = HUN
+name = Hungary
+unrest = 0.10
+
+[region]
+id = IDN_main
+country = IDN
+name = Indonesia
+unrest = 0.10
+
+[region]
+id = IND_main
+country = IND
+name = India
+unrest = 0.10
+
+[region]
+id = IRL_main
+country = IRL
+name = Ireland
+unrest = 0.10
+
+[region]
+id = IRN_main
+country = IRN
+name = Iran (Islamic Republic of)
+unrest = 0.10
+
+[region]
+id = IRQ_main
+country = IRQ
+name = Iraq
+unrest = 0.10
+
+[region]
+id = ISL_main
+country = ISL
+name = Iceland
+unrest = 0.10
+
+[region]
+id = ISR_main
+country = ISR
+name = Israel
+unrest = 0.10
+
+[region]
+id = ITA_main
+country = ITA
+name = Italy
+unrest = 0.10
+
+[region]
+id = JAM_main
+country = JAM
+name = Jamaica
+unrest = 0.10
+
+[region]
+id = JOR_main
+country = JOR
+name = Jordan
+unrest = 0.10
+
+[region]
+id = JPN_main
+country = JPN
+name = Japan
+unrest = 0.10
+
+[region]
+id = KAZ_main
+country = KAZ
+name = Kazakhstan
+unrest = 0.10
+
+[region]
+id = KEN_main
+country = KEN
+name = Kenya
+unrest = 0.10
+
+[region]
+id = KGZ_main
+country = KGZ
+name = Kyrgyzstan
+unrest = 0.10
+
+[region]
+id = KHM_main
+country = KHM
+name = Cambodia
+unrest = 0.10
+
+[region]
+id = KIR_main
+country = KIR
+name = Kiribati
+unrest = 0.10
+
+[region]
+id = KNA_main
+country = KNA
+name = Saint Kitts and Nevis
+unrest = 0.10
+
+[region]
+id = KOR_main
+country = KOR
+name = Republic of Korea
+unrest = 0.10
+
+[region]
+id = KWT_main
+country = KWT
+name = Kuwait
+unrest = 0.10
+
+[region]
+id = LAO_main
+country = LAO
+name = Lao People's Democratic Republic
+unrest = 0.10
+
+[region]
+id = LBN_main
+country = LBN
+name = Lebanon
+unrest = 0.10
+
+[region]
+id = LBR_main
+country = LBR
+name = Liberia
+unrest = 0.10
+
+[region]
+id = LBY_main
+country = LBY
+name = Libya
+unrest = 0.10
+
+[region]
+id = LCA_main
+country = LCA
+name = Saint Lucia
+unrest = 0.10
+
+[region]
+id = LIE_main
+country = LIE
+name = Liechtenstein
+unrest = 0.10
+
+[region]
+id = LKA_main
+country = LKA
+name = Sri Lanka
+unrest = 0.10
+
+[region]
+id = LSO_main
+country = LSO
+name = Lesotho
+unrest = 0.10
+
+[region]
+id = LTU_main
+country = LTU
+name = Lithuania
+unrest = 0.10
+
+[region]
+id = LUX_main
+country = LUX
+name = Luxembourg
+unrest = 0.10
+
+[region]
+id = LVA_main
+country = LVA
+name = Latvia
+unrest = 0.10
+
+[region]
+id = MAR_main
+country = MAR
+name = Morocco
+unrest = 0.10
+
+[region]
+id = MCO_main
+country = MCO
+name = Monaco
+unrest = 0.10
+
+[region]
+id = MDA_main
+country = MDA
+name = Republic of Moldova
+unrest = 0.10
+
+[region]
+id = MDG_main
+country = MDG
+name = Madagascar
+unrest = 0.10
+
+[region]
+id = MDV_main
+country = MDV
+name = Maldives
+unrest = 0.10
+
+[region]
+id = MEX_main
+country = MEX
+name = Mexico
+unrest = 0.10
+
+[region]
+id = MHL_main
+country = MHL
+name = Marshall Islands
+unrest = 0.10
+
+[region]
+id = MKD_main
+country = MKD
+name = North Macedonia
+unrest = 0.10
+
+[region]
+id = MLI_main
+country = MLI
+name = Mali
+unrest = 0.10
+
+[region]
+id = MLT_main
+country = MLT
+name = Malta
+unrest = 0.10
+
+[region]
+id = MMR_main
+country = MMR
+name = Myanmar
+unrest = 0.10
+
+[region]
+id = MNE_main
+country = MNE
+name = Montenegro
+unrest = 0.10
+
+[region]
+id = MNG_main
+country = MNG
+name = Mongolia
+unrest = 0.10
+
+[region]
+id = MOZ_main
+country = MOZ
+name = Mozambique
+unrest = 0.10
+
+[region]
+id = MRT_main
+country = MRT
+name = Mauritania
+unrest = 0.10
+
+[region]
+id = MUS_main
+country = MUS
+name = Mauritius
+unrest = 0.10
+
+[region]
+id = MWI_main
+country = MWI
+name = Malawi
+unrest = 0.10
+
+[region]
+id = MYS_main
+country = MYS
+name = Malaysia
+unrest = 0.10
+
+[region]
+id = NAM_main
+country = NAM
+name = Namibia
+unrest = 0.10
+
+[region]
+id = NER_main
+country = NER
+name = Niger
+unrest = 0.10
+
+[region]
+id = NGA_main
+country = NGA
+name = Nigeria
+unrest = 0.10
+
+[region]
+id = NIC_main
+country = NIC
+name = Nicaragua
+unrest = 0.10
+
+[region]
+id = NLD_main
+country = NLD
+name = Netherlands
+unrest = 0.10
+
+[region]
+id = NOR_main
+country = NOR
+name = Norway
+unrest = 0.10
+
+[region]
+id = NPL_main
+country = NPL
+name = Nepal
+unrest = 0.10
+
+[region]
+id = NRU_main
+country = NRU
+name = Nauru
+unrest = 0.10
+
+[region]
+id = NZL_main
+country = NZL
+name = New Zealand
+unrest = 0.10
+
+[region]
+id = OMN_main
+country = OMN
+name = Oman
+unrest = 0.10
+
+[region]
+id = PAK_main
+country = PAK
+name = Pakistan
+unrest = 0.10
+
+[region]
+id = PAN_main
+country = PAN
+name = Panama
+unrest = 0.10
+
+[region]
+id = PER_main
+country = PER
+name = Peru
+unrest = 0.10
+
+[region]
+id = PHL_main
+country = PHL
+name = Philippines
+unrest = 0.10
+
+[region]
+id = PLW_main
+country = PLW
+name = Palau
+unrest = 0.10
+
+[region]
+id = PNG_main
+country = PNG
+name = Papua New Guinea
+unrest = 0.10
+
+[region]
+id = POL_main
+country = POL
+name = Poland
+unrest = 0.10
+
+[region]
+id = PRK_main
+country = PRK
+name = Democratic People's Republic of Korea
+unrest = 0.10
+
+[region]
+id = PRT_main
+country = PRT
+name = Portugal
+unrest = 0.10
+
+[region]
+id = PRY_main
+country = PRY
+name = Paraguay
+unrest = 0.10
+
+[region]
+id = PSE_main
+country = PSE
+name = State of Palestine
+unrest = 0.10
+
+[region]
+id = QAT_main
+country = QAT
+name = Qatar
+unrest = 0.10
+
+[region]
+id = ROU_main
+country = ROU
+name = Romania
+unrest = 0.10
+
+[region]
+id = RUS_main
+country = RUS
+name = Russian Federation
+unrest = 0.10
+
+[region]
+id = RWA_main
+country = RWA
+name = Rwanda
+unrest = 0.10
+
+[region]
+id = SAU_main
+country = SAU
+name = Saudi Arabia
+unrest = 0.10
+
+[region]
+id = SDN_main
+country = SDN
+name = Sudan
+unrest = 0.10
+
+[region]
+id = SEN_main
+country = SEN
+name = Senegal
+unrest = 0.10
+
+[region]
+id = SGP_main
+country = SGP
+name = Singapore
+unrest = 0.10
+
+[region]
+id = SLB_main
+country = SLB
+name = Solomon Islands
+unrest = 0.10
+
+[region]
+id = SLE_main
+country = SLE
+name = Sierra Leone
+unrest = 0.10
+
+[region]
+id = SLV_main
+country = SLV
+name = El Salvador
+unrest = 0.10
+
+[region]
+id = SMR_main
+country = SMR
+name = San Marino
+unrest = 0.10
+
+[region]
+id = SOM_main
+country = SOM
+name = Somalia
+unrest = 0.10
+
+[region]
+id = SRB_main
+country = SRB
+name = Serbia
+unrest = 0.10
+
+[region]
+id = SSD_main
+country = SSD
+name = South Sudan
+unrest = 0.10
+
+[region]
+id = STP_main
+country = STP
+name = Sao Tome and Principe
+unrest = 0.10
+
+[region]
+id = SUR_main
+country = SUR
+name = Suriname
+unrest = 0.10
+
+[region]
+id = SVK_main
+country = SVK
+name = Slovakia
+unrest = 0.10
+
+[region]
+id = SVN_main
+country = SVN
+name = Slovenia
+unrest = 0.10
+
+[region]
+id = SWE_main
+country = SWE
+name = Sweden
+unrest = 0.10
+
+[region]
+id = SWZ_main
+country = SWZ
+name = Eswatini
+unrest = 0.10
+
+[region]
+id = SYC_main
+country = SYC
+name = Seychelles
+unrest = 0.10
+
+[region]
+id = SYR_main
+country = SYR
+name = Syrian Arab Republic
+unrest = 0.10
+
+[region]
+id = TCD_main
+country = TCD
+name = Chad
+unrest = 0.10
+
+[region]
+id = TGO_main
+country = TGO
+name = Togo
+unrest = 0.10
+
+[region]
+id = THA_main
+country = THA
+name = Thailand
+unrest = 0.10
+
+[region]
+id = TJK_main
+country = TJK
+name = Tajikistan
+unrest = 0.10
+
+[region]
+id = TKM_main
+country = TKM
+name = Turkmenistan
+unrest = 0.10
+
+[region]
+id = TLS_main
+country = TLS
+name = Timor-Leste
+unrest = 0.10
+
+[region]
+id = TON_main
+country = TON
+name = Tonga
+unrest = 0.10
+
+[region]
+id = TTO_main
+country = TTO
+name = Trinidad and Tobago
+unrest = 0.10
+
+[region]
+id = TUN_main
+country = TUN
+name = Tunisia
+unrest = 0.10
+
+[region]
+id = TUR_main
+country = TUR
+name = Türkiye
+unrest = 0.10
+
+[region]
+id = TUV_main
+country = TUV
+name = Tuvalu
+unrest = 0.10
+
+[region]
+id = TZA_main
+country = TZA
+name = United Republic of Tanzania
+unrest = 0.10
+
+[region]
+id = UGA_main
+country = UGA
+name = Uganda
+unrest = 0.10
+
+[region]
+id = UKR_main
+country = UKR
+name = Ukraine
+unrest = 0.10
+
+[region]
+id = URY_main
+country = URY
+name = Uruguay
+unrest = 0.10
+
+[region]
+id = USA_main
+country = USA
+name = United States of America
+unrest = 0.10
+
+[region]
+id = UZB_main
+country = UZB
+name = Uzbekistan
+unrest = 0.10
+
+[region]
+id = VAT_main
+country = VAT
+name = Holy See
+unrest = 0.10
+
+[region]
+id = VCT_main
+country = VCT
+name = Saint Vincent and the Grenadines
+unrest = 0.10
+
+[region]
+id = VEN_main
+country = VEN
+name = Venezuela (Bolivarian Republic of)
+unrest = 0.10
+
+[region]
+id = VNM_main
+country = VNM
+name = Viet Nam
+unrest = 0.10
+
+[region]
+id = VUT_main
+country = VUT
+name = Vanuatu
+unrest = 0.10
+
+[region]
+id = WSM_main
+country = WSM
+name = Samoa
+unrest = 0.10
+
+[region]
+id = YEM_main
+country = YEM
+name = Yemen
+unrest = 0.10
+
+[region]
+id = ZAF_main
+country = ZAF
+name = South Africa
+unrest = 0.10
+
+[region]
+id = ZMB_main
+country = ZMB
+name = Zambia
+unrest = 0.10
+
+[region]
+id = ZWE_main
+country = ZWE
+name = Zimbabwe
+unrest = 0.10
+

@@ -26,6 +26,8 @@ std::vector<std::string> controls_legend_lines() noexcept {
       "Space  pause",
       "2/3/4  speed",
       "+/-    speed",
+      "S      save",
+      "Esc    menu",
       "H      hide",
       "X      exit",
   };

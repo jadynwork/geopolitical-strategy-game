@@ -24,6 +24,12 @@ jobs:
       - name: Smoke headless runner
         run: ./build/src/app/gsg_headless --days 10 --speed 2 --seed 1
 
+      - name: Standalone data library
+        run: |
+          cmake -S src/data -B build/data-standalone -DCMAKE_CXX_COMPILER=g++
+          cmake --build build/data-standalone --parallel
+          ctest --test-dir build/data-standalone --output-on-failure
+
   windows:
     name: Windows (MSVC / Visual Studio 18 2026)
     runs-on: windows-latest
@@ -44,3 +50,10 @@ jobs:
       - name: Smoke headless runner
         shell: pwsh
         run: .\build\src\app\Release\gsg_headless.exe --days 10 --speed 2 --seed 1
+
+      - name: Standalone data library
+        shell: pwsh
+        run: |
+          cmake -S src/data -B build/data-standalone -G "Visual Studio 18 2026" -A x64
+          cmake --build build/data-standalone --config Release --parallel
+          ctest --test-dir build/data-standalone --output-on-failure -C Release
