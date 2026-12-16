@@ -534,6 +534,18 @@ void Renderer::upload_globe_borders(std::span<const GlobeGpuVertex> vertices,
   end_upload_list();
 }
 
+void Renderer::upload_globe_borders_lod(
+    std::span<const GlobeGpuVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_border_lines_lod(device_.Get(), command_list_.Get(),
+                                  command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
 void Renderer::upload_globe_adm1(std::span<const GlobeGpuVertex> vertices,
                                  std::span<const std::uint32_t> indices) {
   if (!globe_gpu_.ready()) {
@@ -542,6 +554,17 @@ void Renderer::upload_globe_adm1(std::span<const GlobeGpuVertex> vertices,
   begin_upload_list();
   globe_gpu_.set_adm1_lines(device_.Get(), command_list_.Get(),
                             command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_adm1_lod(std::span<const GlobeGpuVertex> vertices,
+                                     std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_adm1_lines_lod(device_.Get(), command_list_.Get(),
+                                command_queue_.Get(), vertices, indices);
   end_upload_list();
 }
 
@@ -857,7 +880,8 @@ float4 PSMain(VSOut i) : SV_TARGET {
 
 void Renderer::present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
                              const std::uint8_t* ui_rgba, int ui_width,
-                             int ui_height) {
+                             int ui_height, bool interactive_lod,
+                             bool upload_ui) {
   if (!globe_gpu_.ready() || width_ <= 0 || height_ <= 0) {
     return;
   }
@@ -865,9 +889,17 @@ void Renderer::present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
   globe_gpu_.resize(device_.Get(), width_, height_);
   ensure_ui_overlay_pipeline();
 
-  const bool draw_ui = ui_rgba && ui_width == width_ && ui_height == height_ &&
-                       ui_pipeline_ready_;
-  if (draw_ui && (!ui_texture_ || ui_tex_w_ != width_ || ui_tex_h_ != height_)) {
+  const bool have_ui_pixels =
+      ui_rgba && ui_width == width_ && ui_height == height_ &&
+      ui_pipeline_ready_;
+  // Re-blend a previously uploaded UI texture when upload_ui is false.
+  const bool draw_ui =
+      have_ui_pixels ||
+      (ui_pipeline_ready_ && ui_texture_ && !upload_ui && ui_tex_w_ == width_ &&
+       ui_tex_h_ == height_);
+  const bool do_ui_upload = have_ui_pixels && upload_ui;
+  if (do_ui_upload &&
+      (!ui_texture_ || ui_tex_w_ != width_ || ui_tex_h_ != height_)) {
     wait_for_gpu();
     ui_texture_.Reset();
     ui_upload_.Reset();
@@ -944,38 +976,40 @@ void Renderer::present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
   rtv.ptr += static_cast<SIZE_T>(frame_index_) * rtv_descriptor_size_;
 
   globe_gpu_.record(command_list_.Get(), rtv, width_, height_, constants,
-                    draw_adm1, /*clear_color=*/true);
+                    draw_adm1, /*clear_color=*/true, interactive_lod);
 
-  if (draw_ui) {
-    D3D12_RESOURCE_DESC tex_desc = ui_texture_->GetDesc();
-    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
-    UINT num_rows = 0;
-    UINT64 row_size = 0;
-    UINT64 total = 0;
-    device_->GetCopyableFootprints(&tex_desc, 0, 1, 0, &footprint, &num_rows,
-                                   &row_size, &total);
+  if (draw_ui && ui_texture_) {
+    if (do_ui_upload) {
+      D3D12_RESOURCE_DESC tex_desc = ui_texture_->GetDesc();
+      D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+      UINT num_rows = 0;
+      UINT64 row_size = 0;
+      UINT64 total = 0;
+      device_->GetCopyableFootprints(&tex_desc, 0, 1, 0, &footprint, &num_rows,
+                                     &row_size, &total);
 
-    void* mapped = nullptr;
-    throw_if_failed(ui_upload_->Map(0, nullptr, &mapped), "UI Map failed");
-    auto* dst = static_cast<std::uint8_t*>(mapped);
-    const std::size_t src_pitch = static_cast<std::size_t>(width_) * 4u;
-    for (UINT row = 0; row < num_rows; ++row) {
-      std::memcpy(dst + footprint.Offset +
-                      static_cast<std::size_t>(row) *
-                          footprint.Footprint.RowPitch,
-                  ui_rgba + static_cast<std::size_t>(row) * src_pitch,
-                  src_pitch);
+      void* mapped = nullptr;
+      throw_if_failed(ui_upload_->Map(0, nullptr, &mapped), "UI Map failed");
+      auto* dst = static_cast<std::uint8_t*>(mapped);
+      const std::size_t src_pitch = static_cast<std::size_t>(width_) * 4u;
+      for (UINT row = 0; row < num_rows; ++row) {
+        std::memcpy(dst + footprint.Offset +
+                        static_cast<std::size_t>(row) *
+                            footprint.Footprint.RowPitch,
+                    ui_rgba + static_cast<std::size_t>(row) * src_pitch,
+                    src_pitch);
+      }
+      ui_upload_->Unmap(0, nullptr);
+
+      D3D12_TEXTURE_COPY_LOCATION dst_loc{};
+      dst_loc.pResource = ui_texture_.Get();
+      dst_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+      D3D12_TEXTURE_COPY_LOCATION src_loc{};
+      src_loc.pResource = ui_upload_.Get();
+      src_loc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+      src_loc.PlacedFootprint = footprint;
+      command_list_->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, nullptr);
     }
-    ui_upload_->Unmap(0, nullptr);
-
-    D3D12_TEXTURE_COPY_LOCATION dst_loc{};
-    dst_loc.pResource = ui_texture_.Get();
-    dst_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    D3D12_TEXTURE_COPY_LOCATION src_loc{};
-    src_loc.pResource = ui_upload_.Get();
-    src_loc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    src_loc.PlacedFootprint = footprint;
-    command_list_->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, nullptr);
 
     D3D12_RESOURCE_BARRIER to_srv{};
     to_srv.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;

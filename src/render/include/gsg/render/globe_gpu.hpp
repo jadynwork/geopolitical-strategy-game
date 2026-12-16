@@ -89,11 +89,24 @@ public:
                         std::span<const GlobeGpuVertex> positions,
                         std::span<const std::uint32_t> indices);
 
+  /// Interactive LOD ADM0 line list (drawn while dragging; idle uses full).
+  void set_border_lines_lod(ID3D12Device* device,
+                            ID3D12GraphicsCommandList* upload_list,
+                            ID3D12CommandQueue* queue,
+                            std::span<const GlobeGpuVertex> positions,
+                            std::span<const std::uint32_t> indices);
+
   void set_adm1_lines(ID3D12Device* device,
                       ID3D12GraphicsCommandList* upload_list,
                       ID3D12CommandQueue* queue,
                       std::span<const GlobeGpuVertex> positions,
                       std::span<const std::uint32_t> indices);
+
+  void set_adm1_lines_lod(ID3D12Device* device,
+                          ID3D12GraphicsCommandList* upload_list,
+                          ID3D12CommandQueue* queue,
+                          std::span<const GlobeGpuVertex> positions,
+                          std::span<const std::uint32_t> indices);
 
   void set_country_hl_lines(ID3D12Device* device,
                             ID3D12GraphicsCommandList* upload_list,
@@ -147,9 +160,12 @@ public:
   /// this binds the DSV and sets viewports. When `clear_color` is false,
   /// the existing render-target contents (e.g. a space backdrop) are kept.
   /// World-space backdrop meshes are drawn first (depth tested), then Earth.
+  /// When `interactive_lod` is true, draw pre-uploaded LOD border meshes
+  /// (transform-only — no reupload) so drag frames submit far fewer lines.
   void record(ID3D12GraphicsCommandList* cmd, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
               int width, int height, const GlobeGpuConstants& constants,
-              bool draw_adm1, bool clear_color = true);
+              bool draw_adm1, bool clear_color = true,
+              bool interactive_lod = false);
 
   [[nodiscard]] ID3D12Resource* depth_resource() const noexcept {
     return depth_.Get();
@@ -201,7 +217,9 @@ private:
 
   GpuMesh sphere_;
   GpuMesh borders_;
+  GpuMesh borders_lod_;
   GpuMesh adm1_;
+  GpuMesh adm1_lod_;
   GpuMesh country_hl_;
   GpuMesh region_hl_;
   GpuMesh space_stars_;

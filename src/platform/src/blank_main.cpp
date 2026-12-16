@@ -461,15 +461,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const bool use_gpu = renderer.try_init_globe_gpu();
     bool gpu_adm1_uploaded = false;
+    bool gpu_adm1_lod_uploaded = false;
+    bool gpu_ui_ready = false;
+    int drag_border_tick = 0;
     if (use_gpu) {
       std::vector<gsg::render::GlobeGpuVertex> verts;
       std::vector<std::uint32_t> indices;
       mesh_to_gpu_sphere(gpu_mesh, verts, indices);
       renderer.upload_globe_sphere(verts, indices);
-      // Full-detail ADM0 on the GPU (no LOD while dragging).
+      // Full-detail ADM0 for idle frames.
       border_geometry_to_gpu_lines(adm0_geom, verts, indices);
       renderer.upload_globe_borders(verts, indices);
-      std::cerr << "GPU globe path enabled (full-detail ADM0 borders)\n";
+      // LOD ADM0 uploaded once: drag frames draw this mesh (transform-only),
+      // ~20× fewer line indices than full chord-subdivided ADM0.
+      border_geometry_to_gpu_lines(adm0_lod, verts, indices);
+      renderer.upload_globe_borders_lod(verts, indices);
+      std::cerr << "GPU globe path enabled (full+LOD ADM0 borders)\n";
     } else {
       std::cerr << "GPU globe init failed; using CPU present_rgba fallback\n";
     }
@@ -543,6 +550,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     using clock = std::chrono::steady_clock;
     auto last_tick = clock::now();
+    auto last_ui_hud_tick = clock::now();
 
     auto clear_highlights = [&] {
       highlight_iso.clear();
@@ -618,6 +626,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             border_geometry_to_gpu_lines(adm1_geom, verts, indices);
             renderer.upload_globe_adm1(verts, indices);
             gpu_adm1_uploaded = true;
+            if (!gpu_adm1_lod_uploaded) {
+              border_geometry_to_gpu_lines(adm1_lod, verts, indices);
+              renderer.upload_globe_adm1_lod(verts, indices);
+              gpu_adm1_lod_uploaded = true;
+            }
           }
         }
         if (keys.toggle_pause) {
@@ -758,63 +771,93 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         refresh_space_backdrop(camera, /*camera_moved=*/true);
 
         if (use_gpu) {
-          // UI + marker only on a transparent overlay; globe/borders are GPU.
-          // Camera motion updates a constant buffer — backdrop is world-space.
-          framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
-          if (selection) {
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "Lat %+.2f  Lon %+.2f",
-                          selection->hit.latitude_deg,
-                          selection->hit.longitude_deg);
-            (void)status_ui.set_label_text(status_label, buf);
-            (void)status_ui.set_label_text(
-                place_label, country_status_text(selection->place));
-            (void)status_ui.set_label_text(
-                region_label, region_status_text(selection->place));
-            const float aspect = static_cast<float>(framebuffer.width()) /
-                                 static_cast<float>(framebuffer.height());
-            const auto vp = camera.view_projection_matrix(aspect);
-            float px = 0.f;
-            float py = 0.f;
-            if (gsg::globe::project_to_pixel(vp, selection->hit.point,
-                                             framebuffer.width(),
-                                             framebuffer.height(), px, py)) {
-              draw_marker(framebuffer, static_cast<int>(std::lround(px)),
-                          static_cast<int>(std::lround(py)),
-                          gsg::draw::Rgba{255, 80, 80, 255});
+          // Selection marker tracks the grab point under the cursor, so any
+          // selected view must rebuild the UI overlay each drag frame. Without
+          // a selection, skip the CPU→GPU UI memcpy and only refresh the HUD
+          // frame-time label ~4 Hz.
+          const bool selection_ui = selection.has_value();
+          const bool hud_due =
+              !interactive ||
+              std::chrono::duration<double, std::milli>(clock::now() -
+                                                        last_ui_hud_tick)
+                      .count() >= 250.0;
+          const bool rebuild_ui =
+              !gpu_ui_ready || selection_ui || hud_due || !interactive;
+
+          if (rebuild_ui) {
+            framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
+            if (selection) {
+              char buf[64];
+              std::snprintf(buf, sizeof(buf), "Lat %+.2f  Lon %+.2f",
+                            selection->hit.latitude_deg,
+                            selection->hit.longitude_deg);
+              (void)status_ui.set_label_text(status_label, buf);
+              (void)status_ui.set_label_text(
+                  place_label, country_status_text(selection->place));
+              (void)status_ui.set_label_text(
+                  region_label, region_status_text(selection->place));
+              const float aspect = static_cast<float>(framebuffer.width()) /
+                                   static_cast<float>(framebuffer.height());
+              const auto vp = camera.view_projection_matrix(aspect);
+              float px = 0.f;
+              float py = 0.f;
+              if (gsg::globe::project_to_pixel(vp, selection->hit.point,
+                                               framebuffer.width(),
+                                               framebuffer.height(), px, py)) {
+                draw_marker(framebuffer, static_cast<int>(std::lround(px)),
+                            static_cast<int>(std::lround(py)),
+                            gsg::draw::Rgba{255, 80, 80, 255});
+              }
+            } else {
+              (void)status_ui.set_label_text(status_label, "No selection");
+              (void)status_ui.set_label_text(place_label, "—");
+              (void)status_ui.set_label_text(region_label, "—");
             }
-          } else {
-            (void)status_ui.set_label_text(status_label, "No selection");
-            (void)status_ui.set_label_text(place_label, "—");
-            (void)status_ui.set_label_text(region_label, "—");
+            (void)status_ui.set_label_text(
+                adm1_label, show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
+            (void)status_ui.set_label_text(time_label, sim_time.status_line());
+
+            char frame_buf[64];
+            std::snprintf(frame_buf, sizeof(frame_buf),
+                          interactive ? "GPU drag %.1f ms" : "GPU frame %.1f ms",
+                          last_gpu_frame_ms);
+            (void)status_ui.set_label_text(frame_label, frame_buf);
+
+            gsg::draw::UiTheme theme{};
+            theme.panel = {28, 32, 38, 255};
+            theme.label = {230, 230, 230, 255};
+            gsg::draw::paint_ui(framebuffer, status_ui, theme);
+            last_ui_hud_tick = clock::now();
           }
-          (void)status_ui.set_label_text(
-              adm1_label, show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
-          (void)status_ui.set_label_text(time_label, sim_time.status_line());
-
-          char frame_buf[64];
-          std::snprintf(frame_buf, sizeof(frame_buf),
-                        interactive ? "GPU drag %.1f ms" : "GPU frame %.1f ms",
-                        last_gpu_frame_ms);
-          (void)status_ui.set_label_text(frame_label, frame_buf);
-
-          gsg::draw::UiTheme theme{};
-          theme.panel = {28, 32, 38, 255};
-          theme.label = {230, 230, 230, 255};
-          gsg::draw::paint_ui(framebuffer, status_ui, theme);
 
           const float aspect = static_cast<float>(window.width()) /
                                static_cast<float>(window.height());
           const auto constants = make_globe_constants(camera, aspect);
+          // Drag: LOD border meshes (no reupload). Idle: full-detail meshes.
           renderer.present_globe(constants, show_adm1 && gpu_adm1_uploaded,
-                                 framebuffer.bytes().data(),
-                                 framebuffer.width(), framebuffer.height());
+                                 rebuild_ui ? framebuffer.bytes().data()
+                                            : nullptr,
+                                 framebuffer.width(), framebuffer.height(),
+                                 /*interactive_lod=*/interactive,
+                                 /*upload_ui=*/rebuild_ui);
+          gpu_ui_ready = true;
           last_gpu_frame_ms =
               std::chrono::duration<double, std::milli>(clock::now() - frame_t0)
                   .count();
           borders_need_refresh = false;
         } else {
-          const bool update_borders = borders_need_refresh;
+          // Mid-drag: reproject borders every other frame; blit the previous
+          // overlay so countries never vanish while the camera turns.
+          bool update_borders = borders_need_refresh;
+          if (interactive && update_borders) {
+            ++drag_border_tick;
+            if ((drag_border_tick & 1) != 0 &&
+                adm0_cache.valid) {
+              update_borders = false;
+            }
+          } else if (!interactive) {
+            drag_border_tick = 0;
+          }
           const gsg::globe::BorderGeometry* chl =
               country_hl_geom.rings.empty() ? nullptr : &country_hl_geom;
           const gsg::globe::BorderGeometry* rhl =

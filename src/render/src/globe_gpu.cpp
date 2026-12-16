@@ -757,12 +757,36 @@ void GlobeGpu::set_border_lines(ID3D12Device* device,
               static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
 }
 
+void GlobeGpu::set_border_lines_lod(ID3D12Device* device,
+                                    ID3D12GraphicsCommandList* upload_list,
+                                    ID3D12CommandQueue* queue,
+                                    std::span<const GlobeGpuVertex> positions,
+                                    std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, borders_lod_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
+}
+
 void GlobeGpu::set_adm1_lines(ID3D12Device* device,
                               ID3D12GraphicsCommandList* upload_list,
                               ID3D12CommandQueue* queue,
                               std::span<const GlobeGpuVertex> positions,
                               std::span<const std::uint32_t> indices) {
   upload_mesh(device, upload_list, queue, adm1_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
+}
+
+void GlobeGpu::set_adm1_lines_lod(ID3D12Device* device,
+                                  ID3D12GraphicsCommandList* upload_list,
+                                  ID3D12CommandQueue* queue,
+                                  std::span<const GlobeGpuVertex> positions,
+                                  std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, adm1_lod_, positions.data(),
               static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
               indices.data(),
               static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
@@ -870,7 +894,7 @@ void GlobeGpu::set_space_rings(ID3D12Device* device,
 void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
                       D3D12_CPU_DESCRIPTOR_HANDLE rtv, int width, int height,
                       const GlobeGpuConstants& constants, bool draw_adm1,
-                      bool clear_color) {
+                      bool clear_color, bool interactive_lod) {
   if (!ready_ || !cmd || !depth_ || width <= 0 || height <= 0 || !cb_mapped_) {
     return;
   }
@@ -1009,9 +1033,16 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
   };
 
-  draw_slot(borders_, 0);
+  // Drag frames: LOD meshes (uploaded once at load). Idle: full detail.
+  // Fall back to full if LOD was never uploaded.
+  GpuMesh& adm0_mesh =
+      (interactive_lod && borders_lod_.index_count > 0) ? borders_lod_
+                                                       : borders_;
+  GpuMesh& adm1_mesh =
+      (interactive_lod && adm1_lod_.index_count > 0) ? adm1_lod_ : adm1_;
+  draw_slot(adm0_mesh, 0);
   if (draw_adm1) {
-    draw_slot(adm1_, 1);
+    draw_slot(adm1_mesh, 1);
   }
   draw_slot(country_hl_, 2);
   draw_slot(region_hl_, 3);

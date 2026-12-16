@@ -14,6 +14,7 @@
 #include "gsg/borders/lookup.hpp"
 #endif
 
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <string>
@@ -954,6 +955,108 @@ void test_interactive_lod_faster_than_full() {
 #endif
 }
 
+void test_drag_path_lod_line_submission_cheaper() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  std::vector<gsg::globe::LatLonRing> rings;
+  for (const auto& country : dataset.countries) {
+    for (const auto& ring : country.rings) {
+      gsg::globe::LatLonRing out;
+      for (const auto& p : ring.points) {
+        out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                                static_cast<float>(p.lon)});
+      }
+      rings.push_back(std::move(out));
+    }
+  }
+  const auto full = gsg::globe::build_border_geometry(rings, 1.f);
+  const auto lod = gsg::globe::build_lod_border_geometry(
+      full, gsg::globe::k_interactive_border_stride);
+
+  auto count_gpu_indices = [](const gsg::globe::BorderGeometry& geom,
+                              float max_chord) {
+    std::size_t indices = 0;
+    for (const auto& ring : geom.rings) {
+      if (ring.size() < 2) {
+        continue;
+      }
+      for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
+        const auto a = gsg::globe::normalize(ring[i]);
+        const auto b = gsg::globe::normalize(ring[i + 1]);
+        const float chord = gsg::globe::length(b - a);
+        const int steps =
+            std::max(1, static_cast<int>(std::ceil(chord / max_chord)));
+        indices += static_cast<std::size_t>(steps) * 2u;
+      }
+    }
+    return indices;
+  };
+
+  // Matches blank_main chord subdivision used for GPU line upload.
+  constexpr float k_max_chord = 0.045f;
+  const std::size_t full_idx = count_gpu_indices(full, k_max_chord);
+  const std::size_t lod_idx = count_gpu_indices(lod, k_max_chord);
+  expect(full_idx > 1'000'000u, "full ADM0 GPU line list is large");
+  expect(lod_idx * 8u < full_idx,
+         "interactive LOD GPU line list is far smaller than full");
+  expect(lod.rings.size() + 100 >= full.rings.size(),
+         "LOD keeps essentially all country rings for drag");
+
+  // CPU drag path: LOD project + coarse shade + backdrop timing (cloud CPU).
+  gsg::globe::OrbitCamera camera;
+  gsg::globe::apply_globe_view_framing(camera);
+  constexpr int w = 640;
+  constexpr int h = 360;
+  gsg::draw::Image shade_img(w, h);
+  gsg::draw::Image backdrop(w, h);
+
+  const auto t0 = std::chrono::steady_clock::now();
+  gsg::globe::draw_space_backdrop(backdrop, camera, 2026, 1);
+  const double backdrop_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                t0)
+          .count();
+
+  gsg::globe::ShadeStyle shade{};
+  shade.clear_background = false;
+  shade.ambient = 0.50f;
+  const auto t1 = std::chrono::steady_clock::now();
+  gsg::globe::draw_shaded_globe(shade_img, camera, shade, 1.f, /*sample_step=*/2);
+  const double shade_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                t1)
+          .count();
+
+  gsg::globe::BorderOverlayCache lod_cache;
+  camera.yaw_radians += 0.12f;
+  const auto t2 = std::chrono::steady_clock::now();
+  gsg::globe::project_border_overlay(lod_cache, lod, camera, w, h,
+                                     gsg::draw::Rgba{230, 235, 245, 255}, 1.f, 1,
+                                     /*interactive=*/true);
+  const double border_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                t2)
+          .count();
+
+  {
+    int n = 0;
+    const auto& b = lod_cache.overlay.bytes();
+    for (std::size_t i = 3; i < b.size(); i += 4) {
+      if (b[i] != 0) {
+        ++n;
+      }
+    }
+    expect(n > 100, "LOD borders still draw during drag timing sample");
+  }
+
+  std::cout << "  drag-path CPU ms (640x360): backdrop=" << backdrop_ms
+            << " shade_step2=" << shade_ms << " lod_borders=" << border_ms
+            << " gpu_idx full=" << full_idx << " lod=" << lod_idx << '\n';
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for drag-path timing tests");
+#endif
+}
+
 void test_borders_remain_after_rotation() {
 #ifdef GSG_BORDERS_MANIFEST
   const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
@@ -1559,6 +1662,7 @@ int main() {
   test_grab_orbit_tracks_cursor();
   test_border_overlay_cache_and_draw();
   test_interactive_lod_faster_than_full();
+  test_drag_path_lod_line_submission_cheaper();
   test_borders_remain_after_rotation();
   test_selected_country_highlight();
   test_selected_region_highlight();

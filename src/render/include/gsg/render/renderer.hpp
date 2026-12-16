@@ -66,8 +66,13 @@ public:
                            std::span<const std::uint32_t> indices);
   void upload_globe_borders(std::span<const GlobeGpuVertex> vertices,
                             std::span<const std::uint32_t> indices);
+  /// Interactive LOD ADM0 (draw while dragging; full mesh stays for idle).
+  void upload_globe_borders_lod(std::span<const GlobeGpuVertex> vertices,
+                                std::span<const std::uint32_t> indices);
   void upload_globe_adm1(std::span<const GlobeGpuVertex> vertices,
                          std::span<const std::uint32_t> indices);
+  void upload_globe_adm1_lod(std::span<const GlobeGpuVertex> vertices,
+                             std::span<const std::uint32_t> indices);
   void upload_globe_country_hl(std::span<const GlobeGpuVertex> vertices,
                                std::span<const std::uint32_t> indices);
   void upload_globe_region_hl(std::span<const GlobeGpuVertex> vertices,
@@ -96,8 +101,12 @@ public:
 
   /// Clear deep space, draw world-space backdrop + GPU globe + borders, then
   /// alpha-blend UI overlay (`ui_rgba` nullptr skips overlay).
+  /// `interactive_lod`: draw LOD border meshes (no reupload).
+  /// `upload_ui`: when false, re-blend the previous UI texture without a
+  /// CPU→GPU memcpy (drag frames where only the globe moved).
   void present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
-                     const std::uint8_t* ui_rgba, int ui_width, int ui_height);
+                     const std::uint8_t* ui_rgba, int ui_width, int ui_height,
+                     bool interactive_lod = false, bool upload_ui = true);
 
 private:
   template <typename T>
