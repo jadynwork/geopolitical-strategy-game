@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(gsg_borders
   src/load.cpp
+  src/lookup.cpp
 )
 add_library(gsg::borders ALIAS gsg_borders)
 
