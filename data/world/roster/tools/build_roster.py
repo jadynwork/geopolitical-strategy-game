@@ -1245,6 +1245,8 @@ def main() -> None:
         "#",
         "# debt, inflation, and tax_revenue_share are kept from the previous",
         "# countries.gsd. They are filled from observed/economy.json. See SOURCES.md.",
+        "# government, leader, active_personnel, and military_gdp_share are kept",
+        "# from the previous countries.gsd. See SOURCES.md and observed/politics.json.",
         "",
     ]
     for country in countries:
@@ -1257,7 +1259,15 @@ def main() -> None:
         corruption = national[iso]["corruption"]
         if corruption is not None:
             country_lines.append(f"corruption = {fmt(corruption, 4)}")
-        for key in ("debt", "inflation", "tax_revenue_share"):
+        for key in (
+            "debt",
+            "inflation",
+            "tax_revenue_share",
+            "government",
+            "leader",
+            "active_personnel",
+            "military_gdp_share",
+        ):
             if country.get(key):
                 country_lines.append(f"{key} = {country[key]}")
         country_lines.append("")

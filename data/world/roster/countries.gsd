@@ -13,6 +13,13 @@
 # tax_revenue_share is central-government tax revenue / GDP (World Bank).
 # It does not change the simulation tax_rate, which stays 0.5.
 # A missing 2018-2026 observation uses the roster median. See SOURCES.md.
+#
+# government is one of presidential_republic, parliamentary_republic,
+# constitutional_monarchy, absolute_monarchy, one_party_state.
+# leader is the head of state or government as of the 2026-12-16 Wikipedia list.
+# active_personnel is active armed-forces personnel (0 where none are published).
+# military_gdp_share is military spending / GDP as a fraction.
+# None of these four fields is copied into the simulation or the save.
 
 [country]
 id = AFG
@@ -23,6 +30,10 @@ corruption = 0.8400
 debt = 17.6548
 inflation = 0.0360
 tax_revenue_share = 0.1681
+government = one_party_state
+leader = Hibatullah Akhundzada (Supreme Leader)
+active_personnel = 165000
+military_gdp_share = 0.0183
 
 [country]
 id = AGO
@@ -33,6 +44,10 @@ corruption = 0.6800
 debt = 898.1033
 inflation = 0.1060
 tax_revenue_share = 0.0759
+government = presidential_republic
+leader = João Lourenço (President)
+active_personnel = 117000
+military_gdp_share = 0.0140
 
 [country]
 id = ALB
@@ -43,6 +58,10 @@ corruption = 0.6100
 debt = 2699.8926
 inflation = 0.0320
 tax_revenue_share = 0.1802
+government = parliamentary_republic
+leader = Edi Rama (Prime Minister)
+active_personnel = 8000
+military_gdp_share = 0.0203
 
 [country]
 id = AND
@@ -52,6 +71,10 @@ capital_region = AND_andorra_la_vella
 debt = 1051.3178
 inflation = 0.0400
 tax_revenue_share = 0.1557
+government = constitutional_monarchy
+leader = Xavier Espot Zamora (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = ARE
@@ -62,6 +85,10 @@ corruption = 0.3100
 debt = 6891.6260
 inflation = 0.0450
 tax_revenue_share = 0.0065
+government = constitutional_monarchy
+leader = Mohamed bin Zayed Al Nahyan (President)
+active_personnel = 63000
+military_gdp_share = 0.0172
 
 [country]
 id = ARG
@@ -72,6 +99,10 @@ corruption = 0.6400
 debt = 6472.3750
 inflation = 0.3250
 tax_revenue_share = 0.1043
+government = presidential_republic
+leader = Javier Milei (President)
+active_personnel = 103000
+military_gdp_share = 0.0056
 
 [country]
 id = ARM
@@ -82,6 +113,10 @@ corruption = 0.5400
 debt = 1904.5305
 inflation = 0.0460
 tax_revenue_share = 0.2237
+government = parliamentary_republic
+leader = Nikol Pashinyan (Prime Minister)
+active_personnel = 47000
+military_gdp_share = 0.0609
 
 [country]
 id = ATG
@@ -91,6 +126,10 @@ capital_region = ATG_saint_john
 debt = 1154.8416
 inflation = 0.0360
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Gaston Browne (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0172
 
 [country]
 id = AUS
@@ -101,6 +140,10 @@ corruption = 0.2400
 debt = 21476.5670
 inflation = 0.0390
 tax_revenue_share = 0.2356
+government = constitutional_monarchy
+leader = Anthony Albanese (Prime Minister)
+active_personnel = 60000
+military_gdp_share = 0.0192
 
 [country]
 id = AUT
@@ -111,6 +154,10 @@ corruption = 0.3100
 debt = 21671.7416
 inflation = 0.0310
 tax_revenue_share = 0.2578
+government = presidential_republic
+leader = Christian Stocker (Chancellor)
+active_personnel = 23000
+military_gdp_share = 0.0110
 
 [country]
 id = AZE
@@ -121,6 +168,10 @@ corruption = 0.7000
 debt = 170.3460
 inflation = 0.0580
 tax_revenue_share = 0.1730
+government = presidential_republic
+leader = Ilham Aliyev (President)
+active_personnel = 82000
+military_gdp_share = 0.0647
 
 [country]
 id = BDI
@@ -131,6 +182,10 @@ corruption = 0.8300
 debt = 39.4800
 inflation = 0.1050
 tax_revenue_share = 0.1267
+government = presidential_republic
+leader = Évariste Ndayishimiye (President)
+active_personnel = 31000
+military_gdp_share = 0.0324
 
 [country]
 id = BEL
@@ -141,6 +196,10 @@ corruption = 0.3100
 debt = 13938.9227
 inflation = 0.0380
 tax_revenue_share = 0.2296
+government = constitutional_monarchy
+leader = Bart De Wever (Prime Minister)
+active_personnel = 24000
+military_gdp_share = 0.0201
 
 [country]
 id = BEN
@@ -151,6 +210,10 @@ corruption = 0.5500
 debt = 402.6622
 inflation = 0.0080
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Romuald Wadagni (President)
+active_personnel = 12000
+military_gdp_share = 0.0089
 
 [country]
 id = BFA
@@ -161,6 +224,10 @@ corruption = 0.6000
 debt = 285.3680
 inflation = 0.0210
 tax_revenue_share = 0.1868
+government = presidential_republic
+leader = Ibrahim Traoré (President)
+active_personnel = 11000
+military_gdp_share = 0.0330
 
 [country]
 id = BGD
@@ -171,6 +238,10 @@ corruption = 0.7600
 debt = 439.6358
 inflation = 0.0870
 tax_revenue_share = 0.0764
+government = parliamentary_republic
+leader = Tarique Rahman (Prime Minister)
+active_personnel = 227000
+military_gdp_share = 0.0081
 
 [country]
 id = BGR
@@ -181,6 +252,10 @@ corruption = 0.6000
 debt = 3260.9905
 inflation = 0.0490
 tax_revenue_share = 0.2067
+government = parliamentary_republic
+leader = Rumen Radev (Prime Minister)
+active_personnel = 37000
+military_gdp_share = 0.0201
 
 [country]
 id = BHR
@@ -191,6 +266,10 @@ corruption = 0.5000
 debt = 6939.2838
 inflation = 0.0220
 tax_revenue_share = 0.0282
+government = constitutional_monarchy
+leader = Hamad bin Isa Al Khalifa (King)
+active_personnel = 19000
+military_gdp_share = 0.0311
 
 [country]
 id = BHS
@@ -201,6 +280,10 @@ corruption = 0.3600
 debt = 5787.9225
 inflation = 0.0380
 tax_revenue_share = 0.1728
+government = constitutional_monarchy
+leader = Philip Davis (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0172
 
 [country]
 id = BIH
@@ -211,6 +294,10 @@ corruption = 0.6600
 debt = 681.2129
 inflation = 0.0500
 tax_revenue_share = 0.2022
+government = parliamentary_republic
+leader = Željka Cvijanović (Chairwoman of the Presidency)
+active_personnel = 11000
+military_gdp_share = 0.0073
 
 [country]
 id = BLR
@@ -221,6 +308,10 @@ corruption = 0.6900
 debt = 1336.0744
 inflation = 0.0510
 tax_revenue_share = 0.1304
+government = presidential_republic
+leader = Alexander Lukashenko (President)
+active_personnel = 158000
+military_gdp_share = 0.0240
 
 [country]
 id = BLZ
@@ -231,6 +322,10 @@ corruption = 0.6400
 debt = 1061.7844
 inflation = 0.0350
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Johnny Briceño (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0100
 
 [country]
 id = BOL
@@ -241,6 +336,10 @@ corruption = 0.7200
 debt = 2515.0447
 inflation = 0.1270
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Rodrigo Paz (President)
+active_personnel = 71000
+military_gdp_share = 0.0121
 
 [country]
 id = BRA
@@ -251,6 +350,10 @@ corruption = 0.6500
 debt = 7238.5536
 inflation = 0.0440
 tax_revenue_share = 0.1541
+government = presidential_republic
+leader = Luiz Inácio Lula da Silva (President)
+active_personnel = 762000
+military_gdp_share = 0.0105
 
 [country]
 id = BRB
@@ -261,6 +364,10 @@ corruption = 0.3200
 debt = 1853.2765
 inflation = 0.0260
 tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Mia Mottley (Prime Minister)
+active_personnel = 1000
+military_gdp_share = 0.0172
 
 [country]
 id = BRN
@@ -271,6 +378,10 @@ corruption = 0.3700
 debt = 87.5679
 inflation = 0.0080
 tax_revenue_share = 0.1681
+government = absolute_monarchy
+leader = Hassanal Bolkiah (Sultan)
+active_personnel = 8000
+military_gdp_share = 0.0365
 
 [country]
 id = BTN
@@ -281,6 +392,10 @@ corruption = 0.2900
 debt = 2181.8772
 inflation = 0.0560
 tax_revenue_share = 0.1228
+government = constitutional_monarchy
+leader = Tshering Tobgay (Prime Minister)
+active_personnel = 16000
+military_gdp_share = 0.0172
 
 [country]
 id = BWA
@@ -291,6 +406,10 @@ corruption = 0.4200
 debt = 1528.3923
 inflation = 0.0720
 tax_revenue_share = 0.2242
+government = parliamentary_republic
+leader = Duma Boko (President)
+active_personnel = 9000
+military_gdp_share = 0.0311
 
 [country]
 id = CAF
@@ -301,6 +420,10 @@ corruption = 0.7600
 debt = 134.8075
 inflation = 0.0350
 tax_revenue_share = 0.0821
+government = presidential_republic
+leader = Faustin-Archange Touadéra (President)
+active_personnel = 10000
+military_gdp_share = 0.0233
 
 [country]
 id = CAN
@@ -311,6 +434,10 @@ corruption = 0.2500
 debt = 40364.0468
 inflation = 0.0280
 tax_revenue_share = 0.1371
+government = constitutional_monarchy
+leader = Mark Carney (Prime Minister)
+active_personnel = 72000
+military_gdp_share = 0.0163
 
 [country]
 id = CHE
@@ -321,6 +448,10 @@ corruption = 0.2000
 debt = 18370.9682
 inflation = 0.0070
 tax_revenue_share = 0.0945
+government = parliamentary_republic
+leader = Guy Parmelin (President)
+active_personnel = 20000
+military_gdp_share = 0.0076
 
 [country]
 id = CHL
@@ -331,6 +462,10 @@ corruption = 0.3700
 debt = 4291.7372
 inflation = 0.0370
 tax_revenue_share = 0.1826
+government = presidential_republic
+leader = José Antonio Kast (President)
+active_personnel = 114000
+military_gdp_share = 0.0152
 
 [country]
 id = CHN
@@ -341,6 +476,10 @@ corruption = 0.5700
 debt = 10080.5177
 inflation = 0.0100
 tax_revenue_share = 0.0702
+government = one_party_state
+leader = Xi Jinping (General Secretary of the Communist Party)
+active_personnel = 2535000
+military_gdp_share = 0.0172
 
 [country]
 id = CIV
@@ -351,6 +490,10 @@ corruption = 0.5700
 debt = 859.6024
 inflation = 0.0220
 tax_revenue_share = 0.1304
+government = presidential_republic
+leader = Alassane Ouattara (President)
+active_personnel = 27000
+military_gdp_share = 0.0077
 
 [country]
 id = CMR
@@ -361,6 +504,10 @@ corruption = 0.7400
 debt = 385.6477
 inflation = 0.0340
 tax_revenue_share = 0.1134
+government = presidential_republic
+leader = Paul Biya (President)
+active_personnel = 34000
+military_gdp_share = 0.0106
 
 [country]
 id = COD
@@ -371,6 +518,10 @@ corruption = 0.8000
 debt = 119.8674
 inflation = 0.0430
 tax_revenue_share = 0.1066
+government = presidential_republic
+leader = Félix Tshisekedi (President)
+active_personnel = 134000
+military_gdp_share = 0.0138
 
 [country]
 id = COG
@@ -381,6 +532,10 @@ corruption = 0.7700
 debt = 987.0595
 inflation = 0.0400
 tax_revenue_share = 0.0651
+government = presidential_republic
+leader = Denis Sassou Nguesso (President)
+active_personnel = 12000
+military_gdp_share = 0.0131
 
 [country]
 id = COL
@@ -391,6 +546,10 @@ corruption = 0.6300
 debt = 3193.5436
 inflation = 0.0600
 tax_revenue_share = 0.1522
+government = presidential_republic
+leader = Abelardo de la Espriella (President)
+active_personnel = 428000
+military_gdp_share = 0.0320
 
 [country]
 id = COM
@@ -401,6 +560,10 @@ corruption = 0.8000
 debt = 99.3777
 inflation = 0.0400
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Azali Assoumani (President)
+active_personnel = 500
+military_gdp_share = 0.0172
 
 [country]
 id = CPV
@@ -411,6 +574,10 @@ corruption = 0.3800
 debt = 887.4601
 inflation = 0.0120
 tax_revenue_share = 0.1839
+government = presidential_republic
+leader = Francisco Carvalho (Prime Minister)
+active_personnel = 1000
+military_gdp_share = 0.0066
 
 [country]
 id = CRI
@@ -421,6 +588,10 @@ corruption = 0.4400
 debt = 5157.9523
 inflation = -0.0080
 tax_revenue_share = 0.1346
+government = presidential_republic
+leader = Laura Fernández (President)
+active_personnel = 10000
+military_gdp_share = 0.0000
 
 [country]
 id = CUB
@@ -431,6 +602,10 @@ corruption = 0.6000
 debt = 2482.2258
 inflation = 0.0390
 tax_revenue_share = 0.1681
+government = one_party_state
+leader = Miguel Díaz-Canel (First Secretary of the Communist Party)
+active_personnel = 76000
+military_gdp_share = 0.0288
 
 [country]
 id = CYP
@@ -441,6 +616,10 @@ corruption = 0.4500
 debt = 3230.3620
 inflation = 0.0370
 tax_revenue_share = 0.2394
+government = presidential_republic
+leader = Nikos Christodoulides (President)
+active_personnel = 13000
+military_gdp_share = 0.0161
 
 [country]
 id = CZE
@@ -451,6 +630,10 @@ corruption = 0.4100
 debt = 6875.0752
 inflation = 0.0210
 tax_revenue_share = 0.1865
+government = parliamentary_republic
+leader = Andrej Babiš (Prime Minister)
+active_personnel = 27000
+military_gdp_share = 0.0184
 
 [country]
 id = DEU
@@ -461,6 +644,10 @@ corruption = 0.2300
 debt = 19055.3846
 inflation = 0.0270
 tax_revenue_share = 0.1089
+government = parliamentary_republic
+leader = Friedrich Merz (Chancellor)
+active_personnel = 183000
+military_gdp_share = 0.0227
 
 [country]
 id = DJI
@@ -471,6 +658,10 @@ corruption = 0.6900
 debt = 234.2334
 inflation = 0.0230
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Ismaïl Omar Guelleh (President)
+active_personnel = 13000
+military_gdp_share = 0.0172
 
 [country]
 id = DMA
@@ -481,6 +672,10 @@ corruption = 0.4000
 debt = 1526.3088
 inflation = 0.0270
 tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Roosevelt Skerrit (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = DNK
@@ -491,6 +686,10 @@ corruption = 0.1100
 debt = 7077.0728
 inflation = 0.0180
 tax_revenue_share = 0.3336
+government = constitutional_monarchy
+leader = Mette Frederiksen (Prime Minister)
+active_personnel = 15000
+military_gdp_share = 0.0325
 
 [country]
 id = DOM
@@ -501,6 +700,10 @@ corruption = 0.6300
 debt = 3084.4340
 inflation = 0.0510
 tax_revenue_share = 0.1470
+government = presidential_republic
+leader = Luis Abinader (President)
+active_personnel = 71000
+military_gdp_share = 0.0080
 
 [country]
 id = DZA
@@ -511,6 +714,10 @@ corruption = 0.6600
 debt = 2183.3056
 inflation = 0.0620
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Abdelmadjid Tebboune (President)
+active_personnel = 326000
+military_gdp_share = 0.0883
 
 [country]
 id = ECU
@@ -521,6 +728,10 @@ corruption = 0.6700
 debt = 1893.4490
 inflation = 0.0200
 tax_revenue_share = 0.1309
+government = presidential_republic
+leader = Daniel Noboa (President)
+active_personnel = 42000
+military_gdp_share = 0.0210
 
 [country]
 id = EGY
@@ -531,6 +742,10 @@ corruption = 0.7000
 debt = 1444.4264
 inflation = 0.1330
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Abdel Fattah el-Sisi (President)
+active_personnel = 836000
+military_gdp_share = 0.0061
 
 [country]
 id = ERI
@@ -541,6 +756,10 @@ corruption = 0.8700
 debt = 15624.0000
 inflation = 0.0130
 tax_revenue_share = 0.1681
+government = one_party_state
+leader = Isaias Afwerki (President)
+active_personnel = 202000
+military_gdp_share = 0.0172
 
 [country]
 id = ESP
@@ -551,6 +770,10 @@ corruption = 0.4500
 debt = 21008.3015
 inflation = 0.0370
 tax_revenue_share = 0.1493
+government = constitutional_monarchy
+leader = Pedro Sánchez (Prime Minister)
+active_personnel = 199000
+military_gdp_share = 0.0213
 
 [country]
 id = EST
@@ -561,6 +784,10 @@ corruption = 0.2400
 debt = 3955.6905
 inflation = 0.0300
 tax_revenue_share = 0.2267
+government = parliamentary_republic
+leader = Kristen Michal (Prime Minister)
+active_personnel = 7000
+military_gdp_share = 0.0337
 
 [country]
 id = ETH
@@ -571,6 +798,10 @@ corruption = 0.6200
 debt = 158.6568
 inflation = 0.1170
 tax_revenue_share = 0.0340
+government = parliamentary_republic
+leader = Abiy Ahmed (Prime Minister)
+active_personnel = 138000
+military_gdp_share = 0.0049
 
 [country]
 id = FIN
@@ -581,6 +812,10 @@ corruption = 0.1200
 debt = 24804.0387
 inflation = 0.0240
 tax_revenue_share = 0.2533
+government = parliamentary_republic
+leader = Petteri Orpo (Prime Minister)
+active_personnel = 22000
+military_gdp_share = 0.0257
 
 [country]
 id = FJI
@@ -591,6 +826,10 @@ corruption = 0.4500
 debt = 1095.1026
 inflation = 0.0420
 tax_revenue_share = 0.2395
+government = parliamentary_republic
+leader = Sitiveni Rabuka (Prime Minister)
+active_personnel = 4000
+military_gdp_share = 0.0133
 
 [country]
 id = FRA
@@ -601,6 +840,10 @@ corruption = 0.3400
 debt = 28303.7095
 inflation = 0.0240
 tax_revenue_share = 0.2278
+government = presidential_republic
+leader = Emmanuel Macron (President)
+active_personnel = 304000
+military_gdp_share = 0.0203
 
 [country]
 id = FSM
@@ -610,6 +853,10 @@ capital_region = FSM_pohnpei
 debt = 47.3490
 inflation = 0.0320
 tax_revenue_share = 0.0703
+government = parliamentary_republic
+leader = Wesley Simina (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = GAB
@@ -620,6 +867,10 @@ corruption = 0.7100
 debt = 3372.2547
 inflation = 0.0080
 tax_revenue_share = 0.0949
+government = presidential_republic
+leader = Brice Oligui Nguema (President)
+active_personnel = 7000
+military_gdp_share = 0.0166
 
 [country]
 id = GBR
@@ -630,6 +881,10 @@ corruption = 0.3000
 debt = 16370.2314
 inflation = 0.0330
 tax_revenue_share = 0.2689
+government = constitutional_monarchy
+leader = Andy Burnham (Prime Minister)
+active_personnel = 153000
+military_gdp_share = 0.0235
 
 [country]
 id = GEO
@@ -640,6 +895,10 @@ corruption = 0.5000
 debt = 1340.6925
 inflation = 0.0540
 tax_revenue_share = 0.2426
+government = parliamentary_republic
+leader = Irakli Kobakhidze (Prime Minister)
+active_personnel = 26000
+military_gdp_share = 0.0175
 
 [country]
 id = GHA
@@ -650,6 +909,10 @@ corruption = 0.5700
 debt = 821.0789
 inflation = 0.0480
 tax_revenue_share = 0.1239
+government = presidential_republic
+leader = John Mahama (President)
+active_personnel = 16000
+military_gdp_share = 0.0048
 
 [country]
 id = GIN
@@ -660,6 +923,10 @@ corruption = 0.7400
 debt = 318.5354
 inflation = 0.0630
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mamady Doumbouya (President)
+active_personnel = 13000
+military_gdp_share = 0.0203
 
 [country]
 id = GMB
@@ -670,6 +937,10 @@ corruption = 0.6300
 debt = 129.4442
 inflation = 0.0700
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Adama Barrow (President)
+active_personnel = 4000
+military_gdp_share = 0.0057
 
 [country]
 id = GNB
@@ -680,6 +951,10 @@ corruption = 0.7900
 debt = 347.0797
 inflation = 0.0250
 tax_revenue_share = 0.0830
+government = presidential_republic
+leader = Horta Inta-A Na Man (President)
+active_personnel = 4000
+military_gdp_share = 0.0089
 
 [country]
 id = GNQ
@@ -690,6 +965,10 @@ corruption = 0.8500
 debt = 758.0009
 inflation = 0.0330
 tax_revenue_share = 0.0660
+government = presidential_republic
+leader = Teodoro Obiang Nguema Mbasogo (President)
+active_personnel = 1000
+military_gdp_share = 0.0090
 
 [country]
 id = GRC
@@ -700,6 +979,10 @@ corruption = 0.5000
 debt = 15317.0168
 inflation = 0.0420
 tax_revenue_share = 0.2738
+government = parliamentary_republic
+leader = Kyriakos Mitsotakis (Prime Minister)
+active_personnel = 147000
+military_gdp_share = 0.0299
 
 [country]
 id = GRD
@@ -710,6 +993,10 @@ corruption = 0.4400
 debt = 563.3341
 inflation = 0.0170
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Dickon Mitchell (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = GTM
@@ -720,6 +1007,10 @@ corruption = 0.7400
 debt = 884.7331
 inflation = 0.0300
 tax_revenue_share = 0.1163
+government = presidential_republic
+leader = Bernardo Arévalo (President)
+active_personnel = 43000
+military_gdp_share = 0.0052
 
 [country]
 id = GUY
@@ -730,6 +1021,10 @@ corruption = 0.6000
 debt = 3998.5800
 inflation = 0.0410
 tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Irfaan Ali (President)
+active_personnel = 3000
+military_gdp_share = 0.0099
 
 [country]
 id = HND
@@ -740,6 +1035,10 @@ corruption = 0.7800
 debt = 771.9606
 inflation = 0.0560
 tax_revenue_share = 0.1507
+government = presidential_republic
+leader = Nasry Asfura (President)
+active_personnel = 23000
+military_gdp_share = 0.0146
 
 [country]
 id = HRV
@@ -750,6 +1049,10 @@ corruption = 0.5300
 debt = 6377.4784
 inflation = 0.0450
 tax_revenue_share = 0.2118
+government = parliamentary_republic
+leader = Andrej Plenković (Prime Minister)
+active_personnel = 20000
+military_gdp_share = 0.0202
 
 [country]
 id = HTI
@@ -760,6 +1063,10 @@ corruption = 0.8400
 debt = 98.5246
 inflation = 0.2150
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Alix Didier Fils-Aimé (Prime Minister)
+active_personnel = 1000
+military_gdp_share = 0.0012
 
 [country]
 id = HUN
@@ -770,6 +1077,10 @@ corruption = 0.6000
 debt = 9941.5757
 inflation = 0.0190
 tax_revenue_share = 0.2274
+government = parliamentary_republic
+leader = Péter Magyar (Prime Minister)
+active_personnel = 46000
+military_gdp_share = 0.0204
 
 [country]
 id = IDN
@@ -780,6 +1091,10 @@ corruption = 0.6600
 debt = 1322.6787
 inflation = 0.0330
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Prabowo Subianto (President)
+active_personnel = 676000
+military_gdp_share = 0.0104
 
 [country]
 id = IND
@@ -790,6 +1105,10 @@ corruption = 0.6100
 debt = 1564.3030
 inflation = 0.0500
 tax_revenue_share = 0.0693
+government = parliamentary_republic
+leader = Narendra Modi (Prime Minister)
+active_personnel = 3068000
+military_gdp_share = 0.0230
 
 [country]
 id = IRL
@@ -800,6 +1119,10 @@ corruption = 0.2400
 debt = 21494.6926
 inflation = 0.0340
 tax_revenue_share = 0.1794
+government = parliamentary_republic
+leader = Micheál Martin (Taoiseach)
+active_personnel = 9000
+military_gdp_share = 0.0022
 
 [country]
 id = IRN
@@ -810,6 +1133,10 @@ corruption = 0.7700
 debt = 961.9394
 inflation = 0.7860
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mojtaba Khamenei (Supreme Leader)
+active_personnel = 650000
+military_gdp_share = 0.0209
 
 [country]
 id = IRQ
@@ -820,6 +1147,10 @@ corruption = 0.7200
 debt = 1875.4112
 inflation = 0.0350
 tax_revenue_share = 0.0134
+government = parliamentary_republic
+leader = Ali al-Zaidi (Prime Minister)
+active_personnel = 459000
+military_gdp_share = 0.0245
 
 [country]
 id = ISL
@@ -830,6 +1161,10 @@ corruption = 0.2300
 debt = 22436.6769
 inflation = 0.0560
 tax_revenue_share = 0.2316
+government = parliamentary_republic
+leader = Kristrún Frostadóttir (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = ISR
@@ -840,6 +1175,10 @@ corruption = 0.3800
 debt = 8674.6046
 inflation = 0.0180
 tax_revenue_share = 0.2324
+government = parliamentary_republic
+leader = Gadi Eisenkot (Prime Minister)
+active_personnel = 178000
+military_gdp_share = 0.0781
 
 [country]
 id = ITA
@@ -850,6 +1189,10 @@ corruption = 0.4700
 debt = 20800.1371
 inflation = 0.0330
 tax_revenue_share = 0.2560
+government = parliamentary_republic
+leader = Giorgia Meloni (Prime Minister)
+active_personnel = 338000
+military_gdp_share = 0.0189
 
 [country]
 id = JAM
@@ -860,6 +1203,10 @@ corruption = 0.5600
 debt = 1075.3210
 inflation = 0.0590
 tax_revenue_share = 0.2367
+government = constitutional_monarchy
+leader = Andrew Holness (Prime Minister)
+active_personnel = 6000
+military_gdp_share = 0.0137
 
 [country]
 id = JOR
@@ -870,6 +1217,10 @@ corruption = 0.5000
 debt = 1843.8937
 inflation = 0.0250
 tax_revenue_share = 0.1552
+government = constitutional_monarchy
+leader = Abdullah II (King)
+active_personnel = 116000
+military_gdp_share = 0.0456
 
 [country]
 id = JPN
@@ -880,6 +1231,10 @@ corruption = 0.2900
 debt = 44940.3612
 inflation = 0.0200
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Sanae Takaichi (Prime Minister)
+active_personnel = 261000
+military_gdp_share = 0.0141
 
 [country]
 id = KAZ
@@ -890,6 +1245,10 @@ corruption = 0.6200
 debt = 1948.5393
 inflation = 0.1030
 tax_revenue_share = 0.1189
+government = presidential_republic
+leader = Kassym-Jomart Tokayev (President)
+active_personnel = 71000
+military_gdp_share = 0.0043
 
 [country]
 id = KEN
@@ -900,6 +1259,10 @@ corruption = 0.7000
 debt = 1079.8553
 inflation = 0.0600
 tax_revenue_share = 0.1406
+government = presidential_republic
+leader = William Ruto (President)
+active_personnel = 24000
+military_gdp_share = 0.0107
 
 [country]
 id = KGZ
@@ -910,6 +1273,10 @@ corruption = 0.7400
 debt = 437.7991
 inflation = 0.1270
 tax_revenue_share = 0.1962
+government = presidential_republic
+leader = Sadyr Japarov (President)
+active_personnel = 21000
+military_gdp_share = 0.0292
 
 [country]
 id = KHM
@@ -920,6 +1287,10 @@ corruption = 0.8000
 debt = 351.5430
 inflation = 0.0560
 tax_revenue_share = 0.1220
+government = constitutional_monarchy
+leader = Hun Manet (Prime Minister)
+active_personnel = 191000
+military_gdp_share = 0.0145
 
 [country]
 id = KIR
@@ -929,6 +1300,10 @@ capital_region = KIR_gilbert_islands
 debt = 27.4468
 inflation = 0.0450
 tax_revenue_share = 0.1753
+government = parliamentary_republic
+leader = Taneti Maamau (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = KNA
@@ -938,6 +1313,10 @@ capital_region = KNA_saint_george_basseterre
 debt = 1143.7617
 inflation = 0.0360
 tax_revenue_share = 0.1504
+government = constitutional_monarchy
+leader = Terrance Drew (Prime Minister)
+active_personnel = 300
+military_gdp_share = 0.0172
 
 [country]
 id = KOR
@@ -948,6 +1327,10 @@ corruption = 0.3700
 debt = 8355.0399
 inflation = 0.0270
 tax_revenue_share = 0.1329
+government = presidential_republic
+leader = Lee Jae Myung (President)
+active_personnel = 569000
+military_gdp_share = 0.0260
 
 [country]
 id = KWT
@@ -958,6 +1341,10 @@ corruption = 0.5400
 debt = 1796.0909
 inflation = 0.0220
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Mishal Al-Ahmad Al-Jaber Al-Sabah (Emir)
+active_personnel = 25000
+military_gdp_share = 0.0469
 
 [country]
 id = LAO
@@ -968,6 +1355,10 @@ corruption = 0.6600
 debt = 904.5594
 inflation = 0.0920
 tax_revenue_share = 0.1211
+government = one_party_state
+leader = Thongloun Sisoulith (General Secretary of the People's Revolutionary Party)
+active_personnel = 129000
+military_gdp_share = 0.0172
 
 [country]
 id = LBN
@@ -978,6 +1369,10 @@ corruption = 0.7700
 debt = 1303.0667
 inflation = 0.1460
 tax_revenue_share = 0.1114
+government = parliamentary_republic
+leader = Nawaf Salam (Prime Minister)
+active_personnel = 80000
+military_gdp_share = 0.0251
 
 [country]
 id = LBR
@@ -988,6 +1383,10 @@ corruption = 0.7200
 debt = 206.5759
 inflation = 0.0590
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Joseph Boakai (President)
+active_personnel = 2000
+military_gdp_share = 0.0085
 
 [country]
 id = LBY
@@ -998,6 +1397,10 @@ corruption = 0.8700
 debt = 5061.5642
 inflation = 0.1410
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Abdul Hamid Dbeibeh (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0357
 
 [country]
 id = LCA
@@ -1008,6 +1411,10 @@ corruption = 0.4100
 debt = 1604.3802
 inflation = 0.0290
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Philip J. Pierre (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = LIE
@@ -1017,6 +1424,10 @@ capital_region = LIE_vaduz
 debt = 76.6796
 inflation = 0.0070
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Hans-Adam II (Prince)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = LKA
@@ -1027,6 +1438,10 @@ corruption = 0.6500
 debt = 1990.1973
 inflation = 0.0530
 tax_revenue_share = 0.0988
+government = presidential_republic
+leader = Anura Kumara Dissanayake (President)
+active_personnel = 317000
+military_gdp_share = 0.0131
 
 [country]
 id = LSO
@@ -1037,6 +1452,10 @@ corruption = 0.6300
 debt = 216.1799
 inflation = 0.0460
 tax_revenue_share = 0.3542
+government = constitutional_monarchy
+leader = Sam Matekane (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0163
 
 [country]
 id = LTU
@@ -1047,6 +1466,10 @@ corruption = 0.3500
 debt = 6157.2365
 inflation = 0.0540
 tax_revenue_share = 0.2187
+government = presidential_republic
+leader = Gitanas Nausėda (President)
+active_personnel = 37000
+military_gdp_share = 0.0308
 
 [country]
 id = LUX
@@ -1057,6 +1480,10 @@ corruption = 0.2200
 debt = 5846.4732
 inflation = 0.0300
 tax_revenue_share = 0.2864
+government = constitutional_monarchy
+leader = Luc Frieden (Prime Minister)
+active_personnel = 1000
+military_gdp_share = 0.0085
 
 [country]
 id = LVA
@@ -1067,6 +1494,10 @@ corruption = 0.4000
 debt = 6029.8525
 inflation = 0.0360
 tax_revenue_share = 0.1765
+government = parliamentary_republic
+leader = Andris Kulbergs (Prime Minister)
+active_personnel = 9000
+military_gdp_share = 0.0361
 
 [country]
 id = MAR
@@ -1077,6 +1508,10 @@ corruption = 0.6100
 debt = 1541.0406
 inflation = 0.0090
 tax_revenue_share = 0.2268
+government = constitutional_monarchy
+leader = Mohammed VI (King)
+active_personnel = 246000
+military_gdp_share = 0.0354
 
 [country]
 id = MCO
@@ -1086,6 +1521,10 @@ capital_region = MCO_monaco
 debt = 10632.3217
 inflation = 0.0390
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Albert II (Sovereign Prince)
+active_personnel = 124
+military_gdp_share = 0.0172
 
 [country]
 id = MDA
@@ -1096,6 +1535,10 @@ corruption = 0.5800
 debt = 1757.2173
 inflation = 0.0740
 tax_revenue_share = 0.1879
+government = parliamentary_republic
+leader = Vasile Tofan (Prime Minister)
+active_personnel = 6000
+military_gdp_share = 0.0056
 
 [country]
 id = MDG
@@ -1106,6 +1549,10 @@ corruption = 0.7500
 debt = 166.3014
 inflation = 0.0840
 tax_revenue_share = 0.1094
+government = presidential_republic
+leader = Michael Randrianirina (President)
+active_personnel = 22000
+military_gdp_share = 0.0062
 
 [country]
 id = MDV
@@ -1116,6 +1563,10 @@ corruption = 0.6100
 debt = 7983.1583
 inflation = 0.0400
 tax_revenue_share = 0.1945
+government = presidential_republic
+leader = Mohamed Muizzu (President)
+active_personnel = 9900
+military_gdp_share = 0.0172
 
 [country]
 id = MEX
@@ -1126,6 +1577,10 @@ corruption = 0.7300
 debt = 5407.1670
 inflation = 0.0380
 tax_revenue_share = 0.1482
+government = presidential_republic
+leader = Claudia Sheinbaum (President)
+active_personnel = 341000
+military_gdp_share = 0.0074
 
 [country]
 id = MHL
@@ -1135,6 +1590,10 @@ capital_region = MHL_majuro
 debt = 246.5772
 inflation = 0.0860
 tax_revenue_share = 0.1716
+government = parliamentary_republic
+leader = Hilda Heine (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = MKD
@@ -1145,6 +1604,10 @@ corruption = 0.6000
 debt = 786.2163
 inflation = 0.0400
 tax_revenue_share = 0.1876
+government = parliamentary_republic
+leader = Hristijan Mickoski (Prime Minister)
+active_personnel = 16000
+military_gdp_share = 0.0197
 
 [country]
 id = MLI
@@ -1155,6 +1618,10 @@ corruption = 0.7200
 debt = 263.9847
 inflation = 0.0300
 tax_revenue_share = 0.1195
+government = presidential_republic
+leader = Assimi Goita (President)
+active_personnel = 41000
+military_gdp_share = 0.0387
 
 [country]
 id = MLT
@@ -1165,6 +1632,10 @@ corruption = 0.5100
 debt = 1548.3653
 inflation = 0.0240
 tax_revenue_share = 0.2408
+government = parliamentary_republic
+leader = Robert Abela (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0045
 
 [country]
 id = MMR
@@ -1175,6 +1646,10 @@ corruption = 0.8400
 debt = 386.9376
 inflation = 0.2000
 tax_revenue_share = 0.0602
+government = parliamentary_republic
+leader = Min Aung Hlaing (President)
+active_personnel = 463000
+military_gdp_share = 0.0660
 
 [country]
 id = MNE
@@ -1185,6 +1660,10 @@ corruption = 0.5400
 debt = 2068.2862
 inflation = 0.0350
 tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Milojko Spajić (Prime Minister)
+active_personnel = 12000
+military_gdp_share = 0.0189
 
 [country]
 id = MNG
@@ -1195,6 +1674,10 @@ corruption = 0.6900
 debt = 1746.8164
 inflation = 0.1100
 tax_revenue_share = 0.1685
+government = presidential_republic
+leader = Nyam-Osoryn Uchral (Prime Minister)
+active_personnel = 18000
+military_gdp_share = 0.0088
 
 [country]
 id = MOZ
@@ -1205,6 +1688,10 @@ corruption = 0.7900
 debt = 278.1667
 inflation = 0.0560
 tax_revenue_share = 0.2185
+government = presidential_republic
+leader = Daniel Chapo (President)
+active_personnel = 11000
+military_gdp_share = 0.0187
 
 [country]
 id = MRT
@@ -1215,6 +1702,10 @@ corruption = 0.7000
 debt = 469.0046
 inflation = 0.0800
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mohamed Ould Ghazouani (President)
+active_personnel = 21000
+military_gdp_share = 0.0275
 
 [country]
 id = MUS
@@ -1225,6 +1716,10 @@ corruption = 0.5200
 debt = 1585.4183
 inflation = 0.0470
 tax_revenue_share = 0.2053
+government = parliamentary_republic
+leader = Navin Ramgoolam (Prime Minister)
+active_personnel = 3000
+military_gdp_share = 0.0015
 
 [country]
 id = MWI
@@ -1235,6 +1730,10 @@ corruption = 0.6600
 debt = 109.4520
 inflation = 0.2190
 tax_revenue_share = 0.1560
+government = presidential_republic
+leader = Peter Mutharika (President)
+active_personnel = 15000
+military_gdp_share = 0.0115
 
 [country]
 id = MYS
@@ -1245,6 +1744,10 @@ corruption = 0.4800
 debt = 4428.3926
 inflation = 0.0220
 tax_revenue_share = 0.1243
+government = constitutional_monarchy
+leader = Anwar Ibrahim (Prime Minister)
+active_personnel = 136000
+military_gdp_share = 0.0104
 
 [country]
 id = NAM
@@ -1255,6 +1758,10 @@ corruption = 0.5400
 debt = 1834.0375
 inflation = 0.0410
 tax_revenue_share = 0.3387
+government = presidential_republic
+leader = Netumbo Nandi-Ndaitwah (President)
+active_personnel = 16000
+military_gdp_share = 0.0277
 
 [country]
 id = NER
@@ -1265,6 +1772,10 @@ corruption = 0.6900
 debt = 150.0339
 inflation = -0.0190
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Abdourahamane Tiani (President)
+active_personnel = 10000
+military_gdp_share = 0.0214
 
 [country]
 id = NGA
@@ -1275,6 +1786,10 @@ corruption = 0.7400
 debt = 265.5508
 inflation = 0.1560
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Bola Tinubu (President)
+active_personnel = 223000
+military_gdp_share = 0.0091
 
 [country]
 id = NIC
@@ -1285,6 +1800,10 @@ corruption = 0.8600
 debt = 420.4207
 inflation = 0.0350
 tax_revenue_share = 0.2009
+government = presidential_republic
+leader = Daniel Ortega (Co-Presidents)
+active_personnel = 12000
+military_gdp_share = 0.0056
 
 [country]
 id = NLD
@@ -1295,6 +1814,10 @@ corruption = 0.2200
 debt = 13980.9662
 inflation = 0.0290
 tax_revenue_share = 0.2528
+government = constitutional_monarchy
+leader = Rob Jetten (Prime Minister)
+active_personnel = 41000
+military_gdp_share = 0.0219
 
 [country]
 id = NOR
@@ -1305,6 +1828,10 @@ corruption = 0.1900
 debt = 18449.2997
 inflation = 0.0320
 tax_revenue_share = 0.2454
+government = constitutional_monarchy
+leader = Jonas Gahr Støre (Prime Minister)
+active_personnel = 25000
+military_gdp_share = 0.0328
 
 [country]
 id = NPL
@@ -1315,6 +1842,10 @@ corruption = 0.6600
 debt = 317.0971
 inflation = 0.0310
 tax_revenue_share = 0.1394
+government = parliamentary_republic
+leader = Balen Shah (Prime Minister)
+active_personnel = 112000
+military_gdp_share = 0.0097
 
 [country]
 id = NRU
@@ -1324,6 +1855,10 @@ capital_region = NRU_meneng
 debt = 26.5129
 inflation = 0.0570
 tax_revenue_share = 0.2142
+government = parliamentary_republic
+leader = David Adeang (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = NZL
@@ -1334,6 +1869,10 @@ corruption = 0.1900
 debt = 13806.8545
 inflation = 0.0410
 tax_revenue_share = 0.2952
+government = constitutional_monarchy
+leader = Christopher Luxon (Prime Minister)
+active_personnel = 10000
+military_gdp_share = 0.0110
 
 [country]
 id = OMN
@@ -1344,6 +1883,10 @@ corruption = 0.4800
 debt = 3024.8374
 inflation = 0.0320
 tax_revenue_share = 0.1681
+government = absolute_monarchy
+leader = Haitham bin Tariq (Sultan)
+active_personnel = 47000
+military_gdp_share = 0.0568
 
 [country]
 id = PAK
@@ -1354,6 +1897,10 @@ corruption = 0.7200
 debt = 543.1490
 inflation = 0.0710
 tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Shehbaz Sharif (Prime Minister)
+active_personnel = 943000
+military_gdp_share = 0.0291
 
 [country]
 id = PAN
@@ -1364,6 +1911,10 @@ corruption = 0.6700
 debt = 4664.7419
 inflation = 0.0180
 tax_revenue_share = 0.0718
+government = presidential_republic
+leader = José Raúl Mulino (President)
+active_personnel = 28000
+military_gdp_share = 0.0000
 
 [country]
 id = PER
@@ -1374,6 +1925,10 @@ corruption = 0.7000
 debt = 1736.3576
 inflation = 0.0380
 tax_revenue_share = 0.1592
+government = presidential_republic
+leader = Keiko Fujimori (President)
+active_personnel = 158000
+military_gdp_share = 0.0081
 
 [country]
 id = PHL
@@ -1384,6 +1939,10 @@ corruption = 0.6800
 debt = 1230.3316
 inflation = 0.0560
 tax_revenue_share = 0.1437
+government = presidential_republic
+leader = Bongbong Marcos (President)
+active_personnel = 157000
+military_gdp_share = 0.0130
 
 [country]
 id = PLW
@@ -1393,6 +1952,10 @@ capital_region = PLW_melekeok
 debt = 1463.9434
 inflation = 0.0170
 tax_revenue_share = 0.1808
+government = presidential_republic
+leader = Surangel Whipps Jr (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = PNG
@@ -1403,6 +1966,10 @@ corruption = 0.7400
 debt = 787.4676
 inflation = 0.0480
 tax_revenue_share = 0.1554
+government = constitutional_monarchy
+leader = James Marape (Prime Minister)
+active_personnel = 4000
+military_gdp_share = 0.0035
 
 [country]
 id = POL
@@ -1413,6 +1980,10 @@ corruption = 0.4700
 debt = 9228.8432
 inflation = 0.0320
 tax_revenue_share = 0.1739
+government = parliamentary_republic
+leader = Donald Tusk (Prime Minister)
+active_personnel = 189000
+military_gdp_share = 0.0450
 
 [country]
 id = PRK
@@ -1423,6 +1994,10 @@ corruption = 0.8500
 debt = 3180.0000
 inflation = 0.0390
 tax_revenue_share = 0.1681
+government = one_party_state
+leader = Kim Jong Un (General Secretary of the Workers' Party)
+active_personnel = 1469000
+military_gdp_share = 0.0172
 
 [country]
 id = PRT
@@ -1433,6 +2008,10 @@ corruption = 0.4400
 debt = 13312.0165
 inflation = 0.0320
 tax_revenue_share = 0.2235
+government = presidential_republic
+leader = Luís Montenegro (Prime Minister)
+active_personnel = 52000
+military_gdp_share = 0.0171
 
 [country]
 id = PRY
@@ -1443,6 +2022,10 @@ corruption = 0.7600
 debt = 1253.9578
 inflation = 0.0310
 tax_revenue_share = 0.1133
+government = presidential_republic
+leader = Pedro Alliana (President)
+active_personnel = 29000
+military_gdp_share = 0.0088
 
 [country]
 id = PSE
@@ -1452,6 +2035,10 @@ capital_region = PSE_west_bank
 debt = 246.9507
 inflation = 0.0981
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mahmoud Abbas (President)
+active_personnel = 0
+military_gdp_share = 0.0172
 
 [country]
 id = QAT
@@ -1462,6 +2049,10 @@ corruption = 0.4200
 debt = 7032.0798
 inflation = 0.0360
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Tamim bin Hamad Al Thani (Emir)
+active_personnel = 22000
+military_gdp_share = 0.0650
 
 [country]
 id = ROU
@@ -1472,6 +2063,10 @@ corruption = 0.5500
 debt = 7862.0567
 inflation = 0.0820
 tax_revenue_share = 0.1621
+government = presidential_republic
+leader = Luca Niculescu (Prime Minister)
+active_personnel = 128000
+military_gdp_share = 0.0228
 
 [country]
 id = RUS
@@ -1482,6 +2077,10 @@ corruption = 0.7800
 debt = 2879.1605
 inflation = 0.0610
 tax_revenue_share = 0.1087
+government = presidential_republic
+leader = Vladimir Putin (President)
+active_personnel = 1454000
+military_gdp_share = 0.0750
 
 [country]
 id = RWA
@@ -1492,6 +2091,10 @@ corruption = 0.4200
 debt = 248.1316
 inflation = 0.1230
 tax_revenue_share = 0.1269
+government = presidential_republic
+leader = Paul Kagame (President)
+active_personnel = 35000
+military_gdp_share = 0.0129
 
 [country]
 id = SAU
@@ -1502,6 +2105,10 @@ corruption = 0.4300
 debt = 6812.8826
 inflation = 0.0190
 tax_revenue_share = 0.0809
+government = absolute_monarchy
+leader = Mohammed bin Salman (Crown Prince)
+active_personnel = 282000
+military_gdp_share = 0.0648
 
 [country]
 id = SDN
@@ -1512,6 +2119,10 @@ corruption = 0.8600
 debt = 2170.0414
 inflation = 0.4130
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Kamil Idris (Prime Minister)
+active_personnel = 144000
+military_gdp_share = 0.0093
 
 [country]
 id = SEN
@@ -1522,6 +2133,10 @@ corruption = 0.5400
 debt = 1217.1078
 inflation = 0.0146
 tax_revenue_share = 0.1954
+government = presidential_republic
+leader = Bassirou Diomaye Faye (President)
+active_personnel = 19000
+military_gdp_share = 0.0156
 
 [country]
 id = SGP
@@ -1532,6 +2147,10 @@ corruption = 0.1600
 debt = 22906.5182
 inflation = 0.0230
 tax_revenue_share = 0.1356
+government = parliamentary_republic
+leader = Lawrence Wong (Prime Minister)
+active_personnel = 59000
+military_gdp_share = 0.0305
 
 [country]
 id = SLB
@@ -1542,6 +2161,10 @@ corruption = 0.5600
 debt = 233.2310
 inflation = 0.0510
 tax_revenue_share = 0.2327
+government = constitutional_monarchy
+leader = Matthew Wale (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = SLE
@@ -1552,6 +2175,10 @@ corruption = 0.6600
 debt = 118.1347
 inflation = 0.1380
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Julius Maada Bio (President)
+active_personnel = 9000
+military_gdp_share = 0.0037
 
 [country]
 id = SLV
@@ -1562,6 +2189,10 @@ corruption = 0.6800
 debt = 1024.2993
 inflation = 0.0270
 tax_revenue_share = 0.2180
+government = presidential_republic
+leader = Nayib Bukele (President)
+active_personnel = 42000
+military_gdp_share = 0.0134
 
 [country]
 id = SMR
@@ -1571,6 +2202,10 @@ capital_region = SMR_citta_di_san_marino
 debt = 2368.7794
 inflation = 0.0280
 tax_revenue_share = 0.1727
+government = parliamentary_republic
+leader = Gerardo Giovagnoli and William Casali (Captains Regent)
+active_personnel = 0
+military_gdp_share = 0.0110
 
 [country]
 id = SOM
@@ -1581,6 +2216,10 @@ corruption = 0.9100
 debt = 46.6542
 inflation = 0.0630
 tax_revenue_share = 0.0224
+government = presidential_republic
+leader = Hamza Abdi Barre (Prime Minister)
+active_personnel = 14000
+military_gdp_share = 0.0154
 
 [country]
 id = SRB
@@ -1591,6 +2230,10 @@ corruption = 0.6700
 debt = 3192.4601
 inflation = 0.0310
 tax_revenue_share = 0.2389
+government = parliamentary_republic
+leader = Đuro Macut (Prime Minister)
+active_personnel = 32000
+military_gdp_share = 0.0276
 
 [country]
 id = SSD
@@ -1601,6 +2244,10 @@ corruption = 0.9100
 debt = 3024.0000
 inflation = 0.2760
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Salva Kiir (President)
+active_personnel = 53000
+military_gdp_share = 0.0342
 
 [country]
 id = STP
@@ -1611,6 +2258,10 @@ corruption = 0.5500
 debt = 318.0735
 inflation = 0.1100
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Américo Ramos (Prime Minister)
+active_personnel = 300
+military_gdp_share = 0.0172
 
 [country]
 id = SUR
@@ -1621,6 +2272,10 @@ corruption = 0.6200
 debt = 2514.4891
 inflation = 0.1050
 tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Jennifer Geerlings-Simons (President)
+active_personnel = 2000
+military_gdp_share = 0.0172
 
 [country]
 id = SVK
@@ -1631,6 +2286,10 @@ corruption = 0.5200
 debt = 7420.0828
 inflation = 0.0360
 tax_revenue_share = 0.1914
+government = parliamentary_republic
+leader = Robert Fico (Prime Minister)
+active_personnel = 18000
+military_gdp_share = 0.0203
 
 [country]
 id = SVN
@@ -1641,6 +2300,10 @@ corruption = 0.4200
 debt = 3306.4084
 inflation = 0.0350
 tax_revenue_share = 0.2099
+government = parliamentary_republic
+leader = Janez Janša (Prime Minister)
+active_personnel = 7000
+military_gdp_share = 0.0154
 
 [country]
 id = SWE
@@ -1651,6 +2314,10 @@ corruption = 0.2000
 debt = 12348.4478
 inflation = 0.0110
 tax_revenue_share = 0.2723
+government = constitutional_monarchy
+leader = Ulf Kristersson (Prime Minister)
+active_personnel = 15000
+military_gdp_share = 0.0247
 
 [country]
 id = SWZ
@@ -1661,6 +2328,10 @@ corruption = 0.7700
 debt = 450.7078
 inflation = 0.0290
 tax_revenue_share = 0.2435
+government = absolute_monarchy
+leader = Mswati III (King)
+active_personnel = 3000
+military_gdp_share = 0.0160
 
 [country]
 id = SYC
@@ -1671,6 +2342,10 @@ corruption = 0.3200
 debt = 713.9599
 inflation = 0.0090
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Patrick Herminie (President)
+active_personnel = 0
+military_gdp_share = 0.0124
 
 [country]
 id = SYR
@@ -1681,6 +2356,10 @@ corruption = 0.8500
 debt = 273.0970
 inflation = 0.1342
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Ahmed al-Sharaa (President)
+active_personnel = 269000
+military_gdp_share = 0.0172
 
 [country]
 id = TCD
@@ -1691,6 +2370,10 @@ corruption = 0.7800
 debt = 177.1745
 inflation = -0.0070
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mahamat Déby (President)
+active_personnel = 45000
+military_gdp_share = 0.0319
 
 [country]
 id = TGO
@@ -1701,6 +2384,10 @@ corruption = 0.6800
 debt = 311.8432
 inflation = 0.0110
 tax_revenue_share = 0.1392
+government = parliamentary_republic
+leader = Faure Gnassingbé (Prime Minister)
+active_personnel = 10000
+military_gdp_share = 0.0187
 
 [country]
 id = THA
@@ -1711,6 +2398,10 @@ corruption = 0.6700
 debt = 3771.1733
 inflation = 0.0210
 tax_revenue_share = 0.1518
+government = constitutional_monarchy
+leader = Anutin Charnvirakul (Prime Minister)
+active_personnel = 455000
+military_gdp_share = 0.0104
 
 [country]
 id = TJK
@@ -1721,6 +2412,10 @@ corruption = 0.8100
 debt = 104.3505
 inflation = 0.0410
 tax_revenue_share = 0.1071
+government = presidential_republic
+leader = Emomali Rahmon (President)
+active_personnel = 17000
+military_gdp_share = 0.0147
 
 [country]
 id = TKM
@@ -1731,6 +2426,10 @@ corruption = 0.8300
 debt = 66.0564
 inflation = 0.0560
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Serdar Berdimuhamedow (President)
+active_personnel = 57000
+military_gdp_share = 0.0172
 
 [country]
 id = TLS
@@ -1741,6 +2440,10 @@ corruption = 0.5600
 debt = 38.9503
 inflation = 0.0210
 tax_revenue_share = 0.2164
+government = presidential_republic
+leader = Xanana Gusmão (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0225
 
 [country]
 id = TON
@@ -1750,6 +2453,10 @@ capital_region = TON_tongatapu
 debt = 218.9038
 inflation = 0.0380
 tax_revenue_share = 0.2045
+government = constitutional_monarchy
+leader = Fatafehi Fakafānua (Prime Minister)
+active_personnel = 750
+military_gdp_share = 0.0172
 
 [country]
 id = TTO
@@ -1760,6 +2467,10 @@ corruption = 0.5900
 debt = 3353.1566
 inflation = 0.0080
 tax_revenue_share = 0.1676
+government = parliamentary_republic
+leader = Kamla Persad-Bissessar (Prime Minister)
+active_personnel = 5000
+military_gdp_share = 0.0094
 
 [country]
 id = TUN
@@ -1770,6 +2481,10 @@ corruption = 0.6100
 debt = 1954.9293
 inflation = 0.0550
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Kais Saied (President)
+active_personnel = 48000
+military_gdp_share = 0.0249
 
 [country]
 id = TUR
@@ -1780,6 +2495,10 @@ corruption = 0.6900
 debt = 2915.0084
 inflation = 0.3120
 tax_revenue_share = 0.1762
+government = presidential_republic
+leader = Recep Tayyip Erdoğan (President)
+active_personnel = 512000
+military_gdp_share = 0.0191
 
 [country]
 id = TUV
@@ -1789,6 +2508,10 @@ capital_region = TUV_funafuti
 debt = 10.5206
 inflation = 0.0430
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Feleti Teo (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = TZA
@@ -1799,6 +2522,10 @@ corruption = 0.6000
 debt = 385.3078
 inflation = 0.0400
 tax_revenue_share = 0.1226
+government = presidential_republic
+leader = Samia Suluhu Hassan (President)
+active_personnel = 28000
+military_gdp_share = 0.0116
 
 [country]
 id = UGA
@@ -1809,6 +2536,10 @@ corruption = 0.7500
 debt = 185.1936
 inflation = 0.0420
 tax_revenue_share = 0.1263
+government = presidential_republic
+leader = Yoweri Museveni (President)
+active_personnel = 46000
+military_gdp_share = 0.0196
 
 [country]
 id = UKR
@@ -1819,6 +2550,10 @@ corruption = 0.6400
 debt = 3423.9716
 inflation = 0.0890
 tax_revenue_share = 0.2102
+government = presidential_republic
+leader = Volodymyr Zelenskyy (President)
+active_personnel = 298000
+military_gdp_share = 0.3956
 
 [country]
 id = URY
@@ -1829,6 +2564,10 @@ corruption = 0.2700
 debt = 8323.7159
 inflation = 0.0400
 tax_revenue_share = 0.1786
+government = presidential_republic
+leader = Yamandú Orsi (President)
+active_personnel = 22000
+military_gdp_share = 0.0228
 
 [country]
 id = USA
@@ -1839,6 +2578,10 @@ corruption = 0.3600
 debt = 87466.0997
 inflation = 0.0360
 tax_revenue_share = 0.1077
+government = presidential_republic
+leader = Donald Trump (President)
+active_personnel = 1395000
+military_gdp_share = 0.0312
 
 [country]
 id = UZB
@@ -1849,6 +2592,10 @@ corruption = 0.6900
 debt = 534.0303
 inflation = 0.0690
 tax_revenue_share = 0.1101
+government = presidential_republic
+leader = Shavkat Mirziyoyev (President)
+active_personnel = 68000
+military_gdp_share = 0.0249
 
 [country]
 id = VAT
@@ -1858,6 +2605,10 @@ capital_region = VAT_main
 debt = 530.0000
 inflation = 0.0390
 tax_revenue_share = 0.1681
+government = absolute_monarchy
+leader = Leo XIV (Pope)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = VCT
@@ -1868,6 +2619,10 @@ corruption = 0.3700
 debt = 976.5003
 inflation = 0.0270
 tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Godwin Friday (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = VEN
@@ -1878,6 +2633,10 @@ corruption = 0.9000
 debt = 1032.1606
 inflation = 1.0000
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Delcy Rodríguez (Acting President)
+active_personnel = 343000
+military_gdp_share = 0.0050
 
 [country]
 id = VNM
@@ -1888,6 +2647,10 @@ corruption = 0.5900
 debt = 898.7745
 inflation = 0.0470
 tax_revenue_share = 0.1681
+government = one_party_state
+leader = Tô Lâm (General Secretary of the Communist Party)
+active_personnel = 522000
+military_gdp_share = 0.0215
 
 [country]
 id = VUT
@@ -1898,6 +2661,10 @@ corruption = 0.5300
 debt = 308.8909
 inflation = 0.0280
 tax_revenue_share = 0.1650
+government = parliamentary_republic
+leader = Jotham Napat (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = WSM
@@ -1907,6 +2674,10 @@ capital_region = WSM_tuamasaga
 debt = 152.1753
 inflation = 0.0140
 tax_revenue_share = 0.2396
+government = parliamentary_republic
+leader = Laʻauli Leuatea Schmidt (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = YEM
@@ -1917,6 +2688,10 @@ corruption = 0.8700
 debt = 187.2127
 inflation = 0.0500
 tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Rashad al-Alimi (President of the Presidential Leadership Council)
+active_personnel = 40000
+military_gdp_share = 0.0172
 
 [country]
 id = ZAF
@@ -1927,6 +2702,10 @@ corruption = 0.5900
 debt = 2867.7117
 inflation = 0.0440
 tax_revenue_share = 0.2588
+government = parliamentary_republic
+leader = Cyril Ramaphosa (President)
+active_personnel = 89000
+military_gdp_share = 0.0074
 
 [country]
 id = ZMB
@@ -1937,6 +2716,10 @@ corruption = 0.6300
 debt = 527.5622
 inflation = 0.0800
 tax_revenue_share = 0.1883
+government = presidential_republic
+leader = Hakainde Hichilema (President)
+active_personnel = 16000
+military_gdp_share = 0.0126
 
 [country]
 id = ZWE
@@ -1947,3 +2730,7 @@ corruption = 0.7800
 debt = 493.5291
 inflation = 0.0400
 tax_revenue_share = 0.0721
+government = parliamentary_republic
+leader = Emmerson Mnangagwa (President)
+active_personnel = 51000
+military_gdp_share = 0.0056

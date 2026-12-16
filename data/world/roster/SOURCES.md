@@ -3,8 +3,11 @@
 Retrieved **2026-12-16**. The roster is 193 UN member states plus the Holy See
 and the State of Palestine (195). Identifiers are ISO 3166-1 alpha-2 / alpha-3.
 Numeric fields below are copied from the named dataset or produced by the
-stated conversion. Interest rate, approval, army strength, infrastructure,
-education, and crime are still not filled in.
+stated conversion. Interest rate, approval, the simulation's army strength,
+infrastructure, education, and crime are still not filled in. Government type,
+the head of state or government, active personnel, and military spending as a
+share of GDP are stored on the country record only. They are not copied into
+the simulation, and the save format stays GSGSAVE v40.
 
 `tools/build_roster.py` is the conversion. It reads a local cache and the
 border packs already in `data/borders/`. It does not download. The cache is
@@ -27,6 +30,10 @@ Two runs that load this roster with the same seed follow the same ticks.
 | `debt` | Government debt/GDP times the country’s game GDP. Game GDP is the sum of regional `gdp`. Where regional `gdp` is omitted (ERI, PRK, SSD, VAT), each region counts as the neutral `1000`, so the ratio against the simulation default still matches the published debt/GDP. | IMF WEO `GGXWDG_NGDP` (general government gross debt, % of GDP). World Bank `GC.DOD.TOTL.GD.ZS` (central government) only when it is the newer year or the IMF has no 2018–2026 value. |
 | `inflation` | Yearly CPI inflation as a fraction. Clamped to the loader range `[-0.05, 1]`. | The newer of IMF WEO `PCPIPCH` and World Bank `FP.CPI.TOTL.ZG` in 2018–2026. The same year prefers the World Bank CPI. |
 | `tax_revenue_share` | Central-government tax revenue / GDP, as a fraction in `[0, 1]`. This does not change the live `tax_rate` (still 0.5) and is not written into the save format. | World Bank `GC.TAX.TOTL.GD.ZS`. |
+| `government` | One of `presidential_republic`, `parliamentary_republic`, `constitutional_monarchy`, `absolute_monarchy`, `one_party_state`. | Wikipedia, “List of countries by system of government”, de jure sections, retrieved 2026-12-16. Mapping is below. |
+| `leader` | Head of state or government, `Name (office)`, as of that retrieval. | Wikipedia, “List of current heads of state and government”, retrieved 2026-12-16. |
+| `active_personnel` | Active armed-forces personnel, including a published zero. | World Bank `MS.MIL.TOTL.P1` (IISS), latest year in 2018–2020. The series has no later year in this vintage. Fallbacks are below. |
+| `military_gdp_share` | Military spending / GDP, as a fraction in `[0, 1]`. This does not change the live `military_spending` slider (still 0.25) or army strength (still 10). | World Bank `MS.MIL.XPND.GD.ZS` (SIPRI), latest year in 2018–2025, divided by 100. Fallbacks are below. |
 
 Raw national figures, years, and the game conversion are in
 `observed/national_statistics.csv`. The reference GDP per capita
@@ -53,7 +60,7 @@ above. `tax_revenue_share` is stored on the country record only.
 
 | Field | Why it is not filled |
 |-------|----------------------|
-| Army / military | World Bank `MS.MIL.TOTL.P1` is the IISS Military Balance, which is proprietary. SIPRI military expenditure allows only a small non-commercial excerpt; republishing the series is outside that. Correlates of War National Material Capabilities forbids commercial use and redistribution without permission. A partial list (for example NATO only) would leave other powers at the placeholder army of 10. |
+| Army strength (the live sim field) | The roster now stores `active_personnel` and `military_gdp_share` as data. Those are not copied onto the live army, which still starts at 10, or onto the military-spending slider, which still starts at 0.25. |
 | Interest rate | World Bank `FR.INR.LEND` is an IMF IFS lending rate and is a poor stand-in for the policy rate. Not imported. The simulation default 0.04 remains. |
 | Approval | No open global series of government approval. |
 | Infrastructure | No current open global 0–1 capital stock. The World Bank Logistics Performance Index is a 1–5 score for a subset of countries and was not rescaled into this field. |
@@ -102,6 +109,66 @@ inflation in this vintage falls outside `[-0.05, 1]`.
 which keeps `debt / national game GDP` equal to the published ratio. The raw
 percent, year, and source tag are the `debt_to_gdp_*` columns of
 `observed/national_statistics.csv`.
+
+## Government and military
+
+Retrieved **2026-12-16**. Every roster country has all four fields. Years,
+source tags, and the per-country notes are in `observed/politics.json`.
+The CIA World Factbook site redirected to a farewell page on this retrieval,
+so it was not used.
+
+`government` follows the de jure Wikipedia section, then this map:
+
+| Wikipedia section | Token |
+|-------------------|-------|
+| Parliamentary and semi-constitutional monarchies | `constitutional_monarchy` |
+| Parliamentary republics, the directorial republic (Switzerland), and assembly-independent republics | `parliamentary_republic` |
+| Presidential republics, semi-presidential systems, the theocratic presidential republic (Iran), provisional governments, and military juntas | `presidential_republic` |
+| Absolute monarchies, including the Holy See | `absolute_monarchy` |
+| One-party states, and the Islamic theocracy (Afghanistan) | `one_party_state` |
+
+`leader` is the person Wikipedia marks as the de facto party general secretary
+or crown prince when it marks one. Otherwise it is the person in the green
+cell (the constitutional executive). Four rows are taken from the same page
+when that cell is a collective body or no longer the person in office:
+Bosnia and Herzegovina, Željka Cvijanović (chairwoman of the presidency);
+San Marino, the two captains regent; Switzerland, Guy Parmelin (president of
+the Federal Council); Venezuela, Delcy Rodríguez (acting president; the same
+row says Nicolás Maduro was captured on 3 January 2026).
+
+`active_personnel` is the latest World Bank `MS.MIL.TOTL.P1` value in
+2018–2020. Catalog `lastupdated` is 2026-11-11. The indicator metadata names
+IISS, *The Military Balance*. A published zero is kept (Antigua and Barbuda,
+Iceland, Libya, Palestine, Seychelles). Where that series has no value:
+
+| Fallback | Countries |
+|----------|-----------|
+| 0, Wikipedia “List of sovereign states without armed forces” | AND, DMA, FSM, GRD, KIR, LCA, LIE, MHL, NRU, PLW, SLB, TUV, VAT, VCT, VUT, WSM |
+| Figure stated on that country’s Wikipedia armed-forces article | BTN 16000, COM 500, KNA 300, MCO 124, MDV 9900, STP 300 (2009), SWZ 3000, TON 750 |
+| No published active total (defence against an outside power is arranged with Italy) | SMR 0 |
+
+A trailing “+” on a Wikipedia infobox is stored as that floor.
+
+`military_gdp_share` is the latest World Bank `MS.MIL.XPND.GD.ZS` value in
+2018–2025, divided by 100. The same catalog date. The indicator metadata
+names the SIPRI Military Expenditure Database. Where the World Bank has no
+2018–2025 value, the SIPRI workbook *Share of GDP* in
+`SIPRI-Milex-data-1949-2024.xlsx` is used for 2018–2024 (Venezuela, 2023,
+0.0050). San Marino uses the 1.1 percent of GDP (2010 estimate) on the
+Wikipedia armed-forces infobox (0.0110). Countries on the no-armed-forces
+list with no figure store 0. Everyone else uses the median of the sourced
+shares, **0.0172** (1.718 percent): ARE, ATG, BHS, BRB, BTN, COM, DJI, ERI,
+KNA, LAO, MCO, MDV, PRK, PSE, STP, SUR, SYR, TKM, TON, YEM.
+
+The World Bank API returns no `licenseType` for these two indicators. The
+[World Bank Data Catalog](https://datacatalog.worldbank.org/public-licenses)
+licenses its own open datasets CC BY 4.0 unless a dataset is labeled
+otherwise. What is stored is one latest number per country from that
+redistribution, not the SIPRI database and not the Military Balance. Cite
+the World Bank, SIPRI for the expenditure share, and IISS for personnel.
+SIPRI asks for attribution and limits commercial reuse of its own database.
+The Wikipedia pages are CC BY-SA 4.0; the roster stores the classification
+and the name and office, not the article text.
 
 ## Population allocation
 
@@ -199,8 +266,8 @@ copied here.
 
 | Series | Reason |
 |--------|--------|
-| IISS Military Balance via World Bank `MS.MIL.TOTL.P1` | Proprietary. No redistribution. |
-| SIPRI military expenditure via World Bank `MS.MIL.XPND.CD` | Non-commercial excerpt only. A full national table for this game is not that excerpt. |
+| IISS Military Balance via World Bank `MS.MIL.TOTL.P1` | Used, as one latest personnel total per country (2018–2020). The Military Balance book is not copied. See the military section below. |
+| SIPRI military expenditure via World Bank `MS.MIL.XPND.CD` | Not used. The share of GDP (`MS.MIL.XPND.GD.ZS`) is used instead, one latest percentage per country. The current-dollar series is not copied. |
 | Correlates of War NMC | No commercial use or redistribution without written permission. |
 | IMF IFS lending rate via World Bank `FR.INR.LEND` | Not used. The policy rate and the lending rate are different, and the simulation interest rate stays 0.04. |
 | IMF WEO debt and inflation | Used, with attribution, as the debt and inflation rows above. |

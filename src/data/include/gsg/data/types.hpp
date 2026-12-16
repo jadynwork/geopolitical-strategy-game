@@ -6,14 +6,26 @@
 
 namespace gsg::data {
 
+/// De jure system, collapsed to five tokens. See data/world/roster/SOURCES.md.
+/// Not a live simulation field and not written into the save.
+enum class GovernmentType {
+  presidential_republic,
+  parliamentary_republic,
+  constitutional_monarchy,
+  absolute_monarchy,
+  one_party_state,
+};
+
 /// A sovereign country entry loaded from world data.
 ///
 /// Optional national seeds for live sim state.
 /// When absent the simulation uses its placeholder: debt → 0; corruption → 0.3;
 /// approval → 0.5; inflation → 0.02; interest_rate → 0.04.
 /// The roster sets corruption, debt, and inflation where a source exists.
-/// `tax_revenue_share` is loaded for the roster and is not a live sim field.
-/// Approval and interest rate stay absent there.
+/// `tax_revenue_share`, `government`, `leader`, `active_personnel`, and
+/// `military_gdp_share` are loaded for the roster and are not live sim fields.
+/// Approval and interest rate stay absent there. The live army still starts at
+/// 10, and the military-spending slider still starts at 0.25.
 struct Country {
   std::string id;              ///< Stable modder id, e.g. "usa"
   std::string name;            ///< Display name
@@ -27,6 +39,14 @@ struct Country {
   /// Central-government tax revenue divided by GDP, in [0, 1].
   /// Not copied into the live tax rate (that slider stays at its default).
   std::optional<double> tax_revenue_share;
+  std::optional<GovernmentType> government;
+  /// Head of state or government, "Name (office)".
+  std::optional<std::string> leader;
+  /// Active armed-forces personnel. Zero is a published or documented figure.
+  std::optional<double> active_personnel;
+  /// Military spending divided by GDP, as a fraction in [0, 1].
+  /// Not the live military_spending slider.
+  std::optional<double> military_gdp_share;
 };
 
 /// A subnational region. Regions are the unit of unrest / regional mood.

@@ -168,6 +168,13 @@ void test_roster_load() {
     expect(c.debt.has_value(), "debt set for " + c.id);
     expect(c.inflation.has_value(), "inflation set for " + c.id);
     expect(c.tax_revenue_share.has_value(), "tax revenue share set for " + c.id);
+    expect(c.government.has_value(), "government set for " + c.id);
+    expect(c.leader && !c.leader->empty(), "leader set for " + c.id);
+    expect(c.active_personnel && *c.active_personnel >= 0.0,
+           "active personnel set for " + c.id);
+    expect(c.military_gdp_share && *c.military_gdp_share >= 0.0 &&
+               *c.military_gdp_share <= 1.0,
+           "military GDP share set for " + c.id);
   }
 
   // Published orders of magnitude for the 2026 start. Tax is central-government
@@ -239,6 +246,119 @@ void test_roster_load() {
                *country->tax_revenue_share <= expect_country.tax_hi,
            id + " tax revenue share range");
   }
+
+  struct KnownPolitics {
+    const char* id;
+    gsg::data::GovernmentType government;
+    const char* leader;
+    double personnel_lo;
+    double personnel_hi;
+    double share_lo;
+    double share_hi;
+  };
+  const KnownPolitics politics[] = {
+      {"USA", gsg::data::GovernmentType::presidential_republic, "Donald Trump",
+       1.2e6, 1.6e6, 0.025, 0.040},
+      {"CHN", gsg::data::GovernmentType::one_party_state, "Xi Jinping", 2.0e6,
+       3.2e6, 0.012, 0.025},
+      {"GBR", gsg::data::GovernmentType::constitutional_monarchy, "Andy Burnham",
+       1.0e5, 2.5e5, 0.015, 0.035},
+      {"DEU", gsg::data::GovernmentType::parliamentary_republic, "Friedrich Merz",
+       1.5e5, 2.5e5, 0.015, 0.035},
+      {"SAU", gsg::data::GovernmentType::absolute_monarchy, "Mohammed bin Salman",
+       2.0e5, 4.0e5, 0.04, 0.10},
+      {"IND", gsg::data::GovernmentType::parliamentary_republic, "Narendra Modi",
+       2.5e6, 3.5e6, 0.015, 0.035},
+  };
+  for (const auto& known : politics) {
+    const gsg::data::Country* country = nullptr;
+    for (const auto& c : result.world->countries) {
+      if (c.id == known.id) {
+        country = &c;
+      }
+    }
+    const std::string id = known.id;
+    expect(country && country->government && *country->government == known.government,
+           id + " government");
+    expect(country && country->leader &&
+               country->leader->find(known.leader) != std::string::npos,
+           id + " leader");
+    expect(country && country->active_personnel &&
+               *country->active_personnel >= known.personnel_lo &&
+               *country->active_personnel <= known.personnel_hi,
+           id + " active personnel");
+    expect(country && country->military_gdp_share &&
+               *country->military_gdp_share >= known.share_lo &&
+               *country->military_gdp_share <= known.share_hi,
+           id + " military GDP share");
+  }
+  const gsg::data::Country* vatican = nullptr;
+  for (const auto& c : result.world->countries) {
+    if (c.id == "VAT") {
+      vatican = &c;
+    }
+  }
+  expect(vatican && vatican->government &&
+             *vatican->government == gsg::data::GovernmentType::absolute_monarchy &&
+             vatican->leader &&
+             vatican->leader->find("Leo XIV") != std::string::npos &&
+             vatican->active_personnel && *vatican->active_personnel == 0.0 &&
+             vatican->military_gdp_share && *vatican->military_gdp_share == 0.0,
+         "Holy See politics fields");
+}
+
+void test_politics_fields(const fs::path& tmp) {
+  const auto countries = write_temp(tmp, "pol_country.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+government = parliamentary_republic
+leader = Ada Lovelace (Prime Minister)
+active_personnel = 1200
+military_gdp_share = 0.021
+)");
+  const auto regions = write_temp(tmp, "pol_region.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 0.1
+)");
+  const auto result = load_world(countries.string(), regions.string());
+  expect(result.ok(), "politics fields load");
+  if (!result.world || result.world->countries.empty()) {
+    return;
+  }
+  const auto& country = result.world->countries[0];
+  expect(country.government &&
+             *country.government == gsg::data::GovernmentType::parliamentary_republic,
+         "parsed parliamentary republic");
+  expect(country.leader && *country.leader == "Ada Lovelace (Prime Minister)",
+         "parsed leader");
+  expect(country.active_personnel && *country.active_personnel == 1200.0,
+         "parsed active personnel");
+  expect(country.military_gdp_share && *country.military_gdp_share == 0.021,
+         "parsed military GDP share");
+
+  const auto bad = write_temp(tmp, "pol_bad.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+government = junta
+)");
+  const auto bad_result = load_world(bad.string(), regions.string());
+  expect(!bad_result.ok(), "unknown government token fails");
+  bool saw = false;
+  for (const auto& e : bad_result.errors) {
+    if (e.message.find("government") != std::string::npos) {
+      saw = true;
+    }
+  }
+  expect(saw, "reports government token");
 }
 
 void test_optional_population(const fs::path& tmp) {
@@ -519,6 +639,7 @@ int main() {
 
   test_successful_load();
   test_roster_load();
+  test_politics_fields(tmp);
   test_optional_population(tmp);
   test_optional_infrastructure(tmp);
   test_optional_debt(tmp);
