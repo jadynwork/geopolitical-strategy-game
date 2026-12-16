@@ -4,6 +4,7 @@
 #include "gsg/borders/lod.hpp"
 #include "gsg/borders/lookup.hpp"
 #include "gsg/borders/neighbors.hpp"
+#include "gsg/borders/country_segments.hpp"
 #include "gsg/borders/segment_sides.hpp"
 #include "gsg/borders/segments.hpp"
 
@@ -657,6 +658,81 @@ int main() {
           gsg::borders::BorderSegmentIndex::load_lod(data_dir, 0);
       expect(sides0.size() == segs0.size(),
              "full sides count matches segments");
+    }
+
+    // --- Per-country ADM0 segment index ---
+    {
+      const auto segs2 =
+          gsg::borders::BorderSegmentIndex::load_lod(data_dir, 2);
+      const auto by_iso =
+          gsg::borders::CountrySegmentIndex::load_lod(data_dir, 2);
+      expect(by_iso.level() == 2, "country index LOD2");
+      expect(by_iso.country_count() > 200, "country index has most countries");
+
+      const auto& can = by_iso.segments_for("CAN");
+      expect(!can.empty(), "Canada has ADM0 segments");
+      bool can_has_usa = false;
+      bool can_has_coast = false;
+      int can_errors = 0;
+      for (std::uint32_t i : can) {
+        if (i >= segs2.size()) {
+          ++can_errors;
+          continue;
+        }
+        const auto& seg = segs2.at(i);
+        if (seg.kind != gsg::borders::SegmentKind::CountryLand &&
+            seg.kind != gsg::borders::SegmentKind::CountryCoast) {
+          ++can_errors;
+          continue;
+        }
+        const bool on_side =
+            seg.a_iso == "CAN" ||
+            (seg.kind == gsg::borders::SegmentKind::CountryLand &&
+             seg.b_iso == "CAN");
+        if (!on_side) {
+          ++can_errors;
+        }
+        if (seg.kind == gsg::borders::SegmentKind::CountryLand &&
+            ((seg.a_iso == "CAN" && seg.b_iso == "USA") ||
+             (seg.a_iso == "USA" && seg.b_iso == "CAN"))) {
+          can_has_usa = true;
+        }
+        if (seg.kind == gsg::borders::SegmentKind::CountryCoast &&
+            seg.a_iso == "CAN") {
+          can_has_coast = true;
+        }
+      }
+      expect(can_errors == 0, "Canada index only ADM0 segments for CAN");
+      expect(can_has_usa, "Canada index includes USA–Canada land border");
+      expect(can_has_coast, "Canada index includes coastline");
+
+      const auto& isl = by_iso.segments_for("ISL");
+      expect(!isl.empty(), "Iceland has ADM0 segments");
+      bool isl_all_coast = true;
+      int isl_errors = 0;
+      for (std::uint32_t i : isl) {
+        if (i >= segs2.size()) {
+          ++isl_errors;
+          continue;
+        }
+        const auto& seg = segs2.at(i);
+        if (seg.kind != gsg::borders::SegmentKind::CountryCoast ||
+            seg.a_iso != "ISL") {
+          isl_all_coast = false;
+          ++isl_errors;
+        }
+      }
+      expect(isl_errors == 0 && isl_all_coast,
+             "Iceland index is coastline segments only");
+      expect(by_iso.segments_for("ZZZ").empty(),
+             "unknown ISO returns empty list");
+
+      const auto by0 =
+          gsg::borders::CountrySegmentIndex::load_lod(data_dir, 0);
+      expect(!by0.segments_for("CAN").empty(),
+             "full country index has Canada");
+      expect(!by0.segments_for("ISL").empty(),
+             "full country index has Iceland");
     }
 
   } catch (const std::exception& ex) {

@@ -20,6 +20,7 @@ add_library(gsg_borders
   src/caps.cpp
   src/segments.cpp
   src/segment_sides.cpp
+  src/country_segments.cpp
 )
 add_library(gsg::borders ALIAS gsg_borders)
 
@@ -121,5 +122,15 @@ if(MSVC)
   target_compile_options(gsg_borders_build_segment_sides PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()
   target_compile_options(gsg_borders_build_segment_sides PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(gsg_borders_build_country_segments
+  tools/build_country_segments_main.cpp
+)
+target_link_libraries(gsg_borders_build_country_segments PRIVATE gsg_borders)
+if(MSVC)
+  target_compile_options(gsg_borders_build_country_segments PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_borders_build_country_segments PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 

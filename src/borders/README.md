@@ -119,6 +119,19 @@ auto sides = gsg::borders::SegmentSideIndex::load_lod("data/borders", 0);
 Parallel to the unique segment list; does not rewrite segment geometry. See
 `data/borders/SIDES.md`. Rebuild with `gsg_borders_build_segment_sides`.
 
+## Per-country ADM0 segment index
+
+```cpp
+#include "gsg/borders/country_segments.hpp"
+
+auto by_iso = gsg::borders::CountrySegmentIndex::load_lod("data/borders", 0);
+for (std::uint32_t i : by_iso.segments_for("CAN")) { /* … */ }
+```
+
+Indexes unique country land + coastline segments per ISO. See
+`data/borders/COUNTRY_SEGMENTS.md`. Rebuild with
+`gsg_borders_build_country_segments`.
+
 ## Data
 
 See `data/borders/README.md` and `data/borders/ATTRIBUTION.md`.

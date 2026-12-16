@@ -29,6 +29,8 @@ Raw GeoJSON is **not** committed (several GB). The repo keeps:
 - `segment_sides.gsbd` (+ under `lod1/` / `lod2/`) — left/right countries,
   regions, or ocean for each unique segment (see `SIDES.md`); geometry packs
   unchanged
+- `country_segments.gsbci` (+ under `lod1/` / `lod2/`) — per-country index of
+  unique ADM0 segments (see `COUNTRY_SEGMENTS.md`)
 - `ATTRIBUTION.md` — per-source ISO, level, source name, license, download URL
 - `ENTITIES.md` — territories / extras beyond UN member states
 - `FORMAT.md` — binary layout
