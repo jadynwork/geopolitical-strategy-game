@@ -19,9 +19,9 @@ cmake --build build/platform --config Release --parallel
 
 Executable path: `build/platform/Release/gsg_blank.exe`
 
-Menu: **New Game** (pick a country), then the globe and live simulation. **Load Game** reads `gsg_save.txt` (GSGSAVE v40, including `player_country`). **Quit** closes the game. In-game: pause/speed, country click, player `CountrySummary` readout, **Save** / **Menu** (or `S` / `Esc`).
+Menu: **New Game** (pick a country), then the globe and live simulation. **Load Game** reads `gsg_save.txt` (GSGSAVE v40, including `player_country`). **Quit** closes the game. In-game the top bar shows the date, pause, and the 1 / 7 / 30 day speeds, plus **Save** / **Menu** (`S` / `Esc`).
 
-**Decisions** (button, or `D`) opens the player panel. Plus and minus change agriculture, energy, materials, research, military, tax rate, stability, education, and healthcare by 0.05, each kept in [0, 1], and the change applies immediately. With another country selected on the globe, the panel can sanction, lift a sanction, send aid, declare war, or make peace with that country.
+The left column is a geospatial inspector for the selected country (name, ISO, region, coordinates, treasury, GDP, debt, unrest, army). Population reads unavailable until that data lands. Anything the simulation does not have reads unavailable. **National policy** lists the player spending rows; plus and minus change agriculture, energy, materials, research, military, tax rate, stability, education, and healthcare by 0.05, each kept in [0, 1], and the change applies immediately. **Diplomatic actions** on the selected country can sanction, lift a sanction, send aid, declare war, or make peace. Policy and diplomacy start open; **Policy** or `D` hides them.
 
 ## Layout
 

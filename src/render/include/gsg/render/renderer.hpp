@@ -68,12 +68,22 @@ public:
                             std::span<const std::uint32_t> indices);
   void upload_globe_adm1(std::span<const GlobeGpuVertex> vertices,
                          std::span<const std::uint32_t> indices);
+  /// Selected-country outline ribbon (triangle list on the highlight shell).
   void upload_globe_country_hl(std::span<const GlobeGpuVertex> vertices,
                                std::span<const std::uint32_t> indices);
+  /// Selected-region outline ribbon (triangle list on the highlight shell).
   void upload_globe_region_hl(std::span<const GlobeGpuVertex> vertices,
                               std::span<const std::uint32_t> indices);
+  /// Warm fill triangles for the selected country.
+  void upload_globe_country_fill(std::span<const GlobeGpuVertex> vertices,
+                                 std::span<const std::uint32_t> indices);
+  /// Fill triangles for the selected first-level region.
+  void upload_globe_region_fill(std::span<const GlobeGpuVertex> vertices,
+                                std::span<const std::uint32_t> indices);
   void clear_globe_country_hl();
   void clear_globe_region_hl();
+  void clear_globe_country_fill();
+  void clear_globe_region_fill();
 
   /// Upload a full-frame space backdrop (legacy screen-space underlay).
   /// Prefer upload_space_backdrop_* world meshes so the camera can orbit.

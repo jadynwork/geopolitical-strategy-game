@@ -118,6 +118,23 @@ float4 PSLine(VSOutLine i) : SV_TARGET {
   return lineColor;
 }
 
+// Selection fill + outline ribbon. Not PSLine: that shader's
+// `clip(radiusSq * 1.0002 - lenP2)` deleted the old 1.003/1.004 highlight
+// shells, so a click updated the panel and left only the red marker.
+// Constants match gsg::globe::k_highlight_min_r2 / k_highlight_max_r2.
+float4 PSHighlight(VSOut i) : SV_TARGET {
+  float3 pc = i.world - center;
+  float3 ec = eye - center;
+  float lenP2 = dot(pc, pc);
+  clip(lenP2 - radiusSq * 1.0004);
+  clip(radiusSq * 1.04 - lenP2);
+  float lenP = sqrt(max(lenP2, 1e-20));
+  // Front hemisphere of the unit globe (same horizon as is_front_facing).
+  // Keeps a depth-biased back-face shell from tinting the near side.
+  clip(dot(pc, ec) - lenP * sqrt(radiusSq));
+  return lineColor;
+}
+
 struct VSInColor {
   float3 pos : POSITION;
   float3 nrm : NORMAL;
@@ -302,8 +319,9 @@ bool GlobeGpu::try_init(ID3D12Device* device) {
   upload.Type = D3D12_HEAP_TYPE_UPLOAD;
   D3D12_RESOURCE_DESC cb_desc{};
   cb_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-  // Four 256-byte slots: ADM0, ADM1, country HL, region HL line colors.
-  cb_desc.Width = 256u * 4u;
+  // Six 256-byte slots: ADM0, ADM1, country outline, region outline,
+  // country fill, region fill.
+  cb_desc.Width = 256u * 6u;
   cb_desc.Height = 1;
   cb_desc.DepthOrArraySize = 1;
   cb_desc.MipLevels = 1;
@@ -359,6 +377,7 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   ComPtr<ID3DBlob> vs_line;
   ComPtr<ID3DBlob> ps_sphere;
   ComPtr<ID3DBlob> ps_line;
+  ComPtr<ID3DBlob> ps_highlight;
   ComPtr<ID3DBlob> vs_color;
   ComPtr<ID3DBlob> vs_billboard;
   ComPtr<ID3DBlob> ps_space_body;
@@ -377,6 +396,9 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
     return false;
   }
   if (!compile("PSLine", "ps_5_0", &ps_line, err)) {
+    return false;
+  }
+  if (!compile("PSHighlight", "ps_5_0", &ps_highlight, err)) {
     return false;
   }
   if (!compile("VSColor", "vs_5_0", &vs_color, err)) {
@@ -482,6 +504,35 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   lines.RasterizerState.SlopeScaledDepthBias = 0.f;
   if (FAILED(device->CreateGraphicsPipelineState(&lines,
                                                  IID_PPV_ARGS(&pso_lines_)))) {
+    return false;
+  }
+
+  // Selection shell: translucent fill and opaque ribbon. Depth less-equal
+  // with a small bias so the shell (r ~ 1.004..1.012) wins against the Earth
+  // mesh and still loses to the sun, which is far closer. Stencil keeps the
+  // larger shell from painting a halo past the limb. Depth write stays off so
+  // fill and outline don't occlude each other — draw order does.
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC highlight = lines;
+  highlight.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
+  highlight.PS = {ps_highlight->GetBufferPointer(), ps_highlight->GetBufferSize()};
+  highlight.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+  highlight.DepthStencilState.DepthEnable = TRUE;
+  highlight.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+  highlight.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+  highlight.RasterizerState.DepthBias = -10000;
+  highlight.RasterizerState.SlopeScaledDepthBias = -3.f;
+  highlight.RasterizerState.DepthBiasClamp = 0.f;
+  highlight.BlendState.RenderTarget[0].BlendEnable = TRUE;
+  highlight.BlendState.RenderTarget[0].SrcBlend = D3D12_BLEND_SRC_ALPHA;
+  highlight.BlendState.RenderTarget[0].DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+  highlight.BlendState.RenderTarget[0].BlendOp = D3D12_BLEND_OP_ADD;
+  highlight.BlendState.RenderTarget[0].SrcBlendAlpha = D3D12_BLEND_ONE;
+  highlight.BlendState.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+  highlight.BlendState.RenderTarget[0].BlendOpAlpha = D3D12_BLEND_OP_ADD;
+  highlight.BlendState.RenderTarget[0].RenderTargetWriteMask =
+      D3D12_COLOR_WRITE_ENABLE_ALL;
+  if (FAILED(device->CreateGraphicsPipelineState(
+          &highlight, IID_PPV_ARGS(&pso_highlight_)))) {
     return false;
   }
 
@@ -811,6 +862,7 @@ void GlobeGpu::set_country_hl_lines(ID3D12Device* device,
                                     ID3D12CommandQueue* queue,
                                     std::span<const GlobeGpuVertex> positions,
                                     std::span<const std::uint32_t> indices) {
+  // Triangle ribbon (not a line list). Drawn with PSHighlight.
   upload_mesh(device, upload_list, queue, country_hl_, positions.data(),
               static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
               indices.data(),
@@ -830,8 +882,34 @@ void GlobeGpu::set_region_hl_lines(ID3D12Device* device,
               static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
 }
 
+void GlobeGpu::set_country_fill(ID3D12Device* device,
+                                ID3D12GraphicsCommandList* upload_list,
+                                ID3D12CommandQueue* queue,
+                                std::span<const GlobeGpuVertex> positions,
+                                std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, country_fill_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
+}
+
+void GlobeGpu::set_region_fill(ID3D12Device* device,
+                               ID3D12GraphicsCommandList* upload_list,
+                               ID3D12CommandQueue* queue,
+                               std::span<const GlobeGpuVertex> positions,
+                               std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, region_fill_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
+}
+
 void GlobeGpu::clear_country_hl() { country_hl_.index_count = 0; }
 void GlobeGpu::clear_region_hl() { region_hl_.index_count = 0; }
+void GlobeGpu::clear_country_fill() { country_fill_.index_count = 0; }
+void GlobeGpu::clear_region_fill() { region_fill_.index_count = 0; }
 
 void GlobeGpu::set_space_stars(ID3D12Device* device,
                                ID3D12GraphicsCommandList* upload_list,
@@ -989,8 +1067,14 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
 
   const float adm0[4] = {230.f / 255.f, 235.f / 255.f, 245.f / 255.f, 1.f};
   const float adm1c[4] = {130.f / 255.f, 145.f / 255.f, 160.f / 255.f, 1.f};
+  // Match gsg::globe::k_country_outline_color / k_region_outline_color.
   const float country[4] = {1.f, 196.f / 255.f, 64.f / 255.f, 1.f};
   const float region[4] = {64.f / 255.f, 210.f / 255.f, 230.f / 255.f, 1.f};
+  // Match gsg::globe::k_country_fill_tint / k_region_fill_tint.
+  const float country_fill[4] = {1.f, 148.f / 255.f, 40.f / 255.f,
+                                 140.f / 255.f};
+  const float region_fill[4] = {64.f / 255.f, 210.f / 255.f, 230.f / 255.f,
+                                110.f / 255.f};
 
   auto* slots = static_cast<std::uint8_t*>(cb_mapped_);
   auto write_slot = [&](int slot, const float color[4]) {
@@ -1003,6 +1087,8 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   write_slot(1, adm1c);
   write_slot(2, country);
   write_slot(3, region);
+  write_slot(4, country_fill);
+  write_slot(5, region_fill);
 
   cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
   cmd->OMSetStencilRef(1);
@@ -1046,12 +1132,32 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
   };
 
+  auto draw_hl_tris = [&](GpuMesh& mesh, int slot) {
+    if (mesh.index_count == 0 || !pso_highlight_) {
+      return;
+    }
+    cmd->SetGraphicsRootConstantBufferView(
+        0, cb_upload_->GetGPUVirtualAddress() +
+               static_cast<UINT64>(slot) * 256ull);
+    cmd->SetPipelineState(pso_highlight_.Get());
+    cmd->OMSetStencilRef(1);
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &mesh.vbv);
+    cmd->IASetIndexBuffer(&mesh.ibv);
+    cmd->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
+  };
+
+  // Pale borders stay on PSLine (unit sphere). Selection is a shell drawn
+  // after them: warm fill, then the thicker outline on top. Region follows
+  // country so a selected first-level region still reads inside the tint.
   draw_slot(borders_, 0);
   if (draw_adm1) {
     draw_slot(adm1_, 1);
   }
-  draw_slot(country_hl_, 2);
-  draw_slot(region_hl_, 3);
+  draw_hl_tris(country_fill_, 4);
+  draw_hl_tris(region_fill_, 5);
+  draw_hl_tris(country_hl_, 2);
+  draw_hl_tris(region_hl_, 3);
 }
 
 }  // namespace gsg::render

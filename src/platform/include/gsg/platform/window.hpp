@@ -56,7 +56,7 @@ struct KeyFrame {
   bool speed_slower = false;
   /// H — show / hide the on-screen controls legend.
   bool toggle_legend = false;
-  /// D — show / hide the in-game decisions panel.
+  /// D — show / hide the in-game policy and diplomacy panels.
   bool toggle_decisions = false;
   /// S — save the current game (in-game only).
   bool save_game = false;

@@ -2,6 +2,7 @@
 #include "gsg/draw/paint.hpp"
 #include "gsg/draw/ppm.hpp"
 #include "gsg/text/raster.hpp"
+#include "gsg/ui/play_hud.hpp"
 #include "gsg/ui/ui.hpp"
 
 #include <filesystem>
@@ -93,12 +94,14 @@ void test_controls_legend_scene_paints() {
                                          theme);
 
   expect(shown.get(10, 10) == theme.panel, "status panel paints top-left");
-  // Bottom-right should be legend panel when visible, not plain background.
-  const auto br_shown = shown.get(shown.width() - 12, shown.height() - 12);
-  const auto br_hidden = hidden.get(hidden.width() - 12, hidden.height() - 12);
-  expect(br_shown == theme.panel, "legend panel paints bottom-right when shown");
-  expect(br_hidden != theme.panel,
-         "full legend panel absent at corner when hidden");
+  const int sx = shown.width() - 20;
+  const int sy = shown.height() - 40;
+  expect(shown.get(sx, sy) == theme.panel, "legend panel paints when shown");
+  expect(hidden.get(sx, sy) == theme.background,
+         "hidden legend does not cover the corner");
+  expect(hidden.get(hidden.width() - 12, hidden.height() - 12) ==
+             theme.background,
+         "hidden legend leaves the corner clear");
   expect(shown.bytes() != hidden.bytes(),
          "show vs hide legend changes the framebuffer");
 }
@@ -146,6 +149,62 @@ void test_button_states_differ() {
          "hover uses button_hover");
   expect(sample(p) == gsg::draw::UiTheme{}.button_pressed,
          "pressed uses button_pressed");
+  expect(n.get(10, 12) == gsg::draw::UiTheme{}.button_edge,
+         "normal button has a quiet edge");
+  expect(h.get(10, 12) == gsg::draw::UiTheme{}.button_edge_hover,
+         "hover uses a lighter edge");
+  expect(n.get(10, 12) != h.get(10, 12), "hover edge differs from normal");
+
+  gsg::draw::Image selected(80, 40);
+  selected.clear(gsg::draw::UiTheme{}.background);
+  gsg::ui::Ui ui;
+  const auto id = ui.add_button({10, 10, 40, 16}, "Go", 0);
+  if (auto* button = ui.find(id)) {
+    button->selected = true;
+  }
+  gsg::draw::paint_ui(selected, ui, {});
+  expect(selected.get(12, 12) == gsg::draw::UiTheme{}.button_selected,
+         "selected uses button_selected");
+  expect(selected.get(12, 12) != sample(h), "selected color differs from hover");
+  expect(selected.get(10, 12) == gsg::draw::UiTheme{}.button_edge_selected,
+         "selected button has a gold edge");
+}
+
+void test_play_hud_paints_readable_panels() {
+  const auto hud = gsg::ui::build_play_hud(1280, 720);
+  gsg::draw::Image image(1280, 720);
+  image.clear({8, 12, 18, 255});
+  gsg::draw::UiTheme theme{};
+  theme.panel = {18, 32, 46, 255};
+  theme.panel_edge = {48, 78, 102, 255};
+  theme.label = {214, 224, 230, 255};
+  theme.button_normal = {36, 64, 84, 255};
+  theme.button_text = {232, 238, 242, 255};
+  gsg::draw::paint_ui(image, hud.ui, theme);
+
+  const auto* panel = hud.ui.find(hud.inspector_panel);
+  const auto* title = hud.ui.find(hud.insp_title);
+  expect(panel && title, "inspector widgets exist for paint");
+  if (!panel || !title) {
+    return;
+  }
+  expect(image.get(panel->bounds.x, panel->bounds.y) == theme.panel_edge,
+         "panel edge is the softer outline");
+  expect(image.get(panel->bounds.x + 4, panel->bounds.y + 4) == theme.panel,
+         "panel interior is the navy fill");
+
+  bool found_ink = false;
+  const int x1 = title->bounds.x + title->bounds.width;
+  const int y1 = title->bounds.y + title->bounds.height;
+  for (int y = title->bounds.y; y < y1 && !found_ink; ++y) {
+    for (int x = title->bounds.x; x < x1; ++x) {
+      const auto px = image.get(x, y);
+      if (px.r >= 180 && px.g >= 180 && px.b >= 180) {
+        found_ink = true;
+      }
+    }
+  }
+  expect(found_ink, "inspector title paints light text on the panel");
 }
 
 void test_ppm_roundtrip() {
@@ -176,6 +235,7 @@ int main() {
   test_text_drawing_changes_pixels();
   test_controls_legend_scene_paints();
   test_button_states_differ();
+  test_play_hud_paints_readable_panels();
   test_ppm_roundtrip();
 
   if (g_failed != 0) {

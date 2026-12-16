@@ -1,0 +1,105 @@
+#pragma once
+
+#include "gsg/ui/ui.hpp"
+
+#include <array>
+#include <vector>
+
+namespace gsg::ui {
+
+/// In-game panels: top bar, geospatial inspector, country overview,
+/// national policy rows, and diplomatic actions. Built from the retained UI
+/// (no third-party widgets).
+/// Policy row order matches the player spending knobs:
+/// agriculture, energy, materials, research, military, tax, stability,
+/// education, healthcare.
+struct PlayPolicyRow {
+  WidgetId name = k_invalid_id;
+  WidgetId value = k_invalid_id;
+  WidgetId minus = k_invalid_id;
+  WidgetId plus = k_invalid_id;
+};
+
+struct PlayHud {
+  Ui ui;
+  bool policy_open = true;
+
+  WidgetId top_panel = k_invalid_id;
+  WidgetId date_label = k_invalid_id;
+  /// Pause state, separate from the date so the two never share a string.
+  WidgetId state_label = k_invalid_id;
+  WidgetId pause_btn = k_invalid_id;
+  WidgetId speed_day_btn = k_invalid_id;
+  WidgetId speed_week_btn = k_invalid_id;
+  WidgetId speed_month_btn = k_invalid_id;
+  WidgetId save_btn = k_invalid_id;
+  WidgetId menu_btn = k_invalid_id;
+  WidgetId policy_toggle_btn = k_invalid_id;
+  WidgetId frame_label = k_invalid_id;
+  WidgetId adm1_label = k_invalid_id;
+
+  WidgetId inspector_panel = k_invalid_id;
+  WidgetId insp_title = k_invalid_id;
+  WidgetId insp_name = k_invalid_id;
+  WidgetId insp_iso = k_invalid_id;
+  WidgetId insp_region = k_invalid_id;
+  WidgetId insp_coords = k_invalid_id;
+
+  /// Selected-country block. Government and leader stay hidden unless the
+  /// caller shows them: world state has no government or leader fields.
+  WidgetId overview_panel = k_invalid_id;
+  WidgetId overview_swatch = k_invalid_id;
+  WidgetId overview_name = k_invalid_id;
+  WidgetId overview_gov_label = k_invalid_id;
+  WidgetId overview_gov_value = k_invalid_id;
+  WidgetId overview_leader_label = k_invalid_id;
+  WidgetId overview_leader_value = k_invalid_id;
+  WidgetId overview_pop_label = k_invalid_id;
+  WidgetId overview_pop_value = k_invalid_id;
+  WidgetId overview_gdp_label = k_invalid_id;
+  WidgetId overview_gdp_value = k_invalid_id;
+  WidgetId overview_per_label = k_invalid_id;
+  WidgetId overview_per_value = k_invalid_id;
+  WidgetId overview_treasury_label = k_invalid_id;
+  WidgetId overview_treasury_value = k_invalid_id;
+  WidgetId overview_approval_label = k_invalid_id;
+  WidgetId overview_approval_value = k_invalid_id;
+  WidgetId overview_stability_label = k_invalid_id;
+  WidgetId overview_stability_value = k_invalid_id;
+  WidgetId overview_debt_label = k_invalid_id;
+  WidgetId overview_debt_value = k_invalid_id;
+  WidgetId overview_army_label = k_invalid_id;
+  WidgetId overview_army_value = k_invalid_id;
+  WidgetId overview_unrest_label = k_invalid_id;
+  WidgetId overview_unrest_value = k_invalid_id;
+  WidgetId overview_resources_label = k_invalid_id;
+  WidgetId overview_resources_value = k_invalid_id;
+
+  WidgetId policy_panel = k_invalid_id;
+  WidgetId policy_title = k_invalid_id;
+  WidgetId policy_treasury = k_invalid_id;
+  std::array<PlayPolicyRow, 9> rows{};
+
+  WidgetId diplo_panel = k_invalid_id;
+  WidgetId diplo_title = k_invalid_id;
+  WidgetId diplo_target = k_invalid_id;
+  WidgetId diplo_status = k_invalid_id;
+  WidgetId sanction_btn = k_invalid_id;
+  WidgetId lift_btn = k_invalid_id;
+  WidgetId aid_btn = k_invalid_id;
+  WidgetId war_btn = k_invalid_id;
+  WidgetId peace_btn = k_invalid_id;
+  WidgetId alliance_btn = k_invalid_id;
+
+  /// Policy + diplomacy widgets toggled together.
+  std::vector<WidgetId> policy_widgets;
+};
+
+[[nodiscard]] PlayHud build_play_hud(int width, int height);
+
+/// Reposition panels for a new window size. Does not reset label text.
+void layout_play_hud(PlayHud& hud, int width, int height);
+
+void set_play_policy_open(PlayHud& hud, bool open);
+
+}  // namespace gsg::ui
