@@ -24,16 +24,17 @@ namespace gsg {
 ///   8) national approval drift from unrest + spending + low-approval unrest
 ///   9) national inflation drift from debt + spending + high-inflation unrest
 ///  10) national interest rate drift from inflation + debt accrual
-///  11) rebellion tracking from unrest
-///  12) population growth from unrest (halved when healthcare is low)
-///  13) regional resource stocks (food/energy/materials) + scarcity unrest
+///  11) regional crime drift from unemployment + high-crime unrest
+///  12) rebellion tracking from unrest
+///  13) population growth from unrest (halved when healthcare is low)
+///  14) regional resource stocks (food/energy/materials) + scarcity unrest
 ///
 /// Gross regional output (population not in income yet):
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
-///   (resource stocks, education, healthcare, corruption, approval, inflation,
-///    and interest_rate do not change income)
+///   (resource stocks, education, healthcare, crime, corruption, approval,
+///    inflation, and interest_rate do not change income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -146,7 +147,16 @@ namespace gsg {
 ///   if debt > 0: debt += debt * interest_rate / k_interest_rate_days_per_year
 ///   does not change inflation, income, treasury, approval, corruption, or population
 ///
-/// Rebellion (after interest rate; placeholder — no battles / ownership change):
+/// Crime (after interest rate; PLACEHOLDER — not real statistics):
+///   each region stores crime in [0, 1] (default k_default_crime)
+///   optional .gsd field crime
+///   target = clamp(k_crime_base + k_crime_unemployment_weight * unemployment, 0, 1)
+///   crime moves toward target by ≤ k_crime_adjust_step
+///   if crime > k_crime_high_threshold: unrest += k_crime_high_unrest
+///   does not change unemployment, income, treasury, debt, interest, inflation,
+///   approval, corruption, or population
+///
+/// Rebellion (after crime; placeholder — no battles / ownership change):
 ///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
@@ -233,6 +243,12 @@ struct EconomyParams {
   static constexpr double k_interest_rate_base = 0.02;
   static constexpr double k_interest_rate_adjust_step = 0.0002;
   static constexpr double k_interest_rate_days_per_year = 365.0;
+  static constexpr double k_default_crime = 0.3;
+  static constexpr double k_crime_base = 0.2;
+  static constexpr double k_crime_unemployment_weight = 0.5;
+  static constexpr double k_crime_adjust_step = 0.0003;
+  static constexpr double k_crime_high_threshold = 0.6;
+  static constexpr double k_crime_high_unrest = 0.001;
 };
 
 /// Live country entity.
@@ -283,6 +299,7 @@ struct RegionState {
   double materials{EconomyParams::k_default_resource_stock};
   double education{EconomyParams::k_default_education};
   double healthcare{EconomyParams::k_default_healthcare};
+  double crime{EconomyParams::k_default_crime};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
@@ -291,7 +308,7 @@ struct RegionState {
            a.population == b.population && a.infrastructure == b.infrastructure &&
            a.unemployment == b.unemployment && a.food == b.food && a.energy == b.energy &&
            a.materials == b.materials && a.education == b.education &&
-           a.healthcare == b.healthcare;
+           a.healthcare == b.healthcare && a.crime == b.crime;
   }
 };
 
@@ -335,6 +352,7 @@ public:
   void apply_approval_day() noexcept;
   void apply_inflation_day() noexcept;
   void apply_interest_rate_day() noexcept;
+  void apply_crime_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void apply_resources_day() noexcept;

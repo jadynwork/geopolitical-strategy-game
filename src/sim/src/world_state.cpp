@@ -86,6 +86,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                                              : EconomyParams::k_default_education;
     live.healthcare = r.healthcare.has_value() ? clamp01(*r.healthcare)
                                                : EconomyParams::k_default_healthcare;
+    live.crime = r.crime.has_value() ? clamp01(*r.crime) : EconomyParams::k_default_crime;
     world.regions_.push_back(std::move(live));
   }
   return world;
@@ -465,6 +466,29 @@ void WorldState::apply_interest_rate_day() noexcept {
   }
 }
 
+void WorldState::apply_crime_day() noexcept {
+  for (auto& region : regions_) {
+    const double unemployment = clamp01(region.unemployment);
+    const double target = clamp01(EconomyParams::k_crime_base +
+                                  EconomyParams::k_crime_unemployment_weight * unemployment);
+
+    double crime = clamp01(region.crime);
+    const double step = EconomyParams::k_crime_adjust_step;
+    const double delta = target - crime;
+    if (delta > 0.0) {
+      crime = clamp01(crime + (delta < step ? delta : step));
+    } else if (delta < 0.0) {
+      const double down = -delta;
+      crime = clamp01(crime - (down < step ? down : step));
+    }
+    region.crime = crime;
+
+    if (region.crime > EconomyParams::k_crime_high_threshold) {
+      region.unrest = clamp01(region.unrest + EconomyParams::k_crime_high_unrest);
+    }
+  }
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     if (clamp01(region.unrest) >= EconomyParams::k_rebellion_unrest_threshold) {
@@ -522,6 +546,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_approval_day();
   apply_inflation_day();
   apply_interest_rate_day();
+  apply_crime_day();
   apply_rebellion_day();
   apply_population_day();
   apply_resources_day();

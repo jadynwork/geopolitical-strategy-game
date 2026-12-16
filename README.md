@@ -157,7 +157,12 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each day moves toward `clamp(0.02 + inflation, 0, 1)` by at most `0.0002`
   - if `debt > 0`: `debt += debt * interest_rate / 365`
   - does **not** change inflation, income, treasury, approval, corruption, or population
-- **Save format:** `GSGSAVE` **v21** (adds country `interest_rate`). **v2–v20 still load** with defaults for missing fields. **v1 is not supported.**
+- **Placeholder crime:** after interest rate,
+  - each region stores `crime` in `[0, 1]`, default **`0.3`** (optional `.gsd` field)
+  - each day moves toward `clamp(0.2 + 0.5 * unemployment, 0, 1)` by at most `0.0003`
+  - if `crime > 0.6`: unrest `+= 0.001`
+  - does **not** change unemployment, income, treasury, debt, interest, inflation, approval, corruption, or population
+- **Save format:** `GSGSAVE` **v22** (adds region `crime`). **v2–v21 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

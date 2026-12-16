@@ -42,6 +42,7 @@ struct RawRegion {
   std::optional<double> materials;
   std::optional<double> education;
   std::optional<double> healthcare;
+  std::optional<double> crime;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -314,7 +315,7 @@ bool parse_file_into_raw(const std::string& path,
         } else {
           region->materials = parsed;
         }
-      } else if (key == "education" || key == "healthcare") {
+      } else if (key == "education" || key == "healthcare" || key == "crime") {
         double parsed = 0.0;
         if (!parse_double(value, parsed)) {
           push_error(errors, path, line_no,
@@ -324,8 +325,10 @@ bool parse_file_into_raw(const std::string& path,
                      key + " must be in [0, 1], got '" + value + "'");
         } else if (key == "education") {
           region->education = parsed;
-        } else {
+        } else if (key == "healthcare") {
           region->healthcare = parsed;
+        } else {
+          region->crime = parsed;
         }
       } else {
         push_error(errors, path, line_no,
@@ -524,6 +527,9 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.healthcare.has_value()) {
       region.healthcare = *raw.healthcare;
+    }
+    if (raw.crime.has_value()) {
+      region.crime = *raw.crime;
     }
     world.regions.push_back(std::move(region));
   }
