@@ -158,4 +158,32 @@ make_player_budget_readout(const WorldState& world, CalendarDate date,
 /// Format a budget readout for stdout / UI binding (PLACEHOLDER labels).
 [[nodiscard]] std::string format_player_budget_readout(const PlayerBudgetReadout& readout);
 
+/// Compact read-only snapshot for an in-game decisions panel (player country only).
+struct PlayerDecisionState {
+  std::string id;
+  std::string iso2;
+  std::string name;
+  CalendarDate date{};
+  double agriculture_spending{0.0};
+  double energy_spending{0.0};
+  double materials_spending{0.0};
+  double research_spending{0.0};
+  double military_spending{0.0};
+  double tax_rate{0.0};
+  double stability_spending{0.0};
+  double education_investment{0.0};
+  double healthcare_investment{0.0};
+  double treasury{0.0};
+  double debt{0.0};
+  double gdp{0.0};   // sum of owned regional gdp
+  double unrest{0.0}; // mean unrest over owned regions
+  /// Non-default outgoing directed stances as "target_id:value" (compact).
+  std::vector<std::string> stances;
+};
+
+/// Build a decisions-panel snapshot for the player country on `date`.
+/// Returns nullopt when no player country is set or the player id is unknown.
+[[nodiscard]] std::optional<PlayerDecisionState>
+make_player_decision_state(const WorldState& world, CalendarDate date);
+
 } // namespace gsg

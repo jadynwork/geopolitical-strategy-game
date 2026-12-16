@@ -41,6 +41,7 @@ add_executable(gsg_tests
   test_player_tax_stability.cpp
   test_player_education_healthcare.cpp
   test_player_stance.cpp
+  test_player_decision_state.cpp
   test_secession.cpp
   test_education.cpp
   test_healthcare.cpp

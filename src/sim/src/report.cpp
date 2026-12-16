@@ -392,4 +392,59 @@ std::string format_player_budget_readout(const PlayerBudgetReadout& readout) {
   return out.str();
 }
 
+std::optional<PlayerDecisionState> make_player_decision_state(const WorldState& world,
+                                                              CalendarDate date) {
+  if (world.player_country().empty()) {
+    return std::nullopt;
+  }
+  const auto* country = world.find_country(world.player_country());
+  if (country == nullptr) {
+    return std::nullopt;
+  }
+
+  PlayerDecisionState state;
+  state.id = country->id;
+  state.iso2 = country->iso2;
+  state.name = country->name;
+  state.date = date;
+  state.agriculture_spending = country->agriculture_spending;
+  state.energy_spending = country->energy_spending;
+  state.materials_spending = country->materials_spending;
+  state.research_spending = country->research_spending;
+  state.military_spending = country->military_spending;
+  state.tax_rate = country->tax_rate;
+  state.stability_spending = country->stability_spending;
+  state.education_investment = country->education_investment;
+  state.healthcare_investment = country->healthcare_investment;
+  state.treasury = country->treasury;
+  state.debt = country->debt;
+
+  std::size_t owned = 0;
+  double unrest_sum = 0.0;
+  for (const auto& region : world.regions()) {
+    if (region.country != country->id) {
+      continue;
+    }
+    ++owned;
+    state.gdp += region.gdp;
+    unrest_sum += region.unrest;
+  }
+  if (owned > 0) {
+    state.unrest = unrest_sum / static_cast<double>(owned);
+  }
+
+  for (const auto& other : world.countries()) {
+    if (other.id == country->id) {
+      continue;
+    }
+    const double stance = world.stance_toward(country->id, other.id);
+    if (stance != EconomyParams::k_default_stance) {
+      std::ostringstream entry;
+      entry << other.id << ':' << stance;
+      state.stances.push_back(entry.str());
+    }
+  }
+  return state;
+}
+
 } // namespace gsg
