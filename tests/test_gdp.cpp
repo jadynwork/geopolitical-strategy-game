@@ -83,11 +83,11 @@ GSG_TEST(gdp_grows_with_positive_drivers) {
 
 GSG_TEST(gdp_declines_with_negative_drivers) {
   // infra=0, edu=0, unemp=1, unrest=1
-  // rate = -0.0002 - 0.0001 = -0.0003
-  // gdp 1000 → 1000 - 0.3 = 999.7
+  // rate = -0.0002 - 0.0001 = -0.0003 → 999.7
+  // education < 0.5 also subtracts 1000 * 0.0002 * 0.5 = 0.1 → 999.6
   auto world = make_gdp_world(1000.0, 0.0, 0.0, 1.0, 1.0);
   world.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.7));
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.6));
 }
 
 GSG_TEST(gdp_floored_at_zero) {
@@ -104,39 +104,40 @@ GSG_TEST(gdp_floored_at_zero) {
 }
 
 GSG_TEST(gdp_high_inflation_reduces_gdp) {
-  // Neutral base drivers (rate=0); inflation=0.12 → penalty = 0.0005 * 0.10 = 0.00005
-  // gdp 1000 → 1000 - 0.05 = 999.95; inflation itself unchanged
-  auto world = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  // edu=0.5 avoids education penalty; base rate = 0.00005*0.5 = 0.000025 → +0.025
+  // inflation=0.12 → penalty = 0.0005 * 0.10 = 0.00005 → -0.05
+  // gdp 1000 → 1000.025 - 0.05 = 999.975; inflation itself unchanged
+  auto world = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   world.countries()[0].inflation = 0.12;
   world.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.95));
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.975));
   GSG_EXPECT(nearly_equal(world.countries()[0].inflation, 0.12));
 }
 
 GSG_TEST(gdp_inflation_at_or_below_default_leaves_penalty_off) {
-  // Neutral base drivers; inflation == 0.02 → no inflation penalty → gdp unchanged
-  auto at_default = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  // edu=0.5 → base +0.025 only; inflation == 0.02 → no inflation penalty
+  auto at_default = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   at_default.countries()[0].inflation = 0.02;
   at_default.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(at_default.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(at_default.regions()[0].gdp, 1000.025));
 
-  // inflation below 0.02 → no penalty either
-  auto below = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  // inflation below 0.02 → no inflation penalty either
+  auto below = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   below.countries()[0].inflation = 0.0;
   below.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(below.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(below.regions()[0].gdp, 1000.025));
   GSG_EXPECT(nearly_equal(below.countries()[0].inflation, 0.0));
 }
 
 GSG_TEST(gdp_inflation_penalty_floored_at_zero) {
   // gdp already 0 stays 0 under high inflation
-  auto zero = make_gdp_world(0.0, 0.0, 0.0, 0.0, 0.0);
+  auto zero = make_gdp_world(0.0, 0.0, 0.5, 0.0, 0.0);
   zero.countries()[0].inflation = 1.0;
   zero.apply_gdp_day();
   GSG_EXPECT(nearly_equal(zero.regions()[0].gdp, 0.0));
 
   // Positive GDP with inflation penalty stays >= 0
-  auto tiny = make_gdp_world(0.0001, 0.0, 0.0, 0.0, 0.0);
+  auto tiny = make_gdp_world(0.0001, 0.0, 0.5, 0.0, 0.0);
   tiny.countries()[0].inflation = 1.0;
   tiny.apply_gdp_day();
   GSG_EXPECT(tiny.regions()[0].gdp >= 0.0);
@@ -144,39 +145,39 @@ GSG_TEST(gdp_inflation_penalty_floored_at_zero) {
 }
 
 GSG_TEST(gdp_high_corruption_reduces_gdp) {
-  // Neutral base drivers (rate=0); corruption=0.8 → penalty = 0.0002 * 0.5 = 0.0001
-  // gdp 1000 → 1000 - 0.1 = 999.9; corruption itself unchanged
-  auto world = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  // edu=0.5 → base +0.025; corruption=0.8 → penalty = 0.0002 * 0.5 = 0.0001 → -0.1
+  // gdp 1000 → 1000.025 - 0.1 = 999.925; corruption itself unchanged
+  auto world = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   world.countries()[0].corruption = 0.8;
   world.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.9));
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.925));
   GSG_EXPECT(nearly_equal(world.countries()[0].corruption, 0.8));
 }
 
 GSG_TEST(gdp_corruption_at_or_below_default_leaves_penalty_off) {
-  // Neutral base drivers; corruption == 0.3 → no corruption penalty → gdp unchanged
-  auto at_default = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  // edu=0.5 → base +0.025; corruption == 0.3 → no corruption penalty
+  auto at_default = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   at_default.countries()[0].corruption = 0.3;
   at_default.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(at_default.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(at_default.regions()[0].gdp, 1000.025));
 
-  // corruption below 0.3 → no penalty either
-  auto below = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  // corruption below 0.3 → no corruption penalty either
+  auto below = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   below.countries()[0].corruption = 0.0;
   below.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(below.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(below.regions()[0].gdp, 1000.025));
   GSG_EXPECT(nearly_equal(below.countries()[0].corruption, 0.0));
 }
 
 GSG_TEST(gdp_corruption_penalty_floored_at_zero) {
   // gdp already 0 stays 0 under high corruption
-  auto zero = make_gdp_world(0.0, 0.0, 0.0, 0.0, 0.0);
+  auto zero = make_gdp_world(0.0, 0.0, 0.5, 0.0, 0.0);
   zero.countries()[0].corruption = 1.0;
   zero.apply_gdp_day();
   GSG_EXPECT(nearly_equal(zero.regions()[0].gdp, 0.0));
 
   // Positive GDP with corruption penalty stays >= 0
-  auto tiny = make_gdp_world(0.0001, 0.0, 0.0, 0.0, 0.0);
+  auto tiny = make_gdp_world(0.0001, 0.0, 0.5, 0.0, 0.0);
   tiny.countries()[0].corruption = 1.0;
   tiny.apply_gdp_day();
   GSG_EXPECT(tiny.regions()[0].gdp >= 0.0);
@@ -184,40 +185,77 @@ GSG_TEST(gdp_corruption_penalty_floored_at_zero) {
 }
 
 GSG_TEST(gdp_low_healthcare_reduces_gdp) {
-  // Neutral base drivers (rate=0); healthcare=0.0 → penalty = 0.0002 * 0.5 = 0.0001
-  // gdp 1000 → 1000 - 0.1 = 999.9; healthcare itself unchanged
-  auto world = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  // edu=0.5 → base +0.025; healthcare=0.0 → penalty = 0.0002 * 0.5 = 0.0001 → -0.1
+  // gdp 1000 → 1000.025 - 0.1 = 999.925; healthcare itself unchanged
+  auto world = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   world.regions()[0].healthcare = 0.0;
   world.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.9));
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.925));
   GSG_EXPECT(nearly_equal(world.regions()[0].healthcare, 0.0));
 }
 
 GSG_TEST(gdp_healthcare_at_or_above_threshold_leaves_penalty_off) {
-  // make_gdp_world sets healthcare=0.5 → no penalty → gdp unchanged
-  auto at_threshold = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  // edu=0.5 and healthcare=0.5 → base +0.025 only
+  auto at_threshold = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   GSG_EXPECT(nearly_equal(at_threshold.regions()[0].healthcare, 0.5));
   at_threshold.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(at_threshold.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(at_threshold.regions()[0].gdp, 1000.025));
 
-  // healthcare above 0.5 → no penalty either
-  auto above = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  // healthcare above 0.5 → no healthcare penalty either
+  auto above = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   above.regions()[0].healthcare = 1.0;
   above.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(above.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(above.regions()[0].gdp, 1000.025));
   GSG_EXPECT(nearly_equal(above.regions()[0].healthcare, 1.0));
 }
 
 GSG_TEST(gdp_healthcare_penalty_floored_at_zero) {
   // gdp already 0 stays 0 under low healthcare
-  auto zero = make_gdp_world(0.0, 0.0, 0.0, 0.0, 0.0);
+  auto zero = make_gdp_world(0.0, 0.0, 0.5, 0.0, 0.0);
   zero.regions()[0].healthcare = 0.0;
   zero.apply_gdp_day();
   GSG_EXPECT(nearly_equal(zero.regions()[0].gdp, 0.0));
 
   // Positive GDP with healthcare penalty stays >= 0
-  auto tiny = make_gdp_world(0.0001, 0.0, 0.0, 0.0, 0.0);
+  auto tiny = make_gdp_world(0.0001, 0.0, 0.5, 0.0, 0.0);
   tiny.regions()[0].healthcare = 0.0;
+  tiny.apply_gdp_day();
+  GSG_EXPECT(tiny.regions()[0].gdp >= 0.0);
+  GSG_EXPECT(tiny.regions()[0].gdp < 0.0001);
+}
+
+GSG_TEST(gdp_low_education_reduces_gdp) {
+  // infra=0, unemp=0, unrest=0; education=0 → base rate=0
+  // education penalty = 0.0002 * 0.5 = 0.0001 → gdp 1000 - 0.1 = 999.9
+  // education itself unchanged
+  auto world = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  world.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.9));
+  GSG_EXPECT(nearly_equal(world.regions()[0].education, 0.0));
+}
+
+GSG_TEST(gdp_education_at_or_above_threshold_leaves_penalty_off) {
+  // education == 0.5 → no education penalty; base rate = 0.000025 → +0.025
+  auto at_threshold = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
+  at_threshold.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(at_threshold.regions()[0].gdp, 1000.025));
+  GSG_EXPECT(nearly_equal(at_threshold.regions()[0].education, 0.5));
+
+  // education above 0.5 → no education penalty; base rate = 0.00005 → +0.05
+  auto above = make_gdp_world(1000.0, 0.0, 1.0, 0.0, 0.0);
+  above.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(above.regions()[0].gdp, 1000.05));
+  GSG_EXPECT(nearly_equal(above.regions()[0].education, 1.0));
+}
+
+GSG_TEST(gdp_education_penalty_floored_at_zero) {
+  // gdp already 0 stays 0 under low education
+  auto zero = make_gdp_world(0.0, 0.0, 0.0, 0.0, 0.0);
+  zero.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(zero.regions()[0].gdp, 0.0));
+
+  // Positive GDP with education penalty stays >= 0
+  auto tiny = make_gdp_world(0.0001, 0.0, 0.0, 0.0, 0.0);
   tiny.apply_gdp_day();
   GSG_EXPECT(tiny.regions()[0].gdp >= 0.0);
   GSG_EXPECT(tiny.regions()[0].gdp < 0.0001);

@@ -529,6 +529,10 @@ void WorldState::apply_gdp_day() noexcept {
       gdp -= region.gdp * EconomyParams::k_gdp_healthcare_penalty_rate *
              (EconomyParams::k_gdp_healthcare_threshold - healthcare);
     }
+    if (education < EconomyParams::k_gdp_education_threshold) {
+      gdp -= region.gdp * EconomyParams::k_gdp_education_penalty_rate *
+             (EconomyParams::k_gdp_education_threshold - education);
+    }
     region.gdp = clamp_low_zero(gdp);
   }
 }

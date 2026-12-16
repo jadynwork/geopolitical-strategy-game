@@ -175,9 +175,12 @@ namespace gsg {
 ///   if healthcare < k_gdp_healthcare_threshold:
 ///     gdp -= gdp * k_gdp_healthcare_penalty_rate
 ///            * (k_gdp_healthcare_threshold - healthcare)
+///   if education < k_gdp_education_threshold:
+///     gdp -= gdp * k_gdp_education_penalty_rate
+///            * (k_gdp_education_threshold - education)
 ///   gdp = max(0, gdp)
-///   does not change healthcare, corruption, inflation, treasury, debt, crime,
-///   unemployment, or population
+///   does not change education, healthcare, corruption, inflation, treasury,
+///   debt, crime, unemployment, or population
 ///   (tax income uses national_gdp derived from current gdp; see Tax above)
 ///
 /// Rebellion (after gdp; placeholder — no battles / ownership change):
@@ -282,6 +285,8 @@ struct EconomyParams {
   static constexpr double k_gdp_corruption_penalty_rate = 0.0002;
   static constexpr double k_gdp_healthcare_threshold = 0.5;
   static constexpr double k_gdp_healthcare_penalty_rate = 0.0002;
+  static constexpr double k_gdp_education_threshold = 0.5;
+  static constexpr double k_gdp_education_penalty_rate = 0.0002;
 };
 
 /// Live country entity.
