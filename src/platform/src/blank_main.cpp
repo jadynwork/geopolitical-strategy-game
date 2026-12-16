@@ -1348,8 +1348,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           dirty = true;
         }
         while (sim.clock().day_index() < sim_time.clock().day_index()) {
+          const auto month = sim.clock().current_date().month;
           sim.world().advance_day(sim.rng());
           sim.clock().tick_one_day();
+          if (sim.clock().current_date().month != month) {
+            sim.world().apply_ai_governments();
+          }
         }
         sim.clock().set_paused(sim_time.clock().paused());
         sim.clock().set_speed(sim_time.clock().speed());
