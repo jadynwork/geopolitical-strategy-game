@@ -1,6 +1,7 @@
 #include "gsg/text/font.hpp"
 #include "gsg/text/raster.hpp"
 #include "gsg/ui/controls_legend.hpp"
+#include "gsg/ui/play_hud.hpp"
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
 
@@ -160,6 +161,67 @@ void test_controls_legend_toggle() {
   expect(mentions_x, "legend lists X");
 }
 
+void test_play_hud_layout() {
+  const auto hud = gsg::ui::build_play_hud(1280, 720);
+  expect(hud.policy_open, "policy column starts open");
+
+  const auto* top = hud.ui.find(hud.top_panel);
+  const auto* inspector = hud.ui.find(hud.inspector_panel);
+  const auto* policy = hud.ui.find(hud.policy_panel);
+  const auto* diplo = hud.ui.find(hud.diplo_panel);
+  const auto* pause = hud.ui.find(hud.pause_btn);
+  const auto* day = hud.ui.find(hud.speed_day_btn);
+  const auto* week = hud.ui.find(hud.speed_week_btn);
+  const auto* month = hud.ui.find(hud.speed_month_btn);
+  const auto* sanction = hud.ui.find(hud.sanction_btn);
+  const auto* aid = hud.ui.find(hud.aid_btn);
+  const auto* war = hud.ui.find(hud.war_btn);
+  const auto* pop = hud.ui.find(hud.insp_pop);
+  expect(top && inspector && policy && diplo, "four panels exist");
+  expect(pause && day && week && month, "pause and speed buttons exist");
+  expect(sanction && aid && war, "sanction, aid, and war buttons exist");
+  expect(pop && pop->text.find("unavailable") != std::string::npos,
+         "population starts unavailable");
+
+  expect(inspector->bounds.y >= top->bounds.y + top->bounds.height,
+         "inspector sits below the top bar");
+  expect(policy->bounds.y >= inspector->bounds.y + inspector->bounds.height,
+         "policy sits below the inspector");
+  expect(diplo->bounds.y >= policy->bounds.y + policy->bounds.height,
+         "diplomacy sits below policy");
+  expect(diplo->bounds.y + diplo->bounds.height <= 720,
+         "diplomacy stays inside a 720-tall window");
+  expect(top->bounds.contains(pause->bounds.x, pause->bounds.y),
+         "pause sits on the top bar");
+  expect(top->bounds.contains(day->bounds.x, day->bounds.y),
+         "1d/s sits on the top bar");
+  expect(top->bounds.contains(month->bounds.x + month->bounds.width - 1,
+                              month->bounds.y),
+         "30d/s sits on the top bar");
+
+  const auto* row0 = hud.ui.find(hud.rows[0].name);
+  const auto* row1 = hud.ui.find(hud.rows[1].name);
+  const auto* minus = hud.ui.find(hud.rows[0].minus);
+  const auto* plus = hud.ui.find(hud.rows[0].plus);
+  expect(row0 && row0->text == "Agriculture", "first policy row is agriculture");
+  expect(row0 && row1 && row1->bounds.y - row0->bounds.y >= 22,
+         "policy rows have room between labels");
+  expect(minus && plus && plus->bounds.x > minus->bounds.x,
+         "each policy row has minus then plus");
+  expect(policy->bounds.contains(minus->bounds.x, minus->bounds.y),
+         "policy buttons sit inside the policy panel");
+
+  auto closed = hud;
+  gsg::ui::set_play_policy_open(closed, false);
+  expect(!closed.policy_open, "policy can close");
+  const auto* hidden = closed.ui.find(closed.policy_panel);
+  const auto* hidden_war = closed.ui.find(closed.war_btn);
+  const auto* still_top = closed.ui.find(closed.top_panel);
+  expect(hidden && !hidden->visible, "policy panel hides");
+  expect(hidden_war && !hidden_war->visible, "war button hides with policy");
+  expect(still_top && still_top->visible, "top bar stays when policy closes");
+}
+
 void test_sim_time_starts_paused() {
   gsg::ui::SimTimeController sim;
   expect(sim.clock().paused(), "sim time starts paused");
@@ -237,6 +299,7 @@ int main() {
   test_label_size_follows_text();
   test_overlapping_topmost();
   test_controls_legend_toggle();
+  test_play_hud_layout();
   test_sim_time_starts_paused();
   test_sim_time_resume_and_speed();
   test_sim_time_speed_cycle_and_toggle();

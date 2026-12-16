@@ -34,6 +34,7 @@ add_library(gsg_ui
   src/ui.cpp
   src/sim_time.cpp
   src/controls_legend.cpp
+  src/play_hud.cpp
 )
 add_library(gsg::ui ALIAS gsg_ui)
 

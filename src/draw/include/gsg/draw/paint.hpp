@@ -8,6 +8,8 @@ namespace gsg::draw {
 struct UiTheme {
   Rgba background{32, 34, 36, 255};
   Rgba panel{48, 52, 56, 255};
+  /// 1px panel outline. Alpha 0 draws no outline (panel fill only).
+  Rgba panel_edge{0, 0, 0, 0};
   Rgba label{220, 220, 220, 255};
   Rgba button_normal{70, 90, 110, 255};
   Rgba button_hover{90, 120, 150, 255};

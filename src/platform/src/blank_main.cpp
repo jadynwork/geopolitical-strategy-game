@@ -17,6 +17,7 @@
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/ui/controls_legend.hpp"
+#include "gsg/ui/play_hud.hpp"
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
 
@@ -380,31 +381,6 @@ void sync_sim_from_sim_time(gsg::Simulation& sim,
       sim_time.clock().paused(), sim_time.clock().speed());
 }
 
-[[nodiscard]] std::string format_summary_hud_line(
-    const gsg::CountrySummary& s, int line) {
-  char buf[128];
-  switch (line) {
-    case 0:
-      std::snprintf(buf, sizeof(buf), "%s (%s)", s.name.c_str(), s.id.c_str());
-      return buf;
-    case 1:
-      std::snprintf(buf, sizeof(buf), "Date %s", s.date.to_string().c_str());
-      return buf;
-    case 2:
-      std::snprintf(buf, sizeof(buf), "Treasury %.1f", s.treasury);
-      return buf;
-    case 3:
-      std::snprintf(buf, sizeof(buf), "Debt %.1f  GDP %.1f", s.debt, s.gdp);
-      return buf;
-    case 4:
-      std::snprintf(buf, sizeof(buf), "Unrest %.3f  Rebel %zu", s.unrest,
-                    s.rebelling_regions);
-      return buf;
-    default:
-      return {};
-  }
-}
-
 void apply_player_country_highlight(
     const gsg::borders::Dataset& dataset, const std::string& player_id,
     std::string& highlight_iso, gsg::globe::BorderGeometry& country_hl_geom,
@@ -538,31 +514,6 @@ enum class DecisionField : std::uint8_t {
   Healthcare,
 };
 
-struct DecisionRow {
-  DecisionField field = DecisionField::Agriculture;
-  const char* name = "";
-  gsg::ui::WidgetId name_label = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId value_label = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId minus_btn = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId plus_btn = gsg::ui::k_invalid_id;
-};
-
-struct DecisionsUi {
-  gsg::ui::Ui ui;
-  bool open = false;
-  gsg::ui::WidgetId panel = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId title = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId close_btn = gsg::ui::k_invalid_id;
-  std::vector<DecisionRow> rows;
-  gsg::ui::WidgetId foreign_title = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId foreign_status = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId sanction_btn = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId lift_btn = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId aid_btn = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId war_btn = gsg::ui::k_invalid_id;
-  gsg::ui::WidgetId peace_btn = gsg::ui::k_invalid_id;
-};
-
 constexpr double k_decision_step = 0.05;
 constexpr double k_aid_amount = 10.0;
 
@@ -638,149 +589,187 @@ bool apply_decision_value(gsg::WorldState& world, std::string_view country_id,
   return buf;
 }
 
-DecisionsUi build_decisions_ui() {
-  DecisionsUi d;
-  constexpr int panel_x = 8;
-  constexpr int panel_y = 184;
-  constexpr int panel_w = 360;
-  constexpr int row_h = 22;
-  constexpr int rows_n = 9;
-  constexpr int foreign_block = 96;
-  const int panel_h = 36 + rows_n * row_h + foreign_block + 36;
+constexpr DecisionField k_policy_fields[] = {
+    DecisionField::Agriculture, DecisionField::Energy,
+    DecisionField::Materials,   DecisionField::Research,
+    DecisionField::Military,    DecisionField::Tax,
+    DecisionField::Stability,   DecisionField::Education,
+    DecisionField::Healthcare,
+};
 
-  d.panel = d.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 30);
-  d.title = d.ui.add_label(panel_x + 10, panel_y + 8, "Decisions (you)", 31);
-  d.close_btn =
-      d.ui.add_button({panel_x + panel_w - 70, panel_y + 6, 60, 18}, "Close", 32);
+constexpr const char* k_unavailable = "unavailable";
 
-  static constexpr DecisionField k_fields[] = {
-      DecisionField::Agriculture, DecisionField::Energy,
-      DecisionField::Materials,   DecisionField::Research,
-      DecisionField::Military,    DecisionField::Tax,
-      DecisionField::Stability,   DecisionField::Education,
-      DecisionField::Healthcare,
-  };
-  static constexpr const char* k_names[] = {
-      "Agriculture", "Energy",    "Materials", "Research", "Military",
-      "Tax rate",    "Stability", "Education", "Healthcare",
-  };
-  d.rows.reserve(rows_n);
-  for (int i = 0; i < rows_n; ++i) {
-    const int y = panel_y + 32 + i * row_h;
-    DecisionRow row;
-    row.field = k_fields[i];
-    row.name = k_names[i];
-    row.name_label = d.ui.add_label(panel_x + 10, y + 4, k_names[i], 31);
-    row.value_label = d.ui.add_label(panel_x + 130, y + 4, "0.00", 31);
-    row.minus_btn =
-        d.ui.add_button({panel_x + 190, y, 28, 18}, "-", 32);
-    row.plus_btn =
-        d.ui.add_button({panel_x + 224, y, 28, 18}, "+", 32);
-    d.rows.push_back(row);
+void set_hud_line(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* label,
+                  const std::string& value) {
+  std::string line = std::string(label) + "  " + value;
+  // Bitmap glyphs are 6px wide; keep a line inside the 340px column.
+  constexpr std::size_t k_max_chars = 50;
+  if (line.size() > k_max_chars) {
+    line.resize(k_max_chars);
   }
-
-  const int fy = panel_y + 32 + rows_n * row_h + 8;
-  d.foreign_title =
-      d.ui.add_label(panel_x + 10, fy, "Foreign: select a country", 31);
-  d.foreign_status = d.ui.add_label(panel_x + 10, fy + 16, "-", 31);
-  d.sanction_btn =
-      d.ui.add_button({panel_x + 10, fy + 36, 100, 20}, "Sanction", 32);
-  d.lift_btn =
-      d.ui.add_button({panel_x + 118, fy + 36, 100, 20}, "Lift sanct.", 32);
-  d.aid_btn =
-      d.ui.add_button({panel_x + 226, fy + 36, 100, 20}, "Send aid", 32);
-  d.war_btn =
-      d.ui.add_button({panel_x + 10, fy + 60, 100, 20}, "Declare war", 32);
-  d.peace_btn =
-      d.ui.add_button({panel_x + 118, fy + 60, 100, 20}, "Make peace", 32);
-
-  d.open = false;
-  // Hide until opened (set via set_decisions_open).
-  (void)d.ui.set_visible(d.panel, false);
-  (void)d.ui.set_visible(d.title, false);
-  (void)d.ui.set_visible(d.close_btn, false);
-  for (const auto& row : d.rows) {
-    (void)d.ui.set_visible(row.name_label, false);
-    (void)d.ui.set_visible(row.value_label, false);
-    (void)d.ui.set_visible(row.minus_btn, false);
-    (void)d.ui.set_visible(row.plus_btn, false);
-  }
-  (void)d.ui.set_visible(d.foreign_title, false);
-  (void)d.ui.set_visible(d.foreign_status, false);
-  (void)d.ui.set_visible(d.sanction_btn, false);
-  (void)d.ui.set_visible(d.lift_btn, false);
-  (void)d.ui.set_visible(d.aid_btn, false);
-  (void)d.ui.set_visible(d.war_btn, false);
-  (void)d.ui.set_visible(d.peace_btn, false);
-  return d;
+  (void)ui.set_label_text(id, std::move(line));
 }
 
-void set_decisions_open(DecisionsUi& d, bool open) {
-  d.open = open;
-  (void)d.ui.set_visible(d.panel, open);
-  (void)d.ui.set_visible(d.title, open);
-  (void)d.ui.set_visible(d.close_btn, open);
-  for (const auto& row : d.rows) {
-    (void)d.ui.set_visible(row.name_label, open);
-    (void)d.ui.set_visible(row.value_label, open);
-    (void)d.ui.set_visible(row.minus_btn, open);
-    (void)d.ui.set_visible(row.plus_btn, open);
-  }
-  (void)d.ui.set_visible(d.foreign_title, open);
-  (void)d.ui.set_visible(d.foreign_status, open);
-  (void)d.ui.set_visible(d.sanction_btn, open);
-  (void)d.ui.set_visible(d.lift_btn, open);
-  (void)d.ui.set_visible(d.aid_btn, open);
-  (void)d.ui.set_visible(d.war_btn, open);
-  (void)d.ui.set_visible(d.peace_btn, open);
-}
-
-void refresh_decisions_values(DecisionsUi& d, const gsg::WorldState& world) {
-  const auto& player_id = world.player_country();
-  const auto* player = world.find_country(player_id);
-  for (const auto& row : d.rows) {
-    if (!player) {
-      (void)d.ui.set_label_text(row.value_label, "-");
-      continue;
-    }
-    (void)d.ui.set_label_text(
-        row.value_label, format_decision_value(read_decision_value(*player, row.field)));
+void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
+  if (auto* widget = ui.find(id)) {
+    widget->text = text;
   }
 }
 
-void refresh_decisions_foreign(DecisionsUi& d, const gsg::WorldState& world,
-                               const std::optional<PlaceSelection>& selection) {
-  const auto& player_id = world.player_country();
-  if (!selection || !selection->place.found || selection->place.iso.empty()) {
-    (void)d.ui.set_label_text(d.foreign_title, "Foreign: select a country");
-    (void)d.ui.set_label_text(d.foreign_status, "Click the globe to aim");
+[[nodiscard]] std::string format_fixed(double v, int decimals) {
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%.*f", decimals, v);
+  return buf;
+}
+
+void mark_speed_buttons(gsg::ui::PlayHud& hud, std::uint32_t speed) {
+  set_button_text(hud.ui, hud.speed_day_btn, speed == 1 ? "[1d/s]" : "1d/s");
+  set_button_text(hud.ui, hud.speed_week_btn, speed == 7 ? "[7d/s]" : "7d/s");
+  set_button_text(hud.ui, hud.speed_month_btn,
+                  speed == 30 ? "[30d/s]" : "30d/s");
+}
+
+void refresh_top_bar(gsg::ui::PlayHud& hud,
+                     const gsg::ui::SimTimeController& sim_time, bool show_adm1,
+                     const char* frame_text) {
+  const auto& clock = sim_time.clock();
+  const std::string date = clock.current_date().to_string() +
+                           (clock.paused() ? "  PAUSED" : "  PLAY");
+  (void)hud.ui.set_label_text(hud.date_label, date);
+  set_button_text(hud.ui, hud.pause_btn, clock.paused() ? "Play" : "Pause");
+  mark_speed_buttons(hud, clock.speed());
+  (void)hud.ui.set_label_text(hud.adm1_label,
+                              show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
+  if (frame_text) {
+    (void)hud.ui.set_label_text(hud.frame_label, frame_text);
+  }
+}
+
+void clear_inspector_stats(gsg::ui::PlayHud& hud) {
+  set_hud_line(hud.ui, hud.insp_treasury, "Treasury", k_unavailable);
+  set_hud_line(hud.ui, hud.insp_gdp, "GDP", k_unavailable);
+  set_hud_line(hud.ui, hud.insp_debt, "Debt", k_unavailable);
+  set_hud_line(hud.ui, hud.insp_unrest, "Unrest", k_unavailable);
+  set_hud_line(hud.ui, hud.insp_army, "Army", k_unavailable);
+  set_hud_line(hud.ui, hud.insp_pop, "Population", k_unavailable);
+}
+
+void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                       const gsg::ui::SimTimeController& sim_time,
+                       const std::optional<PlaceSelection>& selection) {
+  if (!selection) {
+    set_hud_line(hud.ui, hud.insp_name, "Name", k_unavailable);
+    set_hud_line(hud.ui, hud.insp_iso, "ISO", k_unavailable);
+    set_hud_line(hud.ui, hud.insp_region, "Region", k_unavailable);
+    set_hud_line(hud.ui, hud.insp_coords, "Coords", k_unavailable);
+    clear_inspector_stats(hud);
     return;
   }
-  const auto* target =
-      find_sim_country(world, selection->place.iso);
+
+  char coords[64];
+  std::snprintf(coords, sizeof(coords), "%+.2f, %+.2f",
+                selection->hit.latitude_deg, selection->hit.longitude_deg);
+  set_hud_line(hud.ui, hud.insp_coords, "Coords", coords);
+
+  if (!selection->place.found || selection->place.iso.empty()) {
+    set_hud_line(hud.ui, hud.insp_name, "Name", k_unavailable);
+    set_hud_line(hud.ui, hud.insp_iso, "ISO", k_unavailable);
+    set_hud_line(hud.ui, hud.insp_region, "Region", k_unavailable);
+    clear_inspector_stats(hud);
+    return;
+  }
+
+  set_hud_line(hud.ui, hud.insp_name, "Name",
+               country_status_text(selection->place));
+  set_hud_line(hud.ui, hud.insp_iso, "ISO", selection->place.iso);
+  if (selection->place.has_region && !selection->place.region_id.empty()) {
+    set_hud_line(hud.ui, hud.insp_region, "Region",
+                 region_status_text(selection->place));
+  } else {
+    set_hud_line(hud.ui, hud.insp_region, "Region", k_unavailable);
+  }
+
+  const auto* country = find_sim_country(world, selection->place.iso);
+  if (!country) {
+    clear_inspector_stats(hud);
+    return;
+  }
+  const auto summary = gsg::make_country_summary(
+      world, sim_time.clock().current_date(), country->id);
+  if (!summary) {
+    clear_inspector_stats(hud);
+    return;
+  }
+  set_hud_line(hud.ui, hud.insp_treasury, "Treasury",
+               format_fixed(summary->treasury, 1));
+  set_hud_line(hud.ui, hud.insp_gdp, "GDP", format_fixed(summary->gdp, 1));
+  set_hud_line(hud.ui, hud.insp_debt, "Debt", format_fixed(summary->debt, 1));
+  set_hud_line(hud.ui, hud.insp_unrest, "Unrest",
+               format_fixed(summary->unrest, 3));
+  set_hud_line(hud.ui, hud.insp_army, "Army",
+               format_fixed(country->army_strength, 1));
+  // Population is filled by a separate data task. Do not sum placeholders.
+  set_hud_line(hud.ui, hud.insp_pop, "Population", k_unavailable);
+}
+
+void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
+  const auto& player_id = world.player_country();
+  const auto* player = world.find_country(player_id);
+  if (!player) {
+    (void)hud.ui.set_label_text(hud.policy_title, "National policy");
+    set_hud_line(hud.ui, hud.policy_treasury, "Treasury", k_unavailable);
+    for (const auto& row : hud.rows) {
+      (void)hud.ui.set_label_text(row.value, k_unavailable);
+    }
+    return;
+  }
+  // Keep the title short so it does not run into the treasury figure.
+  std::string who = player->id.empty() ? player->name : player->id;
+  if (who.size() > 8) {
+    who.resize(8);
+  }
+  (void)hud.ui.set_label_text(hud.policy_title,
+                              who.empty() ? "National policy"
+                                          : "National policy  " + who);
+  set_hud_line(hud.ui, hud.policy_treasury, "Treasury",
+               format_fixed(player->treasury, 1));
+  for (std::size_t i = 0; i < hud.rows.size(); ++i) {
+    (void)hud.ui.set_label_text(
+        hud.rows[i].value,
+        format_decision_value(read_decision_value(*player, k_policy_fields[i])));
+  }
+}
+
+void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                       const std::optional<PlaceSelection>& selection) {
+  const auto& player_id = world.player_country();
+  if (!selection || !selection->place.found || selection->place.iso.empty()) {
+    set_hud_line(hud.ui, hud.diplo_target, "Target", k_unavailable);
+    (void)hud.ui.set_label_text(hud.diplo_status, "Select a country on the globe");
+    return;
+  }
+  const auto* target = find_sim_country(world, selection->place.iso);
   if (!target) {
-    (void)d.ui.set_label_text(d.foreign_title, "Foreign: unknown country");
-    (void)d.ui.set_label_text(d.foreign_status, "-");
+    set_hud_line(hud.ui, hud.diplo_target, "Target",
+                 country_status_text(selection->place));
+    (void)hud.ui.set_label_text(hud.diplo_status, "Sanctions  unavailable");
     return;
   }
   if (!player_id.empty() && target->id == player_id) {
-    (void)d.ui.set_label_text(d.foreign_title, "Foreign: (your country)");
-    (void)d.ui.set_label_text(d.foreign_status, "Select another country");
+    set_hud_line(hud.ui, hud.diplo_target, "Target", "(your country)");
+    (void)hud.ui.set_label_text(hud.diplo_status, "Select another country");
     return;
   }
-  char title[96];
-  std::snprintf(title, sizeof(title), "Foreign: %s",
-                display_or_id(target->name, target->id).c_str());
-  (void)d.ui.set_label_text(d.foreign_title, title);
-
+  set_hud_line(hud.ui, hud.diplo_target, "Target",
+               display_or_id(target->name, target->id));
   const bool sanctioned =
       !player_id.empty() && world.sanctioning(player_id, target->id);
   const bool wartime =
       !player_id.empty() && world.at_war(player_id, target->id);
   char status[96];
-  std::snprintf(status, sizeof(status), "Sanction %s  War %s",
+  std::snprintf(status, sizeof(status), "Sanctions %s   War %s",
                 sanctioned ? "ON" : "off", wartime ? "ON" : "off");
-  (void)d.ui.set_label_text(d.foreign_status, status);
+  (void)hud.ui.set_label_text(hud.diplo_status, status);
 }
 
 void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
@@ -797,11 +786,7 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   gsg::globe::BorderOverlayCache& region_hl_cache,
                   bool show_adm1, bool update_borders, bool interactive,
                   double* out_border_ms,
-                  const std::optional<PlaceSelection>& selection,
-                  const gsg::ui::SimTimeController& sim_time,
-                  gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
-                  gsg::ui::WidgetId place_label, gsg::ui::WidgetId region_label,
-                  gsg::ui::WidgetId adm1_label, gsg::ui::WidgetId time_label) {
+                  const std::optional<PlaceSelection>& selection) {
   // Space backdrop (stars + distant planets) first; globe shades over it.
   blit_image(image, space_backdrop);
   gsg::globe::ShadeStyle shade{};
@@ -897,28 +882,6 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
     }
   }
 
-  if (selection) {
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "Lat %+.2f  Lon %+.2f",
-                  selection->hit.latitude_deg, selection->hit.longitude_deg);
-    (void)status_ui.set_label_text(status_label, buf);
-    (void)status_ui.set_label_text(place_label,
-                                   country_status_text(selection->place));
-    (void)status_ui.set_label_text(region_label,
-                                   region_status_text(selection->place));
-  } else {
-    (void)status_ui.set_label_text(status_label, "No selection");
-    (void)status_ui.set_label_text(place_label, "-");
-    (void)status_ui.set_label_text(region_label, "-");
-  }
-  (void)status_ui.set_label_text(adm1_label,
-                                 show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
-  (void)status_ui.set_label_text(time_label, sim_time.status_line());
-
-  gsg::draw::UiTheme theme{};
-  theme.panel = {28, 32, 38, 255};
-  theme.label = {230, 230, 230, 255};
-  gsg::draw::paint_ui(image, status_ui, theme);
 }
 
 }  // namespace
@@ -990,35 +953,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     refresh_country_page(country_select, country_choices, country_page);
     std::string menu_status = "Build 1.0";
 
-    gsg::ui::Ui status_ui;
-    (void)status_ui.add_panel({8, 8, 300, 168}, /*z=*/10);
-    const auto status_label =
-        status_ui.add_label(16, 12, "No selection", /*z=*/11);
-    const auto place_label = status_ui.add_label(16, 28, "-", /*z=*/11);
-    const auto region_label = status_ui.add_label(16, 44, "-", /*z=*/11);
-    const auto adm1_label =
-        status_ui.add_label(16, 60, "Regions OFF (R)", /*z=*/11);
-    const auto time_label =
-        status_ui.add_label(16, 76, sim_time.status_line(), /*z=*/11);
-    const auto player_line0 =
-        status_ui.add_label(16, 96, "Player -", /*z=*/11);
-    const auto player_line1 =
-        status_ui.add_label(16, 112, "Treasury -", /*z=*/11);
-    const auto player_line2 =
-        status_ui.add_label(16, 128, "Debt -", /*z=*/11);
-    const auto frame_label =
-        status_ui.add_label(16, 148, "frame -- ms", /*z=*/11);
-    const auto save_btn =
-        status_ui.add_button({320, 8, 72, 22}, "Save", /*z=*/12);
-    const auto menu_btn =
-        status_ui.add_button({400, 8, 72, 22}, "Menu", /*z=*/12);
-    const auto decisions_btn =
-        status_ui.add_button({480, 8, 96, 22}, "Decisions", /*z=*/12);
-
-    DecisionsUi decisions = build_decisions_ui();
-
+    gsg::ui::PlayHud hud =
+        gsg::ui::build_play_hud(window.width(), window.height());
     gsg::ui::ControlsLegend legend;
-    gsg::ui::build_controls_legend(status_ui, legend, window.width(),
+    gsg::ui::build_controls_legend(hud.ui, legend, window.width(),
                                    window.height());
 
     std::optional<PlaceSelection> selection;
@@ -1108,30 +1046,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       space_backdrop_dirty = false;
     };
 
-    auto update_player_hud = [&] {
-      const auto& player_id = sim.world().player_country();
-      if (player_id.empty()) {
-        (void)status_ui.set_label_text(player_line0, "Player (none)");
-        (void)status_ui.set_label_text(player_line1, "Treasury -");
-        (void)status_ui.set_label_text(player_line2, "Debt -  GDP -");
-        return;
+    auto refresh_playing_labels = [&](const char* frame_text) {
+      refresh_top_bar(hud, sim_time, show_adm1, frame_text);
+      refresh_inspector(hud, sim.world(), sim_time, selection);
+      if (hud.policy_open) {
+        refresh_policy_rows(hud, sim.world());
+        refresh_diplomacy(hud, sim.world(), selection);
       }
-      const auto summary = gsg::make_country_summary(
-          sim.world(), sim_time.clock().current_date(), player_id);
-      if (!summary) {
-        (void)status_ui.set_label_text(player_line0, "Player (unknown)");
-        (void)status_ui.set_label_text(player_line1, "Treasury -");
-        (void)status_ui.set_label_text(player_line2, "Debt -  GDP -");
-        return;
-      }
-      (void)status_ui.set_label_text(player_line0,
-                                     format_summary_hud_line(*summary, 0));
-      char tbuf[96];
-      std::snprintf(tbuf, sizeof(tbuf), "Treasury %.1f", summary->treasury);
-      (void)status_ui.set_label_text(player_line1, tbuf);
-      std::snprintf(tbuf, sizeof(tbuf), "Debt %.1f  GDP %.1f", summary->debt,
-                    summary->gdp);
-      (void)status_ui.set_label_text(player_line2, tbuf);
     };
 
     auto enter_playing = [&] {
@@ -1139,7 +1060,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       selection = std::nullopt;
       grab_point.reset();
       was_primary_down = false;
-      set_decisions_open(decisions, false);
+      gsg::ui::set_play_policy_open(hud, true);
       // Always reopen on the default Africa framing with sun + planets visible.
       reset_default_camera(camera);
       clear_highlights();
@@ -1165,16 +1086,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       selection = std::nullopt;
       grab_point.reset();
       was_primary_down = false;
-      set_decisions_open(decisions, false);
+      gsg::ui::set_play_policy_open(hud, false);
       clear_highlights();
       dirty = true;
     };
 
     auto toggle_decisions_panel = [&] {
-      set_decisions_open(decisions, !decisions.open);
-      if (decisions.open) {
-        refresh_decisions_values(decisions, sim.world());
-        refresh_decisions_foreign(decisions, sim.world(), selection);
+      gsg::ui::set_play_policy_open(hud, !hud.policy_open);
+      if (hud.policy_open) {
+        refresh_policy_rows(hud, sim.world());
+        refresh_diplomacy(hud, sim.world(), selection);
       }
       dirty = true;
     };
@@ -1230,21 +1151,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       try {
         sync_sim_from_sim_time(sim, sim_time);
         gsg::save_simulation(sim, k_save_path);
-        (void)status_ui.set_label_text(frame_label, "Saved gsg_save.txt");
+        (void)hud.ui.set_label_text(hud.frame_label, "Saved gsg_save.txt");
       } catch (const std::exception& ex) {
-        (void)status_ui.set_label_text(frame_label,
-                                       std::string("Save failed: ") + ex.what());
+        (void)hud.ui.set_label_text(hud.frame_label,
+                                   std::string("Save failed: ") + ex.what());
       }
       dirty = true;
     };
 
+    // Opaque navy panels. CPU fill replaces pixels, so alpha would punch holes.
     gsg::draw::UiTheme theme{};
-    theme.panel = {28, 32, 38, 255};
-    theme.label = {230, 230, 230, 255};
-    theme.button_normal = {70, 90, 110, 255};
-    theme.button_hover = {90, 120, 150, 255};
-    theme.button_pressed = {50, 70, 90, 255};
-    theme.button_text = {240, 240, 240, 255};
+    theme.panel = {18, 32, 46, 255};
+    theme.panel_edge = {48, 78, 102, 255};
+    theme.label = {214, 224, 230, 255};
+    theme.button_normal = {36, 64, 84, 255};
+    theme.button_hover = {52, 88, 112, 255};
+    theme.button_pressed = {24, 48, 66, 255};
+    theme.button_text = {232, 238, 242, 255};
 
     using clock = std::chrono::steady_clock;
     auto last_tick = clock::now();
@@ -1265,10 +1188,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         } else if (screen == AppScreen::CountrySelect) {
           country_select = build_country_select(window.width(), window.height());
           refresh_country_page(country_select, country_choices, country_page);
-        } else {
-          gsg::ui::layout_controls_legend(status_ui, legend, window.width(),
-                                          window.height());
         }
+        gsg::ui::layout_play_hud(hud, window.width(), window.height());
+        gsg::ui::layout_controls_legend(hud.ui, legend, window.width(),
+                                        window.height());
         dirty = true;
         borders_need_refresh = true;
       }
@@ -1356,7 +1279,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
         if (keys.had_input) {
           if (keys.toggle_legend) {
-            (void)gsg::ui::toggle_controls_legend(status_ui, legend);
+            (void)gsg::ui::toggle_controls_legend(hud.ui, legend);
             dirty = true;
           }
           if (keys.toggle_decisions) {
@@ -1411,119 +1334,101 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
 
         gsg::ui::PointerInput pin{pointer.x, pointer.y, primary_down};
-        status_ui.update(pin);
-        if (decisions.open) {
-          decisions.ui.update(pin);
-          refresh_decisions_values(decisions, sim.world());
-          refresh_decisions_foreign(decisions, sim.world(), selection);
+        hud.ui.update(pin);
+        if (hud.policy_open) {
+          refresh_policy_rows(hud, sim.world());
+          refresh_diplomacy(hud, sim.world(), selection);
         }
         bool clicked_ui = false;
         if (pointer.click) {
-          if (decisions.open) {
-            const auto dhit =
-                decisions.ui.hit_test(pointer.click_x, pointer.click_y);
-            if (dhit) {
-              clicked_ui = true;
-              if (dhit == decisions.close_btn) {
-                set_decisions_open(decisions, false);
-                dirty = true;
-              } else {
-                const auto& player_id = sim.world().player_country();
-                for (const auto& row : decisions.rows) {
-                  if (dhit != row.minus_btn && dhit != row.plus_btn) {
-                    continue;
-                  }
-                  if (player_id.empty()) {
-                    break;
-                  }
-                  const auto* player = sim.world().find_country(player_id);
-                  if (!player) {
-                    break;
-                  }
-                  double v = read_decision_value(*player, row.field);
-                  if (dhit == row.minus_btn) {
-                    v -= k_decision_step;
-                  } else {
-                    v += k_decision_step;
-                  }
-                  (void)apply_decision_value(sim.world(), player_id, row.field,
-                                             v);
-                  refresh_decisions_values(decisions, sim.world());
-                  dirty = true;
+          const auto hit =
+              hud.ui.hit_test(pointer.click_x, pointer.click_y);
+          if (hit) {
+            clicked_ui = true;
+            if (hit == hud.save_btn) {
+              try_save_game();
+            } else if (hit == hud.menu_btn) {
+              return_to_menu();
+            } else if (hit == hud.policy_toggle_btn) {
+              toggle_decisions_panel();
+            } else if (hit == hud.pause_btn) {
+              sim_time.toggle_pause();
+              dirty = true;
+            } else if (hit == hud.speed_day_btn) {
+              sim_time.set_speed_days_per_second(
+                  gsg::ui::SimTimeController::k_speed_day);
+              dirty = true;
+            } else if (hit == hud.speed_week_btn) {
+              sim_time.set_speed_days_per_second(
+                  gsg::ui::SimTimeController::k_speed_week);
+              dirty = true;
+            } else if (hit == hud.speed_month_btn) {
+              sim_time.set_speed_days_per_second(
+                  gsg::ui::SimTimeController::k_speed_month);
+              dirty = true;
+            } else if (hud.policy_open) {
+              const auto& player_id = sim.world().player_country();
+              for (std::size_t i = 0; i < hud.rows.size(); ++i) {
+                const auto& row = hud.rows[i];
+                if (hit != row.minus && hit != row.plus) {
+                  continue;
+                }
+                if (player_id.empty()) {
                   break;
                 }
+                const auto* player = sim.world().find_country(player_id);
+                if (!player) {
+                  break;
+                }
+                double v = read_decision_value(*player, k_policy_fields[i]);
+                if (hit == row.minus) {
+                  v -= k_decision_step;
+                } else {
+                  v += k_decision_step;
+                }
+                (void)apply_decision_value(sim.world(), player_id,
+                                           k_policy_fields[i], v);
+                refresh_policy_rows(hud, sim.world());
+                dirty = true;
+                break;
+              }
 
-                const auto* target =
-                    (selection && selection->place.found)
-                        ? find_sim_country(sim.world(), selection->place.iso)
-                        : nullptr;
-                const bool foreign_ok =
-                    target && !player_id.empty() && target->id != player_id;
-                if (foreign_ok) {
-                  if (dhit == decisions.sanction_btn) {
-                    (void)sim.world().set_sanction(player_id, target->id, true);
-                    (void)decisions.ui.set_label_text(decisions.foreign_status,
-                                                      "Imposed sanction");
-                    dirty = true;
-                  } else if (dhit == decisions.lift_btn) {
-                    (void)sim.world().set_sanction(player_id, target->id,
-                                                   false);
-                    (void)decisions.ui.set_label_text(decisions.foreign_status,
-                                                      "Lifted sanction");
-                    dirty = true;
-                  } else if (dhit == decisions.aid_btn) {
-                    if (sim.world().send_aid(player_id, target->id,
-                                             k_aid_amount)) {
-                      char msg[64];
-                      std::snprintf(msg, sizeof(msg), "Sent aid %.0f",
-                                    k_aid_amount);
-                      (void)decisions.ui.set_label_text(
-                          decisions.foreign_status, msg);
-                    } else {
-                      (void)decisions.ui.set_label_text(
-                          decisions.foreign_status, "Aid failed");
-                    }
-                    dirty = true;
-                  } else if (dhit == decisions.war_btn) {
-                    (void)sim.world().set_war(player_id, target->id, true);
-                    (void)decisions.ui.set_label_text(decisions.foreign_status,
-                                                      "War declared");
-                    dirty = true;
-                  } else if (dhit == decisions.peace_btn) {
-                    (void)sim.world().set_war(player_id, target->id, false);
-                    (void)decisions.ui.set_label_text(decisions.foreign_status,
-                                                      "Peace made");
-                    dirty = true;
-                  }
-                  refresh_decisions_foreign(decisions, sim.world(), selection);
-                } else if (dhit == decisions.sanction_btn ||
-                           dhit == decisions.lift_btn ||
-                           dhit == decisions.aid_btn ||
-                           dhit == decisions.war_btn ||
-                           dhit == decisions.peace_btn) {
-                  (void)decisions.ui.set_label_text(
-                      decisions.foreign_status,
-                      "Select a foreign country first");
+              const auto* target =
+                  (selection && selection->place.found)
+                      ? find_sim_country(sim.world(), selection->place.iso)
+                      : nullptr;
+              const bool foreign_ok =
+                  target && !player_id.empty() && target->id != player_id;
+              if (foreign_ok) {
+                bool aid_failed = false;
+                if (hit == hud.sanction_btn) {
+                  (void)sim.world().set_sanction(player_id, target->id, true);
+                  dirty = true;
+                } else if (hit == hud.lift_btn) {
+                  (void)sim.world().set_sanction(player_id, target->id, false);
+                  dirty = true;
+                } else if (hit == hud.aid_btn) {
+                  aid_failed = !sim.world().send_aid(player_id, target->id,
+                                                     k_aid_amount);
+                  dirty = true;
+                } else if (hit == hud.war_btn) {
+                  (void)sim.world().set_war(player_id, target->id, true);
+                  dirty = true;
+                } else if (hit == hud.peace_btn) {
+                  (void)sim.world().set_war(player_id, target->id, false);
                   dirty = true;
                 }
+                refresh_diplomacy(hud, sim.world(), selection);
+                if (aid_failed) {
+                  (void)hud.ui.set_label_text(hud.diplo_status, "Aid failed");
+                }
+              } else if (hit == hud.sanction_btn || hit == hud.lift_btn ||
+                         hit == hud.aid_btn || hit == hud.war_btn ||
+                         hit == hud.peace_btn) {
+                (void)hud.ui.set_label_text(hud.diplo_status,
+                                            "Select a foreign country first");
+                dirty = true;
               }
-            }
-          }
-          if (!clicked_ui) {
-            const auto hit =
-                status_ui.hit_test(pointer.click_x, pointer.click_y);
-            if (hit == save_btn) {
-              try_save_game();
-              clicked_ui = true;
-            } else if (hit == menu_btn) {
-              return_to_menu();
-              clicked_ui = true;
-            } else if (hit == decisions_btn) {
-              toggle_decisions_panel();
-              clicked_ui = true;
-            } else if (hit) {
-              // Click on status panel / legend - don't pick the globe.
-              clicked_ui = true;
             }
           }
         }
@@ -1648,20 +1553,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const bool interactive = primary_down && pointer.dragging;
         const auto frame_t0 = clock::now();
         refresh_space_backdrop(camera, /*camera_moved=*/true);
-        update_player_hud();
 
         if (use_gpu) {
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           if (selection) {
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "Lat %+.2f  Lon %+.2f",
-                          selection->hit.latitude_deg,
-                          selection->hit.longitude_deg);
-            (void)status_ui.set_label_text(status_label, buf);
-            (void)status_ui.set_label_text(
-                place_label, country_status_text(selection->place));
-            (void)status_ui.set_label_text(
-                region_label, region_status_text(selection->place));
             const float aspect = static_cast<float>(framebuffer.width()) /
                                  static_cast<float>(framebuffer.height());
             const auto vp = camera.view_projection_matrix(aspect);
@@ -1674,27 +1569,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                           static_cast<int>(std::lround(py)),
                           gsg::draw::Rgba{255, 80, 80, 255});
             }
-          } else {
-            (void)status_ui.set_label_text(status_label, "No selection");
-            (void)status_ui.set_label_text(place_label, "-");
-            (void)status_ui.set_label_text(region_label, "-");
           }
-          (void)status_ui.set_label_text(
-              adm1_label, show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
-          (void)status_ui.set_label_text(time_label, sim_time.status_line());
 
           char frame_buf[64];
           std::snprintf(frame_buf, sizeof(frame_buf),
                         interactive ? "GPU drag %.1f ms" : "GPU frame %.1f ms",
                         last_gpu_frame_ms);
-          (void)status_ui.set_label_text(frame_label, frame_buf);
-
-          gsg::draw::paint_ui(framebuffer, status_ui, theme);
-          if (decisions.open) {
-            refresh_decisions_values(decisions, sim.world());
-            refresh_decisions_foreign(decisions, sim.world(), selection);
-            gsg::draw::paint_ui(framebuffer, decisions.ui, theme);
-          }
+          refresh_playing_labels(frame_buf);
+          gsg::draw::paint_ui(framebuffer, hud.ui, theme);
 
           const float aspect = static_cast<float>(window.width()) /
                                static_cast<float>(window.height());
@@ -1713,20 +1595,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           const gsg::globe::BorderGeometry* rhl =
               region_hl_geom.rings.empty() ? nullptr : &region_hl_geom;
           double border_ms = 0.0;
-          redraw_scene(framebuffer, camera, space_backdrop, adm0_geom,
-                       adm0_lod, adm0_cache, adm1_geom, adm1_lod, adm1_cache,
-                       chl, country_hl_cache, rhl, region_hl_cache, show_adm1,
-                       update_borders, interactive, &border_ms, selection,
-                       sim_time, status_ui, status_label, place_label,
-                       region_label, adm1_label, time_label);
-          // Player HUD + save/menu/decisions buttons are part of status_ui;
-          // paint again after redraw_scene so buttons stay on top of the panel.
-          gsg::draw::paint_ui(framebuffer, status_ui, theme);
-          if (decisions.open) {
-            refresh_decisions_values(decisions, sim.world());
-            refresh_decisions_foreign(decisions, sim.world(), selection);
-            gsg::draw::paint_ui(framebuffer, decisions.ui, theme);
-          }
+          redraw_scene(framebuffer, camera, space_backdrop, adm0_geom, adm0_lod,
+                       adm0_cache, adm1_geom, adm1_lod, adm1_cache, chl,
+                       country_hl_cache, rhl, region_hl_cache, show_adm1,
+                       update_borders, interactive, &border_ms, selection);
           const double frame_ms =
               std::chrono::duration<double, std::milli>(clock::now() - frame_t0)
                   .count();
@@ -1740,11 +1612,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                           "CPU frame %.0f ms (borders %.0f)", frame_ms,
                           border_ms);
           }
-          (void)status_ui.set_label_text(frame_label, frame_buf);
-          gsg::draw::paint_ui(framebuffer, status_ui, theme);
-          if (decisions.open) {
-            gsg::draw::paint_ui(framebuffer, decisions.ui, theme);
-          }
+          refresh_playing_labels(frame_buf);
+          gsg::draw::paint_ui(framebuffer, hud.ui, theme);
           if (update_borders) {
             borders_need_refresh = false;
           }

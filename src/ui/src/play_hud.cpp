@@ -1,0 +1,186 @@
+#include "gsg/ui/play_hud.hpp"
+
+#include <algorithm>
+
+namespace gsg::ui {
+namespace {
+
+constexpr int k_margin = 12;
+constexpr int k_col_w = 340;
+constexpr int k_top_h = 36;
+constexpr int k_line = 16;
+constexpr int k_row_h = 26;
+constexpr int k_z_panel = 20;
+constexpr int k_z_label = 21;
+constexpr int k_z_button = 22;
+
+void show(PlayHud& hud, WidgetId id, bool visible) {
+  if (id != k_invalid_id) {
+    (void)hud.ui.set_visible(id, visible);
+  }
+}
+
+}  // namespace
+
+void layout_play_hud(PlayHud& hud, int width, int height) {
+  const int bar_w = std::max(200, width - k_margin * 2);
+  const int bar_x = k_margin;
+  const int bar_y = 8;
+  (void)hud.ui.set_bounds(hud.top_panel, {bar_x, bar_y, bar_w, k_top_h});
+
+  const int by = bar_y + 8;
+  const int policy_w = 84;
+  const int menu_w = 64;
+  const int save_w = 64;
+  const int right = bar_x + bar_w - 8;
+  const int save_left = right - policy_w - 8 - menu_w - 8 - save_w;
+  (void)hud.ui.set_bounds(hud.date_label, {bar_x + 12, bar_y + 14, 0, 0});
+  (void)hud.ui.set_bounds(hud.pause_btn, {bar_x + 188, by, 64, 20});
+  (void)hud.ui.set_bounds(hud.speed_day_btn, {bar_x + 260, by, 52, 20});
+  (void)hud.ui.set_bounds(hud.speed_week_btn, {bar_x + 316, by, 52, 20});
+  (void)hud.ui.set_bounds(hud.speed_month_btn, {bar_x + 372, by, 56, 20});
+  const int info_x = bar_x + 440;
+  const bool info_fits = info_x + 200 < save_left;
+  (void)hud.ui.set_bounds(hud.adm1_label, {info_x, bar_y + 8, 0, 0});
+  (void)hud.ui.set_bounds(hud.frame_label, {info_x, bar_y + 20, 0, 0});
+  (void)hud.ui.set_visible(hud.adm1_label, info_fits);
+  (void)hud.ui.set_visible(hud.frame_label, info_fits);
+
+  (void)hud.ui.set_bounds(hud.policy_toggle_btn,
+                          {right - policy_w, by, policy_w, 20});
+  (void)hud.ui.set_bounds(hud.menu_btn,
+                          {right - policy_w - 8 - menu_w, by, menu_w, 20});
+  (void)hud.ui.set_bounds(hud.save_btn, {save_left, by, save_w, 20});
+
+  const int col_x = k_margin;
+  // Leave the bottom-right legend a column of its own.
+  const int col_w =
+      std::min(k_col_w, std::max(220, width - k_margin * 2 - 160));
+  int y = bar_y + k_top_h + 8;
+
+  constexpr int k_insp_lines = 11;
+  const int insp_h = 16 + k_insp_lines * k_line;
+  (void)hud.ui.set_bounds(hud.inspector_panel, {col_x, y, col_w, insp_h});
+  WidgetId insp_lines[] = {
+      hud.insp_title,   hud.insp_name,   hud.insp_iso,     hud.insp_region,
+      hud.insp_coords,  hud.insp_treasury, hud.insp_gdp,   hud.insp_debt,
+      hud.insp_unrest,  hud.insp_army,   hud.insp_pop};
+  for (int i = 0; i < k_insp_lines; ++i) {
+    (void)hud.ui.set_bounds(insp_lines[i],
+                            {col_x + 14, y + 10 + i * k_line, 0, 0});
+  }
+  y += insp_h + 8;
+
+  constexpr int k_rows = 9;
+  const int policy_h = 36 + k_rows * k_row_h + 8;
+  (void)hud.ui.set_bounds(hud.policy_panel, {col_x, y, col_w, policy_h});
+  (void)hud.ui.set_bounds(hud.policy_title, {col_x + 14, y + 12, 0, 0});
+  (void)hud.ui.set_bounds(hud.policy_treasury, {col_x + 188, y + 12, 0, 0});
+  for (int i = 0; i < k_rows; ++i) {
+    const int ry = y + 34 + i * k_row_h;
+    auto& row = hud.rows[static_cast<std::size_t>(i)];
+    (void)hud.ui.set_bounds(row.name, {col_x + 14, ry + 6, 0, 0});
+    (void)hud.ui.set_bounds(row.value, {col_x + 168, ry + 6, 0, 0});
+    (void)hud.ui.set_bounds(row.minus, {col_x + col_w - 78, ry, 28, 20});
+    (void)hud.ui.set_bounds(row.plus, {col_x + col_w - 44, ry, 28, 20});
+  }
+  y += policy_h + 8;
+
+  const int diplo_h = 118;
+  if (y + diplo_h > height - k_margin) {
+    y = std::max(bar_y + k_top_h + 8, height - k_margin - diplo_h);
+  }
+  (void)hud.ui.set_bounds(hud.diplo_panel, {col_x, y, col_w, diplo_h});
+  (void)hud.ui.set_bounds(hud.diplo_title, {col_x + 14, y + 10, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_target, {col_x + 14, y + 28, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_status, {col_x + 14, y + 44, 0, 0});
+  const int bw = (col_w - 14 * 2 - 8 * 2) / 3;
+  const int bx = col_x + 14;
+  (void)hud.ui.set_bounds(hud.sanction_btn, {bx, y + 64, bw, 20});
+  (void)hud.ui.set_bounds(hud.lift_btn, {bx + bw + 8, y + 64, bw, 20});
+  (void)hud.ui.set_bounds(hud.aid_btn, {bx + (bw + 8) * 2, y + 64, bw, 20});
+  const int bw2 = (col_w - 14 * 2 - 8) / 2;
+  (void)hud.ui.set_bounds(hud.war_btn, {bx, y + 90, bw2, 20});
+  (void)hud.ui.set_bounds(hud.peace_btn, {bx + bw2 + 8, y + 90, bw2, 20});
+}
+
+PlayHud build_play_hud(int width, int height) {
+  PlayHud hud;
+  auto& ui = hud.ui;
+
+  hud.top_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
+  hud.date_label = ui.add_label(0, 0, "Date unavailable", k_z_label);
+  hud.pause_btn = ui.add_button({0, 0, 10, 10}, "Pause", k_z_button);
+  hud.speed_day_btn = ui.add_button({0, 0, 10, 10}, "1d/s", k_z_button);
+  hud.speed_week_btn = ui.add_button({0, 0, 10, 10}, "7d/s", k_z_button);
+  hud.speed_month_btn = ui.add_button({0, 0, 10, 10}, "30d/s", k_z_button);
+  hud.adm1_label = ui.add_label(0, 0, "Regions OFF (R)", k_z_label);
+  hud.frame_label = ui.add_label(0, 0, "frame -- ms", k_z_label);
+  hud.save_btn = ui.add_button({0, 0, 10, 10}, "Save", k_z_button);
+  hud.menu_btn = ui.add_button({0, 0, 10, 10}, "Menu", k_z_button);
+  hud.policy_toggle_btn = ui.add_button({0, 0, 10, 10}, "Policy", k_z_button);
+
+  hud.inspector_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
+  hud.insp_title = ui.add_label(0, 0, "Geospatial inspector", k_z_label);
+  hud.insp_name = ui.add_label(0, 0, "Name  unavailable", k_z_label);
+  hud.insp_iso = ui.add_label(0, 0, "ISO  unavailable", k_z_label);
+  hud.insp_region = ui.add_label(0, 0, "Region  unavailable", k_z_label);
+  hud.insp_coords = ui.add_label(0, 0, "Coords  unavailable", k_z_label);
+  hud.insp_treasury = ui.add_label(0, 0, "Treasury  unavailable", k_z_label);
+  hud.insp_gdp = ui.add_label(0, 0, "GDP  unavailable", k_z_label);
+  hud.insp_debt = ui.add_label(0, 0, "Debt  unavailable", k_z_label);
+  hud.insp_unrest = ui.add_label(0, 0, "Unrest  unavailable", k_z_label);
+  hud.insp_army = ui.add_label(0, 0, "Army  unavailable", k_z_label);
+  hud.insp_pop = ui.add_label(0, 0, "Population  unavailable", k_z_label);
+
+  hud.policy_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
+  hud.policy_title = ui.add_label(0, 0, "National policy", k_z_label);
+  hud.policy_treasury = ui.add_label(0, 0, "Treasury  unavailable", k_z_label);
+  static constexpr const char* k_names[] = {
+      "Agriculture", "Energy",    "Materials", "Research", "Military",
+      "Tax rate",    "Stability", "Education", "Healthcare",
+  };
+  for (int i = 0; i < 9; ++i) {
+    auto& row = hud.rows[static_cast<std::size_t>(i)];
+    row.name = ui.add_label(0, 0, k_names[i], k_z_label);
+    row.value = ui.add_label(0, 0, "0.00", k_z_label);
+    row.minus = ui.add_button({0, 0, 10, 10}, "-", k_z_button);
+    row.plus = ui.add_button({0, 0, 10, 10}, "+", k_z_button);
+  }
+
+  hud.diplo_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
+  hud.diplo_title = ui.add_label(0, 0, "Diplomatic actions", k_z_label);
+  hud.diplo_target = ui.add_label(0, 0, "Target  unavailable", k_z_label);
+  hud.diplo_status = ui.add_label(0, 0, "Sanctions off   War off", k_z_label);
+  hud.sanction_btn = ui.add_button({0, 0, 10, 10}, "Sanction", k_z_button);
+  hud.lift_btn = ui.add_button({0, 0, 10, 10}, "Lift", k_z_button);
+  hud.aid_btn = ui.add_button({0, 0, 10, 10}, "Send aid", k_z_button);
+  hud.war_btn = ui.add_button({0, 0, 10, 10}, "Declare war", k_z_button);
+  hud.peace_btn = ui.add_button({0, 0, 10, 10}, "Make peace", k_z_button);
+
+  hud.policy_widgets = {
+      hud.policy_panel,  hud.policy_title, hud.policy_treasury,
+      hud.diplo_panel,   hud.diplo_title,  hud.diplo_target,
+      hud.diplo_status,  hud.sanction_btn, hud.lift_btn,
+      hud.aid_btn,       hud.war_btn,      hud.peace_btn,
+  };
+  for (const auto& row : hud.rows) {
+    hud.policy_widgets.push_back(row.name);
+    hud.policy_widgets.push_back(row.value);
+    hud.policy_widgets.push_back(row.minus);
+    hud.policy_widgets.push_back(row.plus);
+  }
+
+  layout_play_hud(hud, width, height);
+  set_play_policy_open(hud, true);
+  return hud;
+}
+
+void set_play_policy_open(PlayHud& hud, bool open) {
+  hud.policy_open = open;
+  for (const WidgetId id : hud.policy_widgets) {
+    show(hud, id, open);
+  }
+}
+
+}  // namespace gsg::ui

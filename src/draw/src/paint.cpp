@@ -36,8 +36,16 @@ void paint_widget(Image& image, const gsg::ui::Widget& w,
   using gsg::ui::WidgetKind;
   switch (w.kind) {
     case WidgetKind::Panel:
-      image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width, w.bounds.height,
-                     theme.panel);
+      if (theme.panel_edge.a != 0 && w.bounds.width > 2 &&
+          w.bounds.height > 2) {
+        image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width,
+                        w.bounds.height, theme.panel_edge);
+        image.fill_rect(w.bounds.x + 1, w.bounds.y + 1, w.bounds.width - 2,
+                        w.bounds.height - 2, theme.panel);
+      } else {
+        image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width,
+                        w.bounds.height, theme.panel);
+      }
       break;
     case WidgetKind::Label:
       draw_text(image, w.bounds.x, w.bounds.y, w.text, theme.label);

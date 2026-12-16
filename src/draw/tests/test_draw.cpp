@@ -2,6 +2,7 @@
 #include "gsg/draw/paint.hpp"
 #include "gsg/draw/ppm.hpp"
 #include "gsg/text/raster.hpp"
+#include "gsg/ui/play_hud.hpp"
 #include "gsg/ui/ui.hpp"
 
 #include <filesystem>
@@ -148,6 +149,43 @@ void test_button_states_differ() {
          "pressed uses button_pressed");
 }
 
+void test_play_hud_paints_readable_panels() {
+  const auto hud = gsg::ui::build_play_hud(1280, 720);
+  gsg::draw::Image image(1280, 720);
+  image.clear({8, 12, 18, 255});
+  gsg::draw::UiTheme theme{};
+  theme.panel = {18, 32, 46, 255};
+  theme.panel_edge = {48, 78, 102, 255};
+  theme.label = {214, 224, 230, 255};
+  theme.button_normal = {36, 64, 84, 255};
+  theme.button_text = {232, 238, 242, 255};
+  gsg::draw::paint_ui(image, hud.ui, theme);
+
+  const auto* panel = hud.ui.find(hud.inspector_panel);
+  const auto* title = hud.ui.find(hud.insp_title);
+  expect(panel && title, "inspector widgets exist for paint");
+  if (!panel || !title) {
+    return;
+  }
+  expect(image.get(panel->bounds.x, panel->bounds.y) == theme.panel_edge,
+         "panel edge is the softer outline");
+  expect(image.get(panel->bounds.x + 4, panel->bounds.y + 4) == theme.panel,
+         "panel interior is the navy fill");
+
+  bool found_ink = false;
+  const int x1 = title->bounds.x + title->bounds.width;
+  const int y1 = title->bounds.y + title->bounds.height;
+  for (int y = title->bounds.y; y < y1 && !found_ink; ++y) {
+    for (int x = title->bounds.x; x < x1; ++x) {
+      const auto px = image.get(x, y);
+      if (px.r >= 180 && px.g >= 180 && px.b >= 180) {
+        found_ink = true;
+      }
+    }
+  }
+  expect(found_ink, "inspector title paints light text on the panel");
+}
+
 void test_ppm_roundtrip() {
   gsg::draw::Image img(3, 2);
   img.set(0, 0, {255, 0, 0, 255});
@@ -176,6 +214,7 @@ int main() {
   test_text_drawing_changes_pixels();
   test_controls_legend_scene_paints();
   test_button_states_differ();
+  test_play_hud_paints_readable_panels();
   test_ppm_roundtrip();
 
   if (g_failed != 0) {
