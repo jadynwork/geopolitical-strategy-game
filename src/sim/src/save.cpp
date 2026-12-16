@@ -12,7 +12,8 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 2;
+constexpr int k_format_version = 3;
+constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
   std::unordered_map<std::string, std::string> map;
@@ -119,22 +120,24 @@ std::string serialize_simulation(const Simulation& sim) {
   out << "rng_state=" << sim.rng().state() << '\n';
 
   out << "country_count=" << world.country_count() << '\n';
+  out << std::hexfloat << std::setprecision(13);
   for (std::size_t i = 0; i < world.countries().size(); ++i) {
     const auto& c = world.countries()[i];
     out << key_for("country", i, "id") << '=' << c.id << '\n';
     out << key_for("country", i, "name") << '=' << c.name << '\n';
     out << key_for("country", i, "iso2") << '=' << c.iso2 << '\n';
     out << key_for("country", i, "capital_region") << '=' << c.capital_region << '\n';
+    out << key_for("country", i, "treasury") << '=' << c.treasury << '\n';
   }
 
   out << "region_count=" << world.region_count() << '\n';
-  out << std::hexfloat << std::setprecision(13);
   for (std::size_t i = 0; i < world.regions().size(); ++i) {
     const auto& r = world.regions()[i];
     out << key_for("region", i, "id") << '=' << r.id << '\n';
     out << key_for("region", i, "country") << '=' << r.country << '\n';
     out << key_for("region", i, "name") << '=' << r.name << '\n';
     out << key_for("region", i, "unrest") << '=' << r.unrest << '\n';
+    out << key_for("region", i, "production") << '=' << r.production << '\n';
   }
   return out.str();
 }
@@ -152,7 +155,7 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
 
   const auto map = parse_kv(text);
   const int version = static_cast<int>(parse_i64(require_key(map, "version"), "version"));
-  if (version != k_format_version) {
+  if (version < k_min_supported_version || version > k_format_version) {
     throw SaveError("unsupported save version");
   }
 
@@ -188,6 +191,13 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     c.name = require_key(map, key_for("country", idx, "name"));
     c.iso2 = require_key(map, key_for("country", idx, "iso2"));
     c.capital_region = require_key(map, key_for("country", idx, "capital_region"));
+    if (version >= 3) {
+      const auto treasury_key = key_for("country", idx, "treasury");
+      c.treasury = parse_f64(require_key(map, treasury_key), treasury_key.c_str());
+    } else {
+      // v2: fill PLACEHOLDER defaults (not present in older saves).
+      c.treasury = EconomyParams::k_placeholder_initial_treasury;
+    }
     countries.push_back(std::move(c));
   }
 
@@ -204,6 +214,12 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     r.unrest = parse_f64(require_key(map, unrest_key), unrest_key.c_str());
     if (r.unrest < 0.0 || r.unrest > 1.0) {
       throw SaveError("region unrest out of range");
+    }
+    if (version >= 3) {
+      const auto production_key = key_for("region", idx, "production");
+      r.production = parse_f64(require_key(map, production_key), production_key.c_str());
+    } else {
+      r.production = EconomyParams::k_placeholder_region_production;
     }
     regions.push_back(std::move(r));
   }

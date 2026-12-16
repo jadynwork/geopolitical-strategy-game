@@ -1,6 +1,6 @@
 ﻿# Geopolitical strategy game
 
-Phase 0 foundation: a **headless, deterministic simulation core** plus a **data-driven world loader**. No renderer, window, globe, UI, economy, politics, or battles yet.
+Phase 0 foundation: a **headless, deterministic simulation core**, **world data loader**, and a **small placeholder economy**. No renderer, window, globe, UI, politics, or battles yet.
 
 ## Requirements
 
@@ -76,8 +76,15 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
-- **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn — not economy/politics/rebellion).
-- **Save format:** versioned text (`GSGSAVE` v2) covering clock, RNG, and runtime world state (hex-float unrest for exact round-trips).
+- **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
+- **Placeholder economy (not real statistics):**
+  - Initial treasury per country: `100` (`EconomyParams::k_placeholder_initial_treasury`)
+  - Region production (loader has no production field yet): `10` (`k_placeholder_region_production`)
+  - Each day, after unrest churn, for each country in stable order:
+    - `income = Σ production * (1 - unrest)` over owned regions
+    - `upkeep = 2 * owned_region_count` (`k_placeholder_upkeep_per_region`)
+    - `treasury = max(0, treasury + income - upkeep)` — **clamp at zero** (no deficit ledger)
+- **Save format:** `GSGSAVE` **v3** (clock, RNG, world, treasury, production). **v2 loads** with placeholder treasury/production defaults. **v1 is not supported.**
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI

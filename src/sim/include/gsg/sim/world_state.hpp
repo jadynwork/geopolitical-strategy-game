@@ -5,33 +5,50 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace gsg {
 
-/// Live country entity. Fields mirror loaded content; no invented statistics.
+/// PLACEHOLDER economy constants — not real GDP, tax, or budget figures.
+/// Documented daily formula (also in README):
+///   income(C)  = Σ_{regions R owned by C}  R.production * (1.0 - R.unrest)
+///   upkeep(C)  = k_placeholder_upkeep_per_region * (region count owned by C)
+///   treasury   = clamp_low(treasury + income - upkeep, 0)
+/// Order: unrest churn runs first, then this economy step (stable country order).
+/// Bound: treasury is clamped to >= 0 (no deficit recording).
+struct EconomyParams {
+  static constexpr double k_placeholder_initial_treasury = 100.0;
+  static constexpr double k_placeholder_region_production = 10.0;
+  static constexpr double k_placeholder_upkeep_per_region = 2.0;
+};
+
+/// Live country entity. Fields mirror loaded content plus placeholder treasury.
 struct CountryState {
   std::string id;
   std::string name;
   std::string iso2;
   std::string capital_region;
+  double treasury{EconomyParams::k_placeholder_initial_treasury}; ///< PLACEHOLDER budget units
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
-           a.capital_region == b.capital_region;
+           a.capital_region == b.capital_region && a.treasury == b.treasury;
   }
 };
 
-/// Live region entity. `country` is the owning country id. `unrest` is the
-/// placeholder numeric field from content data (not a researched figure).
+/// Live region entity. `country` is ownership. `unrest` / `production` are
+/// placeholder gameplay seeds — not researched statistics.
 struct RegionState {
   std::string id;
   std::string country;
   std::string name;
   double unrest{0.0}; ///< Placeholder seed in [0, 1]
+  double production{EconomyParams::k_placeholder_region_production}; ///< PLACEHOLDER daily output
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
-    return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest;
+    return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
+           a.production == b.production;
   }
 };
 
@@ -41,6 +58,7 @@ public:
   WorldState() = default;
 
   /// Copy identifiers and placeholder numeric fields from loaded content.
+  /// Sets placeholder treasury/production (loader has no economy fields yet).
   static WorldState from_world_data(const data::WorldData& data);
 
   [[nodiscard]] const std::vector<CountryState>& countries() const noexcept { return countries_; }
@@ -51,6 +69,9 @@ public:
   [[nodiscard]] std::size_t country_count() const noexcept { return countries_.size(); }
   [[nodiscard]] std::size_t region_count() const noexcept { return regions_.size(); }
 
+  [[nodiscard]] const CountryState* find_country(std::string_view id) const noexcept;
+  [[nodiscard]] CountryState* find_country(std::string_view id) noexcept;
+
   void clear() noexcept {
     countries_.clear();
     regions_.clear();
@@ -59,10 +80,10 @@ public:
   void set_countries(std::vector<CountryState> countries) { countries_ = std::move(countries); }
   void set_regions(std::vector<RegionState> regions) { regions_ = std::move(regions); }
 
-  /// One discrete day of placeholder world evolution (deterministic given rng).
-  /// Applies a tiny unrest seed churn per region in stable vector order.
-  /// This is not rebellion, politics, or economy — only enough motion to prove
-  /// the live world advances with the clock for a given seed.
+  /// Daily economy only (no RNG). See EconomyParams for the formula.
+  void apply_economy_day() noexcept;
+
+  /// One discrete day: placeholder unrest churn, then economy.
   void advance_day(DeterministicRng& rng) noexcept;
 
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {

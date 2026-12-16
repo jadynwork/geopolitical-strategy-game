@@ -13,6 +13,10 @@ namespace {
   return value;
 }
 
+[[nodiscard]] double clamp_low_zero(double value) noexcept {
+  return value < 0.0 ? 0.0 : value;
+}
+
 } // namespace
 
 WorldState WorldState::from_world_data(const data::WorldData& data) {
@@ -24,6 +28,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.name = c.name;
     live.iso2 = c.iso2;
     live.capital_region = c.capital_region;
+    live.treasury = EconomyParams::k_placeholder_initial_treasury;
     world.countries_.push_back(std::move(live));
   }
 
@@ -34,19 +39,59 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.country = r.country;
     live.name = r.name;
     live.unrest = clamp01(r.unrest);
+    // Sample .gsd has no production field; use a clearly named placeholder.
+    live.production = EconomyParams::k_placeholder_region_production;
     world.regions_.push_back(std::move(live));
   }
   return world;
 }
 
+const CountryState* WorldState::find_country(std::string_view id) const noexcept {
+  for (const auto& c : countries_) {
+    if (c.id == id) {
+      return &c;
+    }
+  }
+  return nullptr;
+}
+
+CountryState* WorldState::find_country(std::string_view id) noexcept {
+  for (auto& c : countries_) {
+    if (c.id == id) {
+      return &c;
+    }
+  }
+  return nullptr;
+}
+
+void WorldState::apply_economy_day() noexcept {
+  // Deterministic: countries in vector order; regions scanned in vector order.
+  for (auto& country : countries_) {
+    double income = 0.0;
+    std::size_t owned = 0;
+    for (const auto& region : regions_) {
+      if (region.country != country.id) {
+        continue;
+      }
+      ++owned;
+      const double unrest = clamp01(region.unrest);
+      income += region.production * (1.0 - unrest);
+    }
+    const double upkeep =
+        EconomyParams::k_placeholder_upkeep_per_region * static_cast<double>(owned);
+    country.treasury = clamp_low_zero(country.treasury + income - upkeep);
+  }
+}
+
 void WorldState::advance_day(DeterministicRng& rng) noexcept {
-  // Placeholder daily churn: ±0.001 unrest from a uniform [0,1) draw, clamped.
+  // Placeholder daily unrest churn: ±0.001 from a uniform [0,1) draw, clamped.
   constexpr double k_span = 0.002;
   for (auto& region : regions_) {
     const double unit = static_cast<double>(rng.next_u32()) * (1.0 / 4294967296.0);
     const double delta = (unit - 0.5) * k_span;
     region.unrest = clamp01(region.unrest + delta);
   }
+  apply_economy_day();
 }
 
 } // namespace gsg

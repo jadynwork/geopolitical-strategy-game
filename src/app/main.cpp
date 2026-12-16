@@ -195,6 +195,13 @@ int main(int argc, char** argv) {
             << " regions=" << sim.world().region_count()
             << " rng=" << sim.rng().state() << '\n';
 
+  if (const auto* usa = sim.world().find_country("usa")) {
+    std::cout << "Treasury (PLACEHOLDER) usa=" << usa->treasury << '\n';
+  } else if (!sim.world().countries().empty()) {
+    const auto& c = sim.world().countries().front();
+    std::cout << "Treasury (PLACEHOLDER) " << c.id << '=' << c.treasury << '\n';
+  }
+
   if (!save_path.empty()) {
     try {
       gsg::save_simulation(sim, save_path);

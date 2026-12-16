@@ -5,6 +5,7 @@ add_executable(gsg_tests
   test_determinism.cpp
   test_save_load.cpp
   test_world_state.cpp
+  test_economy.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
