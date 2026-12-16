@@ -78,7 +78,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 ## Simulation notes
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. Default start is **2026-01-01** (saves keep their stored date). `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
-- **Headless report:** `--report ISO` prints date, treasury, debt, debt_interest (interest charged on the last economy day; 0 if debt was 0), trade_balance and per-resource export/import quantities from the last international trade day, hostile_partners / friendly_partners (relation scores at/below −0.5 or at/above 0.5), allies, seceded_from / breakaway_countries, GDP, population, food, energy, materials, unrest, rebelling_regions, rebelling_gdp_lost, unemployment, education, healthcare, approval, corruption, military, army_strength, army_tied_down, stability_spending (default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
+- **Headless report:** `--report ISO` prints date, treasury, debt, debt_interest (interest charged on the last economy day; 0 if debt was 0), trade_balance and per-resource export/import quantities from the last international trade day, aid_sent / aid_received, hostile_partners / friendly_partners (relation scores at/below −0.5 or at/above 0.5), allies, seceded_from / breakaway_countries, GDP, population, food, energy, materials, unrest, rebelling_regions, rebelling_gdp_lost, unemployment, education, healthcare, approval, corruption, military, army_strength, army_tied_down, stability_spending (default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**
@@ -203,6 +203,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - does **not** change treasury by itself; hostile pairs skip international trade
   - relations/stances since GSGSAVE v35; alliances since **v37** (older saves load with no alliances)
   - `--report` lists `allies=`
+  - **foreign aid:** `--aid FROM TO AMOUNT` sends treasury (conserved; capped by donor treasury; no debt); rejects self-aid and negative amounts; relation `+= amount * 0.001` (clamped); does not form alliances by itself; hostile pairs may still receive aid; `--report` `aid_sent=` / `aid_received=` (ephemeral; no save bump)
   - each day: `food -= population * 0.0001`, clamp at **`≥ 0`**
   - if `food == 0` after sharing+trade: unrest `+= 0.001`; else if `food < daily_use`: unrest `+= 0.0005 * (1 - food/daily_use)` (partial < empty)
   - each day: `energy -= population * 0.0001`, clamp at **`≥ 0`**

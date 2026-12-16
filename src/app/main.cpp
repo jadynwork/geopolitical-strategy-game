@@ -32,7 +32,7 @@ void print_usage(const char* argv0) {
       << "       [--research COUNTRY LEVEL] [--stability COUNTRY LEVEL]\n"
       << "       [--agriculture COUNTRY LEVEL] [--energy COUNTRY LEVEL]\n"
       << "       [--materials COUNTRY LEVEL] [--repay COUNTRY LEVEL]\n"
-      << "       [--stance FROM TO LEVEL]\n"
+      << "       [--stance FROM TO LEVEL] [--aid FROM TO AMOUNT]\n"
       << "       [--report ISO] [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
@@ -51,6 +51,7 @@ void print_usage(const char* argv0) {
       << "  --materials ID L Set materials_spending in [0,1] (default 0)\n"
       << "  --repay ID L     Set debt_repayment in [0,1] (default 0)\n"
       << "  --stance A B L   Set A's stance toward B in [-1,1] (default 0)\n"
+      << "  --aid A B N      Send treasury aid from A to B (N >= 0; capped by A's treasury)\n"
       << "  --report ISO     After days, print country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
 }
@@ -130,6 +131,7 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, double>> materials_decision;
   std::optional<std::pair<std::string, double>> repay_decision;
   std::optional<std::tuple<std::string, std::string, double>> stance_decision;
+  std::optional<std::tuple<std::string, std::string, double>> aid_decision;
   std::optional<std::string> report_iso;
 
   for (int i = 1; i < argc; ++i) {
@@ -346,6 +348,17 @@ int main(int argc, char** argv) {
       stance_decision = std::make_tuple(from, toward, level);
       continue;
     }
+    if (arg == "--aid") {
+      const auto from = std::string{need_value("--aid")};
+      const auto to = std::string{need_value("--aid to")};
+      double amount = 0.0;
+      if (!parse_f64_arg(need_value("--aid amount"), amount) || amount < 0.0) {
+        std::cerr << "Invalid --aid (need FROM TO AMOUNT with AMOUNT >= 0)\n";
+        return 2;
+      }
+      aid_decision = std::make_tuple(from, to, amount);
+      continue;
+    }
     if (arg == "--report") {
       report_iso = std::string{need_value("--report")};
       if (report_iso->empty()) {
@@ -550,6 +563,20 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::cout << "Decision: stance " << from << "->" << toward << "=" << level << '\n';
+  }
+  if (aid_decision) {
+    const auto& from = std::get<0>(*aid_decision);
+    const auto& to = std::get<1>(*aid_decision);
+    const double amount = std::get<2>(*aid_decision);
+    if (from == to) {
+      std::cerr << "Invalid --aid: country cannot aid itself\n";
+      return 1;
+    }
+    if (!sim.world().send_aid(from, to, amount)) {
+      std::cerr << "Unknown country for --aid: " << from << " / " << to << '\n';
+      return 1;
+    }
+    std::cout << "Decision: aid " << from << "->" << to << " amount=" << amount << '\n';
   }
 
   std::cout << "Start " << sim.clock().current_date().to_string()

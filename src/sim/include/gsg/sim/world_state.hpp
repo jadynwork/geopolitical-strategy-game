@@ -356,7 +356,14 @@ namespace gsg {
 ///     does not add a separate trade rule (hostile already blocks trade; allies
 ///       are never hostile by construction)
 ///     default new game has no alliances; breakaways start hostile → not allied
-///   does not change treasury, debt, or resource stocks by itself
+///   foreign aid (player decision via send_aid / --aid; PLACEHOLDER):
+///     donor sends treasury to recipient; amount conserved (min(request, donor treasury))
+///     reject self-aid and negative amounts; never creates money or debt for aid
+///     relation += sent * k_aid_relation_per_treasury_unit (clamp [-1, 1])
+///     does not form alliances by itself; hostile pairs may still receive aid
+///     last_aid_sent / last_aid_received accumulate until cleared at advance_day start
+///     default new game sends no aid
+///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
 ///     a country whose non-rebelling regions are still short may buy from
@@ -551,6 +558,8 @@ struct EconomyParams {
       k_relation_friendly_threshold;
   /// PLACEHOLDER daily step toward k_alliance_relation_target while allied.
   static constexpr double k_alliance_relation_step = 0.001;
+  /// PLACEHOLDER relation gain per treasury unit of foreign aid sent.
+  static constexpr double k_aid_relation_per_treasury_unit = 0.001;
 };
 
 /// Live country entity.
@@ -578,6 +587,9 @@ struct CountryState {
   /// Army strength reduced by rebelling regions on the most recent rebellion day.
   /// Ephemeral for `--report` (not saved; omitted from equality).
   double last_army_tied_down{0.0};
+  /// Treasury aid sent/received since the last advance_day clear (ephemeral).
+  double last_aid_sent{0.0};
+  double last_aid_received{0.0};
   double spending_level{EconomyParams::k_default_spending_level};
   double tax_rate{EconomyParams::k_default_tax_rate};
   double military_spending{EconomyParams::k_default_military_spending};
@@ -698,6 +710,9 @@ public:
   bool set_relation(std::string_view a_id, std::string_view b_id, double score) noexcept;
   /// Unordered mutual alliance flag (tests / load helpers).
   bool set_alliance(std::string_view a_id, std::string_view b_id, bool allied) noexcept;
+  /// Send treasury aid from donor to recipient. Conserved; capped by donor treasury.
+  /// Rejects self-aid and negative amounts. Improves bilateral relation when sent > 0.
+  bool send_aid(std::string_view from_id, std::string_view to_id, double amount) noexcept;
 
   [[nodiscard]] double relation_between(std::string_view a_id,
                                         std::string_view b_id) const noexcept;

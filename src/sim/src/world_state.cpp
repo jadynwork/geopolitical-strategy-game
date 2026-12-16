@@ -430,6 +430,35 @@ bool WorldState::allied(std::string_view a_id, std::string_view b_id) const noex
   return alliances_[idx] != 0;
 }
 
+bool WorldState::send_aid(std::string_view from_id, std::string_view to_id,
+                          double amount) noexcept {
+  if (amount < 0.0 || from_id == to_id) {
+    return false;
+  }
+  const std::size_t from = find_country_index(from_id);
+  const std::size_t to = find_country_index(to_id);
+  const std::size_t n = countries_.size();
+  if (from >= n || to >= n) {
+    return false;
+  }
+  auto& donor = countries_[from];
+  auto& recipient = countries_[to];
+  const double available = clamp_low_zero(donor.treasury);
+  const double sent = amount < available ? amount : available;
+  donor.treasury = clamp_low_zero(donor.treasury - sent);
+  recipient.treasury = clamp_low_zero(recipient.treasury + sent);
+  donor.last_aid_sent += sent;
+  recipient.last_aid_received += sent;
+  if (sent > 0.0) {
+    const std::size_t idx = pair_index(from, to, n);
+    if (idx < relations_.size()) {
+      relations_[idx] = clamp11(
+          relations_[idx] + sent * EconomyParams::k_aid_relation_per_treasury_unit);
+    }
+  }
+  return true;
+}
+
 void WorldState::apply_economy_day() noexcept {
   for (auto& country : countries_) {
     double base = 0.0;
@@ -1466,6 +1495,10 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
 }
 
 void WorldState::advance_day(DeterministicRng& rng) noexcept {
+  for (auto& country : countries_) {
+    country.last_aid_sent = 0.0;
+    country.last_aid_received = 0.0;
+  }
   constexpr double k_span = 0.002;
   for (auto& region : regions_) {
     const double unit = static_cast<double>(rng.next_u32()) * (1.0 / 4294967296.0);

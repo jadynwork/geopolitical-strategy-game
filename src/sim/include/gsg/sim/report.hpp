@@ -33,6 +33,8 @@ struct CountryReport {
   double energy_imported{0.0};
   double materials_exported{0.0};
   double materials_imported{0.0};
+  double aid_sent{0.0};
+  double aid_received{0.0};
   /// Partners with relation <= hostile threshold (deterministic country order).
   std::vector<RelationReportEntry> hostile_partners;
   /// Partners with relation >= friendly threshold (deterministic country order).

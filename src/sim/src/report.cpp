@@ -61,6 +61,8 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.energy_imported = country->last_energy_imported;
   report.materials_exported = country->last_materials_exported;
   report.materials_imported = country->last_materials_imported;
+  report.aid_sent = country->last_aid_sent;
+  report.aid_received = country->last_aid_received;
   report.seceded_from = country->seceded_from;
   for (const auto& other : world.countries()) {
     if (other.seceded_from == country->id) {
@@ -151,6 +153,8 @@ std::string format_country_report(const CountryReport& report) {
       << "  energy_imported=" << report.energy_imported << '\n'
       << "  materials_exported=" << report.materials_exported << '\n'
       << "  materials_imported=" << report.materials_imported << '\n'
+      << "  aid_sent=" << report.aid_sent << '\n'
+      << "  aid_received=" << report.aid_received << '\n'
       << "  hostile_partners=";
   for (std::size_t i = 0; i < report.hostile_partners.size(); ++i) {
     if (i > 0) {
