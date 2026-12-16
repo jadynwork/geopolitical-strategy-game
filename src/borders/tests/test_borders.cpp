@@ -1091,10 +1091,32 @@ int main() {
           }
         }
         expect(hole_covered == 0,
-               "CHE fill triangles do not cover hole interior");
+               "CHE fill triangles do not cover hole interior (lod2)");
         const auto hole_hit = lod2_index.query(hole_lat, hole_lon);
         expect(!hole_hit.found || hole_hit.iso != "CHE",
                "hole point is not CHE in PIP");
+
+        for (int level : {0, 1}) {
+          const auto fills_l =
+              gsg::borders::FillMeshIndex::load_lod(data_dir, level);
+          const auto& mesh_l = fills_l.triangles_for("CHE");
+          expect(!mesh_l.empty(),
+                 level == 0 ? "CHE fill non-empty (full)"
+                            : "CHE fill non-empty (lod1)");
+          int covered_l = 0;
+          for (std::size_t t = 0; t < mesh_l.triangle_count(); ++t) {
+            const auto i0 = mesh_l.indices[t * 3];
+            const auto i1 = mesh_l.indices[t * 3 + 1];
+            const auto i2 = mesh_l.indices[t * 3 + 2];
+            if (point_in_triangle_ll(mesh_l.vertices[i0], mesh_l.vertices[i1],
+                                     mesh_l.vertices[i2], hole_lon, hole_lat)) {
+              ++covered_l;
+            }
+          }
+          expect(covered_l == 0,
+                 level == 0 ? "CHE hole uncovered (full)"
+                            : "CHE hole uncovered (lod1)");
+        }
       }
     }
 

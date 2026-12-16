@@ -268,28 +268,6 @@ std::vector<std::uint32_t> earclip_simple(const std::vector<EarPoint>& poly) {
     if (cross2(a, b, c) <= kEps) {
       return false;
     }
-    // Reject ears whose triangle sits outside the current ring (guards
-    // against bridges / near-degenerate geometry).
-    {
-      const EarPoint mid = {(a[0] + b[0] + c[0]) / 3.0,
-                            (a[1] + b[1] + c[1]) / 3.0};
-      std::vector<EarPoint> ring_pts;
-      ring_pts.reserve(static_cast<std::size_t>(std::max(remaining, 0)));
-      int cur = i;
-      for (int k = 0; k < static_cast<int>(n0) + 2; ++k) {
-        if (!nodes[static_cast<std::size_t>(cur)].alive) {
-          break;
-        }
-        ring_pts.push_back(nodes[static_cast<std::size_t>(cur)].p);
-        cur = nodes[static_cast<std::size_t>(cur)].next;
-        if (cur == i) {
-          break;
-        }
-      }
-      if (ring_pts.size() >= 3 && !point_in_poly(ring_pts, mid)) {
-        return false;
-      }
-    }
     const double tminx = std::min({a[0], b[0], c[0]});
     const double tmaxx = std::max({a[0], b[0], c[0]});
     const double tminy = std::min({a[1], b[1], c[1]});
