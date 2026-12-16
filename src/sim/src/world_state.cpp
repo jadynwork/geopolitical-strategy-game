@@ -17,6 +17,16 @@ namespace {
   return value < 0.0 ? 0.0 : value;
 }
 
+[[nodiscard]] double clamp_inflation(double value) noexcept {
+  if (value < EconomyParams::k_inflation_min) {
+    return EconomyParams::k_inflation_min;
+  }
+  if (value > EconomyParams::k_inflation_max) {
+    return EconomyParams::k_inflation_max;
+  }
+  return value;
+}
+
 } // namespace
 
 WorldState WorldState::from_world_data(const data::WorldData& data) {
@@ -40,6 +50,8 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                                                : EconomyParams::k_default_corruption;
     live.approval = c.approval.has_value() ? clamp01(*c.approval)
                                            : EconomyParams::k_default_approval;
+    live.inflation = c.inflation.has_value() ? clamp_inflation(*c.inflation)
+                                             : EconomyParams::k_default_inflation;
     world.countries_.push_back(std::move(live));
   }
 
@@ -393,6 +405,41 @@ void WorldState::apply_approval_day() noexcept {
   }
 }
 
+void WorldState::apply_inflation_day() noexcept {
+  for (auto& country : countries_) {
+    const double spend = clamp01(country.spending_level);
+    const double debt_term =
+        EconomyParams::k_inflation_debt_weight *
+        (country.debt > 0.0 ? country.debt / EconomyParams::k_inflation_debt_scale : 0.0);
+    const double spend_above = spend - EconomyParams::k_default_spending_level;
+    const double spend_term =
+        EconomyParams::k_inflation_spend_weight * (spend_above > 0.0 ? spend_above : 0.0);
+    const double target = clamp_inflation(
+        EconomyParams::k_default_inflation + debt_term + spend_term);
+
+    double inflation = clamp_inflation(country.inflation);
+    const double step = EconomyParams::k_inflation_adjust_step;
+    const double delta = target - inflation;
+    if (delta > 0.0) {
+      inflation = clamp_inflation(inflation + (delta < step ? delta : step));
+    } else if (delta < 0.0) {
+      const double down = -delta;
+      inflation = clamp_inflation(inflation - (down < step ? down : step));
+    }
+    country.inflation = inflation;
+
+    if (country.inflation > EconomyParams::k_inflation_high_threshold) {
+      for (auto& region : regions_) {
+        if (region.country != country.id) {
+          continue;
+        }
+        region.unrest =
+            clamp01(region.unrest + EconomyParams::k_inflation_high_unrest);
+      }
+    }
+  }
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     if (clamp01(region.unrest) >= EconomyParams::k_rebellion_unrest_threshold) {
@@ -448,6 +495,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_healthcare_day();
   apply_corruption_day();
   apply_approval_day();
+  apply_inflation_day();
   apply_rebellion_day();
   apply_population_day();
   apply_resources_day();

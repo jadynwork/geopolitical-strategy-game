@@ -22,6 +22,7 @@ add_executable(gsg_tests
   test_healthcare.cpp
   test_corruption.cpp
   test_approval.cpp
+  test_inflation.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)

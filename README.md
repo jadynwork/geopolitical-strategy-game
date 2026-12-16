@@ -147,7 +147,12 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each day moves toward `clamp(0.5 - 0.4 * avg unrest + 0.1 * (S - 0.5), 0, 1)` by at most `0.002` (unchanged if no owned regions)
   - if `approval < 0.3`: each owned region unrest `+= 0.001`
   - does **not** change income, corruption, education, healthcare, population, or resource stocks
-- **Save format:** `GSGSAVE` **v19** (adds country `approval`). **v2–v18 still load** with defaults for missing fields. **v1 is not supported.**
+- **Placeholder inflation:** after approval,
+  - each country stores yearly `inflation` in `[-0.05, 1.0]`, default **`0.02`** (optional `.gsd` field)
+  - each day moves toward `clamp(0.02 + 0.04 * max(0, debt / 1000) + 0.02 * max(0, S - 0.5), -0.05, 1.0)` by at most `0.0002`
+  - if `inflation > 0.10`: each owned region unrest `+= 0.001`
+  - does **not** change income, treasury, debt, approval, corruption, or population
+- **Save format:** `GSGSAVE` **v20** (adds country `inflation`). **v2–v19 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

@@ -22,15 +22,17 @@ namespace gsg {
 ///   6) healthcare gain from spending × infrastructure + low-healthcare unrest
 ///   7) national corruption drift from spending + high-corruption unrest
 ///   8) national approval drift from unrest + spending + low-approval unrest
-///   9) rebellion tracking from unrest
-///  10) population growth from unrest (halved when healthcare is low)
-///  11) regional resource stocks (food/energy/materials) + scarcity unrest
+///   9) national inflation drift from debt + spending + high-inflation unrest
+///  10) rebellion tracking from unrest
+///  11) population growth from unrest (halved when healthcare is low)
+///  12) regional resource stocks (food/energy/materials) + scarcity unrest
 ///
 /// Gross regional output (population not in income yet):
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
-///   (resource stocks, education, healthcare, corruption, and approval do not change income)
+///   (resource stocks, education, healthcare, corruption, approval, and inflation
+///    do not change income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -122,7 +124,20 @@ namespace gsg {
 ///     each owned region: unrest += k_approval_low_unrest
 ///   does not change income, corruption, education, healthcare, population, or resource stocks
 ///
-/// Rebellion (after approval; placeholder — no battles / ownership change):
+/// Inflation (after approval; PLACEHOLDER — yearly rate, not real statistics):
+///   each country stores inflation in [k_inflation_min, k_inflation_max]
+///     (default k_default_inflation)
+///   optional .gsd field inflation
+///   target = clamp(k_default_inflation
+///                  + k_inflation_debt_weight * max(0, debt / k_inflation_debt_scale)
+///                  + k_inflation_spend_weight * max(0, S - k_default_spending_level),
+///                  k_inflation_min, k_inflation_max)
+///   inflation moves toward target by ≤ k_inflation_adjust_step
+///   if inflation > k_inflation_high_threshold:
+///     each owned region: unrest += k_inflation_high_unrest
+///   does not change income, treasury, debt, approval, corruption, or population
+///
+/// Rebellion (after inflation; placeholder — no battles / ownership change):
 ///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
@@ -196,6 +211,15 @@ struct EconomyParams {
   static constexpr double k_approval_adjust_step = 0.002;
   static constexpr double k_approval_low_threshold = 0.3;
   static constexpr double k_approval_low_unrest = 0.001;
+  static constexpr double k_default_inflation = 0.02;
+  static constexpr double k_inflation_min = -0.05;
+  static constexpr double k_inflation_max = 1.0;
+  static constexpr double k_inflation_debt_weight = 0.04;
+  static constexpr double k_inflation_debt_scale = 1000.0;
+  static constexpr double k_inflation_spend_weight = 0.02;
+  static constexpr double k_inflation_adjust_step = 0.0002;
+  static constexpr double k_inflation_high_threshold = 0.10;
+  static constexpr double k_inflation_high_unrest = 0.001;
 };
 
 /// Live country entity.
@@ -214,6 +238,7 @@ struct CountryState {
   double infrastructure_investment{EconomyParams::k_default_infrastructure_investment};
   double corruption{EconomyParams::k_default_corruption};
   double approval{EconomyParams::k_default_approval};
+  double inflation{EconomyParams::k_default_inflation};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -222,7 +247,8 @@ struct CountryState {
            a.tax_rate == b.tax_rate && a.military_spending == b.military_spending &&
            a.army_strength == b.army_strength &&
            a.infrastructure_investment == b.infrastructure_investment &&
-           a.corruption == b.corruption && a.approval == b.approval;
+           a.corruption == b.corruption && a.approval == b.approval &&
+           a.inflation == b.inflation;
   }
 };
 
@@ -293,6 +319,7 @@ public:
   void apply_healthcare_day() noexcept;
   void apply_corruption_day() noexcept;
   void apply_approval_day() noexcept;
+  void apply_inflation_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void apply_resources_day() noexcept;

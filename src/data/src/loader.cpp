@@ -23,6 +23,7 @@ struct RawCountry {
   std::optional<double> debt;
   std::optional<double> corruption;
   std::optional<double> approval;
+  std::optional<double> inflation;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -210,6 +211,17 @@ bool parse_file_into_raw(const std::string& path,
                      "approval must be in [0, 1], got '" + value + "'");
         } else {
           country->approval = parsed;
+        }
+      } else if (key == "inflation") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "inflation must be a number, got '" + value + "'");
+        } else if (parsed < -0.05 || parsed > 1.0) {
+          push_error(errors, path, line_no,
+                     "inflation must be in [-0.05, 1], got '" + value + "'");
+        } else {
+          country->inflation = parsed;
         }
       } else {
         push_error(errors, path, line_no,
@@ -420,6 +432,9 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.approval.has_value()) {
       country.approval = *raw.approval;
+    }
+    if (raw.inflation.has_value()) {
+      country.inflation = *raw.inflation;
     }
     world.countries.push_back(std::move(country));
   }
