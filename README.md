@@ -84,6 +84,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - Player **public spending** `S` in `[0, 1]`, default `0.5` (`--spend COUNTRY LEVEL`)
   - Player **military spending** `M` in `[0, 1]`, default `0.25` (`--military COUNTRY LEVEL`); army starts at `10`
   - Player **infrastructure investment** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
+  - Player **education investment** `E` in `[0, 1]`, default `0` (`--educate COUNTRY LEVEL`)
   - National **debt** ≥ `0`, default `0` (optional `.gsd` `debt`); daily interest rate `0.0001`
   - Player **debt repayment** `R` in `[0, 1]`, default `0` (`--repay COUNTRY LEVEL`)
   - Each day, after RNG unrest churn, for each country in stable order:
@@ -95,11 +96,13 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - `military_cost = 4 * M * owned`
     - `army_strength = max(0, army_strength + 0.5 * (M - 0.25) * owned)` (no combat)
     - `invest_cost = 3 * I * owned`
-    - `costs = upkeep + public_spend + military_cost + invest_cost`
+    - `educate_cost = 3 * E * owned`
+    - `costs = upkeep + public_spend + military_cost + invest_cost + educate_cost`
     - if `costs <= treasury + income`: `treasury = treasury + income - costs`; else unpaid → `debt`, `treasury = 0`
     - interest = `debt * 0.0001`; paid from treasury when possible, else unpaid interest → `debt`
     - after interest: `payment = min(debt, treasury, 10 * R)`; subtract from treasury and debt
     - owned regions: `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
+    - owned regions: `education += 0.002 * E` (clamped to `[0, 1]`)
     - unrest `+= 0.004 * (T - 0.5)` (higher tax raises unrest; lower tax reduces it)
     - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
 - **Placeholder stability:** after the economy step,
@@ -130,7 +133,9 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - does **not** change income
 - **Placeholder education:** after unemployment,
   - each region stores `education` in `[0, 1]`, default **`0.4`** (optional `.gsd` field)
-  - each day: `education += 0.0004 * S * (0.5 + infrastructure)` (clamped to `[0, 1]`)
+  - player **educate** `E` in `[0, 1]`, default `0` (`--educate COUNTRY LEVEL`)
+  - each day in economy: `educate_cost = 3 * E * owned`; owned regions `education += 0.002 * E`
+  - each day after unemployment: `education += 0.0004 * S * (0.5 + infrastructure)` (clamped to `[0, 1]`)
   - if `education < 0.3`: unrest `+= 0.001`
   - does **not** change income, population growth, or resource stocks
 - **Placeholder healthcare:** after education,
@@ -173,7 +178,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `crime > 0.6`: also `gdp -= gdp * 0.0002 * (crime - 0.6)`
   - if `unrest > 0.5`: also `gdp -= gdp * 0.0003 * (unrest - 0.5)` (in addition to the base unrest term); clamp at **`≥ 0`**
   - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, or unemployment
-- **Save format:** `GSGSAVE` **v23** (adds region `gdp`). **v2–v22 still load** with defaults for missing fields. **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v24** (adds country `education_investment`). **v2–v23 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

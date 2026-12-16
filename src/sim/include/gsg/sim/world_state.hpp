@@ -61,8 +61,12 @@ namespace gsg {
 ///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned
 ///   each owned region: infrastructure += k_infra_invest_gain * I  (clamped to [0, 1])
 ///
+/// Education investment (E in [0, 1], default 0):
+///   educate_cost(C) = k_edu_invest_cost_per_region * E * owned
+///   each owned region: education += k_edu_invest_gain * E  (clamped to [0, 1])
+///
 /// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
-///   costs = upkeep + public_spend + military_cost + invest_cost
+///   costs = upkeep + public_spend + military_cost + invest_cost + educate_cost
 ///   available = treasury + income
 ///   if costs <= available: treasury = available - costs
 ///   else: unpaid = costs - available; treasury = 0; debt += unpaid
@@ -91,6 +95,7 @@ namespace gsg {
 ///   each region stores education in [0, 1] (default k_default_education)
 ///   optional .gsd field education
 ///   education += k_education_gain_rate * S * (0.5 + infrastructure)  (S = owner spending_level)
+///   (education investment gain is applied earlier in economy; see above)
 ///   education clamped to [0, 1]
 ///   if education < k_education_low_threshold: unrest += k_education_low_unrest
 ///   does not change income, population growth, or resource stocks
@@ -231,6 +236,9 @@ struct EconomyParams {
   static constexpr double k_default_infrastructure_investment = 0.0;
   static constexpr double k_placeholder_infra_invest_cost_per_region = 3.0;
   static constexpr double k_placeholder_infra_invest_gain = 0.002;
+  static constexpr double k_default_education_investment = 0.0;
+  static constexpr double k_placeholder_edu_invest_cost_per_region = 3.0;
+  static constexpr double k_placeholder_edu_invest_gain = 0.002;
   static constexpr double k_default_unemployment = 0.05;
   static constexpr double k_unemployment_unrest_weight = 0.25;
   static constexpr double k_unemployment_adjust_step = 0.002;
@@ -311,6 +319,7 @@ struct CountryState {
   double military_spending{EconomyParams::k_default_military_spending};
   double army_strength{EconomyParams::k_placeholder_initial_army_strength};
   double infrastructure_investment{EconomyParams::k_default_infrastructure_investment};
+  double education_investment{EconomyParams::k_default_education_investment};
   double corruption{EconomyParams::k_default_corruption};
   double approval{EconomyParams::k_default_approval};
   double inflation{EconomyParams::k_default_inflation};
@@ -323,6 +332,7 @@ struct CountryState {
            a.tax_rate == b.tax_rate && a.military_spending == b.military_spending &&
            a.army_strength == b.army_strength &&
            a.infrastructure_investment == b.infrastructure_investment &&
+           a.education_investment == b.education_investment &&
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate;
   }
@@ -380,6 +390,7 @@ public:
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;
   bool set_military_spending(std::string_view country_id, double level) noexcept;
   bool set_infrastructure_investment(std::string_view country_id, double level) noexcept;
+  bool set_education_investment(std::string_view country_id, double level) noexcept;
   bool set_debt_repayment(std::string_view country_id, double level) noexcept;
 
   void clear() noexcept {

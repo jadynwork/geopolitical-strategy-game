@@ -46,6 +46,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.military_spending = EconomyParams::k_default_military_spending;
     live.army_strength = EconomyParams::k_placeholder_initial_army_strength;
     live.infrastructure_investment = EconomyParams::k_default_infrastructure_investment;
+    live.education_investment = EconomyParams::k_default_education_investment;
     live.corruption = c.corruption.has_value() ? clamp01(*c.corruption)
                                                : EconomyParams::k_default_corruption;
     live.approval = c.approval.has_value() ? clamp01(*c.approval)
@@ -148,6 +149,16 @@ bool WorldState::set_infrastructure_investment(std::string_view country_id,
   return true;
 }
 
+bool WorldState::set_education_investment(std::string_view country_id,
+                                          double level) noexcept {
+  auto* country = find_country(country_id);
+  if (country == nullptr) {
+    return false;
+  }
+  country->education_investment = clamp01(level);
+  return true;
+}
+
 bool WorldState::set_debt_repayment(std::string_view country_id, double level) noexcept {
   auto* country = find_country(country_id);
   if (country == nullptr) {
@@ -202,8 +213,13 @@ void WorldState::apply_economy_day() noexcept {
     const double invest_cost =
         EconomyParams::k_placeholder_infra_invest_cost_per_region * invest * owned_d;
 
+    const double educate = clamp01(country.education_investment);
+    const double educate_cost =
+        EconomyParams::k_placeholder_edu_invest_cost_per_region * educate * owned_d;
+
     // Treasury never goes below 0; unpaid daily costs become debt.
-    const double costs = upkeep + public_spend + military_cost + invest_cost;
+    const double costs =
+        upkeep + public_spend + military_cost + invest_cost + educate_cost;
     const double available = country.treasury + income;
     if (costs <= available) {
       country.treasury = available - costs;
@@ -248,6 +264,7 @@ void WorldState::apply_economy_day() noexcept {
         above_spend > 0.0 ? EconomyParams::k_placeholder_spend_unrest_relief * above_spend : 0.0;
 
     const double infra_gain = EconomyParams::k_placeholder_infra_invest_gain * invest;
+    const double edu_gain = EconomyParams::k_placeholder_edu_invest_gain * educate;
 
     for (auto& region : regions_) {
       if (region.country != country.id) {
@@ -255,6 +272,7 @@ void WorldState::apply_economy_day() noexcept {
       }
       region.unrest = clamp01(region.unrest + tax_pressure - spend_relief);
       region.infrastructure = clamp01(region.infrastructure + infra_gain);
+      region.education = clamp01(region.education + edu_gain);
     }
   }
 }
