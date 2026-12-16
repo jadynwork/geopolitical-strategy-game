@@ -514,7 +514,7 @@ void WorldState::apply_education_day() noexcept {
     }
     const double infra = clamp01(region.infrastructure);
     region.education = clamp01(
-        region.education +
+        region.education - EconomyParams::k_education_decay +
         EconomyParams::k_education_gain_rate * spend * (0.5 + infra));
 
     if (region.education < EconomyParams::k_education_low_threshold) {
@@ -531,7 +531,7 @@ void WorldState::apply_healthcare_day() noexcept {
     }
     const double infra = clamp01(region.infrastructure);
     region.healthcare = clamp01(
-        region.healthcare +
+        region.healthcare - EconomyParams::k_healthcare_decay +
         EconomyParams::k_healthcare_gain_rate * spend * (0.5 + infra));
 
     if (region.healthcare < EconomyParams::k_healthcare_low_threshold) {

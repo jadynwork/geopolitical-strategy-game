@@ -186,14 +186,14 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - player **research** `Rs` in `[0, 1]`, default `0` (`--research COUNTRY LEVEL`; distinct from educate)
   - each day in economy: `educate_cost = 3 * E * owned`; owned regions `education += 0.002 * E`
   - each day in economy: `research_cost = 3 * Rs * owned`; owned regions `education += 0.001 * Rs` (smaller than educate)
-  - each day after unemployment: `education += 0.0004 * S * (0.5 + infrastructure)` (clamped to `[0, 1]`)
+  - each day after unemployment: `education -= 0.00005`, then `education += 0.0004 * S * (0.5 + infrastructure)` (clamped to `[0, 1]`)
   - if `education < 0.3`: unrest `+= 0.001`
   - does **not** change income, population growth, or resource stocks
 - **Placeholder healthcare:** after education,
   - each region stores `healthcare` in `[0, 1]`, default **`0.4`** (optional `.gsd` field)
   - player **healthcare** `H` in `[0, 1]`, default `0` (`--healthcare COUNTRY LEVEL`)
   - each day in economy: `healthcare_invest_cost = 3 * H * owned`; owned regions `healthcare += 0.002 * H`
-  - each day after education: `healthcare += 0.0004 * S * (0.5 + infrastructure)` (clamped to `[0, 1]`)
+  - each day after education: `healthcare -= 0.00005`, then `healthcare += 0.0004 * S * (0.5 + infrastructure)` (clamped to `[0, 1]`)
   - if `healthcare < 0.3`: unrest `+= 0.001` and that day's population growth is **halved**
   - does **not** change income, education, or resource stocks
 - **Placeholder corruption:** after healthcare,

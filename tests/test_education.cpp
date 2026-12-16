@@ -59,10 +59,10 @@ GSG_TEST(education_defaults_to_0_4) {
 }
 
 GSG_TEST(education_daily_change_matches_formula) {
-  // S=0.5, infra=0.5 → gain = 0.0004 * 0.5 * (0.5+0.5) = 0.0002
+  // S=0.5, infra=0.5 → decay 0.00005 + gain 0.0004*0.5*1.0 = 0.0002 → net +0.00015
   auto world = make_edu_world(0.4, 0.5, 0.5, 0.0);
   world.apply_education_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].education, 0.4002));
+  GSG_EXPECT(nearly_equal(world.regions()[0].education, 0.40015));
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.0)); // above 0.3 threshold
 }
 
@@ -75,10 +75,32 @@ GSG_TEST(education_clamped_at_one) {
 
 GSG_TEST(education_low_raises_unrest) {
   auto world = make_edu_world(0.25, 0.0, 0.5, 0.10);
-  // S=0 → no education gain; education stays 0.25 < 0.3 → unrest += 0.001
+  // S=0 → decay only; education 0.24995 < 0.3 → unrest += 0.001
   world.apply_education_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].education, 0.25));
+  GSG_EXPECT(nearly_equal(world.regions()[0].education,
+                          0.25 - gsg::EconomyParams::k_education_decay));
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.101));
+}
+
+GSG_TEST(education_decays_when_unfunded) {
+  auto world = make_edu_world(0.4, 0.0, 0.5, 0.0);
+  constexpr int k_days = 10;
+  for (int i = 0; i < k_days; ++i) {
+    world.apply_education_day();
+  }
+  GSG_EXPECT(nearly_equal(
+      world.regions()[0].education,
+      0.4 - k_days * gsg::EconomyParams::k_education_decay));
+}
+
+GSG_TEST(education_spending_offsets_decay) {
+  // S=0.125, infra=0.5 → gain = 0.0004*0.125*1.0 = 0.00005 exactly offsets decay
+  auto world = make_edu_world(0.4, 0.125, 0.5, 0.0);
+  constexpr int k_days = 10;
+  for (int i = 0; i < k_days; ++i) {
+    world.apply_education_day();
+  }
+  GSG_EXPECT(nearly_equal(world.regions()[0].education, 0.4));
 }
 
 GSG_TEST(education_optional_gsd_field) {

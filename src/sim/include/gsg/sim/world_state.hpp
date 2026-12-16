@@ -141,6 +141,7 @@ namespace gsg {
 /// Education (after unemployment; PLACEHOLDER — not real statistics):
 ///   each region stores education in [0, 1] (default k_default_education)
 ///   optional .gsd field education
+///   education -= k_education_decay  (slow wear; before spending gain)
 ///   education += k_education_gain_rate * S * (0.5 + infrastructure)  (S = owner spending_level)
 ///   (education investment and research spending gains are applied earlier in economy; see above)
 ///   education clamped to [0, 1]
@@ -150,6 +151,7 @@ namespace gsg {
 /// Healthcare (after education; PLACEHOLDER — not real statistics):
 ///   each region stores healthcare in [0, 1] (default k_default_healthcare)
 ///   optional .gsd field healthcare
+///   healthcare -= k_healthcare_decay  (slow wear; before spending gain)
 ///   healthcare += k_healthcare_gain_rate * S * (0.5 + infrastructure)
 ///   (healthcare investment gain is applied earlier in economy; see above)
 ///   healthcare clamped to [0, 1]
@@ -365,10 +367,12 @@ struct EconomyParams {
   }
   static constexpr double k_default_education = 0.4;
   static constexpr double k_education_gain_rate = 0.0004;
+  static constexpr double k_education_decay = 0.00005;
   static constexpr double k_education_low_threshold = 0.3;
   static constexpr double k_education_low_unrest = 0.001;
   static constexpr double k_default_healthcare = 0.4;
   static constexpr double k_healthcare_gain_rate = 0.0004;
+  static constexpr double k_healthcare_decay = 0.00005;
   static constexpr double k_healthcare_low_threshold = 0.3;
   static constexpr double k_healthcare_low_unrest = 0.001;
   static constexpr double k_healthcare_low_growth_factor = 0.5;

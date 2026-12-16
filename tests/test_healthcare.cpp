@@ -61,10 +61,10 @@ GSG_TEST(healthcare_defaults_to_0_4) {
 }
 
 GSG_TEST(healthcare_daily_change_matches_formula) {
-  // S=0.5, infra=0.5 → gain = 0.0004 * 0.5 * 1.0 = 0.0002
+  // S=0.5, infra=0.5 → decay 0.00005 + gain 0.0002 → net +0.00015
   auto world = make_health_world(0.4, 0.5, 0.5, 0.0);
   world.apply_healthcare_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].healthcare, 0.4002));
+  GSG_EXPECT(nearly_equal(world.regions()[0].healthcare, 0.40015));
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.0));
 }
 
@@ -77,7 +77,8 @@ GSG_TEST(healthcare_clamped_at_one) {
 GSG_TEST(healthcare_low_raises_unrest_and_halves_growth) {
   auto low = make_health_world(0.25, 0.0, 0.5, 0.10, 1000000.0);
   low.apply_healthcare_day();
-  GSG_EXPECT(nearly_equal(low.regions()[0].healthcare, 0.25));
+  GSG_EXPECT(nearly_equal(low.regions()[0].healthcare,
+                          0.25 - gsg::EconomyParams::k_healthcare_decay));
   GSG_EXPECT(nearly_equal(low.regions()[0].unrest, 0.101));
 
   // After healthcare unrest bump, growth uses unrest 0.101 and half factor.
@@ -87,10 +88,34 @@ GSG_TEST(healthcare_low_raises_unrest_and_halves_growth) {
 
   auto ok = make_health_world(0.4, 0.0, 0.5, 0.10, 1000000.0);
   ok.apply_healthcare_day();
+  // After decay: 0.39995 >= 0.3 → no low-healthcare unrest
+  GSG_EXPECT(nearly_equal(ok.regions()[0].healthcare,
+                          0.4 - gsg::EconomyParams::k_healthcare_decay));
   GSG_EXPECT(nearly_equal(ok.regions()[0].unrest, 0.10));
   ok.apply_population_day();
   // growth = 1e6 * 0.00005 * 0.9 = 45 (no half)
   GSG_EXPECT(nearly_equal(ok.regions()[0].population, 1000045.0));
+}
+
+GSG_TEST(healthcare_decays_when_unfunded) {
+  auto world = make_health_world(0.4, 0.0, 0.5, 0.0);
+  constexpr int k_days = 10;
+  for (int i = 0; i < k_days; ++i) {
+    world.apply_healthcare_day();
+  }
+  GSG_EXPECT(nearly_equal(
+      world.regions()[0].healthcare,
+      0.4 - k_days * gsg::EconomyParams::k_healthcare_decay));
+}
+
+GSG_TEST(healthcare_spending_offsets_decay) {
+  // S=0.125, infra=0.5 → gain = 0.00005 exactly offsets decay
+  auto world = make_health_world(0.4, 0.125, 0.5, 0.0);
+  constexpr int k_days = 10;
+  for (int i = 0; i < k_days; ++i) {
+    world.apply_healthcare_day();
+  }
+  GSG_EXPECT(nearly_equal(world.regions()[0].healthcare, 0.4));
 }
 
 GSG_TEST(healthcare_optional_gsd_field) {
