@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 32;
+constexpr int k_format_version = 33;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -153,6 +153,8 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "agriculture_spending") << '='
         << c.agriculture_spending << '\n';
     out << key_for("country", i, "energy_spending") << '=' << c.energy_spending
+        << '\n';
+    out << key_for("country", i, "materials_spending") << '=' << c.materials_spending
         << '\n';
     out << key_for("country", i, "corruption") << '=' << c.corruption << '\n';
     out << key_for("country", i, "approval") << '=' << c.approval << '\n';
@@ -370,6 +372,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       c.energy_spending = EconomyParams::k_default_energy_spending;
+    }
+    if (version >= 33) {
+      const auto materials_key = key_for("country", idx, "materials_spending");
+      c.materials_spending =
+          parse_f64(require_key(map, materials_key), materials_key.c_str());
+      if (c.materials_spending < 0.0 || c.materials_spending > 1.0) {
+        throw SaveError("country materials_spending out of range");
+      }
+    } else {
+      c.materials_spending = EconomyParams::k_default_materials_spending;
     }
     if (version >= 13) {
       const auto debt_key = key_for("country", idx, "debt");

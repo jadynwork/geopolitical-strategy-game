@@ -98,11 +98,15 @@ namespace gsg {
 ///   energy_cost(C) = k_energy_cost_per_region * En * owned
 ///   each owned region: energy += k_energy_stock_gain * En  (clamped to >= 0; no upper cap)
 ///
+/// Materials spending (Mt in [0, 1], default 0):
+///   materials_cost(C) = k_materials_cost_per_region * Mt * owned
+///   each owned region: materials += k_materials_stock_gain * Mt  (clamped to >= 0; no upper cap)
+///
 /// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
 ///   costs = upkeep + public_spend + military_cost + invest_cost + educate_cost
 ///           + healthcare_invest_cost + anti_corruption_cost + policing_cost
 ///           + welfare_cost + research_cost + stability_cost + agriculture_cost
-///           + energy_cost
+///           + energy_cost + materials_cost
 ///   available = treasury + income
 ///   if costs <= available: treasury = available - costs
 ///   else: unpaid = costs - available; treasury = 0; debt += unpaid
@@ -305,6 +309,9 @@ struct EconomyParams {
   static constexpr double k_default_energy_spending = 0.0;
   static constexpr double k_placeholder_energy_cost_per_region = 3.0;
   static constexpr double k_placeholder_energy_stock_gain = 1.0;
+  static constexpr double k_default_materials_spending = 0.0;
+  static constexpr double k_placeholder_materials_cost_per_region = 3.0;
+  static constexpr double k_placeholder_materials_stock_gain = 1.0;
   static constexpr double k_default_unemployment = 0.05;
   static constexpr double k_unemployment_unrest_weight = 0.25;
   static constexpr double k_unemployment_adjust_step = 0.002;
@@ -394,6 +401,7 @@ struct CountryState {
   double stability_spending{EconomyParams::k_default_stability_spending};
   double agriculture_spending{EconomyParams::k_default_agriculture_spending};
   double energy_spending{EconomyParams::k_default_energy_spending};
+  double materials_spending{EconomyParams::k_default_materials_spending};
   double corruption{EconomyParams::k_default_corruption};
   double approval{EconomyParams::k_default_approval};
   double inflation{EconomyParams::k_default_inflation};
@@ -415,6 +423,7 @@ struct CountryState {
            a.stability_spending == b.stability_spending &&
            a.agriculture_spending == b.agriculture_spending &&
            a.energy_spending == b.energy_spending &&
+           a.materials_spending == b.materials_spending &&
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate;
   }
@@ -481,6 +490,7 @@ public:
   bool set_stability_spending(std::string_view country_id, double level) noexcept;
   bool set_agriculture_spending(std::string_view country_id, double level) noexcept;
   bool set_energy_spending(std::string_view country_id, double level) noexcept;
+  bool set_materials_spending(std::string_view country_id, double level) noexcept;
   bool set_debt_repayment(std::string_view country_id, double level) noexcept;
 
   void clear() noexcept {

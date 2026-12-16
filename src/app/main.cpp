@@ -29,7 +29,7 @@ void print_usage(const char* argv0) {
       << "       [--police COUNTRY LEVEL] [--welfare COUNTRY LEVEL]\n"
       << "       [--research COUNTRY LEVEL] [--stability COUNTRY LEVEL]\n"
       << "       [--agriculture COUNTRY LEVEL] [--energy COUNTRY LEVEL]\n"
-      << "       [--repay COUNTRY LEVEL]\n"
+      << "       [--materials COUNTRY LEVEL] [--repay COUNTRY LEVEL]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
@@ -45,6 +45,7 @@ void print_usage(const char* argv0) {
       << "  --stability ID L Set stability_spending in [0,1] (default 0)\n"
       << "  --agriculture ID L Set agriculture_spending in [0,1] (default 0)\n"
       << "  --energy ID L    Set energy_spending in [0,1] (default 0)\n"
+      << "  --materials ID L Set materials_spending in [0,1] (default 0)\n"
       << "  --repay ID L     Set debt_repayment in [0,1] (default 0)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
 }
@@ -121,6 +122,7 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, double>> stability_decision;
   std::optional<std::pair<std::string, double>> agriculture_decision;
   std::optional<std::pair<std::string, double>> energy_decision;
+  std::optional<std::pair<std::string, double>> materials_decision;
   std::optional<std::pair<std::string, double>> repay_decision;
 
   for (int i = 1; i < argc; ++i) {
@@ -304,6 +306,17 @@ int main(int argc, char** argv) {
       energy_decision = std::make_pair(country, level);
       continue;
     }
+    if (arg == "--materials") {
+      const auto country = std::string{need_value("--materials")};
+      double level = 0.0;
+      if (!parse_f64_arg(need_value("--materials level"), level) || level < 0.0 ||
+          level > 1.0) {
+        std::cerr << "Invalid --materials level (need COUNTRY and LEVEL in [0,1])\n";
+        return 2;
+      }
+      materials_decision = std::make_pair(country, level);
+      continue;
+    }
     if (arg == "--repay") {
       const auto country = std::string{need_value("--repay")};
       double level = 0.0;
@@ -483,6 +496,16 @@ int main(int argc, char** argv) {
     std::cout << "Decision: energy_spending " << energy_decision->first << "="
               << energy_decision->second << '\n';
   }
+  if (materials_decision) {
+    if (!sim.world().set_materials_spending(materials_decision->first,
+                                            materials_decision->second)) {
+      std::cerr << "Unknown country for --materials: " << materials_decision->first
+                << '\n';
+      return 1;
+    }
+    std::cout << "Decision: materials_spending " << materials_decision->first << "="
+              << materials_decision->second << '\n';
+  }
   if (repay_decision) {
     if (!sim.world().set_debt_repayment(repay_decision->first, repay_decision->second)) {
       std::cerr << "Unknown country for --repay: " << repay_decision->first << '\n';
@@ -541,7 +564,8 @@ int main(int argc, char** argv) {
               << " research_spending=" << sample->research_spending
               << " stability_spending=" << sample->stability_spending
               << " agriculture_spending=" << sample->agriculture_spending
-              << " energy_spending=" << sample->energy_spending << '\n';
+              << " energy_spending=" << sample->energy_spending
+              << " materials_spending=" << sample->materials_spending << '\n';
   }
 
   if (!save_path.empty()) {
