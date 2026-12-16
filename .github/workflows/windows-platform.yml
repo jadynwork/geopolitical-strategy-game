@@ -1,0 +1,78 @@
+name: Windows platform + CPU libs
+
+# Builds the Win32/DX12 blank window (src/platform) and standalone CPU libraries.
+# Root CMake is not used here — those targets are not in the root project yet.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows-dx12-blank:
+    name: Windows (gsg_blank + CPU libs)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve Visual Studio CMake generator
+        id: vsgen
+        shell: pwsh
+        run: |
+          $preferred = @("Visual Studio 18 2026", "Visual Studio 17 2022")
+          $listed = & cmake -G 2>&1 | Out-String
+          $chosen = $null
+          foreach ($g in $preferred) {
+            if ($listed -match [regex]::Escape($g)) {
+              $chosen = $g
+              break
+            }
+          }
+          if (-not $chosen) {
+            Write-Error "No supported Visual Studio CMake generator found.`n$listed"
+            exit 1
+          }
+          Write-Host "Using generator: $chosen"
+          "generator=$chosen" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Configure src/platform (Win32 + DX12)
+        shell: pwsh
+        run: |
+          cmake -S src/platform -B build/platform -G "${{ steps.vsgen.outputs.generator }}" -A x64
+
+      - name: Build gsg_blank
+        shell: pwsh
+        run: |
+          cmake --build build/platform --config Release --parallel --target gsg_blank
+          if (-not (Test-Path "build/platform/Release/gsg_blank.exe")) {
+            Write-Error "gsg_blank.exe was not produced"
+            exit 1
+          }
+          Get-Item "build/platform/Release/gsg_blank.exe" | Format-List Name, Length, FullName
+
+      - name: Configure / build / test src/text
+        shell: pwsh
+        run: |
+          cmake -S src/text -B build/text -G "${{ steps.vsgen.outputs.generator }}" -A x64
+          cmake --build build/text --config Release --parallel
+          ctest --test-dir build/text --output-on-failure -C Release
+
+      - name: Configure / build / test src/ui
+        shell: pwsh
+        run: |
+          cmake -S src/ui -B build/ui -G "${{ steps.vsgen.outputs.generator }}" -A x64
+          cmake --build build/ui --config Release --parallel
+          ctest --test-dir build/ui --output-on-failure -C Release
+
+      - name: Configure / build / test src/draw
+        shell: pwsh
+        run: |
+          cmake -S src/draw -B build/draw -G "${{ steps.vsgen.outputs.generator }}" -A x64
+          cmake --build build/draw --config Release --parallel
+          ctest --test-dir build/draw --output-on-failure -C Release
+
+      - name: Configure / build / test src/globe
+        shell: pwsh
+        run: |
+          cmake -S src/globe -B build/globe -G "${{ steps.vsgen.outputs.generator }}" -A x64
+          cmake --build build/globe --config Release --parallel
+          ctest --test-dir build/globe --output-on-failure -C Release
