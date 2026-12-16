@@ -168,8 +168,10 @@ namespace gsg {
 ///                 + k_gdp_education_rate * education
 ///                 - k_gdp_unemployment_rate * unemployment
 ///                 - k_gdp_unrest_rate * unrest)
+///   if owner inflation > k_default_inflation:
+///     gdp -= gdp * k_gdp_inflation_penalty_rate * (inflation - k_default_inflation)
 ///   gdp = max(0, gdp)
-///   does not change treasury, debt, crime, unemployment, or population
+///   does not change inflation, treasury, debt, crime, unemployment, or population
 ///   (tax income uses national_gdp derived from current gdp; see Tax above)
 ///
 /// Rebellion (after gdp; placeholder — no battles / ownership change):
@@ -270,6 +272,7 @@ struct EconomyParams {
   static constexpr double k_gdp_education_rate = 0.00005;
   static constexpr double k_gdp_unemployment_rate = 0.0002;
   static constexpr double k_gdp_unrest_rate = 0.0001;
+  static constexpr double k_gdp_inflation_penalty_rate = 0.0005;
 };
 
 /// Live country entity.

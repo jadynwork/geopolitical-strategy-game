@@ -508,7 +508,17 @@ void WorldState::apply_gdp_day() noexcept {
         EconomyParams::k_gdp_education_rate * education -
         EconomyParams::k_gdp_unemployment_rate * unemployment -
         EconomyParams::k_gdp_unrest_rate * unrest;
-    region.gdp = clamp_low_zero(region.gdp + region.gdp * rate);
+    double gdp = region.gdp + region.gdp * rate;
+
+    double inflation = EconomyParams::k_default_inflation;
+    if (const auto* country = find_country(region.country)) {
+      inflation = country->inflation;
+    }
+    if (inflation > EconomyParams::k_default_inflation) {
+      gdp -= region.gdp * EconomyParams::k_gdp_inflation_penalty_rate *
+             (inflation - EconomyParams::k_default_inflation);
+    }
+    region.gdp = clamp_low_zero(gdp);
   }
 }
 

@@ -103,6 +103,46 @@ GSG_TEST(gdp_floored_at_zero) {
   GSG_EXPECT(tiny.regions()[0].gdp < 0.0001);
 }
 
+GSG_TEST(gdp_high_inflation_reduces_gdp) {
+  // Neutral base drivers (rate=0); inflation=0.12 → penalty = 0.0005 * 0.10 = 0.00005
+  // gdp 1000 → 1000 - 0.05 = 999.95; inflation itself unchanged
+  auto world = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  world.countries()[0].inflation = 0.12;
+  world.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.95));
+  GSG_EXPECT(nearly_equal(world.countries()[0].inflation, 0.12));
+}
+
+GSG_TEST(gdp_inflation_at_or_below_default_leaves_penalty_off) {
+  // Neutral base drivers; inflation == 0.02 → no inflation penalty → gdp unchanged
+  auto at_default = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  at_default.countries()[0].inflation = 0.02;
+  at_default.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(at_default.regions()[0].gdp, 1000.0));
+
+  // inflation below 0.02 → no penalty either
+  auto below = make_gdp_world(1000.0, 0.0, 0.0, 0.0, 0.0);
+  below.countries()[0].inflation = 0.0;
+  below.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(below.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(below.countries()[0].inflation, 0.0));
+}
+
+GSG_TEST(gdp_inflation_penalty_floored_at_zero) {
+  // gdp already 0 stays 0 under high inflation
+  auto zero = make_gdp_world(0.0, 0.0, 0.0, 0.0, 0.0);
+  zero.countries()[0].inflation = 1.0;
+  zero.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(zero.regions()[0].gdp, 0.0));
+
+  // Positive GDP with inflation penalty stays >= 0
+  auto tiny = make_gdp_world(0.0001, 0.0, 0.0, 0.0, 0.0);
+  tiny.countries()[0].inflation = 1.0;
+  tiny.apply_gdp_day();
+  GSG_EXPECT(tiny.regions()[0].gdp >= 0.0);
+  GSG_EXPECT(tiny.regions()[0].gdp < 0.0001);
+}
+
 GSG_TEST(gdp_optional_gsd_field) {
   const fs::path tmp = fs::temp_directory_path() / "gsg_gdp_test";
   fs::create_directories(tmp);
