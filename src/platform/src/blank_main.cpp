@@ -163,7 +163,7 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   gsg::globe::BorderOverlayCache& country_hl_cache,
                   const gsg::globe::BorderGeometry* region_hl,
                   gsg::globe::BorderOverlayCache& region_hl_cache,
-                  bool show_adm1, bool update_borders,
+                  bool show_adm1, bool update_borders, bool interactive,
                   const std::optional<PlaceSelection>& selection,
                   const gsg::ui::SimTimeController& sim_time,
                   gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
@@ -180,14 +180,14 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
     if (show_adm1) {
       gsg::globe::ensure_border_overlay(adm1_cache, adm1, camera, image.width(),
                                         image.height(), k_adm1_color, 1.f,
-                                        k_adm1_stroke);
+                                        k_adm1_stroke, interactive);
       if (adm1_cache.valid) {
         gsg::globe::blit_border_overlay(image, adm1_cache.overlay);
       }
     }
     gsg::globe::ensure_border_overlay(adm0_cache, adm0, camera, image.width(),
                                       image.height(), k_adm0_color, 1.f,
-                                      k_adm0_stroke);
+                                      k_adm0_stroke, interactive);
     if (adm0_cache.valid) {
       gsg::globe::blit_border_overlay(image, adm0_cache.overlay);
     }
@@ -197,7 +197,7 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
       gsg::globe::ensure_border_overlay(country_hl_cache, *country_hl, camera,
                                         image.width(), image.height(),
                                         k_country_hl_color, 1.f,
-                                        k_country_hl_stroke);
+                                        k_country_hl_stroke, interactive);
       if (country_hl_cache.valid) {
         gsg::globe::blit_border_overlay(image, country_hl_cache.overlay);
       }
@@ -206,10 +206,24 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
       gsg::globe::ensure_border_overlay(region_hl_cache, *region_hl, camera,
                                         image.width(), image.height(),
                                         k_region_hl_color, 1.f,
-                                        k_region_hl_stroke);
+                                        k_region_hl_stroke, interactive);
       if (region_hl_cache.valid) {
         gsg::globe::blit_border_overlay(image, region_hl_cache.overlay);
       }
+    }
+  } else {
+    // Keep last overlays visible while a rebuild is deferred.
+    if (show_adm1 && adm1_cache.valid) {
+      gsg::globe::blit_border_overlay(image, adm1_cache.overlay);
+    }
+    if (adm0_cache.valid) {
+      gsg::globe::blit_border_overlay(image, adm0_cache.overlay);
+    }
+    if (country_hl_cache.valid) {
+      gsg::globe::blit_border_overlay(image, country_hl_cache.overlay);
+    }
+    if (region_hl_cache.valid) {
+      gsg::globe::blit_border_overlay(image, region_hl_cache.overlay);
     }
   }
 
@@ -302,6 +316,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::draw::Image framebuffer(window.width(), window.height());
     bool dirty = true;
     bool borders_need_refresh = true;
+    bool was_primary_down = false;
+    std::optional<gsg::globe::Vec3> grab_point;
 
     using clock = std::chrono::steady_clock;
     auto last_tick = clock::now();
@@ -364,18 +380,40 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       const auto pointer = window.consume_pointer();
       const bool primary_down = pointer.primary_down;
       if (pointer.had_input) {
-        const bool drag_orbit =
-            pointer.primary_down &&
-            (std::fabs(pointer.dx) > 0.f || std::fabs(pointer.dy) > 0.f);
-        if (drag_orbit || pointer.wheel_delta != 0.f) {
-          gsg::globe::OrbitControlInput input{};
-          input.dx = drag_orbit ? pointer.dx : 0.f;
-          input.dy = drag_orbit ? pointer.dy : 0.f;
-          input.wheel_delta = pointer.wheel_delta;
-          input.primary_down = drag_orbit;
-          gsg::globe::apply_orbit_controls(camera, input);
+        if (pointer.wheel_delta != 0.f) {
+          gsg::globe::apply_orbit_zoom(camera, pointer.wheel_delta);
           dirty = true;
           borders_need_refresh = true;
+        }
+
+        if (primary_down && pointer.dragging) {
+          if (!grab_point) {
+            if (const auto hit = gsg::globe::pick_globe(
+                    camera, pointer.x, pointer.y, window.width(),
+                    window.height(), 1.f)) {
+              grab_point = hit->point;
+            }
+          }
+          if (grab_point) {
+            if (gsg::globe::apply_grab_orbit(camera, *grab_point, pointer.x,
+                                             pointer.y, window.width(),
+                                             window.height(), 1.f)) {
+              dirty = true;
+              borders_need_refresh = true;
+            }
+          } else if (std::fabs(pointer.dx) > 0.f ||
+                     std::fabs(pointer.dy) > 0.f) {
+            // Missed the sphere at grab start — fall back to yaw/pitch deltas.
+            gsg::globe::OrbitControlInput input{};
+            input.dx = pointer.dx;
+            input.dy = pointer.dy;
+            input.primary_down = true;
+            gsg::globe::apply_orbit_controls(camera, input);
+            dirty = true;
+            borders_need_refresh = true;
+          }
+        } else if (!primary_down) {
+          grab_point.reset();
         }
 
         if (pointer.click) {
@@ -425,26 +463,32 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           dirty = true;
           borders_need_refresh = true;
         }
-
-        if (!pointer.primary_down && borders_need_refresh) {
-          dirty = true;
-        }
       }
+
+      // Leaving drag: rebuild full-stroke overlays (interactive→idle key).
+      if (was_primary_down && !primary_down) {
+        borders_need_refresh = true;
+        dirty = true;
+        grab_point.reset();
+      }
+      was_primary_down = primary_down;
 
       if (window.is_minimized()) {
         continue;
       }
 
       if (dirty) {
-        const bool update_borders = borders_need_refresh && !primary_down;
+        // Always refresh borders while dragging so countries stay visible.
+        const bool update_borders = borders_need_refresh;
+        const bool interactive = primary_down && pointer.dragging;
         const gsg::globe::BorderGeometry* chl =
             country_hl_geom.rings.empty() ? nullptr : &country_hl_geom;
         const gsg::globe::BorderGeometry* rhl =
             region_hl_geom.rings.empty() ? nullptr : &region_hl_geom;
         redraw_scene(framebuffer, camera, mesh, adm0_geom, adm0_cache,
                      adm1_geom, adm1_cache, chl, country_hl_cache, rhl,
-                     region_hl_cache, show_adm1, update_borders, selection,
-                     sim_time, status_ui, status_label, place_label,
+                     region_hl_cache, show_adm1, update_borders, interactive,
+                     selection, sim_time, status_ui, status_label, place_label,
                      region_label, adm1_label, time_label);
         if (update_borders) {
           borders_need_refresh = false;

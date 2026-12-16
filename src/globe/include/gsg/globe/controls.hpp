@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gsg/globe/camera.hpp"
+#include "gsg/globe/math.hpp"
 
 namespace gsg::globe {
 
@@ -26,5 +27,18 @@ struct OrbitControlConfig {
 /// Drag only runs while `primary_down` is true. Wheel always applies.
 void apply_orbit_controls(OrbitCamera& camera, const OrbitControlInput& input,
                           const OrbitControlConfig& config = {}) noexcept;
+
+/// Apply wheel zoom only (no yaw/pitch). Used alongside grab-orbit.
+void apply_orbit_zoom(OrbitCamera& camera, float wheel_delta,
+                      const OrbitControlConfig& config = {}) noexcept;
+
+/// Grab-point orbit: rotate yaw/pitch so `grab_point` (world, on the sphere)
+/// stays under pixel `(pixel_x, pixel_y)`. Re-derives yaw/pitch from the eye
+/// with world +Y up (no roll). Pitch is clamped only to prevent pole flips.
+/// Returns false if the gesture cannot be applied (degenerate geometry).
+[[nodiscard]] bool apply_grab_orbit(OrbitCamera& camera, Vec3 grab_point,
+                                    int pixel_x, int pixel_y, int image_width,
+                                    int image_height, float radius = 1.f,
+                                    const OrbitControlConfig& config = {}) noexcept;
 
 }  // namespace gsg::globe

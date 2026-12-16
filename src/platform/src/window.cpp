@@ -92,6 +92,9 @@ PointerFrame Window::consume_pointer() {
   frame.wheel_delta = accum_wheel_;
   frame.primary_down = primary_down_;
   frame.had_input = pointer_event_ || pending_click_;
+  frame.x = last_x_;
+  frame.y = last_y_;
+  frame.dragging = gesture_is_drag_;
   frame.click = pending_click_;
   frame.click_x = pending_click_x_;
   frame.click_y = pending_click_y_;

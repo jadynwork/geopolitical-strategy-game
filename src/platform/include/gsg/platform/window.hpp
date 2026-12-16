@@ -28,6 +28,12 @@ struct PointerFrame {
   bool primary_down = false; ///< Left button currently held
   bool had_input = false;    ///< Any pointer/wheel event since last consume
 
+  /// Latest client pointer position (updated on move / press / release).
+  int x = 0;
+  int y = 0;
+  /// True once the current press has moved past the click-slop threshold.
+  bool dragging = false;
+
   /// True if the left button was released with little movement (not a drag).
   bool click = false;
   int click_x = 0;  ///< Client coords of the click

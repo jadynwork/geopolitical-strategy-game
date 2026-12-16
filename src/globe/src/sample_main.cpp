@@ -98,10 +98,18 @@ int main(int argc, char** argv) {
   //   globe_borders.ppm         — ADM0 only
   //   globe_highlight.ppm       — ADM0 + amber USA
   //   globe_region_highlight.ppm — ADM0 + amber USA + cyan Kansas
+  //   globe_rotation_a.ppm      — ADM0 at rotation A (borders intact)
+  //   globe_rotation_b.ppm      — ADM0 at rotation B (borders intact)
   const std::string path =
       (argc > 1) ? argv[1]
                  : std::string("src/globe/samples/globe_region_highlight.ppm");
+  const bool rotation_a =
+      path.find("globe_rotation_a.ppm") != std::string::npos;
+  const bool rotation_b =
+      path.find("globe_rotation_b.ppm") != std::string::npos;
+  const bool rotation_sample = rotation_a || rotation_b;
   const bool with_adm1 =
+      !rotation_sample &&
       path.find("globe_borders.ppm") == std::string::npos &&
       path.find("globe_highlight.ppm") == std::string::npos &&
       path.find("globe_region_highlight.ppm") == std::string::npos;
@@ -117,7 +125,13 @@ int main(int argc, char** argv) {
 
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
-  if (with_country_hl) {
+  if (rotation_a) {
+    camera.yaw_radians = 1.570796327f + 0.55f;
+    camera.pitch_radians = 0.20f;
+  } else if (rotation_b) {
+    camera.yaw_radians = 1.570796327f + 2.40f;
+    camera.pitch_radians = -0.15f;
+  } else if (with_country_hl) {
     camera.yaw_radians = 1.570796327f + 1.71f;
     camera.pitch_radians = 0.35f;
   }

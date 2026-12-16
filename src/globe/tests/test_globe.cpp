@@ -757,6 +757,199 @@ void test_selected_region_highlight() {
 #endif
 }
 
+void test_polyline_horizon_continuity() {
+  // A dense equatorial arc that crosses the horizon must draw as one continuous
+  // front run: consecutive projected stubs share endpoints (no gaps).
+  gsg::globe::OrbitCamera camera;
+  const gsg::globe::Vec3 center = camera.target;
+  const gsg::globe::Vec3 eye = camera.eye_position();
+
+  std::vector<gsg::globe::LatLon> arc;
+  for (int lon = -40; lon <= 110; lon += 5) {
+    arc.push_back({0.f, static_cast<float>(lon)});
+  }
+
+  std::vector<gsg::globe::Vec3> world;
+  world.reserve(arc.size());
+  for (const auto& ll : arc) {
+    world.push_back(gsg::globe::lat_lon_to_point(ll, center, 1.f));
+  }
+
+  // Reconstruct the same front-run walk used by draw_lat_lon_polyline.
+  std::vector<char> front(world.size());
+  for (std::size_t i = 0; i < world.size(); ++i) {
+    front[i] =
+        gsg::globe::is_front_facing(world[i], center, eye, 1.f) ? 1 : 0;
+  }
+
+  std::vector<gsg::globe::Vec3> drawn_a;
+  std::vector<gsg::globe::Vec3> drawn_b;
+  std::vector<gsg::globe::Vec3> run;
+  auto flush_run = [&] {
+    for (std::size_t i = 0; i + 1 < run.size(); ++i) {
+      drawn_a.push_back(run[i]);
+      drawn_b.push_back(run[i + 1]);
+    }
+    run.clear();
+  };
+
+  for (std::size_t i = 0; i + 1 < world.size(); ++i) {
+    const bool fa = front[i] != 0;
+    const bool fb = front[i + 1] != 0;
+    if (fa && fb) {
+      if (run.empty()) {
+        run.push_back(world[i]);
+      }
+      run.push_back(world[i + 1]);
+    } else if (fa && !fb) {
+      if (run.empty()) {
+        run.push_back(world[i]);
+      }
+      run.push_back(gsg::globe::horizon_point_on_chord(
+          world[i + 1], world[i], center, eye, 1.f));
+      flush_run();
+    } else if (!fa && fb) {
+      flush_run();
+      run.push_back(gsg::globe::horizon_point_on_chord(
+          world[i], world[i + 1], center, eye, 1.f));
+      run.push_back(world[i + 1]);
+    } else {
+      flush_run();
+    }
+  }
+  flush_run();
+
+  expect(!drawn_a.empty(), "horizon arc produces visible segments");
+  bool contiguous = true;
+  for (std::size_t i = 0; i + 1 < drawn_a.size(); ++i) {
+    const float gap = gsg::globe::length(drawn_a[i + 1] - drawn_b[i]);
+    // Within a single continuous front run, the next segment starts where the
+    // previous ended. A new run after a back gap is allowed to jump.
+    const bool same_run =
+        gsg::globe::is_front_facing(drawn_b[i], center, eye, 1.f) &&
+        gsg::globe::is_front_facing(drawn_a[i + 1], center, eye, 1.f) &&
+        gap < 0.05f;
+    const bool new_run_after_back = gap >= 0.05f;
+    if (!same_run && !new_run_after_back) {
+      contiguous = false;
+      break;
+    }
+    if (same_run && gap > 1e-3f) {
+      contiguous = false;
+      break;
+    }
+  }
+  expect(contiguous, "front-run horizon segments are continuous (no stub gaps)");
+
+  // Horizon point itself lies on the silhouette.
+  const auto hz = gsg::globe::horizon_point_on_chord(
+      gsg::globe::lat_lon_to_point({0.f, 100.f}, center, 1.f),
+      gsg::globe::lat_lon_to_point({0.f, 40.f}, center, 1.f), center, eye, 1.f);
+  const float metric =
+      gsg::globe::dot(hz - center, eye - center);
+  expect(std::abs(metric - 1.f) < 0.02f,
+         "horizon_point_on_chord lands near the silhouette");
+}
+
+void test_grab_orbit_tracks_cursor() {
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  constexpr int w = 200;
+  constexpr int h = 150;
+  const int x0 = w / 2;
+  const int y0 = h / 2;
+
+  const auto grab = gsg::globe::pick_globe(camera, x0, y0, w, h, 1.f);
+  expect(grab.has_value(), "grab pick at center hits");
+  if (!grab) {
+    return;
+  }
+
+  const int x1 = x0 + 35;
+  const int y1 = y0 + 20;
+  expect(gsg::globe::apply_grab_orbit(camera, grab->point, x1, y1, w, h, 1.f),
+         "grab orbit applies");
+
+  const auto after = gsg::globe::pick_globe(camera, x1, y1, w, h, 1.f);
+  expect(after.has_value(), "cursor still hits after grab orbit");
+  if (!after) {
+    return;
+  }
+  const float dist = gsg::globe::length(after->point - grab->point);
+  expect(dist < 0.08f, "grabbed point stays under the cursor after drag");
+
+  // Pitch must not flip past the limit (no unexpected pole roll).
+  gsg::globe::OrbitControlConfig cfg{};
+  expect(std::abs(camera.pitch_radians) <= cfg.pitch_limit + 1e-4f,
+         "grab orbit keeps pitch within limit");
+}
+
+void test_borders_remain_after_rotation() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  std::vector<gsg::globe::LatLonRing> rings;
+  for (const auto& country : dataset.countries) {
+    for (const auto& ring : country.rings) {
+      gsg::globe::LatLonRing out;
+      out.points.reserve(ring.points.size());
+      for (const auto& p : ring.points) {
+        out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                                static_cast<float>(p.lon)});
+      }
+      rings.push_back(std::move(out));
+    }
+  }
+  const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
+  expect(geom.vertex_count > 1000, "ADM0 geometry loaded for rotation test");
+
+  auto count_opaque = [](const gsg::draw::Image& img) {
+    int n = 0;
+    const auto& b = img.bytes();
+    for (std::size_t i = 3; i < b.size(); i += 4) {
+      if (b[i] != 0) {
+        ++n;
+      }
+    }
+    return n;
+  };
+
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  constexpr int w = 160;
+  constexpr int h = 120;
+
+  gsg::globe::BorderOverlayCache cache_a;
+  gsg::globe::project_border_overlay(cache_a, geom, camera, w, h,
+                                     gsg::draw::Rgba{230, 235, 245, 255}, 1.f,
+                                     /*stroke_width=*/2, /*interactive=*/false);
+  const int px_a = count_opaque(cache_a.overlay);
+  expect(px_a > 200, "borders present before rotation");
+
+  // Simulate a mid-drag interactive refresh after a substantial yaw change.
+  camera.yaw_radians += 1.1f;
+  camera.pitch_radians = 0.25f;
+  gsg::globe::BorderOverlayCache cache_b;
+  gsg::globe::project_border_overlay(cache_b, geom, camera, w, h,
+                                     gsg::draw::Rgba{230, 235, 245, 255}, 1.f,
+                                     /*stroke_width=*/2, /*interactive=*/true);
+  const int px_b = count_opaque(cache_b.overlay);
+  expect(px_b > 200, "borders remain present after rotation (interactive)");
+
+  // Idle full rebuild at the new view must also keep strokes.
+  gsg::globe::ensure_border_overlay(cache_b, geom, camera, w, h,
+                                    gsg::draw::Rgba{230, 235, 245, 255}, 1.f, 2,
+                                    /*interactive=*/false);
+  const int px_c = count_opaque(cache_b.overlay);
+  expect(px_c > 200, "borders present after idle rebuild at new rotation");
+  expect(px_b > px_a / 4, "rotated view still has a substantial border stroke");
+  std::cout << "  rotation border px: before=" << px_a << " drag=" << px_b
+            << " idle=" << px_c << " project_ms=" << cache_b.last_project_ms
+            << '\n';
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for rotation border tests");
+#endif
+}
+
 void test_lookup_land_and_ocean_clicks() {
 #ifdef GSG_BORDERS_MANIFEST
   const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
@@ -823,12 +1016,15 @@ int main() {
   test_polyline_front_facing_segment();
   test_polyline_back_facing_segment();
   test_polyline_horizon_crossing_segment();
+  test_polyline_horizon_continuity();
   test_shaded_globe_center_and_corner();
   test_shaded_globe_lit_side_brighter();
   test_controls_drag_direction();
   test_controls_pitch_clamp();
   test_controls_zoom_clamp();
+  test_grab_orbit_tracks_cursor();
   test_border_overlay_cache_and_draw();
+  test_borders_remain_after_rotation();
   test_selected_country_highlight();
   test_selected_region_highlight();
   test_lookup_land_and_ocean_clicks();

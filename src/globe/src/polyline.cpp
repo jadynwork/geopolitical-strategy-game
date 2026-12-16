@@ -9,10 +9,9 @@ namespace {
 
 constexpr float k_pi = 3.14159265358979323846f;
 constexpr float k_deg_to_rad = k_pi / 180.f;
+constexpr float k_front_eps = 1e-4f;
 
 float front_metric(Vec3 point, Vec3 center, Vec3 eye) noexcept {
-  // Equivalent to |E-C| * (dot(n, e_hat) * r) compared against r^2 / … ;
-  // use dot(P - C, E - C) and compare to radius^2.
   return dot(point - center, eye - center);
 }
 
@@ -25,6 +24,10 @@ Vec3 point_on_chord(Vec3 a, Vec3 b, float t, Vec3 center,
     return center + Vec3{radius, 0.f, 0.f};
   }
   return center + from_c * (radius / len);
+}
+
+bool front_at(Vec3 p, Vec3 center, Vec3 eye, float thresh) noexcept {
+  return front_metric(p, center, eye) >= thresh - k_front_eps;
 }
 
 }  // namespace
@@ -41,7 +44,26 @@ bool is_front_facing(Vec3 point_on_sphere, Vec3 center, Vec3 eye,
   if (!(radius > 0.f)) {
     return false;
   }
-  return front_metric(point_on_sphere, center, eye) >= radius * radius - 1e-4f;
+  return front_at(point_on_sphere, center, eye, radius * radius);
+}
+
+Vec3 horizon_point_on_chord(Vec3 back, Vec3 front, Vec3 center, Vec3 eye,
+                            float radius) noexcept {
+  const float thresh = radius * radius;
+  float lo = 0.f;  // back
+  float hi = 1.f;  // front
+  for (int i = 0; i < 24; ++i) {
+    const float mid = 0.5f * (lo + hi);
+    const Vec3 p = point_on_chord(back, front, mid, center, radius);
+    if (front_at(p, center, eye, thresh)) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  // Bias to the front-side bound so clipped stubs stay front-facing and
+  // consecutive runs meet without a one-pixel silhouette gap.
+  return point_on_chord(back, front, hi, center, radius);
 }
 
 std::vector<WorldSegment> clip_segment_to_front(Vec3 a, Vec3 b, Vec3 center,
@@ -52,8 +74,8 @@ std::vector<WorldSegment> clip_segment_to_front(Vec3 a, Vec3 b, Vec3 center,
     return out;
   }
   const float thresh = radius * radius;
-  const bool fa = front_metric(a, center, eye) >= thresh - 1e-4f;
-  const bool fb = front_metric(b, center, eye) >= thresh - 1e-4f;
+  const bool fa = front_at(a, center, eye, thresh);
+  const bool fb = front_at(b, center, eye, thresh);
   if (fa && fb) {
     out.push_back(WorldSegment{a, b});
     return out;
@@ -61,28 +83,10 @@ std::vector<WorldSegment> clip_segment_to_front(Vec3 a, Vec3 b, Vec3 center,
   if (!fa && !fb) {
     return out;
   }
-
-  // Binary-search the horizon along the renormalized chord.
-  float lo = 0.f;
-  float hi = 1.f;
-  for (int i = 0; i < 24; ++i) {
-    const float mid = 0.5f * (lo + hi);
-    const Vec3 p = point_on_chord(a, b, mid, center, radius);
-    const bool front = front_metric(p, center, eye) >= thresh;
-    // Keep the half that still straddles the threshold.
-    const bool lo_front = front_metric(point_on_chord(a, b, lo, center, radius),
-                                       center, eye) >= thresh;
-    if (lo_front == front) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  const Vec3 horizon = point_on_chord(a, b, 0.5f * (lo + hi), center, radius);
   if (fa) {
-    out.push_back(WorldSegment{a, horizon});
+    out.push_back(WorldSegment{a, horizon_point_on_chord(b, a, center, eye, radius)});
   } else {
-    out.push_back(WorldSegment{horizon, b});
+    out.push_back(WorldSegment{horizon_point_on_chord(a, b, center, eye, radius), b});
   }
   return out;
 }
@@ -99,32 +103,74 @@ void draw_lat_lon_polyline(gsg::draw::Image& image, const OrbitCamera& camera,
   const float aspect = static_cast<float>(image.width()) /
                        static_cast<float>(image.height());
   const Mat4 vp = camera.view_projection_matrix(aspect);
+  const float thresh = radius * radius;
 
-  for (std::size_t i = 0; i + 1 < points.size(); ++i) {
-    const Vec3 wa = lat_lon_to_point(points[i], center, radius);
-    const Vec3 wb = lat_lon_to_point(points[i + 1], center, radius);
-    const auto visible = clip_segment_to_front(wa, wb, center, eye, radius);
-    for (const auto& seg : visible) {
-      float ax = 0.f;
-      float ay = 0.f;
-      float bx = 0.f;
-      float by = 0.f;
-      if (!project_to_pixel(vp, seg.a, image.width(), image.height(), ax, ay)) {
-        continue;
+  auto project_draw = [&](Vec3 wa, Vec3 wb) {
+    float ax = 0.f;
+    float ay = 0.f;
+    float bx = 0.f;
+    float by = 0.f;
+    if (!project_to_pixel(vp, wa, image.width(), image.height(), ax, ay)) {
+      return;
+    }
+    if (!project_to_pixel(vp, wb, image.width(), image.height(), bx, by)) {
+      return;
+    }
+    draw_image_line(image, static_cast<int>(std::lround(ax)),
+                    static_cast<int>(std::lround(ay)),
+                    static_cast<int>(std::lround(bx)),
+                    static_cast<int>(std::lround(by)), color);
+  };
+
+  // Walk as continuous front runs so horizon stubs connect without gaps.
+  std::vector<Vec3> world;
+  world.reserve(points.size());
+  for (const auto& ll : points) {
+    world.push_back(lat_lon_to_point(ll, center, radius));
+  }
+
+  std::vector<char> front(world.size());
+  for (std::size_t i = 0; i < world.size(); ++i) {
+    front[i] = front_at(world[i], center, eye, thresh) ? 1 : 0;
+  }
+
+  std::vector<Vec3> run;
+  run.reserve(64);
+  auto flush_run = [&] {
+    for (std::size_t i = 0; i + 1 < run.size(); ++i) {
+      project_draw(run[i], run[i + 1]);
+    }
+    run.clear();
+  };
+
+  for (std::size_t i = 0; i + 1 < world.size(); ++i) {
+    const bool fa = front[i] != 0;
+    const bool fb = front[i + 1] != 0;
+    if (fa && fb) {
+      if (run.empty()) {
+        run.push_back(world[i]);
       }
-      if (!project_to_pixel(vp, seg.b, image.width(), image.height(), bx, by)) {
-        continue;
+      run.push_back(world[i + 1]);
+    } else if (fa && !fb) {
+      if (run.empty()) {
+        run.push_back(world[i]);
       }
-      draw_image_line(image, static_cast<int>(std::lround(ax)),
-                      static_cast<int>(std::lround(ay)),
-                      static_cast<int>(std::lround(bx)),
-                      static_cast<int>(std::lround(by)), color);
+      run.push_back(
+          horizon_point_on_chord(world[i + 1], world[i], center, eye, radius));
+      flush_run();
+    } else if (!fa && fb) {
+      flush_run();
+      run.push_back(
+          horizon_point_on_chord(world[i], world[i + 1], center, eye, radius));
+      run.push_back(world[i + 1]);
+    } else {
+      flush_run();
     }
   }
+  flush_run();
 }
 
 std::vector<LatLon> sample_test_polyline() noexcept {
-  // Placeholder path only — not a country border.
   return {
       {0.f, -35.f}, {0.f, -20.f}, {0.f, -5.f},  {0.f, 10.f},
       {0.f, 25.f},  {0.f, 40.f},  {12.f, 40.f}, {24.f, 40.f},

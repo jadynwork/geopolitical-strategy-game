@@ -43,8 +43,13 @@ struct WorldSegment {
 [[nodiscard]] std::vector<WorldSegment> clip_segment_to_front(
     Vec3 a, Vec3 b, Vec3 center, Vec3 eye, float radius) noexcept;
 
+/// Horizon point along the sphere chord from `back` toward `front`
+/// (front must be front-facing, back must not). Used for continuous polylines.
+[[nodiscard]] Vec3 horizon_point_on_chord(Vec3 back, Vec3 front, Vec3 center,
+                                          Vec3 eye, float radius) noexcept;
+
 /// Project and draw a lat/lon polyline. Far-side segments are hidden; horizon
-/// crossings are split. Intended for placeholder paths and later border arcs.
+/// crossings are split into a continuous front run (no gaps between stubs).
 void draw_lat_lon_polyline(gsg::draw::Image& image, const OrbitCamera& camera,
                            std::span<const LatLon> points,
                            gsg::draw::Rgba color, float radius = 1.f) noexcept;

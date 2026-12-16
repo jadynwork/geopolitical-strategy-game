@@ -16,10 +16,16 @@ struct LatLonRing {
   std::vector<LatLon> points;
 };
 
+struct RingBounds {
+  Vec3 min_p{};
+  Vec3 max_p{};
+};
+
 /// Precomputed sphere-space vertices for ADM0 (or any) outlines.
 /// Built once; full imported resolution is kept — no simplification.
 struct BorderGeometry {
   std::vector<std::vector<Vec3>> rings;
+  std::vector<RingBounds> ring_bounds;  ///< Parallel to `rings` (AABB cull).
   /// Total input vertices (sum of ring sizes).
   std::size_t vertex_count = 0;
 };
@@ -33,13 +39,14 @@ struct BorderViewKey {
   float distance = 0.f;
   float fovy = 0.f;
   Vec3 target{};
+  bool interactive = false;
 
   [[nodiscard]] bool matches(const BorderViewKey& o) const noexcept;
 };
 
 [[nodiscard]] BorderViewKey make_border_view_key(const OrbitCamera& camera,
-                                                 int width,
-                                                 int height) noexcept;
+                                                 int width, int height,
+                                                 bool interactive) noexcept;
 
 /// Convert lat/lon rings to unit-sphere (or `radius`) world points once.
 [[nodiscard]] BorderGeometry build_border_geometry(
@@ -52,31 +59,31 @@ struct BorderOverlayCache {
   bool valid = false;
   /// Last rebuild time in milliseconds (for measurements / logs).
   double last_project_ms = 0.0;
+  /// Reused per-thread scratch overlays (avoids realloc each project).
+  std::vector<gsg::draw::Image> scratch;
 };
 
 /// Rebuild `cache.overlay` from `geometry` for this camera/size.
-/// Uses horizon clipping (same rules as `draw_lat_lon_polyline`).
-/// Parallelizes across rings. Records elapsed ms in `cache.last_project_ms`.
-/// `stroke_width` 1 = single-pixel (ADM1); 2 = thicker country strokes.
+/// Continuous front-run polylines with horizon splits (no stub gaps).
+/// `interactive`: thinner strokes + ring AABB cull for drag frames.
 void project_border_overlay(BorderOverlayCache& cache,
                             const BorderGeometry& geometry,
                             const OrbitCamera& camera, int width, int height,
                             gsg::draw::Rgba color, float radius = 1.f,
-                            int stroke_width = 1);
+                            int stroke_width = 1, bool interactive = false);
 
 /// Ensure cache matches camera/size; rebuild only when the view key changes.
 void ensure_border_overlay(BorderOverlayCache& cache,
                            const BorderGeometry& geometry,
                            const OrbitCamera& camera, int width, int height,
                            gsg::draw::Rgba color, float radius = 1.f,
-                           int stroke_width = 1);
+                           int stroke_width = 1, bool interactive = false);
 
 /// Copy opaque overlay pixels onto `dest` (same dimensions required).
 void blit_border_overlay(gsg::draw::Image& dest,
                          const gsg::draw::Image& overlay) noexcept;
 
-/// Draw world-space polylines with far-side hide + horizon split
-/// (shared path used by the overlay projector).
+/// Draw world-space polylines with far-side hide + continuous horizon splits.
 void draw_world_polyline(gsg::draw::Image& image, const OrbitCamera& camera,
                          std::span<const Vec3> points, gsg::draw::Rgba color,
                          float radius = 1.f) noexcept;
