@@ -89,11 +89,15 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - `treasury = max(0, treasury + income - upkeep - public_spend)` — **clamp at zero**
     - unrest `+= 0.004 * (T - 0.5)` (higher tax raises unrest; lower tax reduces it)
     - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
-- **Placeholder stability (not rebellion):** after the economy step,
+- **Placeholder stability:** after the economy step,
   - if `treasury == 0`: owned regions `unrest += 0.01`
   - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005`
   - unrest always clamped to **`[0, 1]`**
-- **Save format:** `GSGSAVE` **v6** (adds `tax_rate`). **v2–v5 still load** with defaults for missing fields. **v1 is not supported.**
+- **Placeholder rebellion (no battles / ownership change):** after stability, using final unrest:
+  - if `unrest >= 0.8`: `high_unrest_days += 1`; else `high_unrest_days = 0`
+  - if `high_unrest_days >= 30`: `rebelling = true`
+  - once rebelling, stays rebelling (no end path yet)
+- **Save format:** `GSGSAVE` **v7** (adds `high_unrest_days`, `rebelling`). **v2–v6 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI

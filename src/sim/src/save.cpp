@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 6;
+constexpr int k_format_version = 7;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -141,6 +141,8 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "unrest") << '=' << r.unrest << '\n';
     out << key_for("region", i, "baseline_unrest") << '=' << r.baseline_unrest << '\n';
     out << key_for("region", i, "production") << '=' << r.production << '\n';
+    out << key_for("region", i, "high_unrest_days") << '=' << r.high_unrest_days << '\n';
+    out << key_for("region", i, "rebelling") << '=' << (r.rebelling ? 1 : 0) << '\n';
   }
   return out.str();
 }
@@ -251,6 +253,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       r.production = parse_f64(require_key(map, production_key), production_key.c_str());
     } else {
       r.production = EconomyParams::k_placeholder_region_production;
+    }
+    if (version >= 7) {
+      const auto days_key = key_for("region", idx, "high_unrest_days");
+      r.high_unrest_days =
+          static_cast<std::uint32_t>(parse_u64(require_key(map, days_key), days_key.c_str()));
+      const auto rebel_key = key_for("region", idx, "rebelling");
+      r.rebelling = parse_u64(require_key(map, rebel_key), rebel_key.c_str()) != 0;
+    } else {
+      r.high_unrest_days = 0;
+      r.rebelling = false;
     }
     regions.push_back(std::move(r));
   }

@@ -4,18 +4,20 @@
 #include "gsg/sim/rng.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace gsg {
 
-/// PLACEHOLDER economy / stability / player-decision constants — not real statistics.
+/// PLACEHOLDER economy / stability / rebellion / player-decision constants — not real statistics.
 ///
 /// Daily order in advance_day:
 ///   1) tiny RNG unrest churn
 ///   2) economy + tax + public spending (see below)
 ///   3) stability link from treasury → unrest
+///   4) rebellion tracking from final unrest
 ///
 /// Gross regional output (unchanged base):
 ///   base(C) = Σ_{owned R} R.production * (1.0 - R.unrest)
@@ -32,10 +34,16 @@ namespace gsg {
 ///   treasury        = max(0, treasury + income - upkeep - public_spend)
 ///   unrest_relief   = k_spend_unrest_relief * max(0, S - k_default_spending)
 ///
-/// Stability (after economy; not rebellion):
+/// Stability (after economy):
 ///   if treasury == 0: unrest += k_broke_unrest_raise
 ///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
 ///   unrest always clamped to [0, 1]
+///
+/// Rebellion (after stability; placeholder — no battles / ownership change):
+///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
+///   else: high_unrest_days = 0
+///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
+///   once rebelling, stays rebelling (no end path yet)
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
   static constexpr double k_placeholder_region_production = 10.0;
@@ -47,6 +55,8 @@ struct EconomyParams {
   static constexpr double k_placeholder_spend_unrest_relief = 0.004;
   static constexpr double k_default_tax_rate = 0.5;
   static constexpr double k_placeholder_tax_unrest_pressure = 0.004;
+  static constexpr double k_rebellion_unrest_threshold = 0.8;
+  static constexpr std::uint32_t k_rebellion_days_required = 30;
 };
 
 /// Live country entity.
@@ -73,10 +83,13 @@ struct RegionState {
   double unrest{0.0};
   double baseline_unrest{0.0};
   double production{EconomyParams::k_placeholder_region_production};
+  std::uint32_t high_unrest_days{0};
+  bool rebelling{false};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
-           a.baseline_unrest == b.baseline_unrest && a.production == b.production;
+           a.baseline_unrest == b.baseline_unrest && a.production == b.production &&
+           a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling;
   }
 };
 
@@ -110,6 +123,7 @@ public:
 
   void apply_economy_day() noexcept;
   void apply_stability_day() noexcept;
+  void apply_rebellion_day() noexcept;
   void advance_day(DeterministicRng& rng) noexcept;
 
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
