@@ -82,6 +82,19 @@ Level 0 is the full-resolution manifest. Rebuild with `gsg_borders_build_lod`
 (see `data/borders/LOD.md`). Existing `load_manifest` / `Dataset` API is
 unchanged.
 
+## Ring bounding caps (visibility)
+
+```cpp
+#include "gsg/borders/caps.hpp"
+
+auto caps = gsg::borders::RingCapIndex::load_lod("data/borders", /*level=*/0);
+auto view = gsg::borders::lat_lon_to_unit(40.0, -98.0);  // toward CONUS
+auto visible = caps.query_visible(view, std::acos(1.0 / 3.0));
+```
+
+Sidecar `ring_caps.gsbc` per LOD; GSGB packs unchanged. See `data/borders/CAPS.md`.
+Rebuild with `gsg_borders_build_caps`.
+
 ## Data
 
 See `data/borders/README.md` and `data/borders/ATTRIBUTION.md`.

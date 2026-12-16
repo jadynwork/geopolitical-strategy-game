@@ -22,6 +22,8 @@ Raw GeoJSON is **not** committed (several GB). The repo keeps:
 - `neighbors.txt` — ADM0/ADM1 land-neighbor graph (see `NEIGHBORS.md`)
 - `labels.txt` — interior label points for ADM0/ADM1 (see `LABELS.md`)
 - `lod1/`, `lod2/` — coarser GSGB packs (~1/4 and ~1/16 vertices; see `LOD.md`)
+- `ring_caps.gsbc` (+ under `lod1/` / `lod2/`) — per-ring unit-sphere bounding
+  caps for far-side culling (see `CAPS.md`); packs themselves are unchanged
 - `ATTRIBUTION.md` — per-source ISO, level, source name, license, download URL
 - `ENTITIES.md` — territories / extras beyond UN member states
 - `FORMAT.md` — binary layout

@@ -1,4 +1,5 @@
 #include "gsg/borders/borders.hpp"
+#include "gsg/borders/caps.hpp"
 #include "gsg/borders/labels.hpp"
 #include "gsg/borders/lod.hpp"
 #include "gsg/borders/lookup.hpp"
@@ -364,6 +365,146 @@ int main() {
              "LOD" + std::to_string(level) + " Iceland rings present");
       expect(usa != nullptr && has_washington(*usa),
              "LOD" + std::to_string(level) + " Washington rings present");
+    }
+
+    // --- Ring bounding caps (visibility sidecar) ---
+    {
+      constexpr const char* kWashingtonId = "70603926B98555229882405";
+      constexpr double kPi = 3.14159265358979323846;
+
+      auto verify_caps_cover = [&](int level,
+                                   const gsg::borders::Dataset& ds,
+                                   const gsg::borders::RingCapIndex& caps) {
+        expect(caps.size() > 0, "LOD" + std::to_string(level) +
+                                    " caps non-empty");
+        // Flat walk must match Dataset order.
+        std::size_t flat = 0;
+        bool all_cover = true;
+        for (const auto& c : ds.countries) {
+          for (const auto& ring : c.rings) {
+            if (flat >= caps.size()) {
+              all_cover = false;
+              break;
+            }
+            const auto& cap = caps.cap_at(flat);
+            for (const auto& p : ring.points) {
+              const auto u =
+                  gsg::borders::lat_lon_to_unit(p.lat, p.lon);
+              const double d =
+                  std::acos(std::max(
+                      -1.0,
+                      std::min(1.0, cap.center.x * u.x + cap.center.y * u.y +
+                                        cap.center.z * u.z)));
+              if (d > cap.angle_rad + 1e-4) {
+                all_cover = false;
+              }
+            }
+            ++flat;
+          }
+          for (const auto& region : c.regions) {
+            for (const auto& ring : region.rings) {
+              if (flat >= caps.size()) {
+                all_cover = false;
+                break;
+              }
+              const auto& cap = caps.cap_at(flat);
+              for (const auto& p : ring.points) {
+                const auto u =
+                    gsg::borders::lat_lon_to_unit(p.lat, p.lon);
+                const double d = std::acos(std::max(
+                    -1.0, std::min(1.0, cap.center.x * u.x +
+                                            cap.center.y * u.y +
+                                            cap.center.z * u.z)));
+                if (d > cap.angle_rad + 1e-4) {
+                  all_cover = false;
+                }
+              }
+              ++flat;
+            }
+          }
+        }
+        expect(flat == caps.size(), "LOD" + std::to_string(level) +
+                                        " caps count matches rings");
+        expect(all_cover, "LOD" + std::to_string(level) +
+                              " caps contain every vertex");
+      };
+
+      // Use LOD2 for speed on containment; also load full for USA/WA query.
+      const auto caps2 = gsg::borders::RingCapIndex::load_lod(data_dir, 2);
+      verify_caps_cover(2, lod2, caps2);
+
+      const auto caps0 = gsg::borders::RingCapIndex::load_lod(data_dir, 0);
+      expect(caps0.size() == caps2.size(),
+             "full and LOD2 have same ring count in caps");
+
+      // Eye distance 3 on unit sphere → horizon half-angle acos(1/3).
+      const double H = std::acos(1.0 / 3.0);
+      const auto view_conus =
+          gsg::borders::lat_lon_to_unit(/*lat=*/39.0, /*lon=*/-98.0);
+      const auto view_opp =
+          gsg::borders::lat_lon_to_unit(/*lat=*/-39.0, /*lon=*/82.0);
+
+      // Synthetic: a tiny ring facing the camera must be included.
+      {
+        gsg::borders::Ring facing;
+        facing.points = {{ -98.0, 39.0}, {-97.9, 39.0}, {-97.9, 39.1},
+                         {-98.0, 39.1}, {-98.0, 39.0}};
+        const auto cap = gsg::borders::compute_ring_cap(facing);
+        expect(gsg::borders::RingCapIndex::cap_may_be_visible(view_conus, H,
+                                                              cap),
+               "facing ring included");
+      }
+      // Opposite-side ring excluded.
+      {
+        gsg::borders::Ring opposite;
+        opposite.points = {{82.0, -39.0}, {82.1, -39.0}, {82.1, -38.9},
+                           {82.0, -38.9}, {82.0, -39.0}};
+        const auto cap = gsg::borders::compute_ring_cap(opposite);
+        expect(!gsg::borders::RingCapIndex::cap_may_be_visible(view_conus, H,
+                                                               cap),
+               "opposite ring excluded");
+        expect(gsg::borders::RingCapIndex::cap_may_be_visible(view_opp, H,
+                                                              cap),
+               "opposite ring included when viewed from its side");
+      }
+      // Horizon-crossing: center just beyond H, but radius reaches back.
+      {
+        gsg::borders::BoundingCap cross;
+        cross.center = gsg::borders::lat_lon_to_unit(0.0, 0.0);
+        // Place view so angle(view, center) = H + α/2 → straddles horizon.
+        const double alpha = 0.15;
+        cross.angle_rad = alpha;
+        // view along equator rotated by H + alpha/2 from +X.
+        const double ang = H + alpha * 0.5;
+        gsg::borders::Vec3 view{std::cos(ang), 0.0, std::sin(ang)};
+        expect(gsg::borders::RingCapIndex::cap_may_be_visible(view, H, cross),
+               "horizon-crossing ring included");
+        // Farther out: fully behind.
+        const double ang_far = H + alpha + 0.05;
+        gsg::borders::Vec3 view_far{std::cos(ang_far), 0.0, std::sin(ang_far)};
+        expect(!gsg::borders::RingCapIndex::cap_may_be_visible(view_far, H,
+                                                              cross),
+               "fully far-side ring excluded");
+        (void)kPi;
+      }
+
+      const auto visible = caps0.query_visible(view_conus, H);
+      expect(!visible.empty(), "CONUS view has visible rings");
+      bool found_usa = false;
+      bool found_wa = false;
+      for (std::uint32_t i : visible) {
+        const auto id = caps0.id_at(i);
+        if (id.iso == "USA" && !id.is_adm1) {
+          found_usa = true;
+        }
+        if (id.iso == "USA" && id.is_adm1 && id.region_id == kWashingtonId) {
+          found_wa = true;
+        }
+      }
+      expect(found_usa, "USA ADM0 rings found in visible set");
+      expect(found_wa, "Washington ADM1 rings found in visible set");
+      std::cout << "info: caps0 rings=" << caps0.size()
+                << " visible_conus=" << visible.size() << '\n';
     }
 
   } catch (const std::exception& ex) {
