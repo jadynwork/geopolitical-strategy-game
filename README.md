@@ -1,4 +1,4 @@
-﻿# Geopolitical strategy game
+# Geopolitical strategy game
 
 **Build 1.0** combines the DX12 globe window, border overlay, in-house UI/text, and the Phase 0 simulation (economy, trade, relations, saves) behind a basic menu: New Game, Load Game, Quit.
 
@@ -19,7 +19,9 @@ cmake --build build/platform --config Release --parallel
 
 Executable path: `build/platform/Release/gsg_blank.exe`
 
-Menu: **New Game** (pick a country) → globe + live simulation; **Load Game** reads `gsg_save.txt` (GSGSAVE v40, including `player_country`); **Quit**. In-game: pause/speed, country click, player `CountrySummary` readout, **Save** / **Menu** (or `S` / `Esc`).
+Menu: **New Game** (pick a country), then the globe and live simulation. **Load Game** reads `gsg_save.txt` (GSGSAVE v40, including `player_country`). **Quit** closes the game. In-game: pause/speed, country click, player `CountrySummary` readout, **Save** / **Menu** (or `S` / `Esc`).
+
+**Decisions** (button, or `D`) opens the player panel. Plus and minus change agriculture, energy, materials, research, military, tax rate, stability, education, and healthcare by 0.05, each kept in [0, 1], and the change applies immediately. With another country selected on the globe, the panel can sanction, lift a sanction, send aid, declare war, or make peace with that country.
 
 ## Layout
 
