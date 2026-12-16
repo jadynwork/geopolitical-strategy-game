@@ -358,14 +358,15 @@ namespace gsg {
 ///     does not add a separate trade rule (hostile already blocks trade; allies
 ///       are never hostile by construction)
 ///     default new game has no alliances; breakaways start hostile → not allied
-///   foreign aid (player decision via send_aid / --aid; PLACEHOLDER):
+///   foreign aid (player decision via send_aid / --aid / apply_player_action; PLACEHOLDER):
 ///     donor sends treasury to recipient; amount conserved (min(request, donor treasury))
 ///     reject self-aid and negative amounts; never creates money or debt for aid
 ///     relation += sent * k_aid_relation_per_treasury_unit (clamp [-1, 1])
 ///     does not form alliances by itself; hostile pairs may still receive aid
 ///     last_aid_sent / last_aid_received accumulate until cleared at advance_day start
 ///     default new game sends no aid
-///   sanctions (player decision via set_sanction / --sanction; PLACEHOLDER):
+///   sanctions (player decision via set_sanction / --sanction / apply_player_action;
+///     PLACEHOLDER):
 ///     directed: A sanctioning B is independent of B sanctioning A; reject self-sanction
 ///     while either side sanctions the other: no international trade between them
 ///       (in addition to the hostile-relation trade block)
@@ -374,7 +375,8 @@ namespace gsg {
 ///     imposing sanctions ends any alliance between the pair immediately; lifting
 ///       does not restore the alliance unless formation rules apply again
 ///     default new game has no sanctions
-///   war / peace (player decision via set_war / --war; PLACEHOLDER; political only):
+///   war / peace (player decision via set_war / --war / apply_player_action;
+///     PLACEHOLDER; political only):
 ///     mutual unordered: declaring war makes both at war; reject self-war
 ///     declare: relation = min(relation, k_relation_hostile_threshold); end alliance
 ///     sanctions between the pair are left unchanged (trade already blocked by war)
@@ -382,6 +384,10 @@ namespace gsg {
 ///       relation to <= k_relation_hostile_threshold (stance drift cannot raise it)
 ///     peace: clears war only; does not restore alliance or make relation friendly
 ///     default new game has no wars
+///   apply_player_action: one entry point from the player country toward a target
+///     (impose_sanction / lift_sanction / send_aid / declare_war / make_peace);
+///     rejects when no player country, unknown target, or self-target; reuses the
+///     helpers above (no new rules)
 ///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
@@ -718,6 +724,22 @@ public:
     return player_country_id_;
   }
 
+  /// Political decisions the player-controlled country may take toward another.
+  /// Reuses existing sanction / aid / war helpers; no new simulation rules.
+  enum class PlayerAction : std::uint8_t {
+    ImposeSanction, ///< set_sanction(player, target, true)
+    LiftSanction,   ///< set_sanction(player, target, false)
+    SendAid,        ///< send_aid(player, target, amount)
+    DeclareWar,     ///< set_war(player, target, true)
+    MakePeace,      ///< set_war(player, target, false)
+  };
+
+  /// Apply `action` from the player country toward `target` (`id` or `iso2`).
+  /// Rejects when no player country is set, the target is unknown/empty, or the
+  /// target is the player country. `amount` is used only for `SendAid` (>= 0).
+  bool apply_player_action(PlayerAction action, std::string_view target,
+                           double amount = 0.0) noexcept;
+
   bool set_spending_level(std::string_view country_id, double level) noexcept;
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;
   bool set_military_spending(std::string_view country_id, double level) noexcept;
@@ -826,6 +848,8 @@ private:
   [[nodiscard]] std::string make_breakaway_country_id(const RegionState& region) const;
   [[nodiscard]] std::string make_breakaway_iso2() const;
   [[nodiscard]] std::size_t find_country_index(std::string_view id) const noexcept;
+  /// Resolve `id` or `iso2` to the stored country id; empty if unknown.
+  [[nodiscard]] std::string resolve_country_id(std::string_view id_or_iso2) const noexcept;
   [[nodiscard]] static std::size_t pair_index(std::size_t i, std::size_t j,
                                              std::size_t n) noexcept;
   [[nodiscard]] bool trade_blocked_between(std::size_t a, std::size_t b) const noexcept;

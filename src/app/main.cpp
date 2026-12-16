@@ -35,7 +35,8 @@ void print_usage(const char* argv0) {
       << "       [--stance FROM TO LEVEL] [--aid FROM TO AMOUNT]\n"
       << "       [--sanction FROM TO] [--unsanction FROM TO]\n"
       << "       [--war FROM TO] [--peace FROM TO]\n"
-      << "       [--player COUNTRY] [--summary [ISO]] [--report ISO]\n"
+      << "       [--player COUNTRY] [--player-action ACTION TARGET [AMOUNT]]\n"
+      << "       [--summary [ISO]] [--report ISO]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
@@ -60,9 +61,32 @@ void print_usage(const char* argv0) {
       << "  --war A B        A and B enter mutual war (political state only)\n"
       << "  --peace A B      A and B make peace\n"
       << "  --player ID      Set the player-controlled country (id or iso2; empty clears)\n"
+      << "  --player-action ACTION TARGET [AMOUNT]\n"
+      << "                   From --player: impose_sanction|lift_sanction|send_aid|\n"
+      << "                   declare_war|make_peace (AMOUNT required for send_aid)\n"
       << "  --summary [ISO]  Print compact country summary (defaults to --player)\n"
       << "  --report ISO     After days, print full country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
+}
+
+[[nodiscard]] std::optional<gsg::WorldState::PlayerAction> parse_player_action_name(
+    std::string_view name) {
+  if (name == "impose_sanction") {
+    return gsg::WorldState::PlayerAction::ImposeSanction;
+  }
+  if (name == "lift_sanction") {
+    return gsg::WorldState::PlayerAction::LiftSanction;
+  }
+  if (name == "send_aid") {
+    return gsg::WorldState::PlayerAction::SendAid;
+  }
+  if (name == "declare_war") {
+    return gsg::WorldState::PlayerAction::DeclareWar;
+  }
+  if (name == "make_peace") {
+    return gsg::WorldState::PlayerAction::MakePeace;
+  }
+  return std::nullopt;
 }
 
 [[nodiscard]] bool parse_u64_arg(std::string_view text, std::uint64_t& out) {
@@ -146,6 +170,8 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, std::string>> war_decision;
   std::optional<std::pair<std::string, std::string>> peace_decision;
   std::optional<std::string> player_country;
+  std::optional<std::tuple<gsg::WorldState::PlayerAction, std::string, double>>
+      player_action_decision;
   bool summary_requested = false;
   std::optional<std::string> summary_iso;
   std::optional<std::string> report_iso;
@@ -401,6 +427,25 @@ int main(int argc, char** argv) {
     }
     if (arg == "--player") {
       player_country = std::string{need_value("--player")};
+      continue;
+    }
+    if (arg == "--player-action") {
+      const auto name = need_value("--player-action");
+      const auto action = parse_player_action_name(name);
+      if (!action) {
+        std::cerr << "Invalid --player-action (need impose_sanction|lift_sanction|"
+                     "send_aid|declare_war|make_peace)\n";
+        return 2;
+      }
+      const auto target = std::string{need_value("--player-action target")};
+      double amount = 0.0;
+      if (*action == gsg::WorldState::PlayerAction::SendAid) {
+        if (!parse_f64_arg(need_value("--player-action amount"), amount) || amount < 0.0) {
+          std::cerr << "Invalid --player-action send_aid (need TARGET AMOUNT >= 0)\n";
+          return 2;
+        }
+      }
+      player_action_decision = std::make_tuple(*action, target, amount);
       continue;
     }
     if (arg == "--summary") {
@@ -691,6 +736,20 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::cout << "Decision: player_country=" << sim.world().player_country() << '\n';
+  }
+  if (player_action_decision) {
+    const auto action = std::get<0>(*player_action_decision);
+    const auto& target = std::get<1>(*player_action_decision);
+    const double amount = std::get<2>(*player_action_decision);
+    if (!sim.world().apply_player_action(action, target, amount)) {
+      std::cerr << "Invalid --player-action (need --player, valid target, not self)\n";
+      return 1;
+    }
+    std::cout << "Decision: player_action target=" << target;
+    if (action == gsg::WorldState::PlayerAction::SendAid) {
+      std::cout << " amount=" << amount;
+    }
+    std::cout << '\n';
   }
 
   std::cout << "Start " << sim.clock().current_date().to_string()

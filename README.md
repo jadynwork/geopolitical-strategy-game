@@ -273,7 +273,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - energy/materials empty+shortage GDP penalties apply later in the resources step (after produce/consume/share/trade) using same-day stocks: empty `gdp -= gdp * 0.0002`; partial `gdp -= gdp * 0.0001 * severity`; clamp at **`≥ 0`**
   - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, unemployment, energy, or materials
 - **Save format:** `GSGSAVE` **v40** (adds `player_country`). **v2–v39 still load** with no player country. **v1 is not supported.**
-- **Player country:** optional controlled country id (`--player ID`); empty = none (default new game / older saves). Persisted in saves.
+- **Player country:** optional controlled country id (`--player ID`); empty = none (default new game / older saves). New games may set it; persisted in saves.
+- **Player actions:** `apply_player_action` from the player country toward a target — `impose_sanction`, `lift_sanction`, `send_aid`, `declare_war`, `make_peace` (reuses existing helpers; rejects no player / missing target / self). Headless: `--player-action ACTION TARGET [AMOUNT]`.
 - **Country summary:** compact read-only view (`--summary [ISO]`, defaults to `--player`): date, treasury, debt, gdp, unrest, rebelling_regions, allies, wars, sanctioning, sanctioned_by.
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 

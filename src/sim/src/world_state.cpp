@@ -180,10 +180,9 @@ CountryState* WorldState::find_country(std::string_view id) noexcept {
   return nullptr;
 }
 
-bool WorldState::set_player_country(std::string_view id_or_iso2) noexcept {
+std::string WorldState::resolve_country_id(std::string_view id_or_iso2) const noexcept {
   if (id_or_iso2.empty()) {
-    player_country_id_.clear();
-    return true;
+    return {};
   }
   auto ascii_lower = [](char c) noexcept {
     const auto uc = static_cast<unsigned char>(c);
@@ -202,9 +201,45 @@ bool WorldState::set_player_country(std::string_view id_or_iso2) noexcept {
   };
   for (const auto& c : countries_) {
     if (iequals(c.id, id_or_iso2) || iequals(c.iso2, id_or_iso2)) {
-      player_country_id_ = c.id;
-      return true;
+      return c.id;
     }
+  }
+  return {};
+}
+
+bool WorldState::set_player_country(std::string_view id_or_iso2) noexcept {
+  if (id_or_iso2.empty()) {
+    player_country_id_.clear();
+    return true;
+  }
+  const auto id = resolve_country_id(id_or_iso2);
+  if (id.empty()) {
+    return false;
+  }
+  player_country_id_ = id;
+  return true;
+}
+
+bool WorldState::apply_player_action(PlayerAction action, std::string_view target,
+                                     double amount) noexcept {
+  if (player_country_id_.empty()) {
+    return false;
+  }
+  const auto target_id = resolve_country_id(target);
+  if (target_id.empty() || target_id == player_country_id_) {
+    return false;
+  }
+  switch (action) {
+  case PlayerAction::ImposeSanction:
+    return set_sanction(player_country_id_, target_id, true);
+  case PlayerAction::LiftSanction:
+    return set_sanction(player_country_id_, target_id, false);
+  case PlayerAction::SendAid:
+    return send_aid(player_country_id_, target_id, amount);
+  case PlayerAction::DeclareWar:
+    return set_war(player_country_id_, target_id, true);
+  case PlayerAction::MakePeace:
+    return set_war(player_country_id_, target_id, false);
   }
   return false;
 }
