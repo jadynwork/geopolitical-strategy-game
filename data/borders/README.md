@@ -1,0 +1,69 @@
+# Border dataset (`data/borders`)
+
+Compact full-resolution political boundaries for early game use, derived from
+**geoBoundaries gbOpen** single-country GeoJSON (not CGAZ composites, not
+Natural Earth, not GADM).
+
+## Release used
+
+| Field | Value |
+| --- | --- |
+| Product | geoBoundaries **gbOpen** |
+| Catalog | `https://www.geoboundaries.org/api/current/gbOpen/ALL/ADM0/` and `.../ADM1/` |
+| Snapshot id | `1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc` |
+| Source files | Full-resolution `gjDownloadURL` only (never `simplifiedGeometryGeoJSON`) |
+
+## What is stored in the repo
+
+Raw GeoJSON is **not** committed (several GB). The repo keeps:
+
+- `manifest.gsgbm` / `manifest.json` — pack index and conversion metadata
+- `packs/borders_XXX.gsgb` — compact binary geometry packs (split for GitHub file limits)
+- `ATTRIBUTION.md` — per-source ISO, level, source name, license, download URL
+- `ENTITIES.md` — territories / extras beyond UN member states
+- `FORMAT.md` — binary layout
+- `tools/download_and_convert.py` — reproducible download + convert pipeline
+
+### Compact form details (kept)
+
+- **Topology:** every ring/vertex from the full-resolution GeoJSON (no
+  Douglas–Peucker or other simplification).
+- **Coordinates:** WGS84 lon/lat stored as `int32` degrees × `1e7`
+  (~1.1 cm), delta + zigzag + varint encoded per ring. Source GeoJSON values
+  are typically float64 serialization noise around ~1e-15; quantizing to 1e-7
+  preserves mapping-grade precision.
+- **Attributes:** ISO-3166-1 alpha-3, country name, ADM0 rings, ADM1 region id
+  (`shapeID`), region name (`shapeName`), region rings.
+- **Coverage:** all valid ADM0 catalog entities; ADM1 where the catalog
+  provides a layer. Invalid/empty geometries would be skipped (none in this
+  build).
+
+## Counts (this build)
+
+See `manifest.json` for authoritative numbers. At conversion time:
+
+- ADM0 entities: **233**
+- ADM1 regions kept: **3243** (198 countries have an ADM1 layer in the catalog;
+  feature counts can be slightly below catalog `admUnitCount` when a feature
+  has no usable ring)
+- Pack files: **9** under `packs/`
+- Total stored pack size: about **322 MiB** (under GitHub’s 100 MiB/file limit)
+
+## Rebuild
+
+```bash
+# Requires network. Optional: pip install orjson  (faster JSON)
+python3 data/borders/tools/download_and_convert.py \
+  --raw-dir /tmp/gb_raw \
+  --meta-dir /tmp/gb_meta \
+  --out-dir data/borders \
+  --download-workers 12 \
+  --convert-workers 8
+```
+
+Use `--only-convert` if GeoJSON is already under `--raw-dir`.
+
+## Loader
+
+C++20 stdlib loader: `src/borders/` (`gsg::borders::load_manifest`).
+A country may span multiple pack records; the loader merges by ISO.
