@@ -13,7 +13,7 @@ Phase 0 foundation: a **headless, deterministic simulation core** plus a **data-
 
 | Path | Role |
 |------|------|
-| `src/sim/` | Simulation library (`gsg::sim`) — clock, RNG, save/load |
+| `src/sim/` | Simulation library (`gsg::sim`) — clock, RNG, live world state, save/load |
 | `src/data/` | World content loader (`gsg::data`) — `.gsd` countries/regions |
 | `src/app/` | Headless executable: loads world data, advances day ticks |
 | `data/world/example/` | **Placeholder** sample world (not real statistics) |
@@ -76,7 +76,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
-- **Save format:** simple versioned text (`GSGSAVE`) covering clock + RNG state only.
+- **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn — not economy/politics/rebellion).
+- **Save format:** versioned text (`GSGSAVE` v2) covering clock, RNG, and runtime world state (hex-float unrest for exact round-trips).
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI

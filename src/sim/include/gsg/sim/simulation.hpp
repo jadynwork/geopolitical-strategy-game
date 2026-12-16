@@ -1,8 +1,10 @@
 #pragma once
 
+#include "gsg/data/types.hpp"
 #include "gsg/sim/calendar.hpp"
 #include "gsg/sim/clock.hpp"
 #include "gsg/sim/rng.hpp"
+#include "gsg/sim/world_state.hpp"
 
 #include <cstdint>
 
@@ -15,8 +17,7 @@ struct SimulationConfig {
   bool start_paused{false};
 };
 
-/// Headless simulation façade: owns the clock and deterministic RNG.
-/// Later systems (economy, politics, data) can hang off this without a screen.
+/// Headless simulation façade: owns clock, deterministic RNG, and live world state.
 class Simulation {
 public:
   explicit Simulation(SimulationConfig config = {});
@@ -25,22 +26,31 @@ public:
   [[nodiscard]] const GameClock& clock() const noexcept { return clock_; }
   [[nodiscard]] DeterministicRng& rng() noexcept { return rng_; }
   [[nodiscard]] const DeterministicRng& rng() const noexcept { return rng_; }
+  [[nodiscard]] WorldState& world() noexcept { return world_; }
+  [[nodiscard]] const WorldState& world() const noexcept { return world_; }
   [[nodiscard]] const SimulationConfig& config() const noexcept { return config_; }
 
-  /// One input frame: apply pause/speed to advance day ticks.
-  /// Optionally consumes one RNG draw per advanced day so save/load tests exercise RNG state.
-  std::uint32_t advance_step(bool draw_rng_per_day = false);
+  /// Replace live world from loaded content (ids, ownership, placeholder numbers).
+  void load_world_data(const data::WorldData& data);
 
-  void replace_state(GameClock clock, DeterministicRng rng) noexcept;
+  /// Advance one calendar day and apply one deterministic world tick.
+  void tick_one_day() noexcept;
+
+  /// One input frame: apply pause/speed to advance day ticks (and world with them).
+  /// Returns the number of day ticks that ran.
+  std::uint32_t advance_step() noexcept;
+
+  void replace_state(GameClock clock, DeterministicRng rng, WorldState world) noexcept;
 
   [[nodiscard]] friend bool operator==(const Simulation& a, const Simulation& b) noexcept {
-    return a.clock_ == b.clock_ && a.rng_ == b.rng_;
+    return a.clock_ == b.clock_ && a.rng_ == b.rng_ && a.world_ == b.world_;
   }
 
 private:
   SimulationConfig config_{};
   GameClock clock_;
   DeterministicRng rng_;
+  WorldState world_;
 };
 
 } // namespace gsg

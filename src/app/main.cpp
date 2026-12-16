@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -22,7 +23,7 @@ void print_usage(const char* argv0) {
       << "Usage: " << argv0
       << " [--days N] [--speed S] [--seed SEED] [--world DIR]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
-      << "  Headless Phase 0 runner: loads placeholder world data, advances day ticks.\n"
+      << "  Headless runner: load placeholder world into live sim state, advance days.\n"
       << "  --world DIR   Directory with countries.gsd and regions.gsd\n"
       << "                (default: placeholder pack at data/world/example)\n";
 }
@@ -41,13 +42,13 @@ void print_usage(const char* argv0) {
   }
 }
 
-[[nodiscard]] bool load_and_print_world(const fs::path& world_dir) {
+[[nodiscard]] std::optional<gsg::data::WorldData> load_world_pack(const fs::path& world_dir) {
   const auto countries = world_dir / "countries.gsd";
   const auto regions = world_dir / "regions.gsd";
   if (!fs::exists(countries) || !fs::exists(regions)) {
     std::cerr << "World data not found under " << world_dir
               << " (need countries.gsd and regions.gsd)\n";
-    return false;
+    return std::nullopt;
   }
 
   const auto result = gsg::data::load_world(countries.string(), regions.string());
@@ -56,13 +57,9 @@ void print_usage(const char* argv0) {
     for (const auto& err : result.errors) {
       std::cerr << "  " << gsg::data::format_error(err) << '\n';
     }
-    return false;
+    return std::nullopt;
   }
-
-  std::cout << "World (PLACEHOLDER data from " << world_dir << ")\n"
-            << "  countries=" << result.world->countries.size()
-            << "  regions=" << result.world->regions.size() << '\n';
-  return true;
+  return result.world;
 }
 
 } // namespace
@@ -141,22 +138,29 @@ int main(int argc, char** argv) {
     return 2;
   }
 
-  if (!skip_world) {
-    if (!load_and_print_world(world_dir)) {
-      return 1;
-    }
-  }
-
   gsg::SimulationConfig config{};
   config.rng_seed = seed;
   config.initial_speed = speed;
   config.start_paused = start_paused;
   gsg::Simulation sim{config};
 
+  if (!skip_world) {
+    const auto world = load_world_pack(world_dir);
+    if (!world) {
+      return 1;
+    }
+    sim.load_world_data(*world);
+    std::cout << "World (PLACEHOLDER data from " << world_dir << ")\n"
+              << "  countries=" << sim.world().country_count()
+              << "  regions=" << sim.world().region_count() << '\n';
+  }
+
   if (!load_path.empty()) {
     try {
       gsg::load_simulation(sim, load_path);
       std::cout << "Loaded save " << load_path << '\n';
+      std::cout << "World from save: countries=" << sim.world().country_count()
+                << " regions=" << sim.world().region_count() << '\n';
     } catch (const std::exception& ex) {
       std::cerr << "Load failed: " << ex.what() << '\n';
       return 1;
@@ -179,14 +183,16 @@ int main(int argc, char** argv) {
     const auto to_run =
         static_cast<std::uint32_t>(remaining < step ? remaining : static_cast<std::uint64_t>(step));
     for (std::uint32_t i = 0; i < to_run; ++i) {
-      sim.clock().tick_one_day();
-      (void)sim.rng().next_u64();
+      sim.tick_one_day();
     }
     remaining -= to_run;
   }
 
   std::cout << "Now   " << sim.clock().current_date().to_string()
             << " day_index=" << sim.clock().day_index()
+            << " day_reached=" << sim.clock().current_date().to_string()
+            << " countries=" << sim.world().country_count()
+            << " regions=" << sim.world().region_count()
             << " rng=" << sim.rng().state() << '\n';
 
   if (!save_path.empty()) {

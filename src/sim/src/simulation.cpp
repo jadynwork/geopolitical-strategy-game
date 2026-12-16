@@ -12,19 +12,30 @@ Simulation::Simulation(SimulationConfig config)
   clock_.set_paused(config.start_paused);
 }
 
-std::uint32_t Simulation::advance_step(bool draw_rng_per_day) {
-  const std::uint32_t advanced = clock_.advance_step();
-  if (draw_rng_per_day) {
-    for (std::uint32_t i = 0; i < advanced; ++i) {
-      (void)rng_.next_u64();
-    }
-  }
-  return advanced;
+void Simulation::load_world_data(const data::WorldData& data) {
+  world_ = WorldState::from_world_data(data);
 }
 
-void Simulation::replace_state(GameClock clock, DeterministicRng rng) noexcept {
+void Simulation::tick_one_day() noexcept {
+  clock_.tick_one_day();
+  world_.advance_day(rng_);
+}
+
+std::uint32_t Simulation::advance_step() noexcept {
+  if (clock_.paused() || clock_.speed() == 0) {
+    return 0;
+  }
+  const std::uint32_t speed = clock_.speed();
+  for (std::uint32_t i = 0; i < speed; ++i) {
+    tick_one_day();
+  }
+  return speed;
+}
+
+void Simulation::replace_state(GameClock clock, DeterministicRng rng, WorldState world) noexcept {
   clock_ = std::move(clock);
   rng_ = std::move(rng);
+  world_ = std::move(world);
 }
 
 } // namespace gsg

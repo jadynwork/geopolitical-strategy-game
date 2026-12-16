@@ -11,7 +11,7 @@ GSG_TEST(simulation_identical_inputs_match) {
   gsg::Simulation b{cfg};
 
   for (int i = 0; i < 40; ++i) {
-    GSG_EXPECT(a.advance_step(true) == b.advance_step(true));
+    GSG_EXPECT(a.advance_step() == b.advance_step());
   }
 
   GSG_EXPECT(a.clock().day_index() == b.clock().day_index());
@@ -27,13 +27,13 @@ GSG_TEST(simulation_pause_then_speed_change_is_deterministic) {
 
   auto run = [](gsg::Simulation& sim) {
     sim.clock().set_speed(4);
-    (void)sim.advance_step(true);
+    (void)sim.advance_step();
     sim.clock().pause();
-    (void)sim.advance_step(true);
+    (void)sim.advance_step();
     sim.clock().resume();
     sim.clock().set_speed(2);
-    (void)sim.advance_step(true);
-    (void)sim.advance_step(true);
+    (void)sim.advance_step();
+    (void)sim.advance_step();
   };
 
   gsg::Simulation a{cfg};

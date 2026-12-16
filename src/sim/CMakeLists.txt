@@ -4,6 +4,7 @@ add_library(gsg_sim
   src/rng.cpp
   src/save.cpp
   src/simulation.cpp
+  src/world_state.cpp
 )
 
 add_library(gsg::sim ALIAS gsg_sim)
@@ -15,6 +16,11 @@ target_include_directories(gsg_sim
 )
 
 target_compile_features(gsg_sim PUBLIC cxx_std_20)
+
+if(NOT TARGET gsg::data)
+  message(FATAL_ERROR "gsg_sim requires gsg::data; enable GSG_BUILD_DATA and add_subdirectory(src/data) first.")
+endif()
+target_link_libraries(gsg_sim PUBLIC gsg::data)
 
 if(MSVC)
   target_compile_options(gsg_sim PRIVATE /W4 /permissive- /Zc:__cplusplus)

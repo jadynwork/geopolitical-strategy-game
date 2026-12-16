@@ -12,12 +12,12 @@ GSG_TEST(save_load_continue_matches_uninterrupted) {
 
   gsg::Simulation uninterrupted{cfg};
   for (int i = 0; i < 25; ++i) {
-    (void)uninterrupted.advance_step(true);
+    (void)uninterrupted.advance_step();
   }
 
   gsg::Simulation checkpointed{cfg};
   for (int i = 0; i < 10; ++i) {
-    (void)checkpointed.advance_step(true);
+    (void)checkpointed.advance_step();
   }
 
   const auto text = gsg::serialize_simulation(checkpointed);
@@ -30,9 +30,10 @@ GSG_TEST(save_load_continue_matches_uninterrupted) {
 
   GSG_EXPECT(restored.clock().day_index() == checkpointed.clock().day_index());
   GSG_EXPECT(restored.rng().state() == checkpointed.rng().state());
+  GSG_EXPECT(restored.world() == checkpointed.world());
 
   for (int i = 0; i < 15; ++i) {
-    (void)restored.advance_step(true);
+    (void)restored.advance_step();
   }
 
   GSG_EXPECT(restored.clock().day_index() == uninterrupted.clock().day_index());
@@ -49,9 +50,9 @@ GSG_TEST(save_load_file_round_trip) {
   cfg.initial_speed = 3;
   gsg::Simulation original{cfg};
   original.clock().pause();
-  (void)original.advance_step(true); // paused: no-op
+  (void)original.advance_step(); // paused: no-op
   original.clock().resume();
-  (void)original.advance_step(true);
+  (void)original.advance_step();
 
   gsg::save_simulation(original, path);
 

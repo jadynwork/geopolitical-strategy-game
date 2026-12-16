@@ -4,6 +4,7 @@ add_executable(gsg_tests
   test_rng.cpp
   test_determinism.cpp
   test_save_load.cpp
+  test_world_state.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
@@ -17,3 +18,10 @@ else()
 endif()
 
 add_test(NAME gsg_tests COMMAND gsg_tests)
+
+if(NOT GSG_DATA_ROOT)
+  message(FATAL_ERROR "GSG_DATA_ROOT unset; src/data must run before tests.")
+endif()
+set_tests_properties(gsg_tests PROPERTIES
+  ENVIRONMENT "GSG_DATA_ROOT=${GSG_DATA_ROOT}"
+)

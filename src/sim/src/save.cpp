@@ -1,15 +1,18 @@
 #include "gsg/sim/save.hpp"
 
+#include <cmath>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 1;
+constexpr int k_format_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
   std::unordered_map<std::string, std::string> map;
@@ -36,7 +39,7 @@ constexpr int k_format_version = 1;
 }
 
 [[nodiscard]] const std::string& require_key(const std::unordered_map<std::string, std::string>& map,
-                                             const char* key) {
+                                             const std::string& key) {
   const auto it = map.find(key);
   if (it == map.end()) {
     throw SaveError(std::string{"missing save field: "} + key);
@@ -74,12 +77,32 @@ constexpr int k_format_version = 1;
   }
 }
 
+[[nodiscard]] double parse_f64(const std::string& s, const char* field) {
+  try {
+    std::size_t idx = 0;
+    const double value = std::stod(s, &idx);
+    if (idx != s.size() || !std::isfinite(value)) {
+      throw SaveError(std::string{"invalid float for "} + field);
+    }
+    return value;
+  } catch (const SaveError&) {
+    throw;
+  } catch (...) {
+    throw SaveError(std::string{"invalid float for "} + field);
+  }
+}
+
+[[nodiscard]] std::string key_for(const char* prefix, std::size_t index, const char* suffix) {
+  return std::string{prefix} + std::to_string(index) + "_" + suffix;
+}
+
 } // namespace
 
 std::string serialize_simulation(const Simulation& sim) {
   const auto& clock = sim.clock();
   const auto& start = clock.start_date();
   const auto& current = clock.current_date();
+  const auto& world = sim.world();
 
   std::ostringstream out;
   out << k_magic << '\n';
@@ -94,6 +117,25 @@ std::string serialize_simulation(const Simulation& sim) {
   out << "paused=" << (clock.paused() ? 1 : 0) << '\n';
   out << "speed=" << clock.speed() << '\n';
   out << "rng_state=" << sim.rng().state() << '\n';
+
+  out << "country_count=" << world.country_count() << '\n';
+  for (std::size_t i = 0; i < world.countries().size(); ++i) {
+    const auto& c = world.countries()[i];
+    out << key_for("country", i, "id") << '=' << c.id << '\n';
+    out << key_for("country", i, "name") << '=' << c.name << '\n';
+    out << key_for("country", i, "iso2") << '=' << c.iso2 << '\n';
+    out << key_for("country", i, "capital_region") << '=' << c.capital_region << '\n';
+  }
+
+  out << "region_count=" << world.region_count() << '\n';
+  out << std::hexfloat << std::setprecision(13);
+  for (std::size_t i = 0; i < world.regions().size(); ++i) {
+    const auto& r = world.regions()[i];
+    out << key_for("region", i, "id") << '=' << r.id << '\n';
+    out << key_for("region", i, "country") << '=' << r.country << '\n';
+    out << key_for("region", i, "name") << '=' << r.name << '\n';
+    out << key_for("region", i, "unrest") << '=' << r.unrest << '\n';
+  }
   return out.str();
 }
 
@@ -136,11 +178,44 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   const auto speed = static_cast<std::uint32_t>(parse_u64(require_key(map, "speed"), "speed"));
   const auto rng_state = parse_u64(require_key(map, "rng_state"), "rng_state");
 
+  const auto country_count = parse_u64(require_key(map, "country_count"), "country_count");
+  std::vector<CountryState> countries;
+  countries.reserve(static_cast<std::size_t>(country_count));
+  for (std::uint64_t i = 0; i < country_count; ++i) {
+    const auto idx = static_cast<std::size_t>(i);
+    CountryState c;
+    c.id = require_key(map, key_for("country", idx, "id"));
+    c.name = require_key(map, key_for("country", idx, "name"));
+    c.iso2 = require_key(map, key_for("country", idx, "iso2"));
+    c.capital_region = require_key(map, key_for("country", idx, "capital_region"));
+    countries.push_back(std::move(c));
+  }
+
+  const auto region_count = parse_u64(require_key(map, "region_count"), "region_count");
+  std::vector<RegionState> regions;
+  regions.reserve(static_cast<std::size_t>(region_count));
+  for (std::uint64_t i = 0; i < region_count; ++i) {
+    const auto idx = static_cast<std::size_t>(i);
+    RegionState r;
+    r.id = require_key(map, key_for("region", idx, "id"));
+    r.country = require_key(map, key_for("region", idx, "country"));
+    r.name = require_key(map, key_for("region", idx, "name"));
+    const auto unrest_key = key_for("region", idx, "unrest");
+    r.unrest = parse_f64(require_key(map, unrest_key), unrest_key.c_str());
+    if (r.unrest < 0.0 || r.unrest > 1.0) {
+      throw SaveError("region unrest out of range");
+    }
+    regions.push_back(std::move(r));
+  }
+
   GameClock clock{start};
   clock.set_state(current, day_index, paused, speed);
   DeterministicRng rng{1};
   rng.set_state(rng_state);
-  sim.replace_state(std::move(clock), std::move(rng));
+  WorldState world;
+  world.set_countries(std::move(countries));
+  world.set_regions(std::move(regions));
+  sim.replace_state(std::move(clock), std::move(rng), std::move(world));
 }
 
 void save_simulation(const Simulation& sim, const std::filesystem::path& path) {

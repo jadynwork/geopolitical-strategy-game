@@ -19,16 +19,16 @@ if(GSG_BUILD_TESTS)
   include(CTest)
 endif()
 
-add_subdirectory(src/sim)
-
+# Data before sim: live world state is initialized from gsg::data types.
 if(GSG_BUILD_DATA)
   add_subdirectory(src/data)
+else()
+  message(FATAL_ERROR "GSG_BUILD_DATA is required (simulation links gsg_data).")
 endif()
 
+add_subdirectory(src/sim)
+
 if(GSG_BUILD_APP)
-  if(NOT GSG_BUILD_DATA)
-    message(FATAL_ERROR "GSG_BUILD_APP requires GSG_BUILD_DATA (headless loads world data).")
-  endif()
   add_subdirectory(src/app)
 endif()
 
