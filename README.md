@@ -137,7 +137,12 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each day: `healthcare += 0.0004 * S * (0.5 + infrastructure)` (clamped to `[0, 1]`)
   - if `healthcare < 0.3`: unrest `+= 0.001` and that day's population growth is **halved**
   - does **not** change income, education, or resource stocks
-- **Save format:** `GSGSAVE` **v17** (adds region `healthcare`). **v2–v16 still load** with defaults for missing fields. **v1 is not supported.**
+- **Placeholder corruption:** after healthcare,
+  - each country stores `corruption` in `[0, 1]`, default **`0.3`** (optional `.gsd` field)
+  - if `S > 0.5`: `corruption -= 0.0003 * (S - 0.5)`; if `S < 0.5`: `corruption += 0.0003 * (0.5 - S)` (clamped to `[0, 1]`)
+  - if `corruption > 0.6`: each owned region unrest `+= 0.001`
+  - does **not** change income, education, healthcare, population, or resource stocks
+- **Save format:** `GSGSAVE` **v18** (adds country `corruption`). **v2–v17 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

@@ -36,6 +36,8 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.military_spending = EconomyParams::k_default_military_spending;
     live.army_strength = EconomyParams::k_placeholder_initial_army_strength;
     live.infrastructure_investment = EconomyParams::k_default_infrastructure_investment;
+    live.corruption = c.corruption.has_value() ? clamp01(*c.corruption)
+                                               : EconomyParams::k_default_corruption;
     world.countries_.push_back(std::move(live));
   }
 
@@ -317,6 +319,32 @@ void WorldState::apply_healthcare_day() noexcept {
   }
 }
 
+void WorldState::apply_corruption_day() noexcept {
+  for (auto& country : countries_) {
+    const double spend = clamp01(country.spending_level);
+    const double baseline = EconomyParams::k_default_spending_level;
+    if (spend > baseline) {
+      country.corruption = clamp01(
+          country.corruption -
+          EconomyParams::k_corruption_spend_rate * (spend - baseline));
+    } else if (spend < baseline) {
+      country.corruption = clamp01(
+          country.corruption +
+          EconomyParams::k_corruption_spend_rate * (baseline - spend));
+    }
+
+    if (country.corruption > EconomyParams::k_corruption_high_threshold) {
+      for (auto& region : regions_) {
+        if (region.country != country.id) {
+          continue;
+        }
+        region.unrest =
+            clamp01(region.unrest + EconomyParams::k_corruption_high_unrest);
+      }
+    }
+  }
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     if (clamp01(region.unrest) >= EconomyParams::k_rebellion_unrest_threshold) {
@@ -370,6 +398,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_unemployment_day();
   apply_education_day();
   apply_healthcare_day();
+  apply_corruption_day();
   apply_rebellion_day();
   apply_population_day();
   apply_resources_day();

@@ -20,15 +20,16 @@ namespace gsg {
 ///   4) unemployment drift + unrest feedback
 ///   5) education gain from spending × infrastructure + low-education unrest
 ///   6) healthcare gain from spending × infrastructure + low-healthcare unrest
-///   7) rebellion tracking from unrest
-///   8) population growth from unrest (halved when healthcare is low)
-///   9) regional resource stocks (food/energy/materials) + scarcity unrest
+///   7) national corruption drift from spending + high-corruption unrest
+///   8) rebellion tracking from unrest
+///   9) population growth from unrest (halved when healthcare is low)
+///  10) regional resource stocks (food/energy/materials) + scarcity unrest
 ///
 /// Gross regional output (population not in income yet):
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
-///   (resource stocks, education, and healthcare do not change income)
+///   (resource stocks, education, healthcare, and corruption do not change income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -94,7 +95,19 @@ namespace gsg {
 ///     that day's population growth is multiplied by k_healthcare_low_growth_factor
 ///   does not change income, education, or resource stocks
 ///
-/// Rebellion (after healthcare; placeholder — no battles / ownership change):
+/// Corruption (after healthcare; PLACEHOLDER — not real statistics):
+///   each country stores corruption in [0, 1] (default k_default_corruption)
+///   optional .gsd field corruption
+///   if S > k_default_spending_level:
+///     corruption -= k_corruption_spend_rate * (S - k_default_spending_level)
+///   if S < k_default_spending_level:
+///     corruption += k_corruption_spend_rate * (k_default_spending_level - S)
+///   corruption clamped to [0, 1]
+///   if corruption > k_corruption_high_threshold:
+///     each owned region: unrest += k_corruption_high_unrest
+///   does not change income, education, healthcare, population, or resource stocks
+///
+/// Rebellion (after corruption; placeholder — no battles / ownership change):
 ///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
@@ -158,6 +171,10 @@ struct EconomyParams {
   static constexpr double k_healthcare_low_threshold = 0.3;
   static constexpr double k_healthcare_low_unrest = 0.001;
   static constexpr double k_healthcare_low_growth_factor = 0.5;
+  static constexpr double k_default_corruption = 0.3;
+  static constexpr double k_corruption_spend_rate = 0.0003;
+  static constexpr double k_corruption_high_threshold = 0.6;
+  static constexpr double k_corruption_high_unrest = 0.001;
 };
 
 /// Live country entity.
@@ -174,6 +191,7 @@ struct CountryState {
   double military_spending{EconomyParams::k_default_military_spending};
   double army_strength{EconomyParams::k_placeholder_initial_army_strength};
   double infrastructure_investment{EconomyParams::k_default_infrastructure_investment};
+  double corruption{EconomyParams::k_default_corruption};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -181,7 +199,8 @@ struct CountryState {
            a.debt_repayment == b.debt_repayment && a.spending_level == b.spending_level &&
            a.tax_rate == b.tax_rate && a.military_spending == b.military_spending &&
            a.army_strength == b.army_strength &&
-           a.infrastructure_investment == b.infrastructure_investment;
+           a.infrastructure_investment == b.infrastructure_investment &&
+           a.corruption == b.corruption;
   }
 };
 
@@ -250,6 +269,7 @@ public:
   void apply_unemployment_day() noexcept;
   void apply_education_day() noexcept;
   void apply_healthcare_day() noexcept;
+  void apply_corruption_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void apply_resources_day() noexcept;

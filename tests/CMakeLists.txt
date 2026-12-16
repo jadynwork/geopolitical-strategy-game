@@ -20,6 +20,7 @@ add_executable(gsg_tests
   test_resources.cpp
   test_education.cpp
   test_healthcare.cpp
+  test_corruption.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
