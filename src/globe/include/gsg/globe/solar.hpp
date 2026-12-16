@@ -33,8 +33,13 @@ enum class Planet : std::uint8_t {
                                                  std::int32_t year,
                                                  int day_of_year) noexcept;
 
-/// World-space sun position (Earth at the origin).
+/// World-space sun position used for orbits and Earth lighting (Earth at origin).
 [[nodiscard]] Vec3 solar_sun_position() noexcept;
+
+/// World-space position of the drawn sun billboard. Same sky direction as
+/// `solar_sun_position`, pushed farther from Earth so the disk clears the
+/// globe mesh limb without moving planet orbits.
+[[nodiscard]] Vec3 solar_sun_draw_position() noexcept;
 
 /// World radius of the decorative sun sphere.
 [[nodiscard]] float solar_sun_radius() noexcept;

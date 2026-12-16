@@ -54,12 +54,15 @@ constexpr float k_albedo[static_cast<int>(Planet::Count)][3] = {
     {0.22f, 0.38f, 0.78f},  // Neptune blue
 };
 
-// World-space sun: upper-left of Earth in the default +X view, clear of the
-// left selection panel and of Earth's silhouette. Stays with Earth-scale
-// framing (camera distance ~2.8); planets are spread so ordinary Asia /
-// Americas orbits still show several bodies without screen-locking.
+// World-space orbital sun (planet foci + Earth lighting). Upper-left of Earth
+// in the default +X view. Planet placement is keyed off this position — do not
+// move it without also retuning orbit phases.
 constexpr Vec3 k_sun_pos{-9.2f, 3.8f, 3.2f};
-constexpr float k_sun_radius = 0.55f;
+// Billboard is pushed farther along the same sky direction so the warm disk
+// clears the tessellated Earth limb (flat globe faces overdraw the true
+// silhouette and were swallowing the sun at distance 2.8).
+constexpr float k_sun_draw_extra = 3.5f;
+constexpr float k_sun_radius = 0.65f;
 
 [[nodiscard]] float earth_orbit_radius() noexcept {
   return length(k_sun_pos);
@@ -324,6 +327,14 @@ double planet_mean_anomaly_radians(Planet planet, std::int32_t year,
 
 Vec3 solar_sun_position() noexcept { return k_sun_pos; }
 
+Vec3 solar_sun_draw_position() noexcept {
+  const float d = length(k_sun_pos);
+  if (!(d > 1e-6f)) {
+    return k_sun_pos;
+  }
+  return k_sun_pos * ((d + k_sun_draw_extra) / d);
+}
+
 float solar_sun_radius() noexcept { return k_sun_radius; }
 
 float solar_body_radius(Planet planet) noexcept {
@@ -382,7 +393,8 @@ void solar_planet_albedo_rgb(Planet planet, float out_rgb[3]) noexcept {
 SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
     std::int32_t year, int doy, const SpaceBackdropStyle& style) noexcept {
   SpaceBackdropGpuMeshes out;
-  const Vec3 sun = solar_sun_position();
+  // Billboard uses the draw position; planet orbits stay on k_sun_pos.
+  const Vec3 sun = solar_sun_draw_position();
 
   constexpr float k_star_radius = 80.f;
   const int stars = std::max(0, style.star_count);
@@ -404,12 +416,12 @@ SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
   }
 
   // Soft glow first (drawn under the core). Emissive — not lit from sunPos.
-  const float glow_rgb[3] = {1.f, 0.62f, 0.14f};
+  const float glow_rgb[3] = {1.f, 0.55f, 0.12f};
   append_billboard_quad(out.sun_glow, out.sun_glow_indices, sun,
-                        solar_sun_radius() * 2.55f, glow_rgb);
+                        solar_sun_radius() * 2.8f, glow_rgb);
 
   // Bright warm yellow-gold star core (not a pale cream disk).
-  const float sun_rgb[3] = {1.f, 0.90f, 0.48f};
+  const float sun_rgb[3] = {1.f, 0.92f, 0.42f};
   append_billboard_quad(out.sun, out.sun_indices, sun, solar_sun_radius(),
                         sun_rgb);
 
@@ -491,7 +503,8 @@ void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
   const float aspect = static_cast<float>(w) / static_cast<float>(h);
   const auto vp = camera.view_projection_matrix(aspect);
   const Vec3 eye = camera.eye_position();
-  const Vec3 sun = solar_sun_position();
+  const Vec3 sun = solar_sun_draw_position();
+  const Vec3 sun_orbit = solar_sun_position();
   const float sun_r = solar_sun_radius();
 
   constexpr float k_star_radius = 80.f;
@@ -595,7 +608,7 @@ void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
       }
     }
 
-    Vec3 light = sun - it.center;
+    Vec3 light = sun_orbit - it.center;
     if (length(light) < 1e-3f) {
       light = Vec3{0.4f, 0.2f, 0.9f};
     }

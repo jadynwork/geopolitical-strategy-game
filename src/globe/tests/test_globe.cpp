@@ -1168,13 +1168,13 @@ void test_space_backdrop_draws_sun_and_skips_second_earth() {
   gsg::draw::Image image(1280, 720);
   gsg::globe::draw_space_backdrop(image, camera, 2026, 1);
 
-  const auto sun = gsg::globe::solar_sun_position();
+  const auto sun = gsg::globe::solar_sun_draw_position();
   const auto vp = camera.view_projection_matrix(1280.f / 720.f);
   float sx = 0.f;
   float sy = 0.f;
   expect(gsg::globe::project_to_pixel(vp, sun, 1280, 720, sx, sy),
          "sun projects on-screen at the starting view");
-  expect(sx > 360.f && sx < 980.f && sy > 50.f && sy < 520.f,
+  expect(sx > 360.f && sx < 980.f && sy > 40.f && sy < 520.f,
          "sun is fully on-screen clear of the left UI panel");
   {
     float ex = 0.f;
@@ -1186,7 +1186,7 @@ void test_space_backdrop_draws_sun_and_skips_second_earth() {
     (void)gsg::globe::project_to_pixel(vp, gsg::globe::Vec3{0, 1, 0}, 1280, 720,
                                         e2x, e2y);
     const float earth_pr = std::hypot(e2x - ex, e2y - ey);
-    expect(std::hypot(sx - ex, sy - ey) > earth_pr * 1.1f,
+    expect(std::hypot(sx - ex, sy - ey) > earth_pr * 1.12f,
            "sun sits outside Earth's silhouette (not covered by the globe)");
   }
   const int sun_x = static_cast<int>(std::lround(sx));
@@ -1270,13 +1270,13 @@ void test_epoch_planets_visible_around_globe() {
   expect(earth_pr > 250.f,
          "Earth fills the default framing (distance ~2.8, not shrunk)");
 
-  const auto sun = gsg::globe::solar_sun_position();
+  const auto sun = gsg::globe::solar_sun_draw_position();
   float sx = 0.f;
   float sy = 0.f;
   expect(gsg::globe::project_to_pixel(vp, sun, 1280, 720, sx, sy),
          "sun on-screen at 2026-01-01");
   expect(sx > 360.f && sx < 980.f, "sun clear of left panel in default view");
-  expect(std::hypot(sx - ex, sy - ey) > earth_pr * 1.1f,
+  expect(std::hypot(sx - ex, sy - ey) > earth_pr * 1.12f,
          "sun sits clear of Earth's silhouette in the default view");
 
   auto count_clear_planets = [&](const gsg::globe::Mat4& view_proj, float ecx,
@@ -1447,7 +1447,7 @@ void test_backdrop_moves_with_camera() {
   b.yaw_radians += 0.45f;
   b.pitch_radians = 0.12f;
 
-  const auto sun = gsg::globe::solar_sun_position();
+  const auto sun = gsg::globe::solar_sun_draw_position();
   float ax = 0.f;
   float ay = 0.f;
   float bx = 0.f;
@@ -1462,7 +1462,8 @@ void test_backdrop_moves_with_camera() {
          "sun slides across the view when the camera orbits");
 
   const auto light = gsg::globe::solar_earth_light_direction();
-  const auto toward_sun = gsg::globe::normalize(sun);
+  const auto toward_sun =
+      gsg::globe::normalize(gsg::globe::solar_sun_position());
   expect(std::fabs(light.x - toward_sun.x) < 1e-4f &&
              std::fabs(light.y - toward_sun.y) < 1e-4f &&
              std::fabs(light.z - toward_sun.z) < 1e-4f,

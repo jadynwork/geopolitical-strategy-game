@@ -62,17 +62,29 @@ float4 PSSphere(VSOut i) : SV_TARGET {
 }
 
 float4 PSLine(VSOut i) : SV_TARGET {
-  // Conical silhouette horizon (not the planar half-space). Points nudged
-  // outside the sphere used to pass a planar front test and project past the
-  // limb as detached coastline strokes; reject those and true back-face.
+  // Border chords dive inside the sphere. Deep interiors near the limb project
+  // as detached white coastline strokes; keep only near-surface front fragments.
   float3 pc = i.world - center;
   float3 ec = eye - center;
   float lenP2 = dot(pc, pc);
   float lenE2 = dot(ec, ec);
-  clip(radiusSq * 1.0002 - lenP2);
+  // Reject anything outside the sphere or too deep inside a chord shortcut.
+  clip(radiusSq * 1.00005 - lenP2);
+  clip(lenP2 - radiusSq * 0.990);
   float cosA = dot(pc, ec) * rsqrt(max(lenP2 * lenE2, 1e-20));
   float cosH = sqrt(radiusSq) * rsqrt(max(lenE2, 1e-20));
-  clip(cosA - cosH);
+  // Stop short of the true silhouette so limb dashes do not freckle the void.
+  clip(cosA - cosH - 2e-3);
+  // Ray eye→fragment must hit the front of the sphere near this point.
+  float3 dir = normalize(i.world - eye);
+  float3 eyeToC = center - eye;
+  float tca = dot(eyeToC, dir);
+  float d2 = dot(eyeToC, eyeToC) - tca * tca;
+  clip(radiusSq - d2);
+  float thc = sqrt(max(radiusSq - d2, 0.0));
+  float tFront = tca - thc;
+  float tFrag = length(i.world - eye);
+  clip(0.06 - (tFrag - tFront));
   return lineColor;
 }
 
@@ -169,16 +181,25 @@ float4 PSSpaceRing(VSOutColor i) : SV_TARGET {
   return float4(i.color * intensity, 1.0);
 }
 
-// Emissive sun core / glow — never lit from sunPos (avoids dark shell).
-float4 PSSpaceEmissive(VSOutColor i) : SV_TARGET {
+// Emissive sun core — never lit from sunPos (avoids dark shell). Writes
+// sphere-impostor depth so the disk wins limb fights against the Earth mesh.
+PSOutDepth PSSpaceEmissive(VSOutColor i) {
   float2 c = i.nrm.xy;
   float rr = dot(c, c);
   clip(1.0 - rr);
+  float z = sqrt(saturate(1.0 - rr));
+  float radius = max(i.nrm.z, 1e-4);
+  float3 toEye = normalize(eye - i.bodyCenter);
+  float3 surface = i.bodyCenter + toEye * (z * radius);
+  float4 clipPos = mul(viewProj, float4(surface, 1.0));
   float soft = saturate(1.0 - rr);
   float core = soft * soft;
   // Hot bright core with warm falloff — reads as a star, not pale cream.
-  float3 col = i.color * (0.92 + 0.55 * core);
-  return float4(saturate(col), 1.0);
+  float3 col = i.color * (0.95 + 0.60 * core);
+  PSOutDepth o;
+  o.color = float4(saturate(col), 1.0);
+  o.depth = clipPos.z / clipPos.w;
+  return o;
 }
 
 float4 PSSpaceGlow(VSOutColor i) : SV_TARGET {
@@ -894,13 +915,6 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetVertexBuffers(0, 1, &space_stars_.vbv);
     cmd->DrawInstanced(space_stars_.vertex_count, 1, 0, 0);
   }
-  if (space_sun_glow_.index_count > 0 && pso_space_glow_) {
-    cmd->SetPipelineState(pso_space_glow_.Get());
-    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    cmd->IASetVertexBuffers(0, 1, &space_sun_glow_.vbv);
-    cmd->IASetIndexBuffer(&space_sun_glow_.ibv);
-    cmd->DrawIndexedInstanced(space_sun_glow_.index_count, 1, 0, 0, 0);
-  }
   // Bodies first so sphere-impostor depth is in the Z-buffer before rings.
   if (space_bodies_.index_count > 0 && pso_space_body_) {
     cmd->SetPipelineState(pso_space_body_.Get());
@@ -915,13 +929,6 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetVertexBuffers(0, 1, &space_rings_.vbv);
     cmd->IASetIndexBuffer(&space_rings_.ibv);
     cmd->DrawIndexedInstanced(space_rings_.index_count, 1, 0, 0, 0);
-  }
-  if (space_sun_.index_count > 0 && pso_space_emissive_) {
-    cmd->SetPipelineState(pso_space_emissive_.Get());
-    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    cmd->IASetVertexBuffers(0, 1, &space_sun_.vbv);
-    cmd->IASetIndexBuffer(&space_sun_.ibv);
-    cmd->DrawIndexedInstanced(space_sun_.index_count, 1, 0, 0, 0);
   }
 
   const float adm0[4] = {230.f / 255.f, 235.f / 255.f, 245.f / 255.f, 1.f};
@@ -948,6 +955,23 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetVertexBuffers(0, 1, &sphere_.vbv);
     cmd->IASetIndexBuffer(&sphere_.ibv);
     cmd->DrawIndexedInstanced(sphere_.index_count, 1, 0, 0, 0);
+  }
+
+  // Sun after Earth: billboard is cleared of the limb, and sphere-impostor
+  // depth keeps the warm disk from losing z-fights to globe mesh overdraw.
+  if (space_sun_glow_.index_count > 0 && pso_space_glow_) {
+    cmd->SetPipelineState(pso_space_glow_.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &space_sun_glow_.vbv);
+    cmd->IASetIndexBuffer(&space_sun_glow_.ibv);
+    cmd->DrawIndexedInstanced(space_sun_glow_.index_count, 1, 0, 0, 0);
+  }
+  if (space_sun_.index_count > 0 && pso_space_emissive_) {
+    cmd->SetPipelineState(pso_space_emissive_.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &space_sun_.vbv);
+    cmd->IASetIndexBuffer(&space_sun_.ibv);
+    cmd->DrawIndexedInstanced(space_sun_.index_count, 1, 0, 0, 0);
   }
 
   auto draw_slot = [&](GpuMesh& mesh, int slot) {
