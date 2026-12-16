@@ -107,8 +107,20 @@ KeyFrame Window::consume_keys() {
   KeyFrame frame{};
   frame.had_input = key_event_;
   frame.toggle_adm1 = pending_toggle_adm1_;
+  frame.toggle_pause = pending_toggle_pause_;
+  frame.speed_1 = pending_speed_1_;
+  frame.speed_7 = pending_speed_7_;
+  frame.speed_30 = pending_speed_30_;
+  frame.speed_faster = pending_speed_faster_;
+  frame.speed_slower = pending_speed_slower_;
   key_event_ = false;
   pending_toggle_adm1_ = false;
+  pending_toggle_pause_ = false;
+  pending_speed_1_ = false;
+  pending_speed_7_ = false;
+  pending_speed_30_ = false;
+  pending_speed_faster_ = false;
+  pending_speed_slower_ = false;
   return frame;
 }
 
@@ -202,6 +214,25 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       }
       if (wparam == 'R' || wparam == 'r' || wparam == '1') {
         pending_toggle_adm1_ = true;
+        key_event_ = true;
+      } else if (wparam == VK_SPACE) {
+        pending_toggle_pause_ = true;
+        key_event_ = true;
+      } else if (wparam == '2') {
+        pending_speed_1_ = true;
+        key_event_ = true;
+      } else if (wparam == '3') {
+        pending_speed_7_ = true;
+        key_event_ = true;
+      } else if (wparam == '4') {
+        pending_speed_30_ = true;
+        key_event_ = true;
+      } else if (wparam == VK_OEM_PLUS || wparam == VK_ADD || wparam == '=') {
+        pending_speed_faster_ = true;
+        key_event_ = true;
+      } else if (wparam == VK_OEM_MINUS || wparam == VK_SUBTRACT ||
+                 wparam == '-') {
+        pending_speed_slower_ = true;
         key_event_ = true;
       }
       return 0;

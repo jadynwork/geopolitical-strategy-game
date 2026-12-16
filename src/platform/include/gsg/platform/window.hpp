@@ -39,6 +39,15 @@ struct KeyFrame {
   bool had_input = false;
   /// True once per physical press of R / 1 (toggle ADM1 region borders).
   bool toggle_adm1 = false;
+  /// Space — pause / resume simulation time.
+  bool toggle_pause = false;
+  /// Digits 2 / 3 / 4 — set speed to 1 / 7 / 30 days per second.
+  bool speed_1 = false;
+  bool speed_7 = false;
+  bool speed_30 = false;
+  /// + / = — next faster preset; - / _ — next slower.
+  bool speed_faster = false;
+  bool speed_slower = false;
 };
 
 /// Minimal Win32 window: create, pump messages, track client size, close cleanly.
@@ -103,6 +112,12 @@ private:
 
   bool key_event_ = false;
   bool pending_toggle_adm1_ = false;
+  bool pending_toggle_pause_ = false;
+  bool pending_speed_1_ = false;
+  bool pending_speed_7_ = false;
+  bool pending_speed_30_ = false;
+  bool pending_speed_faster_ = false;
+  bool pending_speed_slower_ = false;
 };
 
 }  // namespace gsg::platform

@@ -15,9 +15,12 @@ pick, and a status panel.
    Borders refresh when the drag ends (projected overlays are cached).
 6. Press **R** or **1** to toggle first-level **region (ADM1)** borders
    (lighter / thinner). Country borders stay on.
-7. **Click** (without dragging) picks a point: a red marker appears and a
+7. **Space** pauses/resumes simulation time (starts paused). **2** / **3** /
+   **4** set speed to 1 / 7 / 30 days per second; **+** / **-** cycle presets.
+   The status panel shows date, PAUSED/PLAY, and speed.
+8. **Click** (without dragging) picks a point: a red marker appears and a
    corner status panel shows latitude/longitude (or clears on a miss).
-8. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
+9. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
 
 If no hardware DX12 adapter is present, the device falls back to WARP.
 

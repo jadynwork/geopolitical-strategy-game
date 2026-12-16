@@ -10,8 +10,10 @@
 #include "gsg/globe/shade.hpp"
 #include "gsg/platform/window.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <exception>
@@ -82,8 +84,9 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   gsg::globe::BorderOverlayCache& adm1_cache,
                   bool show_adm1, bool update_borders,
                   const std::optional<gsg::globe::GlobeHit>& selection,
+                  const gsg::ui::SimTimeController& sim_time,
                   gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
-                  gsg::ui::WidgetId adm1_label) {
+                  gsg::ui::WidgetId adm1_label, gsg::ui::WidgetId time_label) {
   gsg::globe::draw_shaded_globe(image, camera);
 
   gsg::globe::WireframeStyle wire{};
@@ -132,6 +135,7 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   }
   (void)status_ui.set_label_text(adm1_label,
                                  show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
+  (void)status_ui.set_label_text(time_label, sim_time.status_line());
 
   gsg::draw::UiTheme theme{};
   theme.panel = {28, 32, 38, 255};
@@ -165,12 +169,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::globe::BorderOverlayCache adm1_cache;
     bool show_adm1 = false;
 
+    // Existing GameClock via wall-clock driver; starts paused at 1 day/sec.
+    gsg::ui::SimTimeController sim_time;
+
     gsg::ui::Ui status_ui;
-    (void)status_ui.add_panel({8, 8, 220, 44}, /*z=*/10);
+    (void)status_ui.add_panel({8, 8, 260, 60}, /*z=*/10);
     const auto status_label =
-        status_ui.add_label(16, 14, "No selection", /*z=*/11);
+        status_ui.add_label(16, 12, "No selection", /*z=*/11);
     const auto adm1_label =
-        status_ui.add_label(16, 30, "Regions OFF (R)", /*z=*/11);
+        status_ui.add_label(16, 28, "Regions OFF (R)", /*z=*/11);
+    const auto time_label =
+        status_ui.add_label(16, 44, sim_time.status_line(), /*z=*/11);
 
     std::optional<gsg::globe::GlobeHit> selection;
 
@@ -178,7 +187,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool dirty = true;
     bool borders_need_refresh = true;
 
+    using clock = std::chrono::steady_clock;
+    auto last_tick = clock::now();
+
     while (window.pump_events()) {
+      const auto now = clock::now();
+      const double dt =
+          std::chrono::duration<double>(now - last_tick).count();
+      last_tick = now;
+      if (sim_time.update(dt) > 0) {
+        dirty = true;
+      }
+
       if (window.consume_resize() && !window.is_minimized()) {
         renderer.resize(window.width(), window.height());
         framebuffer = gsg::draw::Image(window.width(), window.height());
@@ -187,11 +207,33 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
 
       const auto keys = window.consume_keys();
-      if (keys.toggle_adm1) {
-        show_adm1 = !show_adm1;
+      if (keys.had_input) {
+        if (keys.toggle_adm1) {
+          show_adm1 = !show_adm1;
+          borders_need_refresh = true;
+        }
+        if (keys.toggle_pause) {
+          sim_time.toggle_pause();
+        }
+        if (keys.speed_1) {
+          sim_time.set_speed_days_per_second(
+              gsg::ui::SimTimeController::k_speed_day);
+        }
+        if (keys.speed_7) {
+          sim_time.set_speed_days_per_second(
+              gsg::ui::SimTimeController::k_speed_week);
+        }
+        if (keys.speed_30) {
+          sim_time.set_speed_days_per_second(
+              gsg::ui::SimTimeController::k_speed_month);
+        }
+        if (keys.speed_faster) {
+          sim_time.cycle_speed_faster();
+        }
+        if (keys.speed_slower) {
+          sim_time.cycle_speed_slower();
+        }
         dirty = true;
-        // Turning ADM1 on may need a fresh project for the current view.
-        borders_need_refresh = true;
       }
 
       const auto pointer = window.consume_pointer();
@@ -233,7 +275,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const bool update_borders = borders_need_refresh && !primary_down;
         redraw_scene(framebuffer, camera, mesh, adm0_geom, adm0_cache,
                      adm1_geom, adm1_cache, show_adm1, update_borders,
-                     selection, status_ui, status_label, adm1_label);
+                     selection, sim_time, status_ui, status_label, adm1_label,
+                     time_label);
         if (update_borders) {
           borders_need_refresh = false;
         }

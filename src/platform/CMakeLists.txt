@@ -26,8 +26,9 @@ if(NOT WIN32)
 endif()
 
 if(_gsg_platform_standalone)
-  # CPU content stack used by gsg_blank (borders + globe → draw → ui → text).
+  # CPU content stack used by gsg_blank (sim clock via ui; borders + globe).
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../text" gsg_text_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sim" gsg_sim_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ui" gsg_ui_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../draw" gsg_draw_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../borders" gsg_borders_build)

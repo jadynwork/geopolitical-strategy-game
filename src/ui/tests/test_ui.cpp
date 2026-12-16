@@ -1,5 +1,6 @@
 #include "gsg/text/font.hpp"
 #include "gsg/text/raster.hpp"
+#include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
 
 #include <iostream>
@@ -104,6 +105,75 @@ void test_overlapping_topmost() {
   expect(ui.hit_test(205, 205) != low, "later lower z is not topmost");
 }
 
+void test_sim_time_starts_paused() {
+  gsg::ui::SimTimeController sim;
+  expect(sim.clock().paused(), "sim time starts paused");
+  expect(sim.clock().speed() == gsg::ui::SimTimeController::k_speed_day,
+         "default speed is 1 day/sec");
+  expect(sim.clock().day_index() == 0, "starts at day index 0");
+  expect(sim.update(1.0) == 0, "paused update advances 0 days");
+  expect(sim.clock().day_index() == 0, "still day 0 while paused");
+  expect(sim.status_line().find("PAUSED") != std::string::npos,
+         "status line shows PAUSED");
+}
+
+void test_sim_time_resume_and_speed() {
+  gsg::ui::SimTimeController sim(gsg::CalendarDate{2000, 1, 1});
+  sim.resume();
+  expect(!sim.clock().paused(), "resume clears paused");
+  expect(sim.status_line().find("PLAY") != std::string::npos,
+         "status line shows PLAY");
+
+  // 1 day/sec: one second → one day.
+  expect(sim.update(1.0) == 1, "1s at 1d/s advances one day");
+  expect(sim.clock().current_date() == gsg::CalendarDate{2000, 1, 2},
+         "date is 2000-01-02");
+
+  sim.set_speed_days_per_second(gsg::ui::SimTimeController::k_speed_week);
+  expect(sim.clock().speed() == 7, "key-3 speed is 7d/s");
+  expect(sim.update(1.0) == 7, "1s at 7d/s advances seven days");
+  expect(sim.clock().current_date() == gsg::CalendarDate{2000, 1, 9},
+         "date is 2000-01-09");
+
+  sim.set_speed_days_per_second(gsg::ui::SimTimeController::k_speed_month);
+  expect(sim.clock().speed() == 30, "key-4 speed is 30d/s");
+  expect(sim.update(1.0) == 30, "1s at 30d/s advances thirty days");
+
+  sim.pause();
+  const auto paused_day = sim.clock().day_index();
+  expect(sim.update(5.0) == 0, "pause stops further advances");
+  expect(sim.clock().day_index() == paused_day, "day index frozen while paused");
+}
+
+void test_sim_time_speed_cycle_and_toggle() {
+  gsg::ui::SimTimeController sim;
+  expect(sim.clock().speed() == 1, "cycle starts at 1d/s");
+  sim.cycle_speed_faster();
+  expect(sim.clock().speed() == 7, "faster → 7d/s");
+  sim.cycle_speed_faster();
+  expect(sim.clock().speed() == 30, "faster → 30d/s");
+  sim.cycle_speed_faster();
+  expect(sim.clock().speed() == 30, "faster clamps at 30d/s");
+  sim.cycle_speed_slower();
+  expect(sim.clock().speed() == 7, "slower → 7d/s");
+  sim.cycle_speed_slower();
+  expect(sim.clock().speed() == 1, "slower → 1d/s");
+  sim.cycle_speed_slower();
+  expect(sim.clock().speed() == 1, "slower clamps at 1d/s");
+
+  expect(sim.clock().paused(), "still paused until toggled");
+  sim.toggle_pause();
+  expect(!sim.clock().paused(), "Space toggles to play");
+  sim.toggle_pause();
+  expect(sim.clock().paused(), "Space toggles back to pause");
+
+  expect(sim.status_line().find("1d/s") != std::string::npos,
+         "status includes speed");
+  expect(sim.status_line().find(sim.clock().current_date().to_string()) !=
+             std::string::npos,
+         "status includes date");
+}
+
 }  // namespace
 
 int main() {
@@ -111,6 +181,9 @@ int main() {
   test_hover_and_press();
   test_label_size_follows_text();
   test_overlapping_topmost();
+  test_sim_time_starts_paused();
+  test_sim_time_resume_and_speed();
+  test_sim_time_speed_cycle_and_toggle();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";
