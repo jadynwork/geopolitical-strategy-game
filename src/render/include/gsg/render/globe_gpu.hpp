@@ -57,8 +57,9 @@ struct GlobeGpuColorVertex {
 };
 
 /// DirectX 12 shaded sphere + line-list borders + world-space solar backdrop.
-/// Back-facing border fragments are clipped in the pixel shader using the same
-/// front-hemisphere metric as the CPU path (continuous at the horizon).
+/// Border line vertices store the other segment endpoint in NORMAL; PSLine
+/// rejects far-side source segments and back-hemisphere chord samples using
+/// the same planar front metric as the CPU path (continuous at the horizon).
 class GlobeGpu {
 public:
   template <typename T>

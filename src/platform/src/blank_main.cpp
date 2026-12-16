@@ -73,9 +73,9 @@ struct CountryChoice {
 /// Empty status-panel placeholder. Font is printable ASCII only (no em dash).
 constexpr const char* k_empty_place = "-";
 
-/// Slightly outside the unit sphere so depth-tested borders sit in front of
-/// the Earth mesh. Do not sink below 1.0 — that blanked ADM0 on Windows.
-constexpr float k_gpu_border_radius = 1.0015f;
+/// Unit-sphere GPU borders. Do not sink below 1.0 (blanked ADM0) and do not
+/// push outward (projects past the limb as detached white strokes).
+constexpr float k_gpu_border_radius = 1.0f;
 constexpr float k_gpu_country_hl_radius = 1.003f;
 constexpr float k_gpu_region_hl_radius = 1.004f;
 
@@ -126,24 +126,30 @@ void draw_marker(gsg::draw::Image& image, int cx, int cy,
 
 /// Flatten border rings to a GPU line list (full detail). Long chords are
 /// subdivided onto the sphere so peninsula shortcuts stay on the surface.
-/// Vertices stay on the sphere (scale 1): any outward nudge projects past the
-/// silhouette at the limb as detached white coastline strokes.
+/// Each segment stores the other endpoint in NORMAL so PSLine can reject
+/// far-side source segments whose chords hug the silhouette.
 void border_geometry_to_gpu_lines(
     const gsg::globe::BorderGeometry& geom,
     std::vector<gsg::render::GlobeGpuVertex>& out_verts,
     std::vector<std::uint32_t>& out_indices, float radius_scale = 1.0f) {
   out_verts.clear();
   out_indices.clear();
-  out_verts.reserve(geom.vertex_count * 2);
+  out_verts.reserve(geom.vertex_count * 4);
   out_indices.reserve(geom.vertex_count * 4);
 
-  auto push_point = [&](gsg::globe::Vec3 p) -> std::uint32_t {
-    const auto n = gsg::globe::normalize(p);
-    const auto q = n * radius_scale;
-    const auto id = static_cast<std::uint32_t>(out_verts.size());
+  auto push_segment = [&](gsg::globe::Vec3 a, gsg::globe::Vec3 b) {
+    const auto na = gsg::globe::normalize(a);
+    const auto nb = gsg::globe::normalize(b);
+    const auto qa = na * radius_scale;
+    const auto qb = nb * radius_scale;
+    const auto i0 = static_cast<std::uint32_t>(out_verts.size());
+    // POSITION = this end, NORMAL = other end (consumed by VSLine / PSLine).
     out_verts.push_back(
-        gsg::render::GlobeGpuVertex{q.x, q.y, q.z, n.x, n.y, n.z});
-    return id;
+        gsg::render::GlobeGpuVertex{qa.x, qa.y, qa.z, qb.x, qb.y, qb.z});
+    out_verts.push_back(
+        gsg::render::GlobeGpuVertex{qb.x, qb.y, qb.z, qa.x, qa.y, qa.z});
+    out_indices.push_back(i0);
+    out_indices.push_back(i0 + 1);
   };
 
   constexpr float k_max_chord = 0.02f;  // finer arcs → fewer deep limb chords
@@ -157,13 +163,11 @@ void border_geometry_to_gpu_lines(
       const float chord = gsg::globe::length(b - a);
       const int steps =
           std::max(1, static_cast<int>(std::ceil(chord / k_max_chord)));
-      std::uint32_t prev = push_point(a);
+      gsg::globe::Vec3 prev = a;
       for (int s = 1; s <= steps; ++s) {
         const float t = static_cast<float>(s) / static_cast<float>(steps);
-        const auto p = gsg::globe::normalize(a * (1.f - t) + b * t);
-        const std::uint32_t cur = push_point(p);
-        out_indices.push_back(prev);
-        out_indices.push_back(cur);
+        const auto cur = gsg::globe::normalize(a * (1.f - t) + b * t);
+        push_segment(prev, cur);
         prev = cur;
       }
     }

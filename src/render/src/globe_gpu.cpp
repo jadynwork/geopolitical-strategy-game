@@ -38,6 +38,13 @@ struct VSOut {
   float front : TEXCOORD2;
 };
 
+struct VSOutLine {
+  float4 clip : SV_POSITION;
+  float3 world : TEXCOORD0;
+  float front : TEXCOORD1;       // planar metric at this sample (lerps along chord)
+  float segFrontMax : TEXCOORD2; // max planar metric of the two segment ends
+};
+
 VSOut VSMain(VSIn i) {
   VSOut o;
   o.world = i.pos;
@@ -45,6 +52,21 @@ VSOut VSMain(VSIn i) {
   o.clip = mul(viewProj, float4(i.pos, 1.0));
   float3 toEye = eye - center;
   o.front = dot(i.pos - center, toEye);
+  return o;
+}
+
+// Border lines: POSITION = this endpoint, NORMAL = the other endpoint of the
+// same segment (not a shading normal). Far-side chords that hug the silhouette
+// stay on the Earth disk (stencil cannot reject them); we cull by source ends.
+VSOutLine VSLine(VSIn i) {
+  VSOutLine o;
+  o.world = i.pos;
+  o.clip = mul(viewProj, float4(i.pos, 1.0));
+  float3 ec = eye - center;
+  float frontThis = dot(i.pos - center, ec);
+  float frontOther = dot(i.nrm - center, ec);
+  o.front = frontThis;
+  o.segFrontMax = max(frontThis, frontOther);
   return o;
 }
 
@@ -61,22 +83,29 @@ float4 PSSphere(VSOut i) : SV_TARGET {
   return float4(albedo * intensity, 1.0);
 }
 
-float4 PSLine(VSOut i) : SV_TARGET {
-  // Depth test (lines slightly outside the sphere) kills deep chord shortcuts.
-  // Stencil keeps leftovers on the Earth disk (void freckles). Also require the
-  // interpolated point to stay near the front surface so limb chords that still
-  // pass depth cannot paint detached coastline dashes.
+float4 PSLine(VSOutLine i) : SV_TARGET {
+  // Planar front half-space (same metric as CPU is_front_facing). Conical
+  // silhouette alone is *looser* for interior chord samples than for on-sphere
+  // points, so far-side chords that graze the limb still pass a cone test and
+  // paint detached white dashes on the disk. Require a visible source end and
+  // a front-facing sample along the chord.
+  clip(i.segFrontMax - radiusSq + frontEps);
+  clip(i.front - radiusSq + frontEps);
+
   float3 pc = i.world - center;
   float3 ec = eye - center;
   float lenP2 = dot(pc, pc);
   float lenE2 = dot(ec, ec);
-  // Allow a thin shell around the unit sphere (ADM0 sits at ~1.001).
-  clip(radiusSq * 1.004 - lenP2);
-  clip(lenP2 - radiusSq * 0.992);
+  // Keep samples on the unit sphere — no outward float (void freckles) and no
+  // deep bay shortcuts. Do not sink the uploaded radius below 1.0.
+  clip(radiusSq * 1.0002 - lenP2);
+  clip(lenP2 - radiusSq * 0.990);
+
+  // Conical limb match; tiny inset only so real ADM0 coasts stay on the rim.
   float cosA = dot(pc, ec) * rsqrt(max(lenP2 * lenE2, 1e-20));
   float cosH = sqrt(radiusSq) * rsqrt(max(lenE2, 1e-20));
-  // Tiny limb inset only — real coasts must still follow the silhouette.
-  clip(cosA - cosH - 2e-3);
+  clip(cosA - cosH - 1e-3);
+
   float3 dir = normalize(i.world - eye);
   float3 eyeToC = center - eye;
   float tca = dot(eyeToC, dir);
@@ -85,8 +114,7 @@ float4 PSLine(VSOut i) : SV_TARGET {
   float thc = sqrt(max(radiusSq - d2, 0.0));
   float tFront = tca - thc;
   float tFrag = length(i.world - eye);
-  // Reject chord midpoints that sit well behind the front hit.
-  clip(0.03 - (tFrag - tFront));
+  clip(0.05 - (tFrag - tFront));
   return lineColor;
 }
 
@@ -132,32 +160,6 @@ VSOutColor VSSpaceBillboard(VSInColor i) {
   o.bodyCenter = body;
   o.clip = mul(viewProj, float4(world, 1.0));
   return o;
-}
-
-// Sun / glow only: if the true sun is still in front of the camera but has
-// left the frame, slide the billboard toward the view axis so it stays on
-// screen. Lighting and planet orbits still use cbuffer sunPos / mesh centers.
-VSOutColor VSSpaceSunBillboard(VSInColor i) {
-  float3 body = i.pos;
-  float4 bodyClip = mul(viewProj, float4(body, 1.0));
-  if (bodyClip.w > 1e-4) {
-    float3 ndc = bodyClip.xyz / bodyClip.w;
-    if (ndc.z >= 0.0 && ndc.z <= 1.0) {
-      float m = max(abs(ndc.x), abs(ndc.y));
-      if (m > 0.90) {
-        float3 forward = normalize(center - eye);
-        float3 rel = body - eye;
-        float3 lateral = rel - forward * dot(rel, forward);
-        float latLen = length(lateral);
-        if (latLen > 1e-4) {
-          body = eye + forward * dot(rel, forward) + lateral * (0.90 / m);
-        }
-      }
-    }
-  }
-  VSInColor j = i;
-  j.pos = body;
-  return VSSpaceBillboard(j);
 }
 
 VSOutColor VSColor(VSInColor i) {
@@ -354,11 +356,11 @@ bool GlobeGpu::create_root_signature(ID3D12Device* device) {
 bool GlobeGpu::create_psos(ID3D12Device* device) {
   std::string err;
   ComPtr<ID3DBlob> vs;
+  ComPtr<ID3DBlob> vs_line;
   ComPtr<ID3DBlob> ps_sphere;
   ComPtr<ID3DBlob> ps_line;
   ComPtr<ID3DBlob> vs_color;
   ComPtr<ID3DBlob> vs_billboard;
-  ComPtr<ID3DBlob> vs_sun_billboard;
   ComPtr<ID3DBlob> ps_space_body;
   ComPtr<ID3DBlob> ps_space_emissive;
   ComPtr<ID3DBlob> ps_space_glow;
@@ -366,6 +368,9 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   ComPtr<ID3DBlob> ps_space_ring;
   ComPtr<ID3DBlob> ps_space_point;
   if (!compile("VSMain", "vs_5_0", &vs, err)) {
+    return false;
+  }
+  if (!compile("VSLine", "vs_5_0", &vs_line, err)) {
     return false;
   }
   if (!compile("PSSphere", "ps_5_0", &ps_sphere, err)) {
@@ -378,9 +383,6 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
     return false;
   }
   if (!compile("VSSpaceBillboard", "vs_5_0", &vs_billboard, err)) {
-    return false;
-  }
-  if (!compile("VSSpaceSunBillboard", "vs_5_0", &vs_sun_billboard, err)) {
     return false;
   }
   if (!compile("PSSpaceBody", "ps_5_0", &ps_space_body, err)) {
@@ -459,15 +461,15 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
 
   D3D12_GRAPHICS_PIPELINE_STATE_DESC lines{};
   fill_base(lines);
-  lines.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
+  lines.VS = {vs_line->GetBufferPointer(), vs_line->GetBufferSize()};
   lines.PS = {ps_line->GetBufferPointer(), ps_line->GetBufferSize()};
   lines.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
   lines.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-  // Depth on: ADM0 sits slightly outside the sphere so real coasts win, while
-  // deep chord shortcuts lose to the Earth surface. Stencil still rejects void.
-  lines.DepthStencilState.DepthEnable = TRUE;
+  // Depth off: chords sit inside the sphere and would lose face borders to the
+  // mesh. Stencil keeps strokes on the Earth disk; PSLine rejects far-side
+  // source segments that freckle the silhouette.
+  lines.DepthStencilState.DepthEnable = FALSE;
   lines.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
-  lines.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
   lines.DepthStencilState.StencilEnable = TRUE;
   lines.DepthStencilState.StencilReadMask = 0xff;
   lines.DepthStencilState.StencilWriteMask = 0;
@@ -497,8 +499,6 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   }
 
   D3D12_GRAPHICS_PIPELINE_STATE_DESC space_emissive = space_body;
-  space_emissive.VS = {vs_sun_billboard->GetBufferPointer(),
-                       vs_sun_billboard->GetBufferSize()};
   space_emissive.PS = {ps_space_emissive->GetBufferPointer(),
                        ps_space_emissive->GetBufferSize()};
   if (FAILED(device->CreateGraphicsPipelineState(
@@ -507,8 +507,6 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   }
 
   D3D12_GRAPHICS_PIPELINE_STATE_DESC space_glow = space_body;
-  space_glow.VS = {vs_sun_billboard->GetBufferPointer(),
-                   vs_sun_billboard->GetBufferSize()};
   space_glow.PS = {ps_space_glow->GetBufferPointer(),
                    ps_space_glow->GetBufferSize()};
   space_glow.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
