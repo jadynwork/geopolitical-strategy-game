@@ -11,7 +11,7 @@
 namespace gsg {
 
 struct SimulationConfig {
-  CalendarDate start_date{2000, 1, 1};
+  CalendarDate start_date{2026, 1, 1};
   std::uint64_t rng_seed{0xC0FFEEULL};
   std::uint32_t initial_speed{1};
   bool start_paused{false};

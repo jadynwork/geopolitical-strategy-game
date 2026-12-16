@@ -75,7 +75,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 
 ## Simulation notes
 
-- **Time:** continuous calendar dates are advanced as discrete **day ticks**. `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
+- **Time:** continuous calendar dates are advanced as discrete **day ticks**. Default start is **2026-01-01** (saves keep their stored date). `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**

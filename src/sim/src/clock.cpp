@@ -4,7 +4,7 @@ namespace gsg {
 
 GameClock::GameClock(CalendarDate start) : start_(start), current_(start) {
   if (!start_.is_valid()) {
-    start_ = CalendarDate{2000, 1, 1};
+    start_ = CalendarDate{2026, 1, 1};
     current_ = start_;
   }
 }
