@@ -721,6 +721,17 @@ void WorldState::apply_economy_day() noexcept {
       income -= income * EconomyParams::k_approval_low_income_penalty *
                 (EconomyParams::k_default_approval - approval);
     }
+    const double inflation_gap =
+        clamp_inflation(country.inflation) - EconomyParams::k_default_inflation;
+    double purchasing_power_loss = 0.0;
+    if (inflation_gap > 0.0 && income > 0.0) {
+      purchasing_power_loss =
+          income * EconomyParams::k_inflation_purchasing_power * inflation_gap;
+      if (purchasing_power_loss > income) {
+        purchasing_power_loss = income;
+      }
+      income -= purchasing_power_loss;
+    }
 
     const double upkeep =
         EconomyParams::k_placeholder_upkeep_per_region * owned_d * budget_scale;
@@ -808,7 +819,8 @@ void WorldState::apply_economy_day() noexcept {
                          educate_cost + health_invest_cost + anti_cost + police_cost +
                          welfare_cost + research_cost + stability_cost +
                          agriculture_cost + energy_cost + materials_cost + army_upkeep;
-    country.period.tax_income = income;
+    country.period.tax_income = income + purchasing_power_loss;
+    country.period.purchasing_power = purchasing_power_loss;
     country.period.upkeep = upkeep;
     country.period.public_spending = public_spend;
     country.period.military_spending = military_cost;
@@ -1156,12 +1168,21 @@ void WorldState::apply_approval_day() noexcept {
     if (unemployment_penalty > EconomyParams::k_approval_unemployment_cap) {
       unemployment_penalty = EconomyParams::k_approval_unemployment_cap;
     }
+    const double inflation_gap =
+        clamp_inflation(country.inflation) - EconomyParams::k_default_inflation;
+    double inflation_penalty = 0.0;
+    if (inflation_gap > 0.0) {
+      inflation_penalty = EconomyParams::k_approval_inflation_weight * inflation_gap;
+      if (inflation_penalty > EconomyParams::k_approval_inflation_cap) {
+        inflation_penalty = EconomyParams::k_approval_inflation_cap;
+      }
+    }
     const double target = clamp01(
         EconomyParams::k_default_approval -
         EconomyParams::k_approval_unrest_weight * avg_unrest +
         EconomyParams::k_approval_spend_weight *
             (spend - EconomyParams::k_default_spending_level) -
-        fiscal - unemployment_penalty);
+        fiscal - unemployment_penalty - inflation_penalty);
 
     double approval = clamp01(country.approval);
     const double step = EconomyParams::k_approval_adjust_step;
@@ -1198,8 +1219,14 @@ void WorldState::apply_inflation_day() noexcept {
     const double spend_above = spend - EconomyParams::k_default_spending_level;
     const double spend_term =
         EconomyParams::k_inflation_spend_weight * (spend_above > 0.0 ? spend_above : 0.0);
+    const double price_index = (country.domestic_food_price + country.domestic_energy_price +
+                                country.domestic_materials_price) /
+                               3.0;
+    const double price_gap = price_index - 1.0;
+    const double price_term =
+        price_gap > 0.0 ? EconomyParams::k_inflation_price_weight * price_gap : 0.0;
     const double target = clamp_inflation(
-        EconomyParams::k_default_inflation + debt_term + spend_term);
+        EconomyParams::k_default_inflation + debt_term + spend_term + price_term);
 
     double inflation = clamp_inflation(country.inflation);
     const double step = EconomyParams::k_inflation_adjust_step;

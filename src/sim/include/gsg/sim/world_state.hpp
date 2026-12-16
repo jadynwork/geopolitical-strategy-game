@@ -22,7 +22,8 @@ namespace gsg {
 ///   6) healthcare gain from spending × infrastructure + low-healthcare unrest
 ///   7) national corruption drift from spending + high-corruption unrest
 ///   8) national approval drift from unrest + spending + unemployment + low-approval unrest
-///   9) national inflation drift from debt + spending + high-inflation unrest
+///   9) national inflation drift from debt + spending + domestic prices
+///      + high-inflation unrest
 ///  10) national interest rate drift from inflation + debt accrual
 ///  11) regional crime drift from unemployment + high-crime unrest
 ///  12) regional GDP drift from infrastructure / education / unemployment / unrest
@@ -44,9 +45,9 @@ namespace gsg {
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
 ///   national_gdp(C) = Σ_{owned R, not rebelling} R.gdp  (derived; not stored)
 ///     rebelling regions contribute 0 GDP to the country that day
-///   (resource stocks, education, healthcare, crime, corruption,
-///    inflation, and interest_rate do not change income; gdp and low approval
-///    scale tax income)
+///   (resource stocks, education, healthcare, crime, corruption, and
+///    interest_rate do not change income; gdp, low approval, and inflation
+///    above the baseline scale tax income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -58,6 +59,11 @@ namespace gsg {
 ///     income -= income * k_approval_low_income_penalty
 ///               * (k_default_approval - approval)
 ///     (does not change spending; default approval leaves income unchanged)
+///   if inflation > k_default_inflation:
+///     income -= income * k_inflation_purchasing_power
+///               * (inflation - k_default_inflation)
+///     (real purchasing power of tax receipts; baseline inflation leaves
+///      income unchanged; the loss is a treasury contribution)
 ///   tax_pressure = k_tax_unrest_pressure * (T - k_default_tax_rate)
 ///     applied to each owned region (higher tax → more unrest; lower → less).
 ///
@@ -234,10 +240,12 @@ namespace gsg {
 ///              + min(k_approval_debt_penalty_cap, k_approval_debt_weight * debt_ratio)
 ///     unemployment_penalty = min(k_approval_unemployment_cap,
 ///         k_approval_unemployment_weight * mean of max(0, unemployment - default))
+///     inflation_penalty = min(k_approval_inflation_cap,
+///         k_approval_inflation_weight * max(0, inflation - k_default_inflation))
 ///     target = clamp(k_default_approval
 ///                    - k_approval_unrest_weight * avg_unrest
 ///                    + k_approval_spend_weight * (S - k_default_spending_level)
-///                    - fiscal - unemployment_penalty, 0, 1)
+///                    - fiscal - unemployment_penalty - inflation_penalty, 0, 1)
 ///     (fiscal is 0 when treasury > 0 and debt is 0)
 ///     approval moves toward target by ≤ k_approval_adjust_step
 ///   if approval < k_approval_low_threshold:
@@ -251,14 +259,22 @@ namespace gsg {
 ///     (default k_default_inflation)
 ///   optional .gsd field inflation
 ///   debt_ratio = debt / national_gdp when national_gdp > 0, else debt / k_inflation_debt_scale
+///   price_index = mean of the owner's domestic food, energy, and materials
+///     prices (the index already computed after trade; 1 is neutral; not saved)
+///   price_term = k_inflation_price_weight * max(0, price_index - 1)
+///     (prices at or below 1 add nothing, so easing drops the target back
+///      toward the low baseline plus any debt or spending pressure)
 ///   target = clamp(k_default_inflation
 ///                  + k_inflation_debt_weight * max(0, debt_ratio)
-///                  + k_inflation_spend_weight * max(0, S - k_default_spending_level),
+///                  + k_inflation_spend_weight * max(0, S - k_default_spending_level)
+///                  + price_term,
 ///                  k_inflation_min, k_inflation_max)
 ///   inflation moves toward target by ≤ k_inflation_adjust_step
 ///   if inflation > k_inflation_high_threshold:
 ///     each owned region: unrest += k_inflation_high_unrest
-///   does not change income, treasury, debt, approval, corruption, or population
+///     (same unrest field and rebellion timer; no separate price unrest)
+///   high inflation also lowers the approval target and cuts real tax income
+///     (see Approval and Tax). It does not change debt, corruption, or population
 ///
 /// Interest rate (after inflation; PLACEHOLDER — yearly rate, not real statistics):
 ///   each country stores interest_rate in [0, 1] (default k_default_interest_rate)
@@ -628,6 +644,13 @@ struct EconomyParams {
   static constexpr double k_inflation_debt_scale = 1000.0;
   static constexpr double k_inflation_spend_weight = 0.02;
   static constexpr double k_inflation_adjust_step = 0.0002;
+  /// Extra inflation target per unit the domestic price index sits above 1.
+  static constexpr double k_inflation_price_weight = 0.04;
+  /// Share of tax income lost per unit of inflation above the baseline.
+  static constexpr double k_inflation_purchasing_power = 0.5;
+  /// Approval target drop per unit of inflation above the baseline.
+  static constexpr double k_approval_inflation_weight = 0.5;
+  static constexpr double k_approval_inflation_cap = 0.20;
   static constexpr double k_inflation_high_threshold = 0.10;
   static constexpr double k_inflation_high_unrest = 0.001;
   static constexpr double k_default_interest_rate = 0.04;
@@ -715,6 +738,8 @@ struct EconomyParams {
 /// change in the sum of owned regional GDP from each driver.
 struct EconomyPeriod {
   double tax_income{0.0};
+  /// Tax income removed because inflation is above the baseline. Ephemeral.
+  double purchasing_power{0.0};
   double upkeep{0.0};
   double public_spending{0.0};
   double military_spending{0.0};

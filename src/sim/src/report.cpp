@@ -334,6 +334,7 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   PeriodContributions out;
   out.id = country->id;
   push_if(out.treasury, "tax", period.tax_income);
+  push_if(out.treasury, "purchasing_power", -period.purchasing_power);
   push_if(out.treasury, "upkeep", -period.upkeep);
   push_if(out.treasury, "public_spending", -period.public_spending);
   push_if(out.treasury, "military", -period.military_spending);

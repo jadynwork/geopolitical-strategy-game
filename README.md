@@ -262,11 +262,13 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - later in rebellion: `approval -= 0.001` per owned rebelling region (clamped to `[0, 1]`)
   - if `approval < 0.5`: that day's tax income `-= income * 0.10 * (0.5 - approval)` (spending unchanged)
   - does **not** change spending, corruption, education, healthcare, population, or resource stocks
-- **Placeholder inflation:** after approval,
-  - each country stores yearly `inflation` in `[-0.05, 1.0]`, default **`0.02`** (optional `.gsd` field)
-  - each day moves toward `clamp(0.02 + 0.04 * max(0, debt / 1000) + 0.02 * max(0, S - 0.5), -0.05, 1.0)` by at most `0.0002`
-  - if `inflation > 0.10`: each owned region unrest `+= 0.001`
-  - does **not** change income, treasury, debt, approval, corruption, or population
+- **Placeholder inflation:** after approval. Uses the domestic food, energy, and materials prices already computed (no second index). Those prices are from the previous resource day, so a shortage raises inflation the next morning:
+  - each country stores yearly `inflation` in `[-0.05, 1.0]`, default **`0.02`** (optional `.gsd` field; already saved, no new version)
+  - price term is `0.04 * max(0, mean(domestic prices) - 1)`. Prices at or below 1 add nothing, so easing pulls the target back toward the `0.02` baseline (plus any debt or spending pressure)
+  - each day moves toward `clamp(0.02 + 0.04 * max(0, debt/national GDP) + 0.02 * max(0, S - 0.5) + price term, -0.05, 1.0)` by at most `0.0002`
+  - if `inflation > 0.10`: each owned region unrest `+= 0.001` (the existing unrest rule; rebellion is unchanged)
+  - if `inflation > 0.02`: approval target drops by `min(0.20, 0.5 * (inflation - 0.02))`, and tax income loses `0.5 * (inflation - 0.02)` of itself (a `purchasing_power` treasury contribution). Baseline inflation leaves both unchanged
+  - GDP still falls when inflation is above `0.02` (real output). The rate does not change debt, corruption, or population
 - **Placeholder interest rate:** after inflation,
   - each country stores yearly `interest_rate` in `[0, 1]`, default **`0.04`** (optional `.gsd` field)
   - each day moves toward `clamp(0.02 + inflation, 0, 1)` by at most `0.0002`
