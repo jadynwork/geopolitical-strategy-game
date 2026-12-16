@@ -107,6 +107,18 @@ auto segs = gsg::borders::BorderSegmentIndex::load_lod("data/borders", 0);
 Shared ADM0 edges (e.g. USA–Canada) appear once; coastlines once; ADM1 internals
 once. See `data/borders/SEGMENTS.md`. Rebuild with `gsg_borders_build_segments`.
 
+## Segment sides
+
+```cpp
+#include "gsg/borders/segment_sides.hpp"
+
+auto sides = gsg::borders::SegmentSideIndex::load_lod("data/borders", 0);
+// sides.at(i).left / .right — iso, region_id, or is_ocean
+```
+
+Parallel to the unique segment list; does not rewrite segment geometry. See
+`data/borders/SIDES.md`. Rebuild with `gsg_borders_build_segment_sides`.
+
 ## Data
 
 See `data/borders/README.md` and `data/borders/ATTRIBUTION.md`.

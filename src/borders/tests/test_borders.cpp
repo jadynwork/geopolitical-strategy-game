@@ -4,6 +4,7 @@
 #include "gsg/borders/lod.hpp"
 #include "gsg/borders/lookup.hpp"
 #include "gsg/borders/neighbors.hpp"
+#include "gsg/borders/segment_sides.hpp"
 #include "gsg/borders/segments.hpp"
 
 #include <algorithm>
@@ -594,6 +595,68 @@ int main() {
       expect(segs0.region_internal_indices().size() ==
                  segs0.stats().region_segments,
              "region_indices matches stats");
+    }
+
+    // --- Segment sides (adjacency sidecar) ---
+    {
+      const auto segs2 =
+          gsg::borders::BorderSegmentIndex::load_lod(data_dir, 2);
+      const auto sides2 =
+          gsg::borders::SegmentSideIndex::load_lod(data_dir, 2);
+      expect(sides2.size() == segs2.size(),
+             "sides count matches segment count");
+      expect(sides2.level() == 2, "sides LOD2 level");
+
+      bool found_usa_can = false;
+      bool found_isl_coast = false;
+      bool found_region_pair = false;
+      int side_errors = 0;
+      for (std::size_t i = 0; i < segs2.size(); ++i) {
+        const auto& seg = segs2.at(i);
+        const auto& pair = sides2.at(i);
+        if (seg.kind == gsg::borders::SegmentKind::CountryLand) {
+          if (pair.left.is_ocean || pair.right.is_ocean ||
+              pair.left.iso.empty() || pair.right.iso.empty() ||
+              pair.left.iso == pair.right.iso) {
+            ++side_errors;
+          }
+          if ((pair.left.iso == "USA" && pair.right.iso == "CAN") ||
+              (pair.left.iso == "CAN" && pair.right.iso == "USA")) {
+            found_usa_can = true;
+          }
+        } else if (seg.kind == gsg::borders::SegmentKind::CountryCoast) {
+          if (pair.left.is_ocean || !pair.right.is_ocean ||
+              pair.left.iso.empty() || !pair.right.iso.empty()) {
+            ++side_errors;
+          }
+          if (pair.left.iso == "ISL" && pair.right.is_ocean) {
+            found_isl_coast = true;
+          }
+        } else if (seg.kind == gsg::borders::SegmentKind::RegionInternal) {
+          if (pair.left.is_ocean || pair.left.region_id.empty() ||
+              pair.left.iso.empty()) {
+            ++side_errors;
+          }
+          if (!pair.right.is_ocean) {
+            if (pair.right.region_id.empty() || pair.right.iso.empty()) {
+              ++side_errors;
+            } else {
+              found_region_pair = true;
+            }
+          }
+        }
+      }
+      expect(side_errors == 0, "all segment sides well-formed");
+      expect(found_usa_can, "sides include USA–Canada land border");
+      expect(found_isl_coast, "sides include Iceland coastline vs ocean");
+      expect(found_region_pair, "sides include a shared ADM1 region pair");
+
+      const auto sides0 =
+          gsg::borders::SegmentSideIndex::load_lod(data_dir, 0);
+      const auto segs0 =
+          gsg::borders::BorderSegmentIndex::load_lod(data_dir, 0);
+      expect(sides0.size() == segs0.size(),
+             "full sides count matches segments");
     }
 
   } catch (const std::exception& ex) {

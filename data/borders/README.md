@@ -26,6 +26,9 @@ Raw GeoJSON is **not** committed (several GB). The repo keeps:
   caps for far-side culling (see `CAPS.md`); packs themselves are unchanged
 - `border_segments.gsbsm` + `segment_packs/` (+ under `lod1/` / `lod2/`) —
   deduplicated country / region stroke polylines (see `SEGMENTS.md`)
+- `segment_sides.gsbd` (+ under `lod1/` / `lod2/`) — left/right countries,
+  regions, or ocean for each unique segment (see `SIDES.md`); geometry packs
+  unchanged
 - `ATTRIBUTION.md` — per-source ISO, level, source name, license, download URL
 - `ENTITIES.md` — territories / extras beyond UN member states
 - `FORMAT.md` — binary layout
