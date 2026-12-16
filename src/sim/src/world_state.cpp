@@ -294,7 +294,15 @@ void adjust_army(CountryState& country, double military, double owned_d,
     delta = EconomyParams::k_placeholder_army_growth_per_region *
             (clamp01(military) - EconomyParams::k_default_military_spending) * owned_d;
     if (delta > 0.0) {
-      const double room = cap - army;
+      // Upkeep of this ceiling matches the military spending line, and the
+      // population cap is the other stop. Spending at the default does not
+      // reach this branch (its daily change is zero).
+      double ceiling =
+          EconomyParams::k_army_supported_per_region * clamp01(military) * owned_d;
+      if (ceiling > cap) {
+        ceiling = cap;
+      }
+      const double room = ceiling - army;
       if (room <= 0.0) {
         delta = 0.0;
       } else if (delta > room) {
@@ -424,6 +432,33 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.crime = r.crime.has_value() ? clamp01(*r.crime) : EconomyParams::k_default_crime;
     live.gdp = r.gdp.has_value() ? clamp_low_zero(*r.gdp) : EconomyParams::k_default_region_gdp;
     world.regions_.push_back(std::move(live));
+  }
+  // A seeded army larger than spending can support is cut back to that
+  // ceiling so day-1 upkeep stays on the military line. Placeholder armies
+  // (no personnel field) sit at or under the same ceiling.
+  for (auto& country : world.countries_) {
+    std::size_t owned = 0;
+    double population = 0.0;
+    for (const auto& region : world.regions_) {
+      if (region.country != country.id) {
+        continue;
+      }
+      ++owned;
+      population += clamp_low_zero(region.population);
+    }
+    const double owned_d = static_cast<double>(owned);
+    double ceiling =
+        EconomyParams::k_army_supported_per_region * country.military_spending * owned_d;
+    const double pop_cap =
+        population > 0.0 ? population * EconomyParams::k_max_mobilization /
+                               EconomyParams::k_personnel_per_strength
+                         : 0.0;
+    if (ceiling > pop_cap) {
+      ceiling = pop_cap;
+    }
+    if (country.army_strength > ceiling) {
+      country.army_strength = ceiling;
+    }
   }
   world.rebuild_relations();
   return world;

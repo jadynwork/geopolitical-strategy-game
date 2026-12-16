@@ -107,6 +107,9 @@ namespace gsg {
 ///   Missing either field keeps the placeholder (M 0.25, army 10).
 ///   Player (and every country when no player is set):
 ///     army += k_army_growth_per_region * (M - 0.25) * owned
+///     A positive change stops at min(40 * M * owned, 20% of population),
+///     the strength whose upkeep matches the military line. The seed is
+///     cut to that same ceiling.
 ///   AI (other countries, only once a player is set) moves toward the strength
 ///     whose upkeep matches military_cost: 40 * M * owned, same daily step.
 ///   Recruitment (a positive change) stops at 20% of population and at the
