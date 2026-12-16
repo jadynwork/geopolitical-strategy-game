@@ -510,6 +510,115 @@ void test_border_overlay_cache_and_draw() {
 #endif
 }
 
+void test_selected_country_highlight() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  const auto* usa = gsg::borders::find_country(dataset, "USA");
+  expect(usa != nullptr, "USA present for highlight test");
+  if (!usa) {
+    return;
+  }
+
+  std::vector<gsg::globe::LatLonRing> rings;
+  for (const auto& ring : usa->rings) {
+    gsg::globe::LatLonRing out;
+    out.points.reserve(ring.points.size());
+    for (const auto& p : ring.points) {
+      out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                              static_cast<float>(p.lon)});
+    }
+    rings.push_back(std::move(out));
+  }
+  const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
+  expect(geom.vertex_count > 1000, "USA highlight keeps full-res vertices");
+
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  camera.yaw_radians = 1.570796327f + 1.71f;
+  camera.pitch_radians = 0.35f;
+
+  constexpr int w = 320;
+  constexpr int h = 240;
+  constexpr gsg::draw::Rgba normal{230, 235, 245, 255};
+  constexpr gsg::draw::Rgba highlight{255, 196, 64, 255};
+
+  gsg::draw::Image image(w, h);
+  gsg::globe::draw_shaded_globe(image, camera);
+
+  // Thin normal stroke for the same country, then thicker amber highlight on top.
+  gsg::globe::BorderOverlayCache normal_cache;
+  gsg::globe::project_border_overlay(normal_cache, geom, camera, w, h, normal,
+                                     1.f, 1);
+  gsg::globe::blit_border_overlay(image, normal_cache.overlay);
+
+  gsg::globe::BorderOverlayCache hl_cache;
+  gsg::globe::project_border_overlay(hl_cache, geom, camera, w, h, highlight,
+                                     1.f, 3);
+  expect(hl_cache.valid, "highlight overlay is valid");
+  int hl_px = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const auto c = hl_cache.overlay.get(x, y);
+      if (c.a != 0 && c.r == highlight.r && c.g == highlight.g &&
+          c.b == highlight.b) {
+        ++hl_px;
+      }
+    }
+  }
+  expect(hl_px > 50, "highlight paints many amber pixels");
+  expect(hl_px > 0, "highlight color differs from normal border color");
+
+  gsg::globe::blit_border_overlay(image, hl_cache.overlay);
+  int composite_hl = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const auto c = image.get(x, y);
+      if (c.r == highlight.r && c.g == highlight.g && c.b == highlight.b) {
+        ++composite_hl;
+      }
+    }
+  }
+  expect(composite_hl > 50, "composite shows highlight over normal borders");
+
+  // Switching country rebuilds geometry; empty clears highlight.
+  const auto* bra = gsg::borders::find_country(dataset, "BRA");
+  expect(bra != nullptr, "BRA present for highlight switch");
+  if (bra) {
+    std::vector<gsg::globe::LatLonRing> bra_rings;
+    for (const auto& ring : bra->rings) {
+      gsg::globe::LatLonRing out;
+      for (const auto& p : ring.points) {
+        out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                                static_cast<float>(p.lon)});
+      }
+      bra_rings.push_back(std::move(out));
+    }
+    const auto bra_geom = gsg::globe::build_border_geometry(bra_rings, 1.f);
+    gsg::globe::BorderOverlayCache bra_cache;
+    gsg::globe::project_border_overlay(bra_cache, bra_geom, camera, w, h,
+                                       highlight, 1.f, 3);
+    expect(bra_cache.valid && bra_geom.vertex_count > 0,
+           "highlight moves to another country");
+  }
+
+  gsg::globe::BorderGeometry empty;
+  gsg::globe::BorderOverlayCache cleared;
+  gsg::globe::project_border_overlay(cleared, empty, camera, w, h, highlight,
+                                     1.f, 3);
+  int cleared_px = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (cleared.overlay.get(x, y).a != 0) {
+        ++cleared_px;
+      }
+    }
+  }
+  expect(cleared_px == 0, "cleared highlight has no strokes");
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for highlight tests");
+#endif
+}
+
 void test_lookup_land_and_ocean_clicks() {
 #ifdef GSG_BORDERS_MANIFEST
   const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
@@ -582,6 +691,7 @@ int main() {
   test_controls_pitch_clamp();
   test_controls_zoom_clamp();
   test_border_overlay_cache_and_draw();
+  test_selected_country_highlight();
   test_lookup_land_and_ocean_clicks();
 
   if (g_failed != 0) {

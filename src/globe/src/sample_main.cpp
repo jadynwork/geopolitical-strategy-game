@@ -18,6 +18,7 @@ namespace {
 
 constexpr gsg::draw::Rgba k_adm0_color{230, 235, 245, 255};
 constexpr gsg::draw::Rgba k_adm1_color{130, 145, 160, 255};
+constexpr gsg::draw::Rgba k_highlight_color{255, 196, 64, 255};
 
 [[nodiscard]] gsg::globe::LatLonRing ring_to_latlon(
     const gsg::borders::Ring& ring) {
@@ -54,15 +55,33 @@ constexpr gsg::draw::Rgba k_adm1_color{130, 145, 160, 255};
   return rings;
 }
 
+[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm0_rings_for_iso(
+    const gsg::borders::Dataset& dataset, const std::string& iso) {
+  std::vector<gsg::globe::LatLonRing> rings;
+  const auto* country = gsg::borders::find_country(dataset, iso);
+  if (!country) {
+    return rings;
+  }
+  for (const auto& ring : country->rings) {
+    rings.push_back(ring_to_latlon(ring));
+  }
+  return rings;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Default sample shows ADM0 + ADM1. Pass a path ending in globe_borders.ppm
-  // to emit the country-only image used previously.
+  // Defaults / path suffixes:
+  //   globe_adm1.ppm       — ADM0 + ADM1
+  //   globe_borders.ppm    — ADM0 only
+  //   globe_highlight.ppm  — ADM0 + amber USA highlight (faces North America)
   const std::string path =
       (argc > 1) ? argv[1]
-                 : std::string("src/globe/samples/globe_adm1.ppm");
-  const bool with_adm1 = path.find("globe_borders.ppm") == std::string::npos;
+                 : std::string("src/globe/samples/globe_highlight.ppm");
+  const bool with_adm1 = path.find("globe_borders.ppm") == std::string::npos &&
+                         path.find("globe_highlight.ppm") == std::string::npos;
+  const bool with_highlight =
+      path.find("globe_highlight.ppm") != std::string::npos;
 
   constexpr int k_lat = 16;
   constexpr int k_lon = 24;
@@ -70,6 +89,11 @@ int main(int argc, char** argv) {
 
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
+  if (with_highlight) {
+    // Face roughly the contiguous United States (lon ≈ −98°).
+    camera.yaw_radians = 1.570796327f + 1.71f;
+    camera.pitch_radians = 0.35f;
+  }
 
   const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
   const auto adm0_geom =
@@ -97,6 +121,18 @@ int main(int argc, char** argv) {
                                      image.width(), image.height(),
                                      k_adm0_color, 1.f, /*stroke_width=*/2);
   gsg::globe::blit_border_overlay(image, adm0_cache.overlay);
+
+  if (with_highlight) {
+    const auto usa = gsg::globe::build_border_geometry(
+        adm0_rings_for_iso(dataset, "USA"), 1.f);
+    gsg::globe::BorderOverlayCache hl;
+    gsg::globe::project_border_overlay(hl, usa, camera, image.width(),
+                                       image.height(), k_highlight_color, 1.f,
+                                       /*stroke_width=*/3);
+    gsg::globe::blit_border_overlay(image, hl.overlay);
+    std::cout << "highlight USA verts=" << usa.vertex_count
+              << " project_ms=" << hl.last_project_ms << '\n';
+  }
 
   if (!gsg::draw::write_ppm(image, path)) {
     std::cerr << "Failed to write " << path << '\n';

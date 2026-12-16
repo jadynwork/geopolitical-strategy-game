@@ -31,8 +31,11 @@ namespace {
 
 constexpr gsg::draw::Rgba k_adm0_color{230, 235, 245, 255};
 constexpr gsg::draw::Rgba k_adm1_color{130, 145, 160, 255};
+/// Selected-country outline: warm amber, thicker than normal ADM0.
+constexpr gsg::draw::Rgba k_highlight_color{255, 196, 64, 255};
 constexpr int k_adm0_stroke = 2;
 constexpr int k_adm1_stroke = 1;
+constexpr int k_highlight_stroke = 3;
 
 struct PlaceSelection {
   gsg::globe::GlobeHit hit{};
@@ -112,12 +115,28 @@ void draw_marker(gsg::draw::Image& image, int cx, int cy,
   return rings;
 }
 
+[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm0_rings_for_iso(
+    const gsg::borders::Dataset& dataset, const std::string& iso) {
+  std::vector<gsg::globe::LatLonRing> rings;
+  const auto* country = gsg::borders::find_country(dataset, iso);
+  if (!country) {
+    return rings;
+  }
+  rings.reserve(country->rings.size());
+  for (const auto& ring : country->rings) {
+    rings.push_back(ring_to_latlon(ring));
+  }
+  return rings;
+}
+
 void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
                   const gsg::globe::Mesh& mesh,
                   const gsg::globe::BorderGeometry& adm0,
                   gsg::globe::BorderOverlayCache& adm0_cache,
                   const gsg::globe::BorderGeometry& adm1,
                   gsg::globe::BorderOverlayCache& adm1_cache,
+                  const gsg::globe::BorderGeometry* highlight,
+                  gsg::globe::BorderOverlayCache& highlight_cache,
                   bool show_adm1, bool update_borders,
                   const std::optional<PlaceSelection>& selection,
                   const gsg::ui::SimTimeController& sim_time,
@@ -145,6 +164,15 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                                       k_adm0_stroke);
     if (adm0_cache.valid) {
       gsg::globe::blit_border_overlay(image, adm0_cache.overlay);
+    }
+    if (highlight && !highlight->rings.empty()) {
+      gsg::globe::ensure_border_overlay(highlight_cache, *highlight, camera,
+                                        image.width(), image.height(),
+                                        k_highlight_color, 1.f,
+                                        k_highlight_stroke);
+      if (highlight_cache.valid) {
+        gsg::globe::blit_border_overlay(image, highlight_cache.overlay);
+      }
     }
   }
 
@@ -211,6 +239,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         gsg::globe::build_border_geometry(adm1_rings_from_dataset(dataset), 1.f);
     gsg::globe::BorderOverlayCache adm0_cache;
     gsg::globe::BorderOverlayCache adm1_cache;
+    gsg::globe::BorderOverlayCache highlight_cache;
+    gsg::globe::BorderGeometry highlight_geom;
+    std::string highlight_iso;
     bool show_adm1 = false;
 
     // Existing GameClock via wall-clock driver; starts paused at 1 day/sec.
@@ -310,8 +341,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 static_cast<double>(hit->latitude_deg),
                 static_cast<double>(hit->longitude_deg));
             selection = std::move(sel);
+
+            if (selection->place.found && !selection->place.iso.empty()) {
+              if (selection->place.iso != highlight_iso) {
+                highlight_iso = selection->place.iso;
+                highlight_geom = gsg::globe::build_border_geometry(
+                    adm0_rings_for_iso(dataset, highlight_iso), 1.f);
+                highlight_cache = {};
+              }
+            } else {
+              // Ocean (or unknown): clear country highlight.
+              highlight_iso.clear();
+              highlight_geom = {};
+              highlight_cache = {};
+            }
           } else {
             selection = std::nullopt;
+            highlight_iso.clear();
+            highlight_geom = {};
+            highlight_cache = {};
           }
           dirty = true;
           borders_need_refresh = true;
@@ -328,10 +376,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
       if (dirty) {
         const bool update_borders = borders_need_refresh && !primary_down;
+        const gsg::globe::BorderGeometry* hl =
+            highlight_geom.rings.empty() ? nullptr : &highlight_geom;
         redraw_scene(framebuffer, camera, mesh, adm0_geom, adm0_cache,
-                     adm1_geom, adm1_cache, show_adm1, update_borders,
-                     selection, sim_time, status_ui, status_label, place_label,
-                     region_label, adm1_label, time_label);
+                     adm1_geom, adm1_cache, hl, highlight_cache, show_adm1,
+                     update_borders, selection, sim_time, status_ui,
+                     status_label, place_label, region_label, adm1_label,
+                     time_label);
         if (update_borders) {
           borders_need_refresh = false;
         }
