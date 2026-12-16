@@ -234,7 +234,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if owner `corruption > 0.3`: also `gdp -= gdp * 0.0002 * (corruption - 0.3)`
   - if `healthcare < 0.5`: also `gdp -= gdp * 0.0002 * (0.5 - healthcare)`
   - if `education < 0.5`: also `gdp -= gdp * 0.0002 * (0.5 - education)`
-  - if `crime > 0.6`: also `gdp -= gdp * 0.0002 * (crime - 0.6)`
+  - if `crime > 0.3`: also `gdp -= gdp * 0.0002 * (crime - 0.3)`
   - if `unrest > 0.5`: also `gdp -= gdp * 0.0003 * (unrest - 0.5)` (in addition to the base unrest term)
   - if `energy == 0`: also `gdp -= gdp * 0.0002`
   - if `materials == 0`: also `gdp -= gdp * 0.0002`; clamp at **`≥ 0`**

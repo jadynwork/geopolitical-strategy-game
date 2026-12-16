@@ -263,12 +263,12 @@ GSG_TEST(gdp_education_penalty_floored_at_zero) {
 }
 
 GSG_TEST(gdp_high_crime_reduces_gdp) {
-  // edu=0.5 → base +0.025; crime=1.0 → penalty = 0.0002 * 0.4 = 0.00008 → -0.08
-  // gdp 1000 → 1000.025 - 0.08 = 999.945; crime itself unchanged
+  // edu=0.5 → base +0.025; crime=1.0 → penalty = 0.0002 * 0.7 = 0.00014 → -0.14
+  // gdp 1000 → 1000.025 - 0.14 = 999.885; crime itself unchanged
   auto world = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
   world.regions()[0].crime = 1.0;
   world.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.945));
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.885));
   GSG_EXPECT(nearly_equal(world.regions()[0].crime, 1.0));
 }
 
@@ -310,19 +310,34 @@ GSG_TEST(gdp_positive_materials_leaves_empty_penalty_off) {
   GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 1000.025));
 }
 
-GSG_TEST(gdp_crime_at_or_below_threshold_leaves_penalty_off) {
-  // edu=0.5 → base +0.025; crime == 0.6 → no crime penalty
-  auto at_threshold = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
-  at_threshold.regions()[0].crime = 0.6;
-  at_threshold.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(at_threshold.regions()[0].gdp, 1000.025));
+GSG_TEST(gdp_crime_at_or_below_default_leaves_penalty_off) {
+  // edu=0.5 → base +0.025; default crime 0.3 → previous GDP change unchanged
+  auto at_default = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
+  GSG_EXPECT(nearly_equal(at_default.regions()[0].crime,
+                          gsg::EconomyParams::k_default_crime));
+  at_default.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(at_default.regions()[0].gdp, 1000.025));
+  GSG_EXPECT(nearly_equal(at_default.regions()[0].crime,
+                          gsg::EconomyParams::k_default_crime));
 
-  // crime below 0.6 (default 0.3) → no crime penalty either
+  // crime below default → no crime penalty either
   auto below = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
-  GSG_EXPECT(nearly_equal(below.regions()[0].crime, 0.3));
+  below.regions()[0].crime = 0.2;
   below.apply_gdp_day();
   GSG_EXPECT(nearly_equal(below.regions()[0].gdp, 1000.025));
-  GSG_EXPECT(nearly_equal(below.regions()[0].crime, 0.3));
+}
+
+GSG_TEST(gdp_crime_above_default_lowers_gdp_vs_default) {
+  // Same drivers; only crime differs. Higher crime → lower GDP.
+  auto baseline = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
+  auto high = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
+  high.regions()[0].crime = 0.6;
+  baseline.apply_gdp_day();
+  high.apply_gdp_day();
+  GSG_EXPECT(high.regions()[0].gdp < baseline.regions()[0].gdp);
+  // crime=0.6 → penalty 0.0002 * 0.3 = 0.00006 → -0.06 → 1000.025 - 0.06
+  GSG_EXPECT(nearly_equal(high.regions()[0].gdp, 999.965));
+  GSG_EXPECT(nearly_equal(baseline.regions()[0].gdp, 1000.025));
 }
 
 GSG_TEST(gdp_crime_penalty_floored_at_zero) {

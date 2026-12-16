@@ -241,8 +241,8 @@ namespace gsg {
 ///   if education < k_gdp_education_threshold:
 ///     gdp -= gdp * k_gdp_education_penalty_rate
 ///            * (k_gdp_education_threshold - education)
-///   if crime > k_crime_high_threshold:
-///     gdp -= gdp * k_gdp_crime_penalty_rate * (crime - k_crime_high_threshold)
+///   if crime > k_default_crime:
+///     gdp -= gdp * k_gdp_crime_penalty_rate * (crime - k_default_crime)
 ///   if unrest > k_gdp_unrest_threshold:
 ///     gdp -= gdp * k_gdp_unrest_penalty_rate
 ///            * (unrest - k_gdp_unrest_threshold)
