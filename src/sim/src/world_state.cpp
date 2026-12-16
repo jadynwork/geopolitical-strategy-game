@@ -50,6 +50,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.healthcare_investment = EconomyParams::k_default_healthcare_investment;
     live.anti_corruption_spending = EconomyParams::k_default_anti_corruption_spending;
     live.policing_spending = EconomyParams::k_default_policing_spending;
+    live.welfare_spending = EconomyParams::k_default_welfare_spending;
     live.corruption = c.corruption.has_value() ? clamp01(*c.corruption)
                                                : EconomyParams::k_default_corruption;
     live.approval = c.approval.has_value() ? clamp01(*c.approval)
@@ -192,6 +193,16 @@ bool WorldState::set_policing_spending(std::string_view country_id,
   return true;
 }
 
+bool WorldState::set_welfare_spending(std::string_view country_id,
+                                      double level) noexcept {
+  auto* country = find_country(country_id);
+  if (country == nullptr) {
+    return false;
+  }
+  country->welfare_spending = clamp01(level);
+  return true;
+}
+
 bool WorldState::set_debt_repayment(std::string_view country_id, double level) noexcept {
   auto* country = find_country(country_id);
   if (country == nullptr) {
@@ -263,9 +274,14 @@ void WorldState::apply_economy_day() noexcept {
     const double police_cost =
         EconomyParams::k_placeholder_policing_cost_per_region * police * owned_d;
 
+    const double welfare = clamp01(country.welfare_spending);
+    const double welfare_cost =
+        EconomyParams::k_placeholder_welfare_cost_per_region * welfare * owned_d;
+
     // Treasury never goes below 0; unpaid daily costs become debt.
     const double costs = upkeep + public_spend + military_cost + invest_cost +
-                         educate_cost + health_invest_cost + anti_cost + police_cost;
+                         educate_cost + health_invest_cost + anti_cost + police_cost +
+                         welfare_cost;
     const double available = country.treasury + income;
     if (costs <= available) {
       country.treasury = available - costs;
@@ -318,6 +334,8 @@ void WorldState::apply_economy_day() noexcept {
     country.corruption = clamp01(country.corruption - anti_reduction);
     const double police_reduction =
         EconomyParams::k_placeholder_policing_crime_reduction * police;
+    const double welfare_reduction =
+        EconomyParams::k_placeholder_welfare_unemployment_reduction * welfare;
 
     for (auto& region : regions_) {
       if (region.country != country.id) {
@@ -328,6 +346,7 @@ void WorldState::apply_economy_day() noexcept {
       region.education = clamp01(region.education + edu_gain);
       region.healthcare = clamp01(region.healthcare + health_gain);
       region.crime = clamp01(region.crime - police_reduction);
+      region.unemployment = clamp01(region.unemployment - welfare_reduction);
     }
   }
 }

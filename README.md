@@ -88,6 +88,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - Player **healthcare investment** `H` in `[0, 1]`, default `0` (`--healthcare COUNTRY LEVEL`)
   - Player **anti-corruption spending** `A` in `[0, 1]`, default `0` (`--anticorrupt COUNTRY LEVEL`)
   - Player **policing spending** `P` in `[0, 1]`, default `0` (`--police COUNTRY LEVEL`)
+  - Player **welfare spending** `W` in `[0, 1]`, default `0` (`--welfare COUNTRY LEVEL`)
   - National **debt** ≥ `0`, default `0` (optional `.gsd` `debt`); daily interest rate `0.0001`
   - Player **debt repayment** `R` in `[0, 1]`, default `0` (`--repay COUNTRY LEVEL`)
   - Each day, after RNG unrest churn, for each country in stable order:
@@ -103,7 +104,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - `healthcare_invest_cost = 3 * H * owned`
     - `anti_corruption_cost = 3 * A * owned`
     - `policing_cost = 3 * P * owned`
-    - `costs = upkeep + public_spend + military_cost + invest_cost + educate_cost + healthcare_invest_cost + anti_corruption_cost + policing_cost`
+    - `welfare_cost = 3 * W * owned`
+    - `costs = upkeep + public_spend + military_cost + invest_cost + educate_cost + healthcare_invest_cost + anti_corruption_cost + policing_cost + welfare_cost`
     - if `costs <= treasury + income`: `treasury = treasury + income - costs`; else unpaid → `debt`, `treasury = 0`
     - interest = `debt * 0.0001`; paid from treasury when possible, else unpaid interest → `debt`
     - after interest: `payment = min(debt, treasury, 10 * R)`; subtract from treasury and debt
@@ -112,6 +114,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - owned regions: `healthcare += 0.002 * H` (clamped to `[0, 1]`)
     - country: `corruption -= 0.002 * A` (clamped to `[0, 1]`)
     - owned regions: `crime -= 0.002 * P` (clamped to `[0, 1]`)
+    - owned regions: `unemployment -= 0.002 * W` (clamped to `[0, 1]`)
     - unrest `+= 0.004 * (T - 0.5)` (higher tax raises unrest; lower tax reduces it)
     - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
 - **Placeholder stability:** after the economy step,
@@ -133,6 +136,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each owned region: `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
 - **Placeholder unemployment:** after stability (before rebellion):
   - default `0.05` when `.gsd` omits `unemployment`
+  - player **welfare** `W` in `[0, 1]`, default `0` (`--welfare COUNTRY LEVEL`)
+  - each day in economy: `welfare_cost = 3 * W * owned`; owned regions `unemployment -= 0.002 * W`
   - target = `clamp(0.05 + 0.25 * unrest, 0, 1)`; unemployment moves toward it by ≤ `0.002`
   - if `unemployment > 0.05`: unrest `+= 0.002 * (unemployment - 0.05)` (clamped to `[0, 1]`)
 - **Placeholder regional resources (not real statistics):** after population,
@@ -193,7 +198,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `crime > 0.6`: also `gdp -= gdp * 0.0002 * (crime - 0.6)`
   - if `unrest > 0.5`: also `gdp -= gdp * 0.0003 * (unrest - 0.5)` (in addition to the base unrest term); clamp at **`≥ 0`**
   - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, or unemployment
-- **Save format:** `GSGSAVE` **v27** (adds country `policing_spending`). **v2–v26 still load** with defaults for missing fields. **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v28** (adds country `welfare_spending`). **v2–v27 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI
