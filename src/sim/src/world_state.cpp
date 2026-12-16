@@ -58,6 +58,12 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                               : EconomyParams::k_default_infrastructure;
     live.unemployment = r.unemployment.has_value() ? clamp01(*r.unemployment)
                                                    : EconomyParams::k_default_unemployment;
+    live.food = r.food.has_value() ? clamp_low_zero(*r.food)
+                                   : EconomyParams::k_default_resource_stock;
+    live.energy = r.energy.has_value() ? clamp_low_zero(*r.energy)
+                                       : EconomyParams::k_default_resource_stock;
+    live.materials = r.materials.has_value() ? clamp_low_zero(*r.materials)
+                                             : EconomyParams::k_default_resource_stock;
     world.regions_.push_back(std::move(live));
   }
   return world;
@@ -295,6 +301,22 @@ void WorldState::apply_population_day() noexcept {
   }
 }
 
+void WorldState::apply_resources_day() noexcept {
+  for (auto& region : regions_) {
+    const double produced = region.production * EconomyParams::k_resource_production_rate;
+    const double consumed =
+        region.population / EconomyParams::k_resource_population_divisor;
+    region.food = clamp_low_zero(region.food + produced - consumed);
+    region.energy = clamp_low_zero(region.energy + produced - consumed);
+    region.materials = clamp_low_zero(region.materials + produced - consumed);
+
+    // After existing unrest updates: one scarcity bump if any stock is empty.
+    if (region.food == 0.0 || region.energy == 0.0 || region.materials == 0.0) {
+      region.unrest = clamp01(region.unrest + EconomyParams::k_resource_empty_unrest);
+    }
+  }
+}
+
 void WorldState::advance_day(DeterministicRng& rng) noexcept {
   constexpr double k_span = 0.002;
   for (auto& region : regions_) {
@@ -307,6 +329,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_unemployment_day();
   apply_rebellion_day();
   apply_population_day();
+  apply_resources_day();
 }
 
 } // namespace gsg

@@ -25,7 +25,7 @@ unrest = 0.10
 | Block | Required fields | Notes |
 |-------|-----------------|-------|
 | `country` | `id`, `name`, `iso2`, `capital_region` | `iso2` is two letters (identifier). `capital_region` must be a region id owned by this country. Optional `debt` (≥ 0) → `0`. |
-| `region` | `id`, `country`, `name`, `unrest` | `unrest` in `[0, 1]`. Optional `population` (≥ 0) → `1_000_000`. Optional `infrastructure` / `unemployment` in `[0, 1]` → `0.5` / `0.05`. |
+| `region` | `id`, `country`, `name`, `unrest` | `unrest` in `[0, 1]`. Optional `population` (≥ 0) → `1_000_000`. Optional `infrastructure` / `unemployment` in `[0, 1]` → `0.5` / `0.05`. Optional `food` / `energy` / `materials` (≥ 0) → `100`. |
 
 Ids use letters, digits, `_`, and `-`. Duplicate ids and unknown references are
 errors. The loader reports `file:line: message`.

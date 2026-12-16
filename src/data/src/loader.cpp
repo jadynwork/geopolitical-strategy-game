@@ -33,6 +33,9 @@ struct RawRegion {
   std::optional<double> population;
   std::optional<double> infrastructure;
   std::optional<double> unemployment;
+  std::optional<double> food;
+  std::optional<double> energy;
+  std::optional<double> materials;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -246,6 +249,21 @@ bool parse_file_into_raw(const std::string& path,
         } else {
           region->unemployment = parsed;
         }
+      } else if (key == "food" || key == "energy" || key == "materials") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     key + " must be a number, got '" + value + "'");
+        } else if (parsed < 0.0) {
+          push_error(errors, path, line_no,
+                     key + " must be >= 0, got '" + value + "'");
+        } else if (key == "food") {
+          region->food = parsed;
+        } else if (key == "energy") {
+          region->energy = parsed;
+        } else {
+          region->materials = parsed;
+        }
       } else {
         push_error(errors, path, line_no,
                    "unknown region field '" + key + "'");
@@ -399,8 +417,11 @@ LoadResult load_world(std::string_view countries_path,
 
     region_ids.insert(*raw.id);
     region_id_line[*raw.id] = raw.start_line;
-    Region region{*raw.id, *raw.country, *raw.name, *raw.unrest, std::nullopt,
-                  std::nullopt, std::nullopt};
+    Region region;
+    region.id = *raw.id;
+    region.country = *raw.country;
+    region.name = *raw.name;
+    region.unrest = *raw.unrest;
     if (raw.population.has_value()) {
       region.population = *raw.population;
     }
@@ -409,6 +430,15 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.unemployment.has_value()) {
       region.unemployment = *raw.unemployment;
+    }
+    if (raw.food.has_value()) {
+      region.food = *raw.food;
+    }
+    if (raw.energy.has_value()) {
+      region.energy = *raw.energy;
+    }
+    if (raw.materials.has_value()) {
+      region.materials = *raw.materials;
     }
     world.regions.push_back(std::move(region));
   }

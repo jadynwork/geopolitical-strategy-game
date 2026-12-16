@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 14;
+constexpr int k_format_version = 15;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -152,6 +152,9 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "population") << '=' << r.population << '\n';
     out << key_for("region", i, "infrastructure") << '=' << r.infrastructure << '\n';
     out << key_for("region", i, "unemployment") << '=' << r.unemployment << '\n';
+    out << key_for("region", i, "food") << '=' << r.food << '\n';
+    out << key_for("region", i, "energy") << '=' << r.energy << '\n';
+    out << key_for("region", i, "materials") << '=' << r.materials << '\n';
   }
   return out.str();
 }
@@ -342,6 +345,27 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       r.unemployment = EconomyParams::k_default_unemployment;
+    }
+    if (version >= 15) {
+      const auto food_key = key_for("region", idx, "food");
+      r.food = parse_f64(require_key(map, food_key), food_key.c_str());
+      if (r.food < 0.0) {
+        throw SaveError("region food out of range");
+      }
+      const auto energy_key = key_for("region", idx, "energy");
+      r.energy = parse_f64(require_key(map, energy_key), energy_key.c_str());
+      if (r.energy < 0.0) {
+        throw SaveError("region energy out of range");
+      }
+      const auto materials_key = key_for("region", idx, "materials");
+      r.materials = parse_f64(require_key(map, materials_key), materials_key.c_str());
+      if (r.materials < 0.0) {
+        throw SaveError("region materials out of range");
+      }
+    } else {
+      r.food = EconomyParams::k_default_resource_stock;
+      r.energy = EconomyParams::k_default_resource_stock;
+      r.materials = EconomyParams::k_default_resource_stock;
     }
     regions.push_back(std::move(r));
   }

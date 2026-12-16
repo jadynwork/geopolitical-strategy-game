@@ -18,13 +18,15 @@ namespace gsg {
 ///   2) economy + tax + public spending + military (see below)
 ///   3) stability link from treasury → unrest
 ///   4) unemployment drift + unrest feedback
-///   5) rebellion tracking from final unrest
-///   6) population growth from final unrest
+///   5) rebellion tracking from unrest
+///   6) population growth from unrest
+///   7) regional resource stocks (food/energy/materials) + scarcity unrest
 ///
 /// Gross regional output (population not in income yet):
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
+///   (resource stocks do not change income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -82,6 +84,15 @@ namespace gsg {
 ///   default starting population when .gsd omits it: k_default_region_population
 ///   population += population * k_population_growth_rate * (1 - unrest)
 ///   population = max(0, population)
+///
+/// Regional resources (after population; PLACEHOLDER — not real statistics):
+///   each region stores food, energy, materials >= 0 (default k_default_resource_stock)
+///   optional .gsd fields food / energy / materials
+///   each day: stock += production * k_resource_production_rate
+///             stock -= population / k_resource_population_divisor
+///             stock = max(0, stock)
+///   if any stock == 0: unrest += k_resource_empty_unrest (once, not per empty stock)
+///   unrest clamped to [0, 1]
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
   static constexpr double k_placeholder_region_production = 10.0;
@@ -113,6 +124,10 @@ struct EconomyParams {
   static constexpr double k_debt_daily_interest_rate = 0.0001;
   static constexpr double k_default_debt_repayment = 0.0;
   static constexpr double k_debt_repayment_scale = 10.0;
+  static constexpr double k_default_resource_stock = 100.0;
+  static constexpr double k_resource_production_rate = 0.1;
+  static constexpr double k_resource_population_divisor = 1000000.0;
+  static constexpr double k_resource_empty_unrest = 0.002;
 };
 
 /// Live country entity.
@@ -152,13 +167,17 @@ struct RegionState {
   double population{EconomyParams::k_default_region_population};
   double infrastructure{EconomyParams::k_default_infrastructure};
   double unemployment{EconomyParams::k_default_unemployment};
+  double food{EconomyParams::k_default_resource_stock};
+  double energy{EconomyParams::k_default_resource_stock};
+  double materials{EconomyParams::k_default_resource_stock};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
            a.baseline_unrest == b.baseline_unrest && a.production == b.production &&
            a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling &&
            a.population == b.population && a.infrastructure == b.infrastructure &&
-           a.unemployment == b.unemployment;
+           a.unemployment == b.unemployment && a.food == b.food && a.energy == b.energy &&
+           a.materials == b.materials;
   }
 };
 
@@ -198,6 +217,7 @@ public:
   void apply_unemployment_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
+  void apply_resources_day() noexcept;
   void advance_day(DeterministicRng& rng) noexcept;
 
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
