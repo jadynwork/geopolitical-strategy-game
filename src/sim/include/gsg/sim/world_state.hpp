@@ -30,9 +30,14 @@ namespace gsg {
 ///  14) population growth from unrest (halved when healthcare is low)
 ///  15) regional resource stocks (food/energy/materials) + scarcity unrest
 ///
-/// Gross regional output (population not in income yet):
+/// Gross regional output:
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
-///     so default infrastructure 0.5 leaves prior income unchanged.
+///                             * (R.population / k_default_region_population)
+///     so default infrastructure 0.5 and default population leave prior income
+///     unchanged. Population scale uses a fixed reference (k_default_region_population)
+///     equal to the new-game start when .gsd omits population — not a stored
+///     per-region start population (avoids a GSGSAVE bump). Regions with a
+///     non-default loaded population already scale on day 1.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
 ///   national_gdp(C) = Σ_{owned R, not rebelling} R.gdp  (derived; not stored)
 ///     rebelling regions contribute 0 GDP to the country that day

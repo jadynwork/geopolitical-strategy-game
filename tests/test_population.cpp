@@ -120,3 +120,57 @@ GSG_TEST(population_save_load_preserves_value) {
   GSG_EXPECT(restored == original);
   GSG_EXPECT(nearly_equal(restored.world().regions()[0].population, 1234567.5));
 }
+
+gsg::WorldState make_income_region(double population) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "testland";
+  country.name = "Testland";
+  country.iso2 = "TL";
+  country.capital_region = "test_a";
+  country.treasury = 100.0;
+
+  gsg::RegionState region;
+  region.id = "test_a";
+  region.country = "testland";
+  region.name = "A";
+  region.unrest = 0.0;
+  region.baseline_unrest = 0.0;
+  region.production = 10.0;
+  region.infrastructure = gsg::EconomyParams::k_default_infrastructure;
+  region.population = population;
+  region.gdp = gsg::EconomyParams::k_default_region_gdp;
+
+  world.set_countries({country});
+  world.set_regions({region});
+  return world;
+}
+
+GSG_TEST(population_scales_regional_income_contribution) {
+  auto low = make_income_region(500000.0);   // scale 0.5
+  auto mid = make_income_region(
+      gsg::EconomyParams::k_default_region_population); // scale 1.0
+  auto high = make_income_region(2000000.0); // scale 2.0
+
+  low.apply_economy_day();
+  mid.apply_economy_day();
+  high.apply_economy_day();
+
+  GSG_EXPECT(low.countries()[0].treasury < mid.countries()[0].treasury);
+  GSG_EXPECT(high.countries()[0].treasury > mid.countries()[0].treasury);
+
+  // mid: income 10, upkeep 2, public 1.5, military 1 → treasury 105.5
+  GSG_EXPECT(nearly_equal(mid.countries()[0].treasury, 105.5));
+  // low: income 5 → treasury 100.5
+  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, 100.5));
+  // high: income 20 → treasury 115.5
+  GSG_EXPECT(nearly_equal(high.countries()[0].treasury, 115.5));
+}
+
+GSG_TEST(population_default_first_day_matches_prior_income) {
+  auto world = make_income_region(
+      gsg::EconomyParams::k_default_region_population);
+  world.apply_economy_day();
+  // Same first-day treasury as before population scaling (infra 0.5, pop default).
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 105.5));
+}

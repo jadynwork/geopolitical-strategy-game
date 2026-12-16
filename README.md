@@ -100,7 +100,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - National **debt** ≥ `0`, default `0` (optional `.gsd` `debt`); daily interest rate `0.0001`
   - Player **debt repayment** `R` in `[0, 1]`, default `0` (`--repay COUNTRY LEVEL`)
   - Each day, after RNG unrest churn, for each country in stable order:
-    - `base = Σ production * (0.5 + infrastructure) * (1 - unrest)`
+    - `base = Σ production * (0.5 + infrastructure) * (population / 1_000_000) * (1 - unrest)` — population scale uses fixed default start (not a stored per-region baseline; avoids save bump)
     - `national_gdp = Σ gdp` over owned non-rebelling regions (derived; not stored); rebelling regions contribute 0 that day
     - `income = base * (T / 0.5)`; if `owned > 0`, multiply by `national_gdp / (1000 * owned)` — default gdp on every owned region leaves prior income unchanged
     - `upkeep = 2 * owned`
@@ -151,9 +151,10 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Placeholder population (not real statistics):** after rebellion, using final unrest:
   - default start `1_000_000` when `.gsd` omits `population`
   - `population += population * 0.00005 * (1 - unrest)`; clamp at **`≥ 0`**
+  - scales effective production by `population / 1_000_000` (fixed reference = new-game default; no stored start population / no GSGSAVE bump)
 - **Placeholder infrastructure:**
   - each region stores `infrastructure` in `[0, 1]`, default **`0.5`** (optional `.gsd` field)
-  - effective production = `production * (0.5 + infrastructure)` — default leaves prior income unchanged
+  - effective production = `production * (0.5 + infrastructure) * (population / 1_000_000)` — defaults leave prior income unchanged
   - player **invest** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
   - each day after other costs: `invest_cost = 3 * I * owned`; `treasury = max(0, treasury - invest_cost)`
   - each owned region: `infrastructure -= 0.0001` (slow wear), then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)

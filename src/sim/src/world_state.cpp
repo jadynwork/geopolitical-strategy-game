@@ -282,8 +282,12 @@ void WorldState::apply_economy_day() noexcept {
         national_gdp += clamp_low_zero(region.gdp);
       }
       const double infra = clamp01(region.infrastructure);
+      // Population scale vs fixed new-game default (not a stored start pop).
+      const double pop_scale =
+          clamp_low_zero(region.population) /
+          EconomyParams::k_default_region_population;
       const double effective_production =
-          region.production * (0.5 + infra);
+          region.production * (0.5 + infra) * pop_scale;
       base += effective_production * (1.0 - clamp01(region.unrest));
     }
 
