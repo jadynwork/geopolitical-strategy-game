@@ -314,4 +314,67 @@ std::string format_country_summary(const CountrySummary& summary) {
   return out.str();
 }
 
+namespace {
+
+void push_if(std::vector<ContributionLine>& lines, const char* key, double amount) {
+  if (amount != 0.0) {
+    lines.push_back(ContributionLine{key, amount});
+  }
+}
+
+} // namespace
+
+std::optional<PeriodContributions> make_period_contributions(const WorldState& world,
+                                                             std::string_view iso) {
+  const auto* country = find_country_iso(world, iso);
+  if (country == nullptr) {
+    return std::nullopt;
+  }
+  const EconomyPeriod& period = country->period;
+  PeriodContributions out;
+  out.id = country->id;
+  push_if(out.treasury, "tax", period.tax_income);
+  push_if(out.treasury, "upkeep", -period.upkeep);
+  push_if(out.treasury, "public_spending", -period.public_spending);
+  push_if(out.treasury, "military", -period.military_spending);
+  push_if(out.treasury, "infrastructure", -period.infrastructure);
+  push_if(out.treasury, "education", -period.education);
+  push_if(out.treasury, "healthcare", -period.healthcare);
+  push_if(out.treasury, "anti_corruption", -period.anti_corruption);
+  push_if(out.treasury, "policing", -period.policing);
+  push_if(out.treasury, "welfare", -period.welfare);
+  push_if(out.treasury, "research", -period.research);
+  push_if(out.treasury, "stability", -period.stability);
+  push_if(out.treasury, "agriculture", -period.agriculture);
+  push_if(out.treasury, "energy", -period.energy);
+  push_if(out.treasury, "materials", -period.materials);
+  push_if(out.treasury, "army_upkeep", -period.army_upkeep);
+  push_if(out.treasury, "interest", -period.interest_paid);
+  push_if(out.treasury, "debt_repayment", -period.debt_repayment);
+  push_if(out.treasury, "borrowing", period.borrowing);
+  push_if(out.treasury, "trade", period.trade);
+
+  push_if(out.debt, "borrowing", period.borrowing);
+  push_if(out.debt, "interest", period.interest_unpaid);
+  push_if(out.debt, "debt_repayment", -period.debt_repayment);
+  push_if(out.debt, "trade", period.trade_borrowing);
+
+  push_if(out.gdp, "infrastructure", period.gdp_infrastructure);
+  push_if(out.gdp, "education", period.gdp_education);
+  push_if(out.gdp, "unemployment", period.gdp_unemployment);
+  push_if(out.gdp, "unrest", period.gdp_unrest);
+  push_if(out.gdp, "inflation", period.gdp_inflation);
+  push_if(out.gdp, "corruption", period.gdp_corruption);
+  push_if(out.gdp, "healthcare", period.gdp_healthcare);
+  push_if(out.gdp, "crime", period.gdp_crime);
+  push_if(out.gdp, "tax", period.gdp_tax);
+  push_if(out.gdp, "public_spending", period.gdp_public_spending);
+  push_if(out.gdp, "debt", period.gdp_debt);
+  push_if(out.gdp, "programs", period.gdp_programs);
+  push_if(out.gdp, "energy", period.gdp_energy);
+  push_if(out.gdp, "materials", period.gdp_materials);
+  push_if(out.gdp, "floor", period.gdp_floor);
+  return out;
+}
+
 } // namespace gsg

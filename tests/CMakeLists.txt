@@ -7,6 +7,7 @@ add_executable(gsg_tests
   test_world_state.cpp
   test_economy.cpp
   test_economy_pass.cpp
+  test_economy_contributions.cpp
   test_stability.cpp
   test_spending.cpp
   test_tax.cpp

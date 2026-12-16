@@ -567,20 +567,20 @@ GSG_TEST(gdp_default_income_matches_prior_behavior) {
 }
 
 GSG_TEST(gdp_higher_raises_tax_income) {
-  // national_gdp = 4000; scale = 4000/(1000*2) = 2 → income = 34
-  // treasury = 100 + 34 - 10 = 124
+  // national_gdp = 4000; scale = 2 → income = 34, costs = 20
+  // treasury = 100 + 34 - 20 = 114
   auto world = make_income_gdp_world(2000.0, 2000.0);
   world.apply_economy_day();
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 124.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 114.0));
   GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 2000.0));
 }
 
 GSG_TEST(gdp_lower_lowers_tax_income) {
-  // national_gdp = 1000; scale = 0.5 → income = 8.5
-  // treasury = 100 + 8.5 - 10 = 98.5
+  // national_gdp = 1000; scale = 0.5 → income = 8.5, costs = 5
+  // treasury = 100 + 8.5 - 5 = 103.5
   auto world = make_income_gdp_world(500.0, 500.0);
   world.apply_economy_day();
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 98.5));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 103.5));
   GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 500.0));
 }
 

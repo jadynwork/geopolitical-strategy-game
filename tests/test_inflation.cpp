@@ -75,7 +75,8 @@ GSG_TEST(inflation_moves_toward_target_by_at_most_step) {
   at_target.apply_inflation_day();
   GSG_EXPECT(nearly_equal(at_target.countries()[0].inflation, 0.02));
 
-  // debt=1000, S=0.5 → target = 0.02 + 0.04*1 = 0.06
+  // debt=1000, national GDP=2000 → ratio 0.5, target = 0.02 + 0.02 = 0.04
+  // one day moves by at most 0.0002 → 0.0202
   // start 0.02 → +0.0002 → 0.0202
   auto debt_up = make_inflation_world(0.02, 0.5, 1000.0);
   debt_up.apply_inflation_day();

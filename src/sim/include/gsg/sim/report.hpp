@@ -120,4 +120,23 @@ make_country_summary(const WorldState& world, CalendarDate date, std::string_vie
 /// Format a country summary for stdout / UI binding.
 [[nodiscard]] std::string format_country_summary(const CountrySummary& summary);
 
+/// One signed contribution for the current period. Positive increases the stock.
+struct ContributionLine {
+  std::string key;
+  double amount{0.0};
+};
+
+/// Why treasury, debt, or GDP changed in the current period. Empty line lists
+/// mean that stock had no recorded flow. Not saved.
+struct PeriodContributions {
+  std::string id;
+  std::vector<ContributionLine> treasury;
+  std::vector<ContributionLine> debt;
+  std::vector<ContributionLine> gdp;
+};
+
+/// Read-only period contributions for `iso` (`id` or `iso2`). nullopt if unknown.
+[[nodiscard]] std::optional<PeriodContributions>
+make_period_contributions(const WorldState& world, std::string_view iso);
+
 } // namespace gsg

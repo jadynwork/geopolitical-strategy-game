@@ -122,26 +122,15 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - `national_gdp = Σ gdp` over owned non-rebelling regions (derived; not stored); rebelling regions contribute 0 that day
     - `income = base * (T / 0.5)`; if `owned > 0`, multiply by `national_gdp / (1000 * owned)` — default gdp on every owned region leaves prior income unchanged
     - if `approval < 0.5`: `income -= income * 0.10 * (0.5 - approval)` (does not change spending; default approval leaves income unchanged)
-    - `upkeep = 2 * owned`
-    - `public_spend = 3 * S * owned`
-    - `military_cost = 4 * M * owned`
+    - `budget_scale = (national_gdp / (1000 * owned)) * (owned_population / (1_000_000 * owned))` when `owned > 0`, else `1`. Reference GDP and population keep the placeholder day-1 budget; loaded GDP and population scale the budget with the economy
+    - each cost below is the old per-region amount times `budget_scale` (`upkeep = 2 * owned * budget_scale`, and the same for public, military, investment, education, healthcare, anti-corruption, policing, welfare, research, stability, agriculture, energy, materials)
     - `army_strength = max(0, army_strength + 0.5 * (M - 0.25) * owned)` (no combat)
-    - `army_upkeep = army_strength * 0.1` (paid with other costs; unpaid → debt)
-    - `invest_cost = 3 * I * owned`
-    - `educate_cost = 3 * E * owned`
-    - `healthcare_invest_cost = 3 * H * owned`
-    - `anti_corruption_cost = 3 * A * owned`
-    - `policing_cost = 3 * P * owned`
-    - `welfare_cost = 3 * W * owned`
-    - `research_cost = 3 * Rs * owned`
-    - `stability_cost = 3 * St * owned`
-    - `agriculture_cost = 3 * Ag * owned`
-    - `energy_cost = 3 * En * owned`
-    - `materials_cost = 3 * Mt * owned`
+    - `army_upkeep = army_strength * 0.1 * budget_scale` (paid with other costs; unpaid → debt)
     - `costs = upkeep + public_spend + military_cost + invest_cost + educate_cost + healthcare_invest_cost + anti_corruption_cost + policing_cost + welfare_cost + research_cost + stability_cost + agriculture_cost + energy_cost + materials_cost + army_upkeep`
     - if `costs <= treasury + income`: `treasury = treasury + income - costs`; else unpaid → `debt`, `treasury = 0`
     - interest = `debt * interest_rate / 365` (single daily charge; also `last_debt_interest` / `--report debt_interest`); paid from treasury when possible, else unpaid interest → `debt`
-    - after interest: `payment = min(debt, treasury, 10 * R)`; subtract from treasury and debt
+    - after interest: `payment = min(debt, treasury, 10 * R * budget_scale)`; subtract from treasury and debt
+    - `make_period_contributions` exposes the current period's treasury, debt, and GDP flows (tax, each spend, interest, repayment, borrowing, trade, and GDP drivers). Ephemeral; not saved; save version stays **v40**
     - owned regions: `infrastructure -= 0.0001`, then `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
     - owned regions: `education += 0.002 * E + 0.001 * Rs` (clamped to `[0, 1]`)
     - owned regions: `healthcare += 0.002 * H` (clamped to `[0, 1]`)

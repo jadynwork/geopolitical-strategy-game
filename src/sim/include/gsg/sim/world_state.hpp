@@ -65,46 +65,52 @@ namespace gsg {
 ///     applied to each owned region (higher tax → more unrest; lower → less).
 ///
 /// Public spending (spending_level S in [0, 1], default 0.5):
-///   upkeep(C)       = k_upkeep_per_region * owned
-///   public_spend(C) = k_public_spend_per_region * S * owned
+///   budget_scale(C) = gdp_scale * pop_scale
+///     gdp_scale = national_gdp / (k_default_region_gdp * owned)   (1 at reference GDP)
+///     pop_scale = owned_population / (k_default_region_population * owned)
+///     (1 at the reference population). owned == 0 → scale 1 (costs are already 0).
+///     Reads region gdp and population; reference constants only anchor the
+///     placeholder new-game so those saves keep the same day-1 budget.
+///   upkeep(C)       = k_upkeep_per_region * owned * budget_scale
+///   public_spend(C) = k_public_spend_per_region * S * owned * budget_scale
 ///   unrest_relief   = k_spend_unrest_relief * max(0, S - k_default_spending)
 ///
 /// Military (military_spending M in [0, 1], default 0.25; no combat):
-///   military_cost(C) = k_military_cost_per_region * M * owned
+///   military_cost(C) = k_military_cost_per_region * M * owned * budget_scale
 ///   army_strength += k_army_growth_per_region * (M - k_default_military_spending) * owned
 ///   army_strength = max(0, army_strength)  (initial k_placeholder_initial_army_strength)
-///   army_upkeep(C) = army_strength * k_army_upkeep_per_strength
+///   army_upkeep(C) = army_strength * k_army_upkeep_per_strength * budget_scale
 ///     (paid with other costs; unpaid becomes debt; default army does not deficit day 1)
 ///
 /// Infrastructure investment (I in [0, 1], default 0):
-///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned
+///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned * budget_scale
 ///   each owned region: infrastructure -= k_infra_decay  (wear; clamped to [0, 1])
 ///   each owned region: infrastructure += k_infra_invest_gain * I  (clamped to [0, 1])
 ///     so investment can offset decay (gain 0.002*I vs decay 0.0001)
 ///
 /// Education investment (E in [0, 1], default 0):
-///   educate_cost(C) = k_edu_invest_cost_per_region * E * owned
+///   educate_cost(C) = k_edu_invest_cost_per_region * E * owned * budget_scale
 ///   each owned region: education += k_edu_invest_gain * E  (clamped to [0, 1])
 ///
 /// Healthcare investment (H in [0, 1], default 0):
-///   healthcare_invest_cost(C) = k_health_invest_cost_per_region * H * owned
+///   healthcare_invest_cost(C) = k_health_invest_cost_per_region * H * owned * budget_scale
 ///   each owned region: healthcare += k_health_invest_gain * H  (clamped to [0, 1])
 ///
 /// Anti-corruption spending (A in [0, 1], default 0):
-///   anti_corruption_cost(C) = k_anti_corruption_cost_per_region * A * owned
+///   anti_corruption_cost(C) = k_anti_corruption_cost_per_region * A * owned * budget_scale
 ///   corruption -= k_anti_corruption_reduction * A  (clamped to [0, 1])
 ///
 /// Policing spending (P in [0, 1], default 0):
-///   policing_cost(C) = k_policing_cost_per_region * P * owned
+///   policing_cost(C) = k_policing_cost_per_region * P * owned * budget_scale
 ///   each owned region: crime -= k_policing_crime_reduction * P  (clamped to [0, 1])
 ///   each owned region: unrest -= k_policing_unrest_reduction * P  (clamped to [0, 1])
 ///
 /// Welfare spending (W in [0, 1], default 0):
-///   welfare_cost(C) = k_welfare_cost_per_region * W * owned
+///   welfare_cost(C) = k_welfare_cost_per_region * W * owned * budget_scale
 ///   each owned region: unemployment -= k_welfare_unemployment_reduction * W  (clamped to [0, 1])
 ///
 /// Research spending (R in [0, 1], default 0; distinct from education investment):
-///   research_cost(C) = k_research_cost_per_region * R * owned
+///   research_cost(C) = k_research_cost_per_region * R * owned * budget_scale
 ///   each owned region: education += k_research_education_gain * R  (clamped to [0, 1])
 ///   (k_research_education_gain < k_edu_invest_gain)
 ///   country stores research_level >= 0 (default 0; saved)
@@ -114,19 +120,19 @@ namespace gsg {
 ///     research_level) for income and regional resource output
 ///
 /// Stability spending (St in [0, 1], default 0; distinct from post-economy stability):
-///   stability_cost(C) = k_stability_cost_per_region * St * owned
+///   stability_cost(C) = k_stability_cost_per_region * St * owned * budget_scale
 ///   each owned region: unrest -= k_stability_unrest_reduction * St  (clamped to [0, 1])
 ///
 /// Agriculture spending (Ag in [0, 1], default 0):
-///   agriculture_cost(C) = k_agriculture_cost_per_region * Ag * owned
+///   agriculture_cost(C) = k_agriculture_cost_per_region * Ag * owned * budget_scale
 ///   each owned region: food += k_agriculture_food_gain * Ag  (clamped to >= 0; no upper cap)
 ///
 /// Energy spending (En in [0, 1], default 0):
-///   energy_cost(C) = k_energy_cost_per_region * En * owned
+///   energy_cost(C) = k_energy_cost_per_region * En * owned * budget_scale
 ///   each owned region: energy += k_energy_stock_gain * En  (clamped to >= 0; no upper cap)
 ///
 /// Materials spending (Mt in [0, 1], default 0):
-///   materials_cost(C) = k_materials_cost_per_region * Mt * owned
+///   materials_cost(C) = k_materials_cost_per_region * Mt * owned * budget_scale
 ///   each owned region: materials += k_materials_stock_gain * Mt  (clamped to >= 0; no upper cap)
 ///
 /// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
@@ -143,7 +149,7 @@ namespace gsg {
 ///   else: unpaid_interest = interest - treasury; treasury = 0; debt += unpaid_interest
 ///
 /// Debt repayment (debt_repayment R in [0, 1], default 0; after interest):
-///   payment = min(debt, treasury, k_debt_repayment_scale * R)
+///   payment = min(debt, treasury, k_debt_repayment_scale * R * budget_scale)
 ///   treasury -= payment; debt -= payment
 ///
 /// Stability (after economy):
@@ -217,8 +223,9 @@ namespace gsg {
 ///   each country stores inflation in [k_inflation_min, k_inflation_max]
 ///     (default k_default_inflation)
 ///   optional .gsd field inflation
+///   debt_ratio = debt / national_gdp when national_gdp > 0, else debt / k_inflation_debt_scale
 ///   target = clamp(k_default_inflation
-///                  + k_inflation_debt_weight * max(0, debt / k_inflation_debt_scale)
+///                  + k_inflation_debt_weight * max(0, debt_ratio)
 ///                  + k_inflation_spend_weight * max(0, S - k_default_spending_level),
 ///                  k_inflation_min, k_inflation_max)
 ///   inflation moves toward target by ≤ k_inflation_adjust_step
@@ -269,6 +276,14 @@ namespace gsg {
 ///   energy/materials empty+shortage GDP penalties are applied later in the
 ///     resources step (after produce/consume/share/trade) so they use same-day
 ///     stocks; rates unchanged (see Regional resources)
+///   fiscal feedback (0 at default tax 0.5, spending 0.5, debt 0, program levels 0):
+///     if tax > k_default_tax_rate:
+///       gdp -= gdp * k_gdp_tax_burden_rate * (tax - k_default_tax_rate)
+///     gdp += gdp * k_gdp_budget_spend_rate * (S - k_default_spending_level)
+///     if national_gdp > 0 and debt > 0:
+///       gdp -= gdp * k_gdp_debt_ratio_rate * (debt / national_gdp)
+///     program = mean(infrastructure, education, healthcare, research, agriculture investment)
+///     gdp += gdp * k_gdp_program_rate * program
 ///   gdp = max(0, gdp)
 ///   does not change unrest, crime, education, healthcare, corruption,
 ///   inflation, treasury, debt, unemployment, energy, or materials
@@ -561,6 +576,14 @@ struct EconomyParams {
   static constexpr double k_gdp_materials_empty_penalty_rate = 0.0002;
   static constexpr double k_gdp_energy_shortage_penalty_rate = 0.0001;
   static constexpr double k_gdp_materials_shortage_penalty_rate = 0.0001;
+  /// Extra GDP drag per unit of tax above the neutral rate. Neutral tax is unchanged.
+  static constexpr double k_gdp_tax_burden_rate = 0.0004;
+  /// GDP change per unit of public spending_level away from the neutral level.
+  static constexpr double k_gdp_budget_spend_rate = 0.0002;
+  /// GDP drag from debt / national GDP (0 when debt or GDP is 0).
+  static constexpr double k_gdp_debt_ratio_rate = 0.0003;
+  /// GDP support from the mean of the productive program levels (default 0).
+  static constexpr double k_gdp_program_rate = 0.0002;
   /// PLACEHOLDER unit prices for international resource trade (treasury per unit).
   static constexpr double k_trade_food_price = 0.10;
   static constexpr double k_trade_energy_price = 0.12;
@@ -583,6 +606,50 @@ struct EconomyParams {
   static constexpr double k_aid_relation_per_treasury_unit = 0.001;
   /// PLACEHOLDER daily relation worsening while either side sanctions the other.
   static constexpr double k_sanction_relation_step = 0.001;
+};
+
+/// Signed flows for the current simulation period. Ephemeral (not saved, not
+/// part of equality). Treasury and debt lines are cash; GDP lines are the
+/// change in the sum of owned regional GDP from each driver.
+struct EconomyPeriod {
+  double tax_income{0.0};
+  double upkeep{0.0};
+  double public_spending{0.0};
+  double military_spending{0.0};
+  double infrastructure{0.0};
+  double education{0.0};
+  double healthcare{0.0};
+  double anti_corruption{0.0};
+  double policing{0.0};
+  double welfare{0.0};
+  double research{0.0};
+  double stability{0.0};
+  double agriculture{0.0};
+  double energy{0.0};
+  double materials{0.0};
+  double army_upkeep{0.0};
+  double interest_paid{0.0};
+  double interest_unpaid{0.0};
+  double debt_repayment{0.0};
+  double borrowing{0.0};
+  double trade{0.0};
+  double trade_borrowing{0.0};
+
+  double gdp_infrastructure{0.0};
+  double gdp_education{0.0};
+  double gdp_unemployment{0.0};
+  double gdp_unrest{0.0};
+  double gdp_inflation{0.0};
+  double gdp_corruption{0.0};
+  double gdp_healthcare{0.0};
+  double gdp_crime{0.0};
+  double gdp_tax{0.0};
+  double gdp_public_spending{0.0};
+  double gdp_debt{0.0};
+  double gdp_programs{0.0};
+  double gdp_energy{0.0};
+  double gdp_materials{0.0};
+  double gdp_floor{0.0};
 };
 
 /// Live country entity.
@@ -635,6 +702,8 @@ struct CountryState {
   double interest_rate{EconomyParams::k_default_interest_rate};
   /// Parent country id if this country was created by secession; else empty.
   std::string seceded_from;
+  /// Why treasury, debt, and GDP moved in the current period. Not saved.
+  EconomyPeriod period{};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
