@@ -38,6 +38,8 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.infrastructure_investment = EconomyParams::k_default_infrastructure_investment;
     live.corruption = c.corruption.has_value() ? clamp01(*c.corruption)
                                                : EconomyParams::k_default_corruption;
+    live.approval = c.approval.has_value() ? clamp01(*c.approval)
+                                           : EconomyParams::k_default_approval;
     world.countries_.push_back(std::move(live));
   }
 
@@ -345,6 +347,52 @@ void WorldState::apply_corruption_day() noexcept {
   }
 }
 
+void WorldState::apply_approval_day() noexcept {
+  for (auto& country : countries_) {
+    double unrest_sum = 0.0;
+    std::size_t owned = 0;
+    for (const auto& region : regions_) {
+      if (region.country != country.id) {
+        continue;
+      }
+      unrest_sum += clamp01(region.unrest);
+      ++owned;
+    }
+    if (owned == 0) {
+      continue;
+    }
+
+    const double avg_unrest = unrest_sum / static_cast<double>(owned);
+    const double spend = clamp01(country.spending_level);
+    const double target = clamp01(
+        EconomyParams::k_default_approval -
+        EconomyParams::k_approval_unrest_weight * avg_unrest +
+        EconomyParams::k_approval_spend_weight *
+            (spend - EconomyParams::k_default_spending_level));
+
+    double approval = clamp01(country.approval);
+    const double step = EconomyParams::k_approval_adjust_step;
+    const double delta = target - approval;
+    if (delta > 0.0) {
+      approval = clamp01(approval + (delta < step ? delta : step));
+    } else if (delta < 0.0) {
+      const double down = -delta;
+      approval = clamp01(approval - (down < step ? down : step));
+    }
+    country.approval = approval;
+
+    if (country.approval < EconomyParams::k_approval_low_threshold) {
+      for (auto& region : regions_) {
+        if (region.country != country.id) {
+          continue;
+        }
+        region.unrest =
+            clamp01(region.unrest + EconomyParams::k_approval_low_unrest);
+      }
+    }
+  }
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     if (clamp01(region.unrest) >= EconomyParams::k_rebellion_unrest_threshold) {
@@ -399,6 +447,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_education_day();
   apply_healthcare_day();
   apply_corruption_day();
+  apply_approval_day();
   apply_rebellion_day();
   apply_population_day();
   apply_resources_day();

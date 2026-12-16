@@ -175,7 +175,7 @@ region0_education=0x1.999999999999ap-2
   GSG_EXPECT(nearly_equal(restored.world().regions()[0].healthcare, 0.4));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=18") != std::string::npos);
+  GSG_EXPECT(text.find("version=19") != std::string::npos);
   GSG_EXPECT(text.find("healthcare") != std::string::npos);
 }
 
@@ -185,7 +185,7 @@ GSG_TEST(healthcare_save_load_preserves_value) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=18") != std::string::npos);
+  GSG_EXPECT(text.find("version=19") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);

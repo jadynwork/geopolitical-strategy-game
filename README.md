@@ -142,7 +142,12 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `S > 0.5`: `corruption -= 0.0003 * (S - 0.5)`; if `S < 0.5`: `corruption += 0.0003 * (0.5 - S)` (clamped to `[0, 1]`)
   - if `corruption > 0.6`: each owned region unrest `+= 0.001`
   - does **not** change income, education, healthcare, population, or resource stocks
-- **Save format:** `GSGSAVE` **v18** (adds country `corruption`). **v2–v17 still load** with defaults for missing fields. **v1 is not supported.**
+- **Placeholder approval:** after corruption,
+  - each country stores `approval` in `[0, 1]`, default **`0.5`** (optional `.gsd` field)
+  - each day moves toward `clamp(0.5 - 0.4 * avg unrest + 0.1 * (S - 0.5), 0, 1)` by at most `0.002` (unchanged if no owned regions)
+  - if `approval < 0.3`: each owned region unrest `+= 0.001`
+  - does **not** change income, corruption, education, healthcare, population, or resource stocks
+- **Save format:** `GSGSAVE` **v19** (adds country `approval`). **v2–v18 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

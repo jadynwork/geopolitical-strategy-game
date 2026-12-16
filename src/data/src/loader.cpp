@@ -22,6 +22,7 @@ struct RawCountry {
   std::optional<std::string> capital_region;
   std::optional<double> debt;
   std::optional<double> corruption;
+  std::optional<double> approval;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -198,6 +199,17 @@ bool parse_file_into_raw(const std::string& path,
                      "corruption must be in [0, 1], got '" + value + "'");
         } else {
           country->corruption = parsed;
+        }
+      } else if (key == "approval") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "approval must be a number, got '" + value + "'");
+        } else if (parsed < 0.0 || parsed > 1.0) {
+          push_error(errors, path, line_no,
+                     "approval must be in [0, 1], got '" + value + "'");
+        } else {
+          country->approval = parsed;
         }
       } else {
         push_error(errors, path, line_no,
@@ -405,6 +417,9 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.corruption.has_value()) {
       country.corruption = *raw.corruption;
+    }
+    if (raw.approval.has_value()) {
+      country.approval = *raw.approval;
     }
     world.countries.push_back(std::move(country));
   }

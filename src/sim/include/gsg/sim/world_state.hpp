@@ -21,15 +21,16 @@ namespace gsg {
 ///   5) education gain from spending × infrastructure + low-education unrest
 ///   6) healthcare gain from spending × infrastructure + low-healthcare unrest
 ///   7) national corruption drift from spending + high-corruption unrest
-///   8) rebellion tracking from unrest
-///   9) population growth from unrest (halved when healthcare is low)
-///  10) regional resource stocks (food/energy/materials) + scarcity unrest
+///   8) national approval drift from unrest + spending + low-approval unrest
+///   9) rebellion tracking from unrest
+///  10) population growth from unrest (halved when healthcare is low)
+///  11) regional resource stocks (food/energy/materials) + scarcity unrest
 ///
 /// Gross regional output (population not in income yet):
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///     so default infrastructure 0.5 leaves prior income unchanged.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
-///   (resource stocks, education, healthcare, and corruption do not change income)
+///   (resource stocks, education, healthcare, corruption, and approval do not change income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -107,7 +108,21 @@ namespace gsg {
 ///     each owned region: unrest += k_corruption_high_unrest
 ///   does not change income, education, healthcare, population, or resource stocks
 ///
-/// Rebellion (after corruption; placeholder — no battles / ownership change):
+/// Approval (after corruption; PLACEHOLDER — not real statistics):
+///   each country stores approval in [0, 1] (default k_default_approval)
+///   optional .gsd field approval
+///   if country owns no regions: approval unchanged
+///   else:
+///     avg_unrest = mean unrest of owned regions
+///     target = clamp(k_default_approval
+///                    - k_approval_unrest_weight * avg_unrest
+///                    + k_approval_spend_weight * (S - k_default_spending_level), 0, 1)
+///     approval moves toward target by ≤ k_approval_adjust_step
+///   if approval < k_approval_low_threshold:
+///     each owned region: unrest += k_approval_low_unrest
+///   does not change income, corruption, education, healthcare, population, or resource stocks
+///
+/// Rebellion (after approval; placeholder — no battles / ownership change):
 ///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
@@ -175,6 +190,12 @@ struct EconomyParams {
   static constexpr double k_corruption_spend_rate = 0.0003;
   static constexpr double k_corruption_high_threshold = 0.6;
   static constexpr double k_corruption_high_unrest = 0.001;
+  static constexpr double k_default_approval = 0.5;
+  static constexpr double k_approval_unrest_weight = 0.4;
+  static constexpr double k_approval_spend_weight = 0.1;
+  static constexpr double k_approval_adjust_step = 0.002;
+  static constexpr double k_approval_low_threshold = 0.3;
+  static constexpr double k_approval_low_unrest = 0.001;
 };
 
 /// Live country entity.
@@ -192,6 +213,7 @@ struct CountryState {
   double army_strength{EconomyParams::k_placeholder_initial_army_strength};
   double infrastructure_investment{EconomyParams::k_default_infrastructure_investment};
   double corruption{EconomyParams::k_default_corruption};
+  double approval{EconomyParams::k_default_approval};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -200,7 +222,7 @@ struct CountryState {
            a.tax_rate == b.tax_rate && a.military_spending == b.military_spending &&
            a.army_strength == b.army_strength &&
            a.infrastructure_investment == b.infrastructure_investment &&
-           a.corruption == b.corruption;
+           a.corruption == b.corruption && a.approval == b.approval;
   }
 };
 
@@ -270,6 +292,7 @@ public:
   void apply_education_day() noexcept;
   void apply_healthcare_day() noexcept;
   void apply_corruption_day() noexcept;
+  void apply_approval_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void apply_resources_day() noexcept;

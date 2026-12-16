@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 18;
+constexpr int k_format_version = 19;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -137,6 +137,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "infrastructure_investment") << '='
         << c.infrastructure_investment << '\n';
     out << key_for("country", i, "corruption") << '=' << c.corruption << '\n';
+    out << key_for("country", i, "approval") << '=' << c.approval << '\n';
   }
 
   out << "region_count=" << world.region_count() << '\n';
@@ -287,6 +288,15 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       c.corruption = EconomyParams::k_default_corruption;
+    }
+    if (version >= 19) {
+      const auto approval_key = key_for("country", idx, "approval");
+      c.approval = parse_f64(require_key(map, approval_key), approval_key.c_str());
+      if (c.approval < 0.0 || c.approval > 1.0) {
+        throw SaveError("country approval out of range");
+      }
+    } else {
+      c.approval = EconomyParams::k_default_approval;
     }
     countries.push_back(std::move(c));
   }

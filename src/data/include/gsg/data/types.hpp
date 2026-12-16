@@ -8,8 +8,8 @@ namespace gsg::data {
 
 /// A sovereign country entry loaded from world data.
 ///
-/// Optional `debt` / `corruption` seed live national state (PLACEHOLDER).
-/// When absent: debt → 0; corruption → 0.3.
+/// Optional `debt` / `corruption` / `approval` seed live national state (PLACEHOLDER).
+/// When absent: debt → 0; corruption → 0.3; approval → 0.5.
 struct Country {
   std::string id;              ///< Stable modder id, e.g. "usa"
   std::string name;            ///< Display name
@@ -17,6 +17,7 @@ struct Country {
   std::string capital_region;  ///< Region id of the capital
   std::optional<double> debt;       ///< Optional PLACEHOLDER national debt ≥ 0
   std::optional<double> corruption; ///< Optional PLACEHOLDER corruption in [0, 1]
+  std::optional<double> approval;   ///< Optional PLACEHOLDER approval in [0, 1]
 };
 
 /// A subnational region. Regions are the unit of unrest / regional mood.
