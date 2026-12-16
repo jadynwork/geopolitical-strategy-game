@@ -1,6 +1,7 @@
 #include "gsg/globe/solar.hpp"
 
 #include "gsg/globe/math.hpp"
+#include "gsg/globe/mesh.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -13,35 +14,48 @@ namespace {
 constexpr double k_pi = 3.14159265358979323846;
 constexpr double k_two_pi = 2.0 * k_pi;
 
-// Approximate sidereal periods (Earth days).
 constexpr double k_periods[static_cast<int>(Planet::Count)] = {
-    87.969,    // Mercury
-    224.701,   // Venus
-    365.256,   // Earth
-    686.980,   // Mars
-    4332.589,  // Jupiter
-    10759.22,  // Saturn
-    30685.4,   // Uranus
-    60189.0,   // Neptune
+    87.969, 224.701, 365.256, 686.980, 4332.589, 10759.22, 30685.4, 60189.0,
 };
 
-// Artistic orbit radii (abstract AU). Wide span across the window.
+// Artistic AU (world units from the sun). Bodies sit well behind the playable
+// Earth so they read as distant space, while epoch phases keep all seven
+// visible around the default +X framing.
 constexpr float k_radii_au[static_cast<int>(Planet::Count)] = {
-    0.50f, 0.78f, 1.05f, 1.40f, 2.15f, 2.85f, 3.55f, 4.20f,
+    2.50f, 3.00f, 4.50f, 6.04f, 7.20f, 8.04f, 8.16f, 8.14f,
 };
 
-// Body radius as a fraction of min(w,h). Readable shaded spheres; smaller
-// than the playable Earth globe (~0.35 of the short axis).
-constexpr float k_body_frac[static_cast<int>(Planet::Count)] = {
-    0.055f,  // Mercury
-    0.070f,  // Venus
-    0.060f,  // Earth (unused)
-    0.065f,  // Mars
-    0.125f,  // Jupiter
-    0.100f,  // Saturn sphere (rings ~2.4×)
-    0.082f,  // Uranus
-    0.082f,  // Neptune
+constexpr float k_body_r[static_cast<int>(Planet::Count)] = {
+    0.15f, 0.18f, 0.16f, 0.17f, 0.30f, 0.26f, 0.22f, 0.22f,
 };
+
+// Epoch mean anomalies (2000-01-01): spread around the globe margins.
+constexpr double k_phase0[static_cast<int>(Planet::Count)] = {
+    4.9742,  // Mercury — lower-left
+    0.9163,  // Venus — upper-left
+    0.0000,  // Earth unused
+    0.3770,  // Mars — top
+    0.1937,  // Jupiter — upper-right
+    6.2308,  // Saturn — mid-right (rings)
+    6.0371,  // Uranus — lower-right
+    5.9376,  // Neptune — bottom
+};
+
+constexpr float k_albedo[static_cast<int>(Planet::Count)][3] = {
+    {0.62f, 0.58f, 0.54f},  // Mercury gray
+    {0.92f, 0.82f, 0.55f},  // Venus cream
+    {0.27f, 0.51f, 0.78f},  // Earth unused
+    {0.78f, 0.38f, 0.22f},  // Mars rust
+    {0.90f, 0.78f, 0.55f},  // Jupiter cream/tan
+    {0.88f, 0.78f, 0.52f},  // Saturn gold
+    {0.65f, 0.86f, 0.88f},  // Uranus cyan
+    {0.22f, 0.38f, 0.78f},  // Neptune blue
+};
+
+// Left of the default framing. Chosen so a sunward crescent is lit on Earth
+// from the starting +X camera (day/night falloff), not a fixed up-light.
+constexpr Vec3 k_sun_pos{-3.5f, 0.25f, 4.25f};
+constexpr float k_sun_radius = 0.62f;
 
 [[nodiscard]] std::uint32_t mix_u32(std::uint32_t x) noexcept {
   x ^= x >> 16;
@@ -83,67 +97,29 @@ constexpr float k_body_frac[static_cast<int>(Planet::Count)] = {
       to_u8((a.b / 255.f) * u + (b.b / 255.f) * t), 255};
 }
 
-void put_disk(gsg::draw::Image& image, int cx, int cy, int radius,
-              gsg::draw::Rgba color) noexcept {
-  if (radius <= 0) {
-    image.set(cx, cy, color);
-    return;
-  }
-  const int r2 = radius * radius;
-  for (int dy = -radius; dy <= radius; ++dy) {
-    for (int dx = -radius; dx <= radius; ++dx) {
-      if (dx * dx + dy * dy <= r2) {
-        image.set(cx + dx, cy + dy, color);
-      }
-    }
-  }
-}
-
-/// Near-edge-on view of a horizontal orbital plane → wide perspective ellipses.
-/// orbit_x: right, orbit_z: depth in the plane (toward/away).
-void project_orbit_point(float orbit_x, float orbit_z, float sun_sx,
-                         float sun_sy, float scale, float edge,
-                         float& out_sx, float& out_sy,
-                         float& out_depth) noexcept {
-  out_sx = sun_sx + orbit_x * scale;
-  out_sy = sun_sy + orbit_z * scale * edge;
-  out_depth = orbit_z;  // +z = farther into the scene
-}
-
-void sphere_lat_lon(Vec3 n, float& lat01, float& lon01) noexcept {
-  lat01 = n.y;
-  lon01 = static_cast<float>(std::atan2(n.x, n.z) / k_two_pi + 0.5);
-}
-
 [[nodiscard]] gsg::draw::Rgba planet_albedo(Planet planet, Vec3 n) noexcept {
-  float lat = 0.f;
-  float lon = 0.f;
-  sphere_lat_lon(n, lat, lon);
+  const float lat = n.y;
+  const float lon =
+      static_cast<float>(std::atan2(n.x, n.z) / k_two_pi + 0.5);
   const float abs_lat = std::fabs(lat);
-
   switch (planet) {
     case Planet::Mercury: {
       gsg::draw::Rgba base{160, 152, 142, 255};
       const float crater =
-          hash01(std::floor(lon * 30.f), std::floor(lat * 24.f));
+          hash01(std::floor(lon * 28.f), std::floor(lat * 22.f));
       if (crater > 0.68f) {
-        base = lerp_rgb(base, gsg::draw::Rgba{85, 80, 75, 255}, 0.75f);
-      } else if (crater > 0.50f) {
-        base = lerp_rgb(base, gsg::draw::Rgba{190, 182, 170, 255}, 0.45f);
+        base = lerp_rgb(base, gsg::draw::Rgba{85, 80, 75, 255}, 0.7f);
       }
-      return mul_rgb(base, 0.88f + 0.12f * hash01(lon * 55.f, lat * 55.f));
+      return base;
     }
-    case Planet::Venus: {
-      gsg::draw::Rgba cream{245, 225, 170, 255};
-      gsg::draw::Rgba band{230, 200, 130, 255};
-      const float bands = 0.5f + 0.5f * std::sin(lat * 11.f + lon * 1.8f);
-      return lerp_rgb(cream, band, bands * 0.55f);
-    }
+    case Planet::Venus:
+      return lerp_rgb(gsg::draw::Rgba{245, 225, 170, 255},
+                      gsg::draw::Rgba{230, 200, 130, 255},
+                      0.5f + 0.5f * std::sin(lat * 10.f));
     case Planet::Mars: {
-      gsg::draw::Rgba rust{205, 105, 58, 255};
-      gsg::draw::Rgba dark{110, 48, 28, 255};
-      const float patch = hash01(lon * 18.f, lat * 18.f);
-      auto c = lerp_rgb(rust, dark, patch > 0.58f ? 0.65f : 0.12f);
+      auto c = lerp_rgb(gsg::draw::Rgba{205, 105, 58, 255},
+                        gsg::draw::Rgba{110, 48, 28, 255},
+                        hash01(lon * 16.f, lat * 16.f) > 0.6f ? 0.55f : 0.1f);
       if (abs_lat > 0.72f) {
         c = lerp_rgb(c, gsg::draw::Rgba{240, 235, 225, 255},
                      (abs_lat - 0.72f) / 0.28f);
@@ -151,11 +127,10 @@ void sphere_lat_lon(Vec3 n, float& lat01, float& lon01) noexcept {
       return c;
     }
     case Planet::Jupiter: {
-      gsg::draw::Rgba cream{245, 225, 185, 255};
-      gsg::draw::Rgba tan{205, 160, 105, 255};
-      const float band = 0.5f + 0.5f * std::sin(lat * 18.f);
-      auto c = lerp_rgb(cream, tan, band);
-      const float dlat = lat + 0.32f;
+      auto c = lerp_rgb(gsg::draw::Rgba{245, 225, 185, 255},
+                        gsg::draw::Rgba{205, 160, 105, 255},
+                        0.5f + 0.5f * std::sin(lat * 16.f));
+      const float dlat = lat + 0.3f;
       const float dlon = lon - 0.55f;
       const float spot = dlat * dlat * 14.f + dlon * dlon * 42.f;
       if (spot < 1.f) {
@@ -163,41 +138,35 @@ void sphere_lat_lon(Vec3 n, float& lat01, float& lon01) noexcept {
       }
       return c;
     }
-    case Planet::Saturn: {
-      gsg::draw::Rgba gold{235, 210, 155, 255};
-      gsg::draw::Rgba shade{200, 175, 125, 255};
-      const float band = 0.5f + 0.5f * std::sin(lat * 13.f);
-      return lerp_rgb(gold, shade, band * 0.55f);
-    }
-    case Planet::Uranus: {
-      gsg::draw::Rgba cyan{175, 225, 230, 255};
-      gsg::draw::Rgba soft{150, 205, 215, 255};
-      return lerp_rgb(cyan, soft, abs_lat * 0.35f);
-    }
+    case Planet::Saturn:
+      return lerp_rgb(gsg::draw::Rgba{235, 210, 155, 255},
+                      gsg::draw::Rgba{200, 175, 125, 255},
+                      0.5f + 0.5f * std::sin(lat * 12.f));
+    case Planet::Uranus:
+      return lerp_rgb(gsg::draw::Rgba{175, 225, 230, 255},
+                      gsg::draw::Rgba{150, 205, 215, 255}, abs_lat * 0.3f);
     case Planet::Neptune: {
-      gsg::draw::Rgba deep{45, 85, 205, 255};
-      gsg::draw::Rgba band{70, 120, 220, 255};
-      const float bands = 0.5f + 0.5f * std::sin(lat * 10.f);
-      auto c = lerp_rgb(deep, band, bands * 0.45f);
-      const float dlat = lat - 0.20f;
-      const float dlon = lon - 0.38f;
+      auto c = lerp_rgb(gsg::draw::Rgba{45, 85, 205, 255},
+                        gsg::draw::Rgba{70, 120, 220, 255},
+                        0.5f + 0.5f * std::sin(lat * 9.f));
+      const float dlat = lat - 0.18f;
+      const float dlon = lon - 0.4f;
       const float spot = dlat * dlat * 18.f + dlon * dlon * 40.f;
       if (spot < 1.f) {
         c = lerp_rgb(c, gsg::draw::Rgba{18, 35, 95, 255},
-                     (1.f - spot) * 0.85f);
+                     (1.f - spot) * 0.8f);
       }
       return c;
     }
-    case Planet::Earth:
-    case Planet::Count:
     default:
       return gsg::draw::Rgba{70, 130, 200, 255};
   }
 }
 
-void draw_shaded_body(gsg::draw::Image& image, float cx, float cy,
-                      float radius_px, Planet planet, Vec3 light_dir) noexcept {
-  if (!(radius_px >= 3.f)) {
+void draw_shaded_sphere_screen(gsg::draw::Image& image, float cx, float cy,
+                               float radius_px, Planet planet,
+                               Vec3 light_dir) noexcept {
+  if (!(radius_px >= 2.f)) {
     return;
   }
   const int r = static_cast<int>(std::ceil(radius_px));
@@ -205,9 +174,6 @@ void draw_shaded_body(gsg::draw::Image& image, float cx, float cy,
   const int icy = static_cast<int>(std::lround(cy));
   const Vec3 L = normalize(light_dir);
   const Vec3 V{0.f, 0.f, 1.f};
-  constexpr float k_ambient = 0.18f;
-  constexpr float k_limb = 0.45f;
-
   for (int dy = -r; dy <= r; ++dy) {
     for (int dx = -r; dx <= r; ++dx) {
       const float fx = (static_cast<float>(icx + dx) - cx) / radius_px;
@@ -220,110 +186,58 @@ void draw_shaded_body(gsg::draw::Image& image, float cx, float cy,
       const Vec3 n = normalize(Vec3{fx, -fy, fz});
       const auto albedo = planet_albedo(planet, n);
       const float ndotl = std::max(0.f, dot(n, L));
-      float intensity = k_ambient + (1.f - k_ambient) * ndotl;
-      const float ndotv = std::max(0.f, dot(n, V));
-      intensity *= std::max(0.f, 1.f - k_limb * (1.f - ndotv));
+      float intensity = 0.16f + 0.84f * ndotl;
+      intensity *= std::max(0.f, 1.f - 0.42f * (1.f - std::max(0.f, dot(n, V))));
       image.set(icx + dx, icy + dy, mul_rgb(albedo, intensity));
     }
   }
 }
 
-void draw_saturn_rings(gsg::draw::Image& image, float cx, float cy,
-                       float body_r, Vec3 light_dir) noexcept {
-  // Strongly tilted flat ring system with a darker Cassini gap.
-  const float tilt = 0.32f;
-  const float inner = body_r * 1.35f;
-  const float gap0 = body_r * 1.80f;
-  const float gap1 = body_r * 2.05f;
-  const float outer = body_r * 2.55f;
-  const int samples = std::clamp(static_cast<int>(outer * 16.f), 200, 900);
-  const Vec3 L = normalize(light_dir);
-  const float lit = std::clamp(0.45f + 0.55f * std::max(0.f, L.z), 0.f, 1.f);
-
-  for (int i = 0; i < samples; ++i) {
-    const float ang = static_cast<float>(k_two_pi * i / samples);
-    const float c = std::cos(ang);
-    const float s = std::sin(ang);
-    for (float rad = inner; rad <= outer; rad += 0.45f) {
-      const bool in_gap = rad >= gap0 && rad <= gap1;
-      const float px = cx + rad * c;
-      const float py = cy + rad * s * tilt;
-      const float dx = (px - cx) / body_r;
-      const float dy = (py - cy) / body_r;
-      if (dx * dx + dy * dy < 0.96f && s > 0.05f) {
-        continue;
-      }
-      const int ix = static_cast<int>(std::lround(px));
-      const int iy = static_cast<int>(std::lround(py));
-      const float t = (rad - inner) / (outer - inner);
-      gsg::draw::Rgba col;
-      if (in_gap) {
-        col = mul_rgb(gsg::draw::Rgba{65, 55, 40, 255}, 0.35f + 0.2f * lit);
-      } else {
-        const auto a = gsg::draw::Rgba{230, 215, 175, 255};
-        const auto b = gsg::draw::Rgba{180, 165, 125, 255};
-        col = mul_rgb(lerp_rgb(a, b, t), 0.55f + 0.40f * lit);
-      }
-      image.set(ix, iy, col);
-    }
+[[nodiscard]] float projected_radius_px(const OrbitCamera& camera, Vec3 center,
+                                        float world_radius, int width,
+                                        int height) noexcept {
+  if (width <= 0 || height <= 0 || !(world_radius > 0.f)) {
+    return 0.f;
   }
+  const float aspect = static_cast<float>(width) / static_cast<float>(height);
+  const auto vp = camera.view_projection_matrix(aspect);
+  float x0 = 0.f;
+  float y0 = 0.f;
+  float x1 = 0.f;
+  float y1 = 0.f;
+  if (!project_to_pixel(vp, center, width, height, x0, y0)) {
+    return 0.f;
+  }
+  const Vec3 eye = camera.eye_position();
+  const Vec3 forward = normalize(camera.target - eye);
+  Vec3 right = cross(forward, Vec3{0.f, 1.f, 0.f});
+  if (length(right) < 1e-4f) {
+    right = Vec3{1.f, 0.f, 0.f};
+  } else {
+    right = normalize(right);
+  }
+  if (!project_to_pixel(vp, center + right * world_radius, width, height, x1,
+                        y1)) {
+    return 0.f;
+  }
+  return std::hypot(x1 - x0, y1 - y0);
 }
 
-void draw_sun(gsg::draw::Image& image, float cx, float cy, float radius_px,
-              const SpaceBackdropStyle& style) noexcept {
-  const int glow_r = static_cast<int>(std::ceil(radius_px * 3.6f));
-  const int icx = static_cast<int>(std::lround(cx));
-  const int icy = static_cast<int>(std::lround(cy));
-  for (int dy = -glow_r; dy <= glow_r; ++dy) {
-    for (int dx = -glow_r; dx <= glow_r; ++dx) {
-      const float d =
-          std::sqrt(static_cast<float>(dx * dx + dy * dy)) / radius_px;
-      if (d > 3.6f) {
-        continue;
-      }
-      const int x = icx + dx;
-      const int y = icy + dy;
-      if (d <= 1.f) {
-        const float limb = 1.f - 0.25f * d * d;
-        const float core_t = 1.f - d * d;
-        const auto core =
-            lerp_rgb(style.sun_core, gsg::draw::Rgba{255, 252, 230, 255},
-                     core_t);
-        image.set(x, y, mul_rgb(core, limb));
-      } else {
-        const float t = 1.f - (d - 1.f) / 2.6f;
-        const float a = t * t * 0.70f;
-        const auto dst = image.get(x, y);
-        const auto glow =
-            lerp_rgb(style.sun_glow, gsg::draw::Rgba{255, 195, 80, 255},
-                     std::clamp(1.6f - d * 0.35f, 0.f, 1.f));
-        image.set(x, y, lerp_rgb(dst, glow, a));
-      }
-    }
+void append_sphere_mesh(std::vector<SpaceBackdropVertex>& verts,
+                        std::vector<std::uint32_t>& indices, Vec3 center,
+                        float radius, float rgb[3], int lat, int lon) {
+  const Mesh mesh = make_uv_sphere(lat, lon, radius);
+  const auto base = static_cast<std::uint32_t>(verts.size());
+  verts.reserve(verts.size() + mesh.positions.size());
+  for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
+    const Vec3 p = center + mesh.positions[i];
+    const Vec3 n = mesh.normals[i];
+    verts.push_back(SpaceBackdropVertex{p.x, p.y, p.z, n.x, n.y, n.z, rgb[0],
+                                        rgb[1], rgb[2]});
   }
-}
-
-void draw_orbit_ellipse(gsg::draw::Image& image, float sun_sx, float sun_sy,
-                        float au, float scale, float edge,
-                        gsg::draw::Rgba color) noexcept {
-  const int samples =
-      std::clamp(static_cast<int>(au * scale * 12.f), 160, 720);
-  for (int i = 0; i < samples; ++i) {
-    const float ang =
-        static_cast<float>(k_two_pi * static_cast<double>(i) / samples);
-    float sx = 0.f;
-    float sy = 0.f;
-    float depth = 0.f;
-    const float ox = au * std::cos(ang);
-    const float oz = au * std::sin(ang);
-    project_orbit_point(ox, oz, sun_sx, sun_sy, scale, edge, sx, sy, depth);
-    // Farther arc (positive depth) is dimmer — plane recedes.
-    const float fade = std::clamp(0.60f - 0.28f * (oz / au), 0.25f, 0.75f);
-    const auto col = mul_rgb(color, fade);
-    const int ix = static_cast<int>(std::lround(sx));
-    const int iy = static_cast<int>(std::lround(sy));
-    image.set(ix, iy, col);
-    image.set(ix + 1, iy, col);  // slight thickness so ellipses read clearly
+  indices.reserve(indices.size() + mesh.indices.size());
+  for (const auto idx : mesh.indices) {
+    indices.push_back(base + idx);
   }
 }
 
@@ -381,16 +295,9 @@ double planet_mean_anomaly_radians(Planet planet, std::int32_t year,
   if (!(period > 0.0)) {
     return 0.0;
   }
-  // Epoch phases at the game clock start (2000-01-01). Angles chosen so the
-  // bodies frame the playable Earth globe (right / upper / lower arcs).
-  constexpr double k_phase0[static_cast<int>(Planet::Count)] = {
-      0.35, 5.90, 1.20, 0.85, 0.20, 5.70, 0.55, 6.05,
-  };
   const int i = static_cast<int>(planet);
   const double phase0 =
       (i >= 0 && i < static_cast<int>(Planet::Count)) ? k_phase0[i] : 0.0;
-  // Advance from the sim epoch — not from year 0 — so day-of-year motion is
-  // stable and inner planets still lap outer ones.
   const double days =
       absolute_day_index(year, doy) - absolute_day_index(2000, 1);
   double turns = days / period;
@@ -401,7 +308,149 @@ double planet_mean_anomaly_radians(Planet planet, std::int32_t year,
   return std::fmod(phase0 + k_two_pi * turns, k_two_pi);
 }
 
-void draw_space_backdrop(gsg::draw::Image& image, std::int32_t year, int doy,
+Vec3 solar_sun_position() noexcept { return k_sun_pos; }
+
+float solar_sun_radius() noexcept { return k_sun_radius; }
+
+float solar_body_radius(Planet planet) noexcept {
+  const int i = static_cast<int>(planet);
+  if (i < 0 || i >= static_cast<int>(Planet::Count)) {
+    return k_body_r[static_cast<int>(Planet::Mars)];
+  }
+  return k_body_r[i];
+}
+
+void solar_orbit_plane_axes(Vec3& out_u, Vec3& out_v) noexcept {
+  // Near-edge-on from the default +X camera; mild tilt for cinematic depth.
+  out_u = normalize(Vec3{0.15f, 0.f, 1.f});
+  out_v = normalize(cross(out_u, Vec3{0.95f, 0.25f, -0.1f}));
+  out_u = normalize(cross(out_v, Vec3{0.95f, 0.2f, 0.f}));
+}
+
+Vec3 solar_earth_light_direction() noexcept {
+  // Direction toward the sun from Earth's center.
+  return normalize(solar_sun_position());
+}
+
+Vec3 solar_planet_position(Planet planet, std::int32_t year,
+                           int day_of_year) noexcept {
+  Vec3 u{};
+  Vec3 v{};
+  solar_orbit_plane_axes(u, v);
+  const float au = planet_orbit_radius_au(planet);
+  const double ang = planet_mean_anomaly_radians(planet, year, day_of_year);
+  const float c = static_cast<float>(std::cos(ang));
+  const float s = static_cast<float>(std::sin(ang));
+  return solar_sun_position() + u * (au * c) + v * (au * s);
+}
+
+void solar_planet_albedo_rgb(Planet planet, float out_rgb[3]) noexcept {
+  const int i = static_cast<int>(planet);
+  if (!out_rgb) {
+    return;
+  }
+  if (i < 0 || i >= static_cast<int>(Planet::Count)) {
+    out_rgb[0] = out_rgb[1] = out_rgb[2] = 0.5f;
+    return;
+  }
+  out_rgb[0] = k_albedo[i][0];
+  out_rgb[1] = k_albedo[i][1];
+  out_rgb[2] = k_albedo[i][2];
+}
+
+SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
+    std::int32_t year, int doy, const SpaceBackdropStyle& style) noexcept {
+  SpaceBackdropGpuMeshes out;
+  const Vec3 sun = solar_sun_position();
+
+  // Stars on a large surrounding sphere.
+  constexpr float k_star_radius = 80.f;
+  const int stars = std::max(0, style.star_count);
+  out.stars.reserve(static_cast<std::size_t>(stars));
+  for (int i = 0; i < stars; ++i) {
+    const std::uint32_t h1 =
+        mix_u32(style.star_seed + static_cast<std::uint32_t>(i) * 747796405u);
+    const std::uint32_t h2 = mix_u32(h1 + 2891336453u);
+    const float z = 1.f - 2.f * (static_cast<float>(h1 & 0xFFFFu) / 65535.f);
+    const float a = (static_cast<float>((h1 >> 16) & 0xFFFFu) / 65535.f) *
+                    static_cast<float>(k_two_pi);
+    const float r = std::sqrt(std::max(0.f, 1.f - z * z));
+    const Vec3 dir{r * std::cos(a), z, r * std::sin(a)};
+    const Vec3 p = dir * k_star_radius;
+    const bool bright = (h2 & 7u) == 0u;
+    const float s = bright ? 0.90f : 0.42f;
+    out.stars.push_back(SpaceBackdropVertex{
+        p.x, p.y, p.z, 0.f, 1.f, 0.f, s, s * 1.02f, s * 1.05f});
+  }
+
+  // Orbit ellipses intentionally omitted — distant planets only.
+
+  // Sun.
+  float sun_rgb[3] = {1.f, 0.88f, 0.55f};
+  append_sphere_mesh(out.bodies, out.body_indices, sun, solar_sun_radius(),
+                     sun_rgb, 10, 16);
+  // Soft sun glow shell (larger, dimmer).
+  float glow_rgb[3] = {1.f, 0.65f, 0.25f};
+  append_sphere_mesh(out.bodies, out.body_indices, sun,
+                     solar_sun_radius() * 1.55f, glow_rgb, 6, 10);
+
+  for (int p = 0; p < static_cast<int>(Planet::Count); ++p) {
+    const auto planet = static_cast<Planet>(p);
+    if (planet == Planet::Earth) {
+      continue;
+    }
+    float rgb[3];
+    solar_planet_albedo_rgb(planet, rgb);
+    const Vec3 c = solar_planet_position(planet, year, doy);
+    append_sphere_mesh(out.bodies, out.body_indices, c,
+                       solar_body_radius(planet), rgb, 8, 12);
+
+    if (planet == Planet::Saturn) {
+      Vec3 ru{};
+      Vec3 rv{};
+      solar_orbit_plane_axes(ru, rv);
+      // Mild ring tilt relative to the orbital plane.
+      const Vec3 ring_n = normalize(cross(ru, rv) + rv * 0.35f);
+      Vec3 ring_u = normalize(cross(Vec3{0.f, 1.f, 0.f}, ring_n));
+      if (length(ring_u) < 1e-3f) {
+        ring_u = normalize(cross(Vec3{1.f, 0.f, 0.f}, ring_n));
+      }
+      const Vec3 ring_v = normalize(cross(ring_n, ring_u));
+      const float br = solar_body_radius(planet);
+      const float inner = br * 1.35f;
+      const float outer = br * 2.45f;
+      constexpr int k_ring = 96;
+      const auto base = static_cast<std::uint32_t>(out.rings.size());
+      for (int i = 0; i < k_ring; ++i) {
+        const float ang =
+            static_cast<float>(k_two_pi * static_cast<double>(i) / k_ring);
+        const float ca = std::cos(ang);
+        const float sa = std::sin(ang);
+        const Vec3 pi =
+            c + ring_u * (inner * ca) + ring_v * (inner * sa);
+        const Vec3 po =
+            c + ring_u * (outer * ca) + ring_v * (outer * sa);
+        out.rings.push_back(SpaceBackdropVertex{
+            pi.x, pi.y, pi.z, 0.f, 1.f, 0.f, 0.82f, 0.76f, 0.58f});
+        out.rings.push_back(SpaceBackdropVertex{
+            po.x, po.y, po.z, 0.f, 1.f, 0.f, 0.72f, 0.66f, 0.48f});
+      }
+      for (int i = 0; i < k_ring; ++i) {
+        const auto i0 = base + static_cast<std::uint32_t>(i * 2);
+        const auto i1 = base + static_cast<std::uint32_t>(((i + 1) % k_ring) * 2);
+        out.ring_indices.push_back(i0);
+        out.ring_indices.push_back(i1);
+        out.ring_indices.push_back(i0 + 1);
+        out.ring_indices.push_back(i1 + 1);
+      }
+    }
+  }
+
+  return out;
+}
+
+void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
+                         std::int32_t year, int doy,
                          const SpaceBackdropStyle& style) noexcept {
   const int w = image.width();
   const int h = image.height();
@@ -410,105 +459,154 @@ void draw_space_backdrop(gsg::draw::Image& image, std::int32_t year, int doy,
   }
 
   image.clear(style.void_color);
+  const float aspect = static_cast<float>(w) / static_cast<float>(h);
+  const auto vp = camera.view_projection_matrix(aspect);
+  const Vec3 eye = camera.eye_position();
+  const Vec3 sun = solar_sun_position();
+  const float sun_r = solar_sun_radius();
 
-  // Nebula washes across the full frame.
-  const int wash_r = std::max(w, h) / 2;
-  put_disk(image, w / 5, (h * 2) / 5, wash_r,
-           gsg::draw::Rgba{12, 16, 30, 255});
-  put_disk(image, (w * 4) / 5, h / 3, wash_r / 2,
-           gsg::draw::Rgba{10, 14, 26, 255});
-  put_disk(image, (w * 3) / 4, (h * 3) / 4, wash_r / 3,
-           gsg::draw::Rgba{14, 12, 28, 255});
-
+  constexpr float k_star_radius = 80.f;
   const int stars = std::max(0, style.star_count);
   for (int i = 0; i < stars; ++i) {
     const std::uint32_t h1 =
         mix_u32(style.star_seed + static_cast<std::uint32_t>(i) * 747796405u);
     const std::uint32_t h2 = mix_u32(h1 + 2891336453u);
-    const int x = static_cast<int>(h1 % static_cast<std::uint32_t>(w));
-    const int y = static_cast<int>(h2 % static_cast<std::uint32_t>(h));
+    const float z = 1.f - 2.f * (static_cast<float>(h1 & 0xFFFFu) / 65535.f);
+    const float a = (static_cast<float>((h1 >> 16) & 0xFFFFu) / 65535.f) *
+                    static_cast<float>(k_two_pi);
+    const float r = std::sqrt(std::max(0.f, 1.f - z * z));
+    const Vec3 dir{r * std::cos(a), z, r * std::sin(a)};
+    const Vec3 p = dir * k_star_radius;
+    float sx = 0.f;
+    float sy = 0.f;
+    if (!project_to_pixel(vp, p, w, h, sx, sy)) {
+      continue;
+    }
+    const int ix = static_cast<int>(std::lround(sx));
+    const int iy = static_cast<int>(std::lround(sy));
     const bool bright = (h2 & 7u) == 0u;
-    image.set(x, y, bright ? style.star_bright : style.star_dim);
-    if (bright && (h1 & 3u) == 0u) {
-      image.set(x + 1, y, style.star_dim);
-      image.set(x - 1, y, style.star_dim);
-      image.set(x, y + 1, style.star_dim);
-      image.set(x, y - 1, style.star_dim);
+    image.set(ix, iy, bright ? style.star_bright : style.star_dim);
+  }
+
+  {
+    float sx = 0.f;
+    float sy = 0.f;
+    if (project_to_pixel(vp, sun, w, h, sx, sy)) {
+      const float pr = projected_radius_px(camera, sun, sun_r, w, h);
+      const int glow_r = static_cast<int>(std::ceil(pr * 2.8f));
+      const int icx = static_cast<int>(std::lround(sx));
+      const int icy = static_cast<int>(std::lround(sy));
+      for (int dy = -glow_r; dy <= glow_r; ++dy) {
+        for (int dx = -glow_r; dx <= glow_r; ++dx) {
+          const float d =
+              std::sqrt(static_cast<float>(dx * dx + dy * dy)) /
+              std::max(pr, 1.f);
+          if (d > 2.8f) {
+            continue;
+          }
+          const int x = icx + dx;
+          const int y = icy + dy;
+          if (d <= 1.f) {
+            image.set(x, y,
+                      mul_rgb(lerp_rgb(style.sun_core,
+                                       gsg::draw::Rgba{255, 250, 220, 255},
+                                       1.f - d * d),
+                              1.f - 0.25f * d * d));
+          } else {
+            const float t = 1.f - (d - 1.f) / 1.8f;
+            image.set(x, y,
+                      lerp_rgb(image.get(x, y), style.sun_glow, t * t * 0.65f));
+          }
+        }
+      }
     }
   }
 
-  for (int i = 0; i < 80; ++i) {
-    const std::uint32_t h1 = mix_u32(
-        style.star_seed + 91u + static_cast<std::uint32_t>(i) * 2246822519u);
-    const std::uint32_t h2 = mix_u32(h1 + 3266489917u);
-    const int x = static_cast<int>(h1 % static_cast<std::uint32_t>(w));
-    const int y = static_cast<int>(h2 % static_cast<std::uint32_t>(h));
-    image.set(x, y, gsg::draw::Rgba{125, 118, 105, 255});
-  }
-
-  const float min_dim = static_cast<float>(std::min(w, h));
-  // Large glowing sun in the upper-left margin (below the status panel).
-  const float sun_sx = 0.11f * static_cast<float>(w);
-  const float sun_sy = 0.30f * static_cast<float>(h);
-  const float sun_r = 0.13f * min_dim;
-  // Outer orbit sweeps across most of the window width.
-  const float scale =
-      (0.88f * static_cast<float>(w) - sun_sx) / 4.20f;
-  // Near-edge-on foreshortening → wide perspective ellipses (not top-down).
-  const float edge = 0.30f;
-
-  for (int p = 0; p < static_cast<int>(Planet::Count); ++p) {
-    const auto planet = static_cast<Planet>(p);
-    const auto color =
-        (planet == Planet::Earth) ? style.earth_orbit : style.orbit_ring;
-    draw_orbit_ellipse(image, sun_sx, sun_sy, planet_orbit_radius_au(planet),
-                       scale, edge, color);
-  }
-
-  draw_sun(image, sun_sx, sun_sy, sun_r, style);
-
-  struct BodyDraw {
+  struct Item {
     Planet planet = Planet::Mercury;
-    float sx = 0.f;
-    float sy = 0.f;
+    Vec3 center{};
     float depth = 0.f;
-    float body_r = 0.f;
   };
-  std::vector<BodyDraw> bodies;
-  bodies.reserve(static_cast<std::size_t>(Planet::Count));
-
+  std::vector<Item> items;
+  items.reserve(7);
   for (int p = 0; p < static_cast<int>(Planet::Count); ++p) {
     const auto planet = static_cast<Planet>(p);
     if (planet == Planet::Earth) {
       continue;
     }
-    const float au = planet_orbit_radius_au(planet);
-    const double ang = planet_mean_anomaly_radians(planet, year, doy);
-    const float ox = au * static_cast<float>(std::cos(ang));
-    const float oz = au * static_cast<float>(std::sin(ang));
+    const Vec3 c = solar_planet_position(planet, year, doy);
+    items.push_back(Item{planet, c, length(c - eye)});
+  }
+  std::sort(items.begin(), items.end(),
+            [](const Item& a, const Item& b) { return a.depth > b.depth; });
+
+  const float earth_pr = projected_radius_px(camera, Vec3{0, 0, 0}, 1.f, w, h);
+  float ex = 0.f;
+  float ey = 0.f;
+  const bool have_earth = project_to_pixel(vp, Vec3{0, 0, 0}, w, h, ex, ey);
+  const float dist_earth = length(eye);
+
+  for (const auto& it : items) {
     float sx = 0.f;
     float sy = 0.f;
-    float depth = 0.f;
-    project_orbit_point(ox, oz, sun_sx, sun_sy, scale, edge, sx, sy, depth);
-    bodies.push_back(BodyDraw{
-        planet, sx, sy, depth, std::max(6.f, k_body_frac[p] * min_dim)});
-  }
+    if (!project_to_pixel(vp, it.center, w, h, sx, sy)) {
+      continue;
+    }
+    const float br =
+        projected_radius_px(camera, it.center, solar_body_radius(it.planet), w,
+                            h);
+    if (br < 2.f) {
+      continue;
+    }
 
-  std::sort(bodies.begin(), bodies.end(),
-            [](const BodyDraw& a, const BodyDraw& b) {
-              return a.depth > b.depth;
-            });
+    if (have_earth) {
+      const float d2 = (sx - ex) * (sx - ex) + (sy - ey) * (sy - ey);
+      if (d2 < earth_pr * earth_pr * 0.90f && it.depth > dist_earth) {
+        continue;
+      }
+    }
 
-  for (const auto& b : bodies) {
-    Vec3 light{sun_sx - b.sx, -(sun_sy - b.sy), 0.70f * b.body_r};
+    Vec3 light = sun - it.center;
     if (length(light) < 1e-3f) {
-      light = Vec3{0.45f, 0.10f, 0.9f};
+      light = Vec3{0.4f, 0.2f, 0.9f};
     }
-    if (b.planet == Planet::Saturn) {
-      draw_saturn_rings(image, b.sx, b.sy, b.body_r, light);
+
+    if (it.planet == Planet::Saturn) {
+      const float tilt = 0.34f;
+      const float inner = br * 1.35f;
+      const float gap0 = br * 1.8f;
+      const float gap1 = br * 2.05f;
+      const float outer = br * 2.5f;
+      const int samples = std::clamp(static_cast<int>(outer * 12.f), 96, 480);
+      for (int s = 0; s < samples; ++s) {
+        const float ang = static_cast<float>(k_two_pi * s / samples);
+        for (float rad = inner; rad <= outer; rad += 0.55f) {
+          const bool gap = rad >= gap0 && rad <= gap1;
+          const float px = sx + rad * std::cos(ang);
+          const float py = sy + rad * std::sin(ang) * tilt;
+          const float dx = (px - sx) / br;
+          const float dy = (py - sy) / br;
+          if (dx * dx + dy * dy < 0.95f && std::sin(ang) > 0.05f) {
+            continue;
+          }
+          const auto col =
+              gap ? mul_rgb(gsg::draw::Rgba{70, 60, 45, 255}, 0.35f)
+                  : mul_rgb(gsg::draw::Rgba{210, 195, 155, 255}, 0.7f);
+          image.set(static_cast<int>(std::lround(px)),
+                    static_cast<int>(std::lround(py)), col);
+        }
+      }
     }
-    draw_shaded_body(image, b.sx, b.sy, b.body_r, b.planet, light);
+
+    draw_shaded_sphere_screen(image, sx, sy, br, it.planet, light);
   }
+}
+
+void draw_space_backdrop(gsg::draw::Image& image, std::int32_t year, int doy,
+                         const SpaceBackdropStyle& style) noexcept {
+  OrbitCamera camera;
+  camera.distance = 2.8f;
+  draw_space_backdrop(image, camera, year, doy, style);
 }
 
 }  // namespace gsg::globe

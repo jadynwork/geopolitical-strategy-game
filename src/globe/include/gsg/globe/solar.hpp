@@ -1,13 +1,16 @@
 #pragma once
 
 #include "gsg/draw/image.hpp"
+#include "gsg/globe/camera.hpp"
+#include "gsg/globe/math.hpp"
 
 #include <cstdint>
+#include <vector>
 
 namespace gsg::globe {
 
-/// Planets drawn on the decorative solar-system backdrop.
-/// Earth is the playable globe — its orbit is drawn, but no second Earth body.
+/// Planets in the decorative solar-system backdrop.
+/// Earth is the playable globe — no second Earth body is drawn.
 enum class Planet : std::uint8_t {
   Mercury = 0,
   Venus,
@@ -20,44 +23,87 @@ enum class Planet : std::uint8_t {
   Count
 };
 
-/// Sidereal orbital period in Earth days (mean).
 [[nodiscard]] double planet_orbital_period_days(Planet planet) noexcept;
-
-/// Artistic orbital radius in abstract AU (not real distance ratios).
 [[nodiscard]] float planet_orbit_radius_au(Planet planet) noexcept;
-
-/// Day of year in 1..366 for a Gregorian Y-M-D (month 1–12).
 [[nodiscard]] int day_of_year(std::int32_t year, std::uint8_t month,
                               std::uint8_t day) noexcept;
-
-/// Absolute day count from a fixed epoch (year 0 Jan 1), for orbit phase.
-[[nodiscard]] double absolute_day_index(std::int32_t year, int day_of_year) noexcept;
-
-/// Mean orbital phase in radians at the given calendar day.
-/// Periods are relative: Mercury advances fastest, Neptune slowest.
-[[nodiscard]] double planet_mean_anomaly_radians(Planet planet, std::int32_t year,
+[[nodiscard]] double absolute_day_index(std::int32_t year,
+                                        int day_of_year) noexcept;
+[[nodiscard]] double planet_mean_anomaly_radians(Planet planet,
+                                                 std::int32_t year,
                                                  int day_of_year) noexcept;
 
+/// World-space sun position (Earth at the origin).
+[[nodiscard]] Vec3 solar_sun_position() noexcept;
+
+/// World radius of the decorative sun sphere.
+[[nodiscard]] float solar_sun_radius() noexcept;
+
+/// World radius of a backdrop planet body (Earth unused).
+[[nodiscard]] float solar_body_radius(Planet planet) noexcept;
+
+/// World-space center of a planet on its date-driven orbit around the sun.
+[[nodiscard]] Vec3 solar_planet_position(Planet planet, std::int32_t year,
+                                         int day_of_year) noexcept;
+
+/// Unit axes of the orbital plane (near-edge-on when viewed from the default
+/// camera on +X).
+void solar_orbit_plane_axes(Vec3& out_u, Vec3& out_v) noexcept;
+
+/// Direction from Earth toward the sun (for globe lighting).
+[[nodiscard]] Vec3 solar_earth_light_direction() noexcept;
+
+/// RGB albedo 0..1 for a backdrop planet (simple GPU-friendly colors).
+void solar_planet_albedo_rgb(Planet planet, float out_rgb[3]) noexcept;
+
 struct SpaceBackdropStyle {
-  /// Deep space fill.
   gsg::draw::Rgba void_color{6, 8, 14, 255};
-  gsg::draw::Rgba star_dim{90, 100, 120, 255};
-  gsg::draw::Rgba star_bright{210, 220, 235, 255};
+  gsg::draw::Rgba star_dim{120, 130, 150, 255};
+  gsg::draw::Rgba star_bright{230, 235, 245, 255};
   gsg::draw::Rgba sun_core{255, 220, 140, 255};
   gsg::draw::Rgba sun_glow{255, 170, 70, 255};
-  gsg::draw::Rgba orbit_ring{70, 85, 110, 255};
-  gsg::draw::Rgba earth_orbit{90, 120, 150, 255};
-  /// How many procedural stars (deterministic from seed).
-  int star_count = 420;
+  int star_count = 520;
   std::uint32_t star_seed = 0xC0FFEEU;
 };
 
-/// Fill `image` with a cinematic space backdrop: starfield, large glowing sun,
-/// near-edge-on perspective orbit ellipses, and orthographic 3D shaded planet
-/// spheres with procedural surfaces (no textures). Scene spreads across the
-/// window around the playable Earth globe. Earth gets an orbit only (no second
-/// body). Positions follow `year` + `day_of_year` from the 2000-01-01 epoch.
-/// Rebuild when the sim date changes; cache across drag frames.
+/// Interleaved position + normal + RGB for GPU space backdrop uploads.
+struct SpaceBackdropVertex {
+  float x = 0.f;
+  float y = 0.f;
+  float z = 0.f;
+  float nx = 0.f;
+  float ny = 0.f;
+  float nz = 1.f;
+  float r = 1.f;
+  float g = 1.f;
+  float b = 1.f;
+};
+
+/// World-space GPU meshes for the solar backdrop. Stars are static; body
+/// triangles move with the simulation date. Camera motion only needs
+/// view-projection — no screen-space underlay. Orbit ellipses are omitted.
+struct SpaceBackdropGpuMeshes {
+  std::vector<SpaceBackdropVertex> stars;  ///< Point list
+  std::vector<SpaceBackdropVertex> bodies;  ///< Triangle list (sun + planets)
+  std::vector<std::uint32_t> body_indices;
+  std::vector<SpaceBackdropVertex> rings;  ///< Saturn ring line list
+  std::vector<std::uint32_t> ring_indices;
+};
+
+/// Build world-space GPU meshes for the backdrop at `year`/`day_of_year`.
+[[nodiscard]] SpaceBackdropGpuMeshes build_space_backdrop_gpu_meshes(
+    std::int32_t year, int day_of_year,
+    const SpaceBackdropStyle& style = {}) noexcept;
+
+/// Draw the solar-system backdrop in **world space** through `camera`.
+/// Stars, sun, and planets move when the camera orbits or zooms.
+/// Earth is not drawn as a second body. Date advances orbital positions.
+void draw_space_backdrop(gsg::draw::Image& image, const OrbitCamera& camera,
+                         std::int32_t year, int day_of_year,
+                         const SpaceBackdropStyle& style = {}) noexcept;
+
+/// Legacy helper: screen-space only (uses a default framing camera). Prefer the
+/// camera overload for interactive views.
 void draw_space_backdrop(gsg::draw::Image& image, std::int32_t year,
                          int day_of_year,
                          const SpaceBackdropStyle& style = {}) noexcept;

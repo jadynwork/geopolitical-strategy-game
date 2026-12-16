@@ -26,8 +26,11 @@ gsg::draw::Rgba shade_normal(Vec3 unit_normal, Vec3 view_dir,
   const Vec3 l = normalize(style.light_direction);
   const Vec3 v = normalize(view_dir);
 
-  const float ndotl = std::max(0.f, dot(n, l));
-  float intensity = style.ambient + (1.f - style.ambient) * ndotl;
+  // Half-Lambert wrap keeps the sunward side brighter with a readable falloff
+  // even when the camera sees mostly the night hemisphere (cinematic framing).
+  const float ndotl = dot(n, l);
+  const float day = std::max(0.f, ndotl * 0.5f + 0.5f);
+  float intensity = style.ambient + (1.f - style.ambient) * (day * day);
 
   // Darker limb: less intensity when the normal faces away from the viewer.
   const float ndotv = std::max(0.f, dot(n, v));

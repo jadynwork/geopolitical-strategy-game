@@ -10,7 +10,8 @@ namespace gsg::globe {
 struct ShadeStyle {
   gsg::draw::Rgba background{18, 20, 24, 255};
   gsg::draw::Rgba albedo{46, 92, 140, 255};  ///< Base globe color
-  /// Direction **toward** the light (world space). Fixed default.
+  /// Direction **toward** the light (world space). Prefer the sun direction
+  /// from `solar_earth_light_direction()` when drawing the playable globe.
   Vec3 light_direction{0.25f, 0.90f, 0.35f};
   float ambient = 0.18f;
   /// Extra darkening toward the silhouette (0 = off, ~0.5 typical).

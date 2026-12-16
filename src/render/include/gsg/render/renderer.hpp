@@ -75,12 +75,22 @@ public:
   void clear_globe_country_hl();
   void clear_globe_region_hl();
 
-  /// Upload a full-frame space backdrop (starfield / orbits). Reuse across
-  /// drag frames; only re-upload when the sim date or window size changes.
+  /// Upload a full-frame space backdrop (legacy screen-space underlay).
+  /// Prefer upload_space_backdrop_* world meshes so the camera can orbit.
   void upload_globe_background(const std::uint8_t* rgba, int width, int height);
 
-  /// Draw optional background, GPU globe + borders, then alpha-blend UI
-  /// overlay (`ui_rgba` nullptr skips overlay).
+  /// World-space solar backdrop meshes (stars / bodies / rings).
+  /// Rebuild when the simulation date changes; camera motion is transform-only.
+  void upload_space_stars(std::span<const GlobeGpuColorVertex> points);
+  void upload_space_orbits(std::span<const GlobeGpuColorVertex> vertices,
+                           std::span<const std::uint32_t> indices);
+  void upload_space_bodies(std::span<const GlobeGpuColorVertex> vertices,
+                           std::span<const std::uint32_t> indices);
+  void upload_space_rings(std::span<const GlobeGpuColorVertex> vertices,
+                          std::span<const std::uint32_t> indices);
+
+  /// Clear deep space, draw world-space backdrop + GPU globe + borders, then
+  /// alpha-blend UI overlay (`ui_rgba` nullptr skips overlay).
   void present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
                      const std::uint8_t* ui_rgba, int ui_width, int ui_height);
 

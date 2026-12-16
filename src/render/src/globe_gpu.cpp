@@ -3,7 +3,6 @@
 #include <d3dcompiler.h>
 
 #include <cstring>
-#include <stdexcept>
 #include <string>
 
 #pragma comment(lib, "d3dcompiler.lib")
@@ -23,6 +22,8 @@ cbuffer GlobeCB : register(b0) {
   float4 lineColor;
   float3 center;
   float frontEps;
+  float3 sunPos;
+  float _padSun;
 };
 
 struct VSIn {
@@ -51,8 +52,9 @@ float4 PSSphere(VSOut i) : SV_TARGET {
   float3 n = normalize(i.nrm);
   float3 l = normalize(lightDir);
   float3 v = normalize(eye - i.world);
-  float ndotl = saturate(dot(n, l));
-  float intensity = ambient + (1.0 - ambient) * ndotl;
+  // Half-Lambert wrap: sunward side brighter with a soft day/night falloff.
+  float day = saturate(dot(n, l) * 0.5 + 0.5);
+  float intensity = ambient + (1.0 - ambient) * (day * day);
   float ndotv = saturate(dot(n, v));
   float limb = 1.0 - limbStrength * (1.0 - ndotv);
   intensity *= saturate(limb);
@@ -63,6 +65,47 @@ float4 PSLine(VSOut i) : SV_TARGET {
   // Same front-hemisphere test as CPU is_front_facing / horizon clip.
   clip(i.front - radiusSq + frontEps);
   return lineColor;
+}
+
+struct VSInColor {
+  float3 pos : POSITION;
+  float3 nrm : NORMAL;
+  float3 color : COLOR;
+};
+
+struct VSOutColor {
+  float4 clip : SV_POSITION;
+  float3 world : TEXCOORD0;
+  float3 nrm : TEXCOORD1;
+  float3 color : TEXCOORD2;
+};
+
+VSOutColor VSColor(VSInColor i) {
+  VSOutColor o;
+  o.world = i.pos;
+  o.nrm = normalize(i.nrm);
+  o.color = i.color;
+  o.clip = mul(viewProj, float4(i.pos, 1.0));
+  return o;
+}
+
+float4 PSSpaceBody(VSOutColor i) : SV_TARGET {
+  float3 n = normalize(i.nrm);
+  float3 l = normalize(sunPos - i.world);
+  float3 v = normalize(eye - i.world);
+  float ndotl = saturate(dot(n, l));
+  float intensity = 0.14 + 0.86 * ndotl;
+  float ndotv = saturate(dot(n, v));
+  intensity *= saturate(1.0 - 0.35 * (1.0 - ndotv));
+  return float4(i.color * intensity, 1.0);
+}
+
+float4 PSSpaceLine(VSOutColor i) : SV_TARGET {
+  return float4(i.color, 1.0);
+}
+
+float4 PSSpacePoint(VSOutColor i) : SV_TARGET {
+  return float4(i.color, 1.0);
 }
 )HLSL";
 
@@ -173,6 +216,10 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   ComPtr<ID3DBlob> vs;
   ComPtr<ID3DBlob> ps_sphere;
   ComPtr<ID3DBlob> ps_line;
+  ComPtr<ID3DBlob> vs_color;
+  ComPtr<ID3DBlob> ps_space_body;
+  ComPtr<ID3DBlob> ps_space_line;
+  ComPtr<ID3DBlob> ps_space_point;
   if (!compile("VSMain", "vs_5_0", &vs, err)) {
     return false;
   }
@@ -182,6 +229,18 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   if (!compile("PSLine", "ps_5_0", &ps_line, err)) {
     return false;
   }
+  if (!compile("VSColor", "vs_5_0", &vs_color, err)) {
+    return false;
+  }
+  if (!compile("PSSpaceBody", "ps_5_0", &ps_space_body, err)) {
+    return false;
+  }
+  if (!compile("PSSpaceLine", "ps_5_0", &ps_space_line, err)) {
+    return false;
+  }
+  if (!compile("PSSpacePoint", "ps_5_0", &ps_space_point, err)) {
+    return false;
+  }
 
   D3D12_INPUT_ELEMENT_DESC layout[] = {
       {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
@@ -189,17 +248,22 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
       {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12,
        D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
   };
+  D3D12_INPUT_ELEMENT_DESC layout_color[] = {
+      {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
+       D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12,
+       D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 24,
+       D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+  };
 
   auto fill_base = [&](D3D12_GRAPHICS_PIPELINE_STATE_DESC& pso) {
     std::memset(&pso, 0, sizeof(pso));
     pso.pRootSignature = root_.Get();
-    pso.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
     pso.BlendState.RenderTarget[0].RenderTargetWriteMask =
         D3D12_COLOR_WRITE_ENABLE_ALL;
     pso.SampleMask = UINT_MAX;
     pso.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-    // Mesh winding matches D3D CW front; none avoids a blank globe if a
-    // future mesh flip disagrees with the cull convention.
     pso.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
     pso.RasterizerState.DepthClipEnable = TRUE;
     pso.RasterizerState.FrontCounterClockwise = FALSE;
@@ -215,6 +279,7 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
 
   D3D12_GRAPHICS_PIPELINE_STATE_DESC sphere{};
   fill_base(sphere);
+  sphere.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
   sphere.PS = {ps_sphere->GetBufferPointer(), ps_sphere->GetBufferSize()};
   sphere.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
   if (FAILED(device->CreateGraphicsPipelineState(&sphere,
@@ -224,15 +289,53 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
 
   D3D12_GRAPHICS_PIPELINE_STATE_DESC lines{};
   fill_base(lines);
+  lines.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
   lines.PS = {ps_line->GetBufferPointer(), ps_line->GetBufferSize()};
   lines.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
   lines.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
   lines.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
-  // Bias lines slightly toward the camera so they sit on the sphere surface.
   lines.RasterizerState.DepthBias = -100;
   lines.RasterizerState.SlopeScaledDepthBias = -1.f;
   if (FAILED(device->CreateGraphicsPipelineState(&lines,
                                                  IID_PPV_ARGS(&pso_lines_)))) {
+    return false;
+  }
+
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC space_body{};
+  fill_base(space_body);
+  space_body.VS = {vs_color->GetBufferPointer(), vs_color->GetBufferSize()};
+  space_body.PS = {ps_space_body->GetBufferPointer(),
+                   ps_space_body->GetBufferSize()};
+  space_body.InputLayout = {layout_color, 3};
+  space_body.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+  if (FAILED(device->CreateGraphicsPipelineState(
+          &space_body, IID_PPV_ARGS(&pso_space_body_)))) {
+    return false;
+  }
+
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC space_line{};
+  fill_base(space_line);
+  space_line.VS = {vs_color->GetBufferPointer(), vs_color->GetBufferSize()};
+  space_line.PS = {ps_space_line->GetBufferPointer(),
+                   ps_space_line->GetBufferSize()};
+  space_line.InputLayout = {layout_color, 3};
+  space_line.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
+  space_line.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+  if (FAILED(device->CreateGraphicsPipelineState(
+          &space_line, IID_PPV_ARGS(&pso_space_line_)))) {
+    return false;
+  }
+
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC space_point{};
+  fill_base(space_point);
+  space_point.VS = {vs_color->GetBufferPointer(), vs_color->GetBufferSize()};
+  space_point.PS = {ps_space_point->GetBufferPointer(),
+                    ps_space_point->GetBufferSize()};
+  space_point.InputLayout = {layout_color, 3};
+  space_point.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT;
+  space_point.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+  if (FAILED(device->CreateGraphicsPipelineState(
+          &space_point, IID_PPV_ARGS(&pso_space_point_)))) {
     return false;
   }
   return true;
@@ -253,6 +356,8 @@ bool GlobeGpu::create_depth(ID3D12Device* device, int width, int height) {
   clear.Format = DXGI_FORMAT_D32_FLOAT;
   clear.DepthStencil.Depth = 1.f;
 
+  D3D12_HEAP_PROPERTIES heap{};
+  heap.Type = D3D12_HEAP_TYPE_DEFAULT;
   D3D12_RESOURCE_DESC desc{};
   desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
   desc.Width = static_cast<UINT64>(width);
@@ -263,14 +368,11 @@ bool GlobeGpu::create_depth(ID3D12Device* device, int width, int height) {
   desc.SampleDesc.Count = 1;
   desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
-  D3D12_HEAP_PROPERTIES heap{};
-  heap.Type = D3D12_HEAP_TYPE_DEFAULT;
   if (FAILED(device->CreateCommittedResource(
           &heap, D3D12_HEAP_FLAG_NONE, &desc,
           D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, IID_PPV_ARGS(&depth_)))) {
     return false;
   }
-
   D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
   dsv.Format = DXGI_FORMAT_D32_FLOAT;
   dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
@@ -291,9 +393,10 @@ bool GlobeGpu::upload_mesh(ID3D12Device* device,
                            ID3D12CommandQueue* queue, GpuMesh& mesh,
                            const void* vb_data, UINT vb_bytes,
                            const void* ib_data, UINT ib_bytes,
-                           UINT index_count) {
+                           UINT index_count, UINT stride) {
   (void)queue;
-  if (!device || !list || vb_bytes == 0 || ib_bytes == 0 || index_count == 0) {
+  if (!device || !list || vb_bytes == 0 || ib_bytes == 0 || index_count == 0 ||
+      stride == 0) {
     mesh = {};
     return false;
   }
@@ -302,6 +405,7 @@ bool GlobeGpu::upload_mesh(ID3D12Device* device,
   mesh.vb_bytes = vb_bytes;
   mesh.ib_bytes = ib_bytes;
   mesh.index_count = index_count;
+  mesh.stride = stride;
 
   D3D12_HEAP_PROPERTIES upload_heap{};
   upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -368,11 +472,74 @@ bool GlobeGpu::upload_mesh(ID3D12Device* device,
   list->ResourceBarrier(2, barriers);
 
   mesh.vbv.BufferLocation = mesh.vb->GetGPUVirtualAddress();
-  mesh.vbv.StrideInBytes = sizeof(GlobeGpuVertex);
+  mesh.vbv.StrideInBytes = stride;
   mesh.vbv.SizeInBytes = vb_bytes;
   mesh.ibv.BufferLocation = mesh.ib->GetGPUVirtualAddress();
   mesh.ibv.Format = DXGI_FORMAT_R32_UINT;
   mesh.ibv.SizeInBytes = ib_bytes;
+  return true;
+}
+
+bool GlobeGpu::upload_points(ID3D12Device* device,
+                             ID3D12GraphicsCommandList* list,
+                             ID3D12CommandQueue* queue, GpuMesh& mesh,
+                             const void* vb_data, UINT vb_bytes,
+                             UINT vertex_count, UINT stride) {
+  (void)queue;
+  if (!device || !list || vb_bytes == 0 || vertex_count == 0 || stride == 0) {
+    mesh = {};
+    return false;
+  }
+  mesh = {};
+  mesh.vb_bytes = vb_bytes;
+  mesh.vertex_count = vertex_count;
+  mesh.stride = stride;
+
+  D3D12_HEAP_PROPERTIES upload_heap{};
+  upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+  D3D12_HEAP_PROPERTIES default_heap{};
+  default_heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+  D3D12_RESOURCE_DESC vb_desc{};
+  vb_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+  vb_desc.Width = vb_bytes;
+  vb_desc.Height = 1;
+  vb_desc.DepthOrArraySize = 1;
+  vb_desc.MipLevels = 1;
+  vb_desc.SampleDesc.Count = 1;
+  vb_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+  if (FAILED(device->CreateCommittedResource(
+          &default_heap, D3D12_HEAP_FLAG_NONE, &vb_desc,
+          D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&mesh.vb)))) {
+    return false;
+  }
+  if (FAILED(device->CreateCommittedResource(
+          &upload_heap, D3D12_HEAP_FLAG_NONE, &vb_desc,
+          D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+          IID_PPV_ARGS(&mesh.upload)))) {
+    return false;
+  }
+  void* mapped = nullptr;
+  if (FAILED(mesh.upload->Map(0, nullptr, &mapped))) {
+    return false;
+  }
+  std::memcpy(mapped, vb_data, vb_bytes);
+  mesh.upload->Unmap(0, nullptr);
+  list->CopyBufferRegion(mesh.vb.Get(), 0, mesh.upload.Get(), 0, vb_bytes);
+
+  D3D12_RESOURCE_BARRIER barrier{};
+  barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  barrier.Transition.pResource = mesh.vb.Get();
+  barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+  barrier.Transition.StateAfter =
+      D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+  barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+  list->ResourceBarrier(1, &barrier);
+
+  mesh.vbv.BufferLocation = mesh.vb->GetGPUVirtualAddress();
+  mesh.vbv.StrideInBytes = stride;
+  mesh.vbv.SizeInBytes = vb_bytes;
   return true;
 }
 
@@ -381,14 +548,11 @@ void GlobeGpu::set_sphere(ID3D12Device* device,
                           ID3D12CommandQueue* queue,
                           std::span<const GlobeGpuVertex> vertices,
                           std::span<const std::uint32_t> indices) {
-  if (!ready_) {
-    return;
-  }
-  (void)upload_mesh(device, upload_list, queue, sphere_, vertices.data(),
-                    static_cast<UINT>(vertices.size() * sizeof(GlobeGpuVertex)),
-                    indices.data(),
-                    static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-                    static_cast<UINT>(indices.size()));
+  upload_mesh(device, upload_list, queue, sphere_, vertices.data(),
+              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
 }
 
 void GlobeGpu::set_border_lines(ID3D12Device* device,
@@ -396,14 +560,11 @@ void GlobeGpu::set_border_lines(ID3D12Device* device,
                                 ID3D12CommandQueue* queue,
                                 std::span<const GlobeGpuVertex> positions,
                                 std::span<const std::uint32_t> indices) {
-  if (!ready_) {
-    return;
-  }
-  (void)upload_mesh(device, upload_list, queue, borders_, positions.data(),
-                    static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
-                    indices.data(),
-                    static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-                    static_cast<UINT>(indices.size()));
+  upload_mesh(device, upload_list, queue, borders_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
 }
 
 void GlobeGpu::set_adm1_lines(ID3D12Device* device,
@@ -411,14 +572,11 @@ void GlobeGpu::set_adm1_lines(ID3D12Device* device,
                               ID3D12CommandQueue* queue,
                               std::span<const GlobeGpuVertex> positions,
                               std::span<const std::uint32_t> indices) {
-  if (!ready_) {
-    return;
-  }
-  (void)upload_mesh(device, upload_list, queue, adm1_, positions.data(),
-                    static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
-                    indices.data(),
-                    static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-                    static_cast<UINT>(indices.size()));
+  upload_mesh(device, upload_list, queue, adm1_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
 }
 
 void GlobeGpu::set_country_hl_lines(ID3D12Device* device,
@@ -426,14 +584,11 @@ void GlobeGpu::set_country_hl_lines(ID3D12Device* device,
                                     ID3D12CommandQueue* queue,
                                     std::span<const GlobeGpuVertex> positions,
                                     std::span<const std::uint32_t> indices) {
-  if (!ready_) {
-    return;
-  }
-  (void)upload_mesh(device, upload_list, queue, country_hl_, positions.data(),
-                    static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
-                    indices.data(),
-                    static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-                    static_cast<UINT>(indices.size()));
+  upload_mesh(device, upload_list, queue, country_hl_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
 }
 
 void GlobeGpu::set_region_hl_lines(ID3D12Device* device,
@@ -441,22 +596,60 @@ void GlobeGpu::set_region_hl_lines(ID3D12Device* device,
                                    ID3D12CommandQueue* queue,
                                    std::span<const GlobeGpuVertex> positions,
                                    std::span<const std::uint32_t> indices) {
-  if (!ready_) {
-    return;
-  }
-  (void)upload_mesh(device, upload_list, queue, region_hl_, positions.data(),
-                    static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
-                    indices.data(),
-                    static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-                    static_cast<UINT>(indices.size()));
+  upload_mesh(device, upload_list, queue, region_hl_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
 }
 
-void GlobeGpu::clear_country_hl() {
-  // Keep GPU buffers alive (may still be referenced by in-flight frames);
-  // zero index count so record() skips the draw.
-  country_hl_.index_count = 0;
-}
+void GlobeGpu::clear_country_hl() { country_hl_.index_count = 0; }
 void GlobeGpu::clear_region_hl() { region_hl_.index_count = 0; }
+
+void GlobeGpu::set_space_stars(ID3D12Device* device,
+                               ID3D12GraphicsCommandList* upload_list,
+                               ID3D12CommandQueue* queue,
+                               std::span<const GlobeGpuColorVertex> points) {
+  upload_points(device, upload_list, queue, space_stars_, points.data(),
+                static_cast<UINT>(points.size() * sizeof(GlobeGpuColorVertex)),
+                static_cast<UINT>(points.size()), sizeof(GlobeGpuColorVertex));
+}
+
+void GlobeGpu::set_space_orbits(ID3D12Device* device,
+                                ID3D12GraphicsCommandList* upload_list,
+                                ID3D12CommandQueue* queue,
+                                std::span<const GlobeGpuColorVertex> vertices,
+                                std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, space_orbits_, vertices.data(),
+              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuColorVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
+}
+
+void GlobeGpu::set_space_bodies(ID3D12Device* device,
+                                ID3D12GraphicsCommandList* upload_list,
+                                ID3D12CommandQueue* queue,
+                                std::span<const GlobeGpuColorVertex> vertices,
+                                std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, space_bodies_, vertices.data(),
+              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuColorVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
+}
+
+void GlobeGpu::set_space_rings(ID3D12Device* device,
+                               ID3D12GraphicsCommandList* upload_list,
+                               ID3D12CommandQueue* queue,
+                               std::span<const GlobeGpuColorVertex> vertices,
+                               std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, space_rings_, vertices.data(),
+              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuColorVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
+}
 
 void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
                       D3D12_CPU_DESCRIPTOR_HANDLE rtv, int width, int height,
@@ -466,7 +659,6 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     return;
   }
 
-  // Pack CB (must match HLSL layout / 256-byte upload region).
   struct alignas(256) Packed {
     float view_proj[16];
     float eye[3];
@@ -478,6 +670,8 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     float line_color[4];
     float center[3];
     float front_eps;
+    float sun_pos[3];
+    float pad_sun;
   } packed{};
   std::memcpy(packed.view_proj, constants.view_proj, sizeof(packed.view_proj));
   std::memcpy(packed.eye, constants.eye, sizeof(packed.eye));
@@ -490,6 +684,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
               sizeof(packed.line_color));
   std::memcpy(packed.center, constants.center, sizeof(packed.center));
   packed.front_eps = constants.front_eps;
+  std::memcpy(packed.sun_pos, constants.sun_pos, sizeof(packed.sun_pos));
   std::memcpy(cb_mapped_, &packed, sizeof(packed));
 
   D3D12_CPU_DESCRIPTOR_HANDLE dsv =
@@ -511,6 +706,36 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   cmd->RSSetScissorRects(1, &scissor);
 
   cmd->SetGraphicsRootSignature(root_.Get());
+  cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
+
+  // World-space backdrop first (depth-tested against Earth afterward).
+  if (space_stars_.vertex_count > 0 && pso_space_point_) {
+    cmd->SetPipelineState(pso_space_point_.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_POINTLIST);
+    cmd->IASetVertexBuffers(0, 1, &space_stars_.vbv);
+    cmd->DrawInstanced(space_stars_.vertex_count, 1, 0, 0);
+  }
+  if (space_orbits_.index_count > 0 && pso_space_line_) {
+    cmd->SetPipelineState(pso_space_line_.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
+    cmd->IASetVertexBuffers(0, 1, &space_orbits_.vbv);
+    cmd->IASetIndexBuffer(&space_orbits_.ibv);
+    cmd->DrawIndexedInstanced(space_orbits_.index_count, 1, 0, 0, 0);
+  }
+  if (space_rings_.index_count > 0 && pso_space_line_) {
+    cmd->SetPipelineState(pso_space_line_.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
+    cmd->IASetVertexBuffers(0, 1, &space_rings_.vbv);
+    cmd->IASetIndexBuffer(&space_rings_.ibv);
+    cmd->DrawIndexedInstanced(space_rings_.index_count, 1, 0, 0, 0);
+  }
+  if (space_bodies_.index_count > 0 && pso_space_body_) {
+    cmd->SetPipelineState(pso_space_body_.Get());
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &space_bodies_.vbv);
+    cmd->IASetIndexBuffer(&space_bodies_.ibv);
+    cmd->DrawIndexedInstanced(space_bodies_.index_count, 1, 0, 0, 0);
+  }
 
   const float adm0[4] = {230.f / 255.f, 235.f / 255.f, 245.f / 255.f, 1.f};
   const float adm1c[4] = {130.f / 255.f, 145.f / 255.f, 160.f / 255.f, 1.f};

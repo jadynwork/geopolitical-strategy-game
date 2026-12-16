@@ -23,13 +23,15 @@ struct GlobeGpuConstants {
   float view_proj[16]{};
   float eye[3]{};
   float radius_sq = 1.f;
-  float light_dir[3]{0.25f, 0.90f, 0.35f};
-  float ambient = 0.18f;
+  float light_dir[3]{-0.64f, 0.05f, 0.77f};  ///< Toward the sun (world)
+  float ambient = 0.10f;
   float albedo[3]{46.f / 255.f, 92.f / 255.f, 140.f / 255.f};
   float limb_strength = 0.45f;
   float line_color[4]{230.f / 255.f, 235.f / 255.f, 245.f / 255.f, 1.f};
   float center[3]{};
   float front_eps = 1e-4f;
+  /// World-space sun position (used by the space-backdrop body shader).
+  float sun_pos[3]{-3.5f, 0.25f, 4.25f};
 };
 
 struct GlobeGpuVertex {
@@ -41,7 +43,20 @@ struct GlobeGpuVertex {
   float nz = 0.f;
 };
 
-/// DirectX 12 shaded sphere + line-list borders.
+/// Position + normal + RGB for world-space space backdrop meshes.
+struct GlobeGpuColorVertex {
+  float x = 0.f;
+  float y = 0.f;
+  float z = 0.f;
+  float nx = 0.f;
+  float ny = 0.f;
+  float nz = 0.f;
+  float r = 1.f;
+  float g = 1.f;
+  float b = 1.f;
+};
+
+/// DirectX 12 shaded sphere + line-list borders + world-space solar backdrop.
 /// Back-facing border fragments are clipped in the pixel shader using the same
 /// front-hemisphere metric as the CPU path (continuous at the horizon).
 class GlobeGpu {
@@ -95,9 +110,32 @@ public:
   void clear_country_hl();
   void clear_region_hl();
 
+  /// World-space solar backdrop (stars / bodies / rings). Upload when the
+  /// simulation date changes; camera motion only updates constants.
+  void set_space_stars(ID3D12Device* device,
+                       ID3D12GraphicsCommandList* upload_list,
+                       ID3D12CommandQueue* queue,
+                       std::span<const GlobeGpuColorVertex> points);
+  void set_space_orbits(ID3D12Device* device,
+                        ID3D12GraphicsCommandList* upload_list,
+                        ID3D12CommandQueue* queue,
+                        std::span<const GlobeGpuColorVertex> vertices,
+                        std::span<const std::uint32_t> indices);
+  void set_space_bodies(ID3D12Device* device,
+                        ID3D12GraphicsCommandList* upload_list,
+                        ID3D12CommandQueue* queue,
+                        std::span<const GlobeGpuColorVertex> vertices,
+                        std::span<const std::uint32_t> indices);
+  void set_space_rings(ID3D12Device* device,
+                       ID3D12GraphicsCommandList* upload_list,
+                       ID3D12CommandQueue* queue,
+                       std::span<const GlobeGpuColorVertex> vertices,
+                       std::span<const std::uint32_t> indices);
+
   /// Record draws into an open command list. RTV must already be bound;
   /// this binds the DSV and sets viewports. When `clear_color` is false,
   /// the existing render-target contents (e.g. a space backdrop) are kept.
+  /// World-space backdrop meshes are drawn first (depth tested), then Earth.
   void record(ID3D12GraphicsCommandList* cmd, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
               int width, int height, const GlobeGpuConstants& constants,
               bool draw_adm1, bool clear_color = true);
@@ -114,6 +152,8 @@ private:
     UINT vb_bytes = 0;
     UINT ib_bytes = 0;
     UINT index_count = 0;
+    UINT vertex_count = 0;
+    UINT stride = sizeof(GlobeGpuVertex);
     D3D12_VERTEX_BUFFER_VIEW vbv{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
   };
@@ -124,7 +164,11 @@ private:
   bool upload_mesh(ID3D12Device* device, ID3D12GraphicsCommandList* list,
                    ID3D12CommandQueue* queue, GpuMesh& mesh,
                    const void* vb_data, UINT vb_bytes, const void* ib_data,
-                   UINT ib_bytes, UINT index_count);
+                   UINT ib_bytes, UINT index_count, UINT stride);
+  bool upload_points(ID3D12Device* device, ID3D12GraphicsCommandList* list,
+                     ID3D12CommandQueue* queue, GpuMesh& mesh,
+                     const void* vb_data, UINT vb_bytes, UINT vertex_count,
+                     UINT stride);
 
   bool ready_ = false;
   int depth_w_ = 0;
@@ -133,6 +177,9 @@ private:
   ComPtr<ID3D12RootSignature> root_;
   ComPtr<ID3D12PipelineState> pso_sphere_;
   ComPtr<ID3D12PipelineState> pso_lines_;
+  ComPtr<ID3D12PipelineState> pso_space_body_;
+  ComPtr<ID3D12PipelineState> pso_space_line_;
+  ComPtr<ID3D12PipelineState> pso_space_point_;
   ComPtr<ID3D12DescriptorHeap> dsv_heap_;
   ComPtr<ID3D12Resource> depth_;
   ComPtr<ID3D12Resource> cb_upload_;
@@ -143,6 +190,10 @@ private:
   GpuMesh adm1_;
   GpuMesh country_hl_;
   GpuMesh region_hl_;
+  GpuMesh space_stars_;
+  GpuMesh space_orbits_;
+  GpuMesh space_bodies_;
+  GpuMesh space_rings_;
 };
 
 }  // namespace gsg::render

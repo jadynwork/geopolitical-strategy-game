@@ -571,6 +571,53 @@ void Renderer::upload_globe_region_hl(std::span<const GlobeGpuVertex> vertices,
 void Renderer::clear_globe_country_hl() { globe_gpu_.clear_country_hl(); }
 void Renderer::clear_globe_region_hl() { globe_gpu_.clear_region_hl(); }
 
+void Renderer::upload_space_stars(
+    std::span<const GlobeGpuColorVertex> points) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_space_stars(device_.Get(), command_list_.Get(),
+                             command_queue_.Get(), points);
+  end_upload_list();
+}
+
+void Renderer::upload_space_orbits(
+    std::span<const GlobeGpuColorVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_space_orbits(device_.Get(), command_list_.Get(),
+                              command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_space_bodies(
+    std::span<const GlobeGpuColorVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_space_bodies(device_.Get(), command_list_.Get(),
+                              command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_space_rings(
+    std::span<const GlobeGpuColorVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_space_rings(device_.Get(), command_list_.Get(),
+                             command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
 void Renderer::upload_globe_background(const std::uint8_t* rgba, int width,
                                        int height) {
   if (!rgba || width <= 0 || height <= 0 || width != width_ ||
@@ -855,28 +902,9 @@ void Renderer::present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
       command_list_->Reset(command_allocators_[frame_index_].Get(), nullptr),
       "CommandList Reset (globe) failed");
 
-  const bool use_bg = bg_ready_ && bg_texture_ && bg_tex_w_ == width_ &&
-                      bg_tex_h_ == height_;
-
-  if (use_bg) {
-    // Copy space backdrop into the back buffer, then draw the globe over it.
-    D3D12_RESOURCE_BARRIER to_copy{};
-    to_copy.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    to_copy.Transition.pResource = render_targets_[frame_index_].Get();
-    to_copy.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
-    to_copy.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-    to_copy.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    command_list_->ResourceBarrier(1, &to_copy);
-    command_list_->CopyResource(render_targets_[frame_index_].Get(),
-                                bg_texture_.Get());
-    D3D12_RESOURCE_BARRIER to_rt{};
-    to_rt.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    to_rt.Transition.pResource = render_targets_[frame_index_].Get();
-    to_rt.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-    to_rt.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    to_rt.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    command_list_->ResourceBarrier(1, &to_rt);
-  } else {
+  // World-space backdrop is drawn by GlobeGpu with the camera view-proj.
+  // Do not blit a screen-space underlay — that made the universe stagnant.
+  {
     D3D12_RESOURCE_BARRIER to_rt{};
     to_rt.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     to_rt.Transition.pResource = render_targets_[frame_index_].Get();
@@ -891,7 +919,7 @@ void Renderer::present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
   rtv.ptr += static_cast<SIZE_T>(frame_index_) * rtv_descriptor_size_;
 
   globe_gpu_.record(command_list_.Get(), rtv, width_, height_, constants,
-                    draw_adm1, /*clear_color=*/!use_bg);
+                    draw_adm1, /*clear_color=*/true);
 
   if (draw_ui) {
     D3D12_RESOURCE_DESC tex_desc = ui_texture_->GetDesc();

@@ -139,7 +139,42 @@ gsg::render::GlobeGpuConstants make_globe_constants(
   c.center[1] = camera.target.y;
   c.center[2] = camera.target.z;
   c.radius_sq = 1.f;
+  // Earth is lit from the sun's world position (not a fixed up-light).
+  const auto light = gsg::globe::solar_earth_light_direction();
+  c.light_dir[0] = light.x;
+  c.light_dir[1] = light.y;
+  c.light_dir[2] = light.z;
+  c.ambient = 0.10f;
+  const auto sun = gsg::globe::solar_sun_position();
+  c.sun_pos[0] = sun.x;
+  c.sun_pos[1] = sun.y;
+  c.sun_pos[2] = sun.z;
   return c;
+}
+
+void upload_space_backdrop_gpu(gsg::render::Renderer& renderer,
+                               std::int32_t year, int doy) {
+  const auto meshes = gsg::globe::build_space_backdrop_gpu_meshes(year, doy);
+  std::vector<gsg::render::GlobeGpuColorVertex> stars(meshes.stars.size());
+  for (std::size_t i = 0; i < meshes.stars.size(); ++i) {
+    const auto& v = meshes.stars[i];
+    stars[i] = {v.x, v.y, v.z, v.nx, v.ny, v.nz, v.r, v.g, v.b};
+  }
+  renderer.upload_space_stars(stars);
+
+  std::vector<gsg::render::GlobeGpuColorVertex> bodies(meshes.bodies.size());
+  for (std::size_t i = 0; i < meshes.bodies.size(); ++i) {
+    const auto& v = meshes.bodies[i];
+    bodies[i] = {v.x, v.y, v.z, v.nx, v.ny, v.nz, v.r, v.g, v.b};
+  }
+  renderer.upload_space_bodies(bodies, meshes.body_indices);
+
+  std::vector<gsg::render::GlobeGpuColorVertex> rings(meshes.rings.size());
+  for (std::size_t i = 0; i < meshes.rings.size(); ++i) {
+    const auto& v = meshes.rings[i];
+    rings[i] = {v.x, v.y, v.z, v.nx, v.ny, v.nz, v.r, v.g, v.b};
+  }
+  renderer.upload_space_rings(rings, meshes.ring_indices);
 }
 
 [[nodiscard]] gsg::globe::LatLonRing ring_to_latlon(
@@ -241,10 +276,13 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
                   gsg::ui::WidgetId place_label, gsg::ui::WidgetId region_label,
                   gsg::ui::WidgetId adm1_label, gsg::ui::WidgetId time_label) {
-  // Space backdrop (stars + orbits) first; globe shades over it (no grid).
+  // Space backdrop (stars + distant planets) first; globe shades over it.
   blit_image(image, space_backdrop);
   gsg::globe::ShadeStyle shade{};
   shade.clear_background = false;
+  shade.light_direction = gsg::globe::solar_earth_light_direction();
+  // Darker night side so the sunward day/night falloff reads clearly.
+  shade.ambient = 0.10f;
   // Drag frames: 2×2 shade samples (~4× fewer rays). Idle stays full quality.
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f,
                                 interactive ? 2 : 1);
@@ -442,26 +480,39 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     double last_gpu_frame_ms = 0.0;
     std::optional<gsg::globe::Vec3> grab_point;
 
-    auto refresh_space_backdrop = [&] {
+    auto refresh_space_backdrop = [&](const gsg::globe::OrbitCamera& cam,
+                                      bool camera_moved) {
       const auto& date = sim_time.clock().current_date();
       const int doy =
           gsg::globe::day_of_year(date.year, date.month, date.day);
-      if (!space_backdrop_dirty && date.year == space_year &&
-          doy == space_doy &&
-          space_backdrop.width() == window.width() &&
-          space_backdrop.height() == window.height()) {
+      const bool date_changed =
+          date.year != space_year || doy != space_doy || space_backdrop_dirty;
+      const bool size_changed = space_backdrop.width() != window.width() ||
+                                space_backdrop.height() != window.height();
+
+      if (use_gpu) {
+        // World-space GPU meshes: rebuild only when the date (or first load)
+        // changes. Camera orbit/zoom updates viewProj each frame — no
+        // screen-space underlay, so drag stays transform-only.
+        if (date_changed) {
+          upload_space_backdrop_gpu(renderer, date.year, doy);
+          space_year = date.year;
+          space_doy = doy;
+          space_backdrop_dirty = false;
+        }
+        return;
+      }
+
+      // CPU path: reproject the world-space backdrop whenever the camera or
+      // date moves so stars/planets slide with the orbit.
+      if (!date_changed && !camera_moved && !size_changed) {
         return;
       }
       space_backdrop = gsg::draw::Image(window.width(), window.height());
-      gsg::globe::draw_space_backdrop(space_backdrop, date.year, doy);
+      gsg::globe::draw_space_backdrop(space_backdrop, cam, date.year, doy);
       space_year = date.year;
       space_doy = doy;
       space_backdrop_dirty = false;
-      if (use_gpu) {
-        renderer.upload_globe_background(space_backdrop.bytes().data(),
-                                         space_backdrop.width(),
-                                         space_backdrop.height());
-      }
     };
 
     using clock = std::chrono::steady_clock;
@@ -676,12 +727,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       if (dirty) {
         const bool interactive = primary_down && pointer.dragging;
         const auto frame_t0 = clock::now();
-        refresh_space_backdrop();
+        // GPU: world meshes rebuild on date only; camera is viewProj each frame.
+        // CPU: reproject world backdrop whenever this frame is dirty.
+        refresh_space_backdrop(camera, /*camera_moved=*/true);
 
         if (use_gpu) {
           // UI + marker only on a transparent overlay; globe/borders are GPU.
-          // Camera motion updates a constant buffer — no CPU reproject/redraw.
-          // Space backdrop is a cached GPU underlay (rebuilt on date/resize).
+          // Camera motion updates a constant buffer — backdrop is world-space.
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           if (selection) {
             char buf[64];
