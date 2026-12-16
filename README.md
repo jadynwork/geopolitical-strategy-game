@@ -164,8 +164,10 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each day in economy: `agriculture_cost = 3 * Ag * owned`; owned regions `food += 1.0 * Ag` (clamped to `≥ 0`)
   - each day in economy: `energy_cost = 3 * En * owned`; owned regions `energy += 1.0 * En` (clamped to `≥ 0`)
   - each day in economy: `materials_cost = 3 * Mt * owned`; owned regions `materials += 1.0 * Mt` (clamped to `≥ 0`)
-  - each day: each stock `+= production * 0.1`, then `-= population / 1_000_000`, clamp at **`≥ 0`**
-  - if any stock is `0`: unrest `+= 0.002` **once** (not per empty stock); unrest clamped to `[0, 1]`
+  - stocks grow only from spending (no production-based stock growth)
+  - each day: `food -= population * 0.0001`, clamp at **`≥ 0`**
+  - if `food == 0` after consumption: unrest `+= 0.001` (clamped to `[0, 1]`)
+  - energy and materials have no daily use yet
   - does **not** change income
 - **Placeholder education:** after unemployment,
   - each region stores `education` in `[0, 1]`, default **`0.4`** (optional `.gsd` field)

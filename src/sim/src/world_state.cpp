@@ -758,16 +758,12 @@ void WorldState::apply_population_day() noexcept {
 
 void WorldState::apply_resources_day() noexcept {
   for (auto& region : regions_) {
-    const double produced = region.production * EconomyParams::k_resource_production_rate;
+    // Stocks grow only from spending; food has a daily population use.
     const double consumed =
-        region.population / EconomyParams::k_resource_population_divisor;
-    region.food = clamp_low_zero(region.food + produced - consumed);
-    region.energy = clamp_low_zero(region.energy + produced - consumed);
-    region.materials = clamp_low_zero(region.materials + produced - consumed);
-
-    // After existing unrest updates: one scarcity bump if any stock is empty.
-    if (region.food == 0.0 || region.energy == 0.0 || region.materials == 0.0) {
-      region.unrest = clamp01(region.unrest + EconomyParams::k_resource_empty_unrest);
+        region.population * EconomyParams::k_food_consumption_per_population;
+    region.food = clamp_low_zero(region.food - consumed);
+    if (region.food == 0.0) {
+      region.unrest = clamp01(region.unrest + EconomyParams::k_food_empty_unrest);
     }
   }
 }

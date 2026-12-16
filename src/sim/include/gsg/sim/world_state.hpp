@@ -253,12 +253,12 @@ namespace gsg {
 /// Regional resources (after population; PLACEHOLDER — not real statistics):
 ///   each region stores food, energy, materials >= 0 (default k_default_resource_stock)
 ///   optional .gsd fields food / energy / materials
-///   (agriculture food and energy spending gains are applied earlier in economy; see above)
-///   each day: stock += production * k_resource_production_rate
-///             stock -= population / k_resource_population_divisor
-///             stock = max(0, stock)
-///   if any stock == 0: unrest += k_resource_empty_unrest (once, not per empty stock)
+///   stocks grow only from spending (agriculture / energy / materials; applied in economy)
+///   each day: food -= population * k_food_consumption_per_population
+///             food = max(0, food)
+///   if food == 0 after consumption: unrest += k_food_empty_unrest
 ///   unrest clamped to [0, 1]
+///   energy and materials have no daily use yet
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
   static constexpr double k_placeholder_region_production = 10.0;
@@ -321,9 +321,8 @@ struct EconomyParams {
   static constexpr double k_default_debt_repayment = 0.0;
   static constexpr double k_debt_repayment_scale = 10.0;
   static constexpr double k_default_resource_stock = 100.0;
-  static constexpr double k_resource_production_rate = 0.1;
-  static constexpr double k_resource_population_divisor = 1000000.0;
-  static constexpr double k_resource_empty_unrest = 0.002;
+  static constexpr double k_food_consumption_per_population = 0.0001;
+  static constexpr double k_food_empty_unrest = 0.001;
   static constexpr double k_default_education = 0.4;
   static constexpr double k_education_gain_rate = 0.0004;
   static constexpr double k_education_low_threshold = 0.3;

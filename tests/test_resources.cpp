@@ -63,46 +63,54 @@ GSG_TEST(resources_default_to_100) {
   }
 }
 
-GSG_TEST(resources_production_adds_to_stocks) {
-  // production=10 → +1 each; population=0 → no consumption.
+GSG_TEST(resources_spending_only_no_production_growth) {
+  // production no longer adds to stocks; population=0 → no food use.
   auto world = make_resource_region(10.0, 0.0, 100.0, 100.0, 100.0);
   world.apply_resources_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].food, 101.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 101.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 101.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].food, 100.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 100.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 100.0));
 }
 
-GSG_TEST(resources_population_consumes_stocks) {
-  // production=0 → no add; population=2_000_000 → -2 each.
-  auto world = make_resource_region(0.0, 2000000.0, 50.0, 50.0, 50.0);
-  world.apply_resources_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].food, 48.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 48.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 48.0));
+GSG_TEST(resources_food_consumption_scales_with_population) {
+  // food -= population * 0.0001; energy/materials unchanged.
+  auto small = make_resource_region(0.0, 100000.0, 50.0, 50.0, 50.0);
+  auto large = make_resource_region(0.0, 200000.0, 50.0, 50.0, 50.0);
+  small.apply_resources_day();
+  large.apply_resources_day();
+  GSG_EXPECT(nearly_equal(small.regions()[0].food, 40.0)); // 50 - 10
+  GSG_EXPECT(nearly_equal(large.regions()[0].food, 30.0)); // 50 - 20
+  GSG_EXPECT(nearly_equal(small.regions()[0].energy, 50.0));
+  GSG_EXPECT(nearly_equal(large.regions()[0].materials, 50.0));
+  GSG_EXPECT(nearly_equal(large.regions()[0].food - small.regions()[0].food, -10.0));
 }
 
-GSG_TEST(resources_stocks_never_below_zero) {
+GSG_TEST(resources_food_clamped_at_zero) {
   auto world = make_resource_region(0.0, 5000000.0, 1.0, 0.5, 2.0);
   world.apply_resources_day();
   GSG_EXPECT(nearly_equal(world.regions()[0].food, 0.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 0.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 0.0));
+  GSG_EXPECT(world.regions()[0].food >= 0.0);
+  // energy/materials are not consumed by the food-use path
+  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 0.5));
+  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 2.0));
 }
 
-GSG_TEST(resources_empty_stock_raises_unrest_once) {
-  // One empty stock → +0.002 once.
-  auto one = make_resource_region(0.0, 0.0, 0.0, 10.0, 10.0, 0.10);
-  one.apply_resources_day();
-  GSG_EXPECT(nearly_equal(one.regions()[0].unrest, 0.102));
+GSG_TEST(resources_empty_food_raises_unrest) {
+  // food already 0 → +0.001 unrest after consumption path
+  auto empty = make_resource_region(0.0, 0.0, 0.0, 10.0, 10.0, 0.10);
+  empty.apply_resources_day();
+  GSG_EXPECT(nearly_equal(empty.regions()[0].unrest, 0.101));
 
-  // All three empty → still only +0.002 once.
-  auto all = make_resource_region(0.0, 0.0, 0.0, 0.0, 0.0, 0.10);
-  all.apply_resources_day();
-  GSG_EXPECT(nearly_equal(all.regions()[0].unrest, 0.102));
+  // consumption drives food to 0 → same unrest bump
+  auto drained = make_resource_region(0.0, 1000000.0, 50.0, 10.0, 10.0, 0.10);
+  drained.apply_resources_day();
+  GSG_EXPECT(nearly_equal(drained.regions()[0].food, 0.0));
+  GSG_EXPECT(nearly_equal(drained.regions()[0].unrest, 0.101));
 
-  // No empty stocks → unrest unchanged.
-  auto full = make_resource_region(0.0, 0.0, 1.0, 1.0, 1.0, 0.10);
+  // food remains positive → unrest unchanged
+  auto full = make_resource_region(0.0, 100000.0, 50.0, 1.0, 1.0, 0.10);
   full.apply_resources_day();
+  GSG_EXPECT(nearly_equal(full.regions()[0].food, 40.0));
   GSG_EXPECT(nearly_equal(full.regions()[0].unrest, 0.10));
 }
 
