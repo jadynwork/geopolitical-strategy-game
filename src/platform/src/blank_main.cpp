@@ -1,20 +1,225 @@
+#include "gsg/borders/borders.hpp"
+#include "gsg/borders/lookup.hpp"
+#include "gsg/draw/image.hpp"
+#include "gsg/draw/paint.hpp"
+#include "gsg/globe/border_overlay.hpp"
+#include "gsg/globe/camera.hpp"
+#include "gsg/globe/controls.hpp"
+#include "gsg/globe/mesh.hpp"
+#include "gsg/globe/pick.hpp"
+#include "gsg/globe/raster.hpp"
+#include "gsg/globe/shade.hpp"
 #include "gsg/platform/window.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/ui/sim_time.hpp"
+#include "gsg/ui/ui.hpp"
 
+#include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <exception>
 #include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+
+#ifndef GSG_BORDERS_MANIFEST
+#error "GSG_BORDERS_MANIFEST must be set to the border manifest path"
+#endif
 
 namespace {
 
-/// Flat sober charcoal — not a brand accent, just an empty viewport.
-constexpr gsg::render::ClearColor k_clear{0.09f, 0.10f, 0.11f, 1.0f};
+constexpr gsg::draw::Rgba k_adm0_color{230, 235, 245, 255};
+constexpr gsg::draw::Rgba k_adm1_color{130, 145, 160, 255};
+/// Selected-country outline: warm amber, thicker than normal ADM0.
+constexpr gsg::draw::Rgba k_highlight_color{255, 196, 64, 255};
+constexpr int k_adm0_stroke = 2;
+constexpr int k_adm1_stroke = 1;
+constexpr int k_highlight_stroke = 3;
+
+struct PlaceSelection {
+  gsg::globe::GlobeHit hit{};
+  gsg::borders::LookupResult place{};
+};
+
+[[nodiscard]] std::string display_or_id(const std::string& name,
+                                        const std::string& id) {
+  if (!name.empty()) {
+    return name;
+  }
+  if (!id.empty()) {
+    return id;
+  }
+  return "(unknown)";
+}
+
+[[nodiscard]] std::string country_status_text(
+    const gsg::borders::LookupResult& place) {
+  if (!place.found) {
+    return "Ocean";
+  }
+  return display_or_id(place.country_name, place.iso);
+}
+
+[[nodiscard]] std::string region_status_text(
+    const gsg::borders::LookupResult& place) {
+  if (!place.found) {
+    return "—";
+  }
+  if (!place.has_region) {
+    return "No region";
+  }
+  return display_or_id(place.region_name, place.region_id);
+}
+
+void draw_marker(gsg::draw::Image& image, int cx, int cy,
+                 gsg::draw::Rgba color) {
+  image.fill_rect(cx - 4, cy - 1, 9, 3, color);
+  image.fill_rect(cx - 1, cy - 4, 3, 9, color);
+}
+
+[[nodiscard]] gsg::globe::LatLonRing ring_to_latlon(
+    const gsg::borders::Ring& ring) {
+  gsg::globe::LatLonRing out;
+  out.points.reserve(ring.points.size());
+  for (const auto& p : ring.points) {
+    out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                            static_cast<float>(p.lon)});
+  }
+  return out;
+}
+
+[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm0_rings_from_dataset(
+    const gsg::borders::Dataset& dataset) {
+  std::vector<gsg::globe::LatLonRing> rings;
+  rings.reserve(4096);
+  for (const auto& country : dataset.countries) {
+    for (const auto& ring : country.rings) {
+      rings.push_back(ring_to_latlon(ring));
+    }
+  }
+  return rings;
+}
+
+[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm1_rings_from_dataset(
+    const gsg::borders::Dataset& dataset) {
+  std::vector<gsg::globe::LatLonRing> rings;
+  rings.reserve(16384);
+  for (const auto& country : dataset.countries) {
+    for (const auto& region : country.regions) {
+      for (const auto& ring : region.rings) {
+        rings.push_back(ring_to_latlon(ring));
+      }
+    }
+  }
+  return rings;
+}
+
+[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm0_rings_for_iso(
+    const gsg::borders::Dataset& dataset, const std::string& iso) {
+  std::vector<gsg::globe::LatLonRing> rings;
+  const auto* country = gsg::borders::find_country(dataset, iso);
+  if (!country) {
+    return rings;
+  }
+  rings.reserve(country->rings.size());
+  for (const auto& ring : country->rings) {
+    rings.push_back(ring_to_latlon(ring));
+  }
+  return rings;
+}
+
+void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
+                  const gsg::globe::Mesh& mesh,
+                  const gsg::globe::BorderGeometry& adm0,
+                  gsg::globe::BorderOverlayCache& adm0_cache,
+                  const gsg::globe::BorderGeometry& adm1,
+                  gsg::globe::BorderOverlayCache& adm1_cache,
+                  const gsg::globe::BorderGeometry* highlight,
+                  gsg::globe::BorderOverlayCache& highlight_cache,
+                  bool show_adm1, bool update_borders,
+                  const std::optional<PlaceSelection>& selection,
+                  const gsg::ui::SimTimeController& sim_time,
+                  gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
+                  gsg::ui::WidgetId place_label, gsg::ui::WidgetId region_label,
+                  gsg::ui::WidgetId adm1_label, gsg::ui::WidgetId time_label) {
+  gsg::globe::draw_shaded_globe(image, camera);
+
+  gsg::globe::WireframeStyle wire{};
+  wire.clear_background = false;
+  wire.line = {70, 85, 100, 255};
+  gsg::globe::draw_wireframe(image, mesh, camera, wire);
+
+  if (update_borders) {
+    if (show_adm1) {
+      gsg::globe::ensure_border_overlay(adm1_cache, adm1, camera, image.width(),
+                                        image.height(), k_adm1_color, 1.f,
+                                        k_adm1_stroke);
+      if (adm1_cache.valid) {
+        gsg::globe::blit_border_overlay(image, adm1_cache.overlay);
+      }
+    }
+    gsg::globe::ensure_border_overlay(adm0_cache, adm0, camera, image.width(),
+                                      image.height(), k_adm0_color, 1.f,
+                                      k_adm0_stroke);
+    if (adm0_cache.valid) {
+      gsg::globe::blit_border_overlay(image, adm0_cache.overlay);
+    }
+    if (highlight && !highlight->rings.empty()) {
+      gsg::globe::ensure_border_overlay(highlight_cache, *highlight, camera,
+                                        image.width(), image.height(),
+                                        k_highlight_color, 1.f,
+                                        k_highlight_stroke);
+      if (highlight_cache.valid) {
+        gsg::globe::blit_border_overlay(image, highlight_cache.overlay);
+      }
+    }
+  }
+
+  if (selection) {
+    const float aspect = static_cast<float>(image.width()) /
+                         static_cast<float>(image.height());
+    const auto vp = camera.view_projection_matrix(aspect);
+    float px = 0.f;
+    float py = 0.f;
+    if (gsg::globe::project_to_pixel(vp, selection->hit.point, image.width(),
+                                     image.height(), px, py)) {
+      draw_marker(image, static_cast<int>(std::lround(px)),
+                  static_cast<int>(std::lround(py)),
+                  gsg::draw::Rgba{255, 80, 80, 255});
+    }
+  }
+
+  if (selection) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "Lat %+.2f  Lon %+.2f",
+                  selection->hit.latitude_deg, selection->hit.longitude_deg);
+    (void)status_ui.set_label_text(status_label, buf);
+    (void)status_ui.set_label_text(place_label,
+                                   country_status_text(selection->place));
+    (void)status_ui.set_label_text(region_label,
+                                   region_status_text(selection->place));
+  } else {
+    (void)status_ui.set_label_text(status_label, "No selection");
+    (void)status_ui.set_label_text(place_label, "—");
+    (void)status_ui.set_label_text(region_label, "—");
+  }
+  (void)status_ui.set_label_text(adm1_label,
+                                 show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
+  (void)status_ui.set_label_text(time_label, sim_time.status_line());
+
+  gsg::draw::UiTheme theme{};
+  theme.panel = {28, 32, 38, 255};
+  theme.label = {230, 230, 230, 255};
+  gsg::draw::paint_ui(image, status_ui, theme);
+}
 
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   try {
     gsg::platform::WindowDesc desc;
-    desc.title = L"Geopolitical Strategy Game — blank DX12";
+    desc.title = L"Geopolitical Strategy Game";
     desc.width = 1280;
     desc.height = 720;
 
@@ -22,13 +227,170 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::render::Renderer renderer(window.hwnd(), window.width(),
                                    window.height());
 
+    gsg::globe::OrbitCamera camera;
+    camera.distance = 2.8f;
+    const auto mesh = gsg::globe::make_uv_sphere(16, 24, 1.f);
+
+    const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+    const gsg::borders::BorderIndex border_index(dataset);
+    const auto adm0_geom =
+        gsg::globe::build_border_geometry(adm0_rings_from_dataset(dataset), 1.f);
+    const auto adm1_geom =
+        gsg::globe::build_border_geometry(adm1_rings_from_dataset(dataset), 1.f);
+    gsg::globe::BorderOverlayCache adm0_cache;
+    gsg::globe::BorderOverlayCache adm1_cache;
+    gsg::globe::BorderOverlayCache highlight_cache;
+    gsg::globe::BorderGeometry highlight_geom;
+    std::string highlight_iso;
+    bool show_adm1 = false;
+
+    // Existing GameClock via wall-clock driver; starts paused at 1 day/sec.
+    gsg::ui::SimTimeController sim_time;
+
+    gsg::ui::Ui status_ui;
+    (void)status_ui.add_panel({8, 8, 280, 92}, /*z=*/10);
+    const auto status_label =
+        status_ui.add_label(16, 12, "No selection", /*z=*/11);
+    const auto place_label = status_ui.add_label(16, 28, "—", /*z=*/11);
+    const auto region_label = status_ui.add_label(16, 44, "—", /*z=*/11);
+    const auto adm1_label =
+        status_ui.add_label(16, 60, "Regions OFF (R)", /*z=*/11);
+    const auto time_label =
+        status_ui.add_label(16, 76, sim_time.status_line(), /*z=*/11);
+
+    std::optional<PlaceSelection> selection;
+
+    gsg::draw::Image framebuffer(window.width(), window.height());
+    bool dirty = true;
+    bool borders_need_refresh = true;
+
+    using clock = std::chrono::steady_clock;
+    auto last_tick = clock::now();
+
     while (window.pump_events()) {
+      const auto now = clock::now();
+      const double dt =
+          std::chrono::duration<double>(now - last_tick).count();
+      last_tick = now;
+      if (sim_time.update(dt) > 0) {
+        dirty = true;
+      }
+
       if (window.consume_resize() && !window.is_minimized()) {
         renderer.resize(window.width(), window.height());
+        framebuffer = gsg::draw::Image(window.width(), window.height());
+        dirty = true;
+        borders_need_refresh = true;
       }
-      if (!window.is_minimized()) {
-        renderer.render_frame(k_clear);
+
+      const auto keys = window.consume_keys();
+      if (keys.had_input) {
+        if (keys.toggle_adm1) {
+          show_adm1 = !show_adm1;
+          borders_need_refresh = true;
+        }
+        if (keys.toggle_pause) {
+          sim_time.toggle_pause();
+        }
+        if (keys.speed_1) {
+          sim_time.set_speed_days_per_second(
+              gsg::ui::SimTimeController::k_speed_day);
+        }
+        if (keys.speed_7) {
+          sim_time.set_speed_days_per_second(
+              gsg::ui::SimTimeController::k_speed_week);
+        }
+        if (keys.speed_30) {
+          sim_time.set_speed_days_per_second(
+              gsg::ui::SimTimeController::k_speed_month);
+        }
+        if (keys.speed_faster) {
+          sim_time.cycle_speed_faster();
+        }
+        if (keys.speed_slower) {
+          sim_time.cycle_speed_slower();
+        }
+        dirty = true;
       }
+
+      const auto pointer = window.consume_pointer();
+      const bool primary_down = pointer.primary_down;
+      if (pointer.had_input) {
+        const bool drag_orbit =
+            pointer.primary_down &&
+            (std::fabs(pointer.dx) > 0.f || std::fabs(pointer.dy) > 0.f);
+        if (drag_orbit || pointer.wheel_delta != 0.f) {
+          gsg::globe::OrbitControlInput input{};
+          input.dx = drag_orbit ? pointer.dx : 0.f;
+          input.dy = drag_orbit ? pointer.dy : 0.f;
+          input.wheel_delta = pointer.wheel_delta;
+          input.primary_down = drag_orbit;
+          gsg::globe::apply_orbit_controls(camera, input);
+          dirty = true;
+          borders_need_refresh = true;
+        }
+
+        if (pointer.click) {
+          const auto hit =
+              gsg::globe::pick_globe(camera, pointer.click_x, pointer.click_y,
+                                    window.width(), window.height(), 1.f);
+          if (hit) {
+            PlaceSelection sel;
+            sel.hit = *hit;
+            sel.place = border_index.query(
+                static_cast<double>(hit->latitude_deg),
+                static_cast<double>(hit->longitude_deg));
+            selection = std::move(sel);
+
+            if (selection->place.found && !selection->place.iso.empty()) {
+              if (selection->place.iso != highlight_iso) {
+                highlight_iso = selection->place.iso;
+                highlight_geom = gsg::globe::build_border_geometry(
+                    adm0_rings_for_iso(dataset, highlight_iso), 1.f);
+                highlight_cache = {};
+              }
+            } else {
+              // Ocean (or unknown): clear country highlight.
+              highlight_iso.clear();
+              highlight_geom = {};
+              highlight_cache = {};
+            }
+          } else {
+            selection = std::nullopt;
+            highlight_iso.clear();
+            highlight_geom = {};
+            highlight_cache = {};
+          }
+          dirty = true;
+          borders_need_refresh = true;
+        }
+
+        if (!pointer.primary_down && borders_need_refresh) {
+          dirty = true;
+        }
+      }
+
+      if (window.is_minimized()) {
+        continue;
+      }
+
+      if (dirty) {
+        const bool update_borders = borders_need_refresh && !primary_down;
+        const gsg::globe::BorderGeometry* hl =
+            highlight_geom.rings.empty() ? nullptr : &highlight_geom;
+        redraw_scene(framebuffer, camera, mesh, adm0_geom, adm0_cache,
+                     adm1_geom, adm1_cache, hl, highlight_cache, show_adm1,
+                     update_borders, selection, sim_time, status_ui,
+                     status_label, place_label, region_label, adm1_label,
+                     time_label);
+        if (update_borders) {
+          borders_need_refresh = false;
+        }
+        dirty = false;
+      }
+
+      renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
+                            framebuffer.height());
     }
     return 0;
   } catch (const std::exception& ex) {

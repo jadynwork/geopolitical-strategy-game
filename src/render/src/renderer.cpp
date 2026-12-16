@@ -1,6 +1,7 @@
 #include "gsg/render/renderer.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -254,6 +255,69 @@ void Renderer::resize(int width, int height) {
   height_ = height;
   frame_index_ = swap_chain_->GetCurrentBackBufferIndex();
   create_frame_resources();
+  // Force recreate upload path on next present.
+  staging_width_ = 0;
+  staging_height_ = 0;
+  upload_buffer_.Reset();
+  staging_texture_.Reset();
+  upload_buffer_size_ = 0;
+}
+
+void Renderer::ensure_upload_resources(int width, int height) {
+  if (staging_texture_ && upload_buffer_ && staging_width_ == width &&
+      staging_height_ == height) {
+    return;
+  }
+
+  wait_for_gpu();
+  staging_texture_.Reset();
+  upload_buffer_.Reset();
+
+  D3D12_RESOURCE_DESC tex_desc{};
+  tex_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+  tex_desc.Width = static_cast<UINT64>(width);
+  tex_desc.Height = static_cast<UINT>(height);
+  tex_desc.DepthOrArraySize = 1;
+  tex_desc.MipLevels = 1;
+  tex_desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  tex_desc.SampleDesc.Count = 1;
+  tex_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+  tex_desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+
+  D3D12_HEAP_PROPERTIES default_heap{};
+  default_heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+  throw_if_failed(
+      device_->CreateCommittedResource(
+          &default_heap, D3D12_HEAP_FLAG_NONE, &tex_desc,
+          D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+          IID_PPV_ARGS(&staging_texture_)),
+      "CreateCommittedResource (staging texture) failed");
+
+  UINT64 required = 0;
+  device_->GetCopyableFootprints(&tex_desc, 0, 1, 0, nullptr, nullptr, nullptr,
+                                 &required);
+
+  D3D12_RESOURCE_DESC upload_desc{};
+  upload_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+  upload_desc.Width = required;
+  upload_desc.Height = 1;
+  upload_desc.DepthOrArraySize = 1;
+  upload_desc.MipLevels = 1;
+  upload_desc.SampleDesc.Count = 1;
+  upload_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+  D3D12_HEAP_PROPERTIES upload_heap{};
+  upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+  throw_if_failed(
+      device_->CreateCommittedResource(
+          &upload_heap, D3D12_HEAP_FLAG_NONE, &upload_desc,
+          D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+          IID_PPV_ARGS(&upload_buffer_)),
+      "CreateCommittedResource (upload buffer) failed");
+
+  staging_width_ = width;
+  staging_height_ = height;
+  upload_buffer_size_ = required;
 }
 
 void Renderer::render_frame(const ClearColor& color) {
@@ -298,4 +362,104 @@ void Renderer::render_frame(const ClearColor& color) {
   move_to_next_frame();
 }
 
+void Renderer::present_rgba(const std::uint8_t* rgba, int width, int height,
+                            std::size_t row_pitch_bytes) {
+  if (!rgba || width <= 0 || height <= 0 || width_ <= 0 || height_ <= 0) {
+    return;
+  }
+  if (width != width_ || height != height_) {
+    throw std::invalid_argument(
+        "present_rgba size must match the swap-chain client size");
+  }
+
+  const std::size_t src_pitch =
+      row_pitch_bytes != 0 ? row_pitch_bytes
+                           : static_cast<std::size_t>(width) * 4u;
+
+  ensure_upload_resources(width, height);
+
+  D3D12_RESOURCE_DESC tex_desc = staging_texture_->GetDesc();
+  D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+  UINT num_rows = 0;
+  UINT64 row_size = 0;
+  UINT64 total = 0;
+  device_->GetCopyableFootprints(&tex_desc, 0, 1, 0, &footprint, &num_rows,
+                                 &row_size, &total);
+
+  void* mapped = nullptr;
+  throw_if_failed(upload_buffer_->Map(0, nullptr, &mapped),
+                  "Upload buffer Map failed");
+  auto* dst_base = static_cast<std::uint8_t*>(mapped);
+  for (UINT row = 0; row < num_rows; ++row) {
+    const std::uint8_t* src_row =
+        rgba + static_cast<std::size_t>(row) * src_pitch;
+    std::uint8_t* dst_row =
+        dst_base + footprint.Offset +
+        static_cast<std::size_t>(row) * footprint.Footprint.RowPitch;
+    const std::size_t copy_bytes =
+        static_cast<std::size_t>(width) * 4u;
+    std::memcpy(dst_row, src_row, copy_bytes);
+  }
+  upload_buffer_->Unmap(0, nullptr);
+
+  throw_if_failed(command_allocators_[frame_index_]->Reset(),
+                  "CommandAllocator Reset failed");
+  throw_if_failed(
+      command_list_->Reset(command_allocators_[frame_index_].Get(), nullptr),
+      "CommandList Reset failed");
+
+  // Upload buffer → staging texture (staging starts / stays COPY_DEST).
+  D3D12_TEXTURE_COPY_LOCATION dst_loc{};
+  dst_loc.pResource = staging_texture_.Get();
+  dst_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+  dst_loc.SubresourceIndex = 0;
+
+  D3D12_TEXTURE_COPY_LOCATION src_loc{};
+  src_loc.pResource = upload_buffer_.Get();
+  src_loc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+  src_loc.PlacedFootprint = footprint;
+
+  command_list_->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, nullptr);
+
+  D3D12_RESOURCE_BARRIER barriers[2]{};
+  barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  barriers[0].Transition.pResource = staging_texture_.Get();
+  barriers[0].Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+  barriers[0].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+  barriers[0].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+
+  barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  barriers[1].Transition.pResource = render_targets_[frame_index_].Get();
+  barriers[1].Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+  barriers[1].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+  barriers[1].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+  command_list_->ResourceBarrier(2, barriers);
+
+  command_list_->CopyResource(render_targets_[frame_index_].Get(),
+                              staging_texture_.Get());
+
+  D3D12_RESOURCE_BARRIER after[2]{};
+  after[0].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  after[0].Transition.pResource = staging_texture_.Get();
+  after[0].Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+  after[0].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+  after[0].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+
+  after[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  after[1].Transition.pResource = render_targets_[frame_index_].Get();
+  after[1].Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+  after[1].Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+  after[1].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+  command_list_->ResourceBarrier(2, after);
+
+  throw_if_failed(command_list_->Close(), "CommandList Close (present) failed");
+
+  ID3D12CommandList* lists[] = {command_list_.Get()};
+  command_queue_->ExecuteCommandLists(1, lists);
+
+  throw_if_failed(swap_chain_->Present(1, 0), "SwapChain Present failed");
+  move_to_next_frame();
+}
+
 }  // namespace gsg::render
+

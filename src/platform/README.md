@@ -1,21 +1,30 @@
-# Platform + blank DirectX 12 window
+# Platform + DirectX 12 window (CPU globe + borders)
 
-Win32 windowing (`gsg::platform`) and a first DirectX 12 clear (`gsg::render`),
-with a small Windows executable `gsg_blank`. No UI, text, globe, or combat.
+Win32 windowing (`gsg::platform`), DirectX 12 present (`gsg::render`), and
+`gsg_blank`: the CPU shaded globe with **ADM0 country borders**, orbit, click
+pick, and a status panel.
 
 ## What Jadyn should see on a Windows PC
 
-1. Build with MSVC (see below).
+1. Build with MSVC (see below). Requires `data/borders` packs in the repo.
 2. Run `gsg_blank.exe`.
-3. A normal overlapped window titled **Geopolitical Strategy Game — blank DX12**
-   opens at 1280×720.
-4. The client area is a flat sober charcoal clear (about RGB 23, 26, 28) —
-   no UI chrome inside the client.
-5. Resizing the window keeps the clear filling the client area.
-6. Closing via the title-bar **X** (or Alt+F4) exits cleanly with no hang.
+3. A window titled **Geopolitical Strategy Game** opens at 1280×720.
+4. The client shows the **CPU shaded globe** with country outlines, uploaded
+   each frame as a DX12 texture copy — not a GPU globe shader.
+5. **Drag** with the left mouse button to orbit; **mouse wheel** to zoom.
+   Borders refresh when the drag ends (projected overlays are cached).
+6. Press **R** or **1** to toggle first-level **region (ADM1)** borders
+   (lighter / thinner). Country borders stay on.
+7. **Space** pauses/resumes simulation time (starts paused). **2** / **3** /
+   **4** set speed to 1 / 7 / 30 days per second; **+** / **-** cycle presets.
+   The status panel shows date, PAUSED/PLAY, and speed.
+8. **Click** (without dragging) picks a point: a red marker appears, the
+   selected **country outline** highlights in amber, and the status panel shows
+   latitude/longitude plus **country** and **ADM1 region** names (or ids).
+   Ocean clicks show **Ocean** and clear the highlight. A miss clears both.
+9. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
 
-If no hardware DX12 adapter is present, the renderer falls back to WARP so the
-window can still clear.
+If no hardware DX12 adapter is present, the device falls back to WARP.
 
 ## Standalone build (this folder)
 
@@ -43,31 +52,23 @@ if(WIN32 AND GSG_BUILD_DX12_BLANK)
 endif()
 ```
 
-Order matters: `src/render` before `src/platform` when both are root
-subdirectories (the platform executable links `gsg::render`). The standalone
-`src/platform` project already `add_subdirectory`s `../render` itself.
+### Libraries linked by `gsg_blank`
 
-### Libraries to link (already set in these CMake files)
-
-| Target | Links |
-|--------|--------|
-| `gsg_platform` | `user32`, `gdi32` |
-| `gsg_render` | `d3d12`, `dxgi`, `dxguid` |
-| `gsg_blank` | `gsg::platform`, `gsg::render` (and thus the above) |
-
-Headers use `UNICODE` / `_UNICODE`, `NOMINMAX`, and `WIN32_LEAN_AND_MEAN`.
+`gsg::platform`, `gsg::render`, `gsg::globe`, `gsg::borders` (plus draw/ui/text
+via globe). Manifest path is compiled in as `GSG_BORDERS_MANIFEST`.
 
 ## Layout
 
 | Path | Role |
 |------|------|
-| `include/gsg/platform/window.hpp` | Win32 window API |
+| `include/gsg/platform/window.hpp` | Win32 window API (click vs drag) |
 | `src/window.cpp` | Create / pump / resize / close |
-| `src/blank_main.cpp` | `wWinMain` message + render loop |
-| `../render/include/gsg/render/renderer.hpp` | DX12 clear API |
-| `../render/src/renderer.cpp` | Device, swap chain, RTVs, present |
+| `src/blank_main.cpp` | Globe + borders + pick + present loop |
+| `../globe` | Shade, pick, border overlay cache |
+| `../borders` | ADM0 loader (imported unchanged) |
+| `../../data/borders` | geoBoundaries packs (imported unchanged) |
 
 ## Out of scope here
 
-UI toolkit, text renderer, world globe, simulation tick on the render thread,
-and tactical battles.
+Simulation tick on the render thread, tactical battles, editing border packs,
+root CMake.

@@ -3,8 +3,15 @@
 Small retained UI: **panels**, **labels**, and **buttons** in pixel coordinates.
 Standard library only — no ImGui or other UI frameworks.
 
-Depends on `gsg::text` for label measurement. Does **not** read Win32 messages
-or talk to DirectX; the caller passes `PointerInput` each frame.
+Depends on `gsg::text` for label measurement and `gsg::sim` for
+`SimTimeController` (wall-clock driver around `GameClock`). Does **not** read
+Win32 messages or talk to DirectX; the caller passes `PointerInput` each frame.
+
+## Simulation time (`sim_time.hpp`)
+
+Wraps the existing discrete `gsg::GameClock`. Speed means **days per real
+second** (presets 1 / 7 / 30). Starts **paused**. Call `update(dt)` each frame;
+Space / speed keys are handled by the window and forwarded into this API.
 
 ## Behavior
 

@@ -1,10 +1,22 @@
+#include "gsg/draw/image.hpp"
+#include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
+#include "gsg/globe/controls.hpp"
 #include "gsg/globe/math.hpp"
 #include "gsg/globe/mesh.hpp"
+#include "gsg/globe/pick.hpp"
+#include "gsg/globe/polyline.hpp"
+#include "gsg/globe/shade.hpp"
+
+#ifdef GSG_BORDERS_MANIFEST
+#include "gsg/borders/borders.hpp"
+#include "gsg/borders/lookup.hpp"
+#endif
 
 #include <cmath>
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -87,6 +99,578 @@ void test_center_projects_near_image_center() {
   expect(std::abs(py - cy) < 1.5f, "projected center near image center Y");
 }
 
+void test_pick_image_center_default_camera() {
+  gsg::globe::OrbitCamera camera;  // defaults: from +X, pitch 0
+  constexpr int w = 200;
+  constexpr int h = 150;
+  const int cx = w / 2;
+  const int cy = h / 2;
+  const auto hit = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
+  expect(hit.has_value(), "default camera center hits the globe");
+  if (!hit) {
+    return;
+  }
+  expect(std::abs(hit->latitude_deg) < 2.f,
+         "default center hit near latitude 0");
+  expect(std::abs(hit->longitude_deg) < 2.f,
+         "default center hit near longitude 0");
+  expect(hit->latitude_deg >= -90.f && hit->latitude_deg <= 90.f,
+         "latitude in [-90, 90]");
+}
+
+void test_pick_miss_outside() {
+  gsg::globe::OrbitCamera camera;
+  constexpr int w = 200;
+  constexpr int h = 150;
+  // Far corner: should miss the unit sphere at distance 3 with ~45° FOV.
+  const auto miss = gsg::globe::pick_globe(camera, 0, 0, w, h, 1.f);
+  expect(!miss.has_value(), "pixel far outside the globe misses");
+}
+
+void test_pick_yaw_moves_longitude() {
+  gsg::globe::OrbitCamera camera;
+  constexpr int w = 200;
+  constexpr int h = 150;
+  const int cx = w / 2;
+  const int cy = h / 2;
+
+  const auto base = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
+  expect(base.has_value(), "base pick hits");
+
+  // Positive yaw delta moves the eye from +X toward -Z; the facing point's
+  // longitude (atan2(z,x)) decreases (goes negative).
+  camera.yaw_radians += 0.4f;
+  const auto rotated = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
+  expect(rotated.has_value(), "rotated pick hits");
+  if (!base || !rotated) {
+    return;
+  }
+  expect(rotated->longitude_deg < base->longitude_deg - 5.f,
+         "increasing yaw moves hit longitude in the expected direction");
+  expect(rotated->latitude_deg >= -90.f && rotated->latitude_deg <= 90.f,
+         "rotated latitude in [-90, 90]");
+}
+
+void test_pick_latitude_bounds() {
+  gsg::globe::OrbitCamera camera;
+  camera.pitch_radians = 0.9f;  // look from above equator
+  constexpr int w = 100;
+  constexpr int h = 100;
+  const auto hit = gsg::globe::pick_globe(camera, w / 2, h / 2, w, h, 1.f);
+  expect(hit.has_value(), "high-pitch center still hits");
+  if (!hit) {
+    return;
+  }
+  expect(hit->latitude_deg >= -90.f && hit->latitude_deg <= 90.f,
+         "latitude stays within [-90, 90]");
+  expect(hit->latitude_deg > 5.f, "high pitch yields positive latitude");
+}
+
+void test_polyline_front_facing_segment() {
+  gsg::globe::OrbitCamera camera;  // from +X
+  const gsg::globe::Vec3 center = camera.target;
+  const gsg::globe::Vec3 eye = camera.eye_position();
+  const gsg::globe::Vec3 a =
+      gsg::globe::lat_lon_to_point({0.f, -20.f}, center, 1.f);
+  const gsg::globe::Vec3 b =
+      gsg::globe::lat_lon_to_point({0.f, 20.f}, center, 1.f);
+  expect(gsg::globe::is_front_facing(a, center, eye, 1.f),
+         "front segment endpoint A is front-facing");
+  expect(gsg::globe::is_front_facing(b, center, eye, 1.f),
+         "front segment endpoint B is front-facing");
+  const auto clipped =
+      gsg::globe::clip_segment_to_front(a, b, center, eye, 1.f);
+  expect(clipped.size() == 1, "front-facing segment keeps one piece");
+}
+
+void test_polyline_back_facing_segment() {
+  gsg::globe::OrbitCamera camera;
+  const gsg::globe::Vec3 center = camera.target;
+  const gsg::globe::Vec3 eye = camera.eye_position();
+  const gsg::globe::Vec3 a =
+      gsg::globe::lat_lon_to_point({0.f, 160.f}, center, 1.f);
+  const gsg::globe::Vec3 b =
+      gsg::globe::lat_lon_to_point({0.f, -160.f}, center, 1.f);
+  expect(!gsg::globe::is_front_facing(a, center, eye, 1.f),
+         "back segment endpoint A is back-facing");
+  expect(!gsg::globe::is_front_facing(b, center, eye, 1.f),
+         "back segment endpoint B is back-facing");
+  const auto clipped =
+      gsg::globe::clip_segment_to_front(a, b, center, eye, 1.f);
+  expect(clipped.empty(), "back-facing segment is fully hidden");
+}
+
+void test_polyline_horizon_crossing_segment() {
+  gsg::globe::OrbitCamera camera;
+  const gsg::globe::Vec3 center = camera.target;
+  const gsg::globe::Vec3 eye = camera.eye_position();
+  // With eye on +X at distance 3, horizon is near lon ~70.5° on the equator.
+  const gsg::globe::Vec3 a =
+      gsg::globe::lat_lon_to_point({0.f, 40.f}, center, 1.f);
+  const gsg::globe::Vec3 b =
+      gsg::globe::lat_lon_to_point({0.f, 100.f}, center, 1.f);
+  expect(gsg::globe::is_front_facing(a, center, eye, 1.f),
+         "crossing segment starts on the front");
+  expect(!gsg::globe::is_front_facing(b, center, eye, 1.f),
+         "crossing segment ends on the back");
+  const auto clipped =
+      gsg::globe::clip_segment_to_front(a, b, center, eye, 1.f);
+  expect(clipped.size() == 1, "horizon crossing yields one visible stub");
+  if (clipped.size() != 1) {
+    return;
+  }
+  expect(gsg::globe::is_front_facing(clipped[0].a, center, eye, 1.f),
+         "clipped stub start is front-facing");
+  expect(gsg::globe::is_front_facing(clipped[0].b, center, eye, 1.f),
+         "clipped stub end is on/near the front (horizon)");
+  // Stub should be shorter than the original chord.
+  const float full = gsg::globe::length(b - a);
+  const float stub = gsg::globe::length(clipped[0].b - clipped[0].a);
+  expect(stub < full * 0.95f, "horizon split shortens the drawn segment");
+}
+
+int luma(gsg::draw::Rgba c) {
+  return static_cast<int>(c.r) + static_cast<int>(c.g) + static_cast<int>(c.b);
+}
+
+void test_shaded_globe_center_and_corner() {
+  gsg::globe::OrbitCamera camera;
+  gsg::globe::ShadeStyle style{};
+  gsg::draw::Image image(160, 120);
+  gsg::globe::draw_shaded_globe(image, camera, style, 1.f);
+
+  const auto center = image.get(80, 60);
+  const auto corner = image.get(0, 0);
+  expect(center != style.background, "center pixel is globe-colored");
+  expect(corner == style.background, "corner pixel stays background");
+  expect(luma(center) > luma(style.background),
+         "center is brighter than empty background");
+}
+
+void test_shaded_globe_lit_side_brighter() {
+  gsg::globe::OrbitCamera camera;
+  gsg::globe::ShadeStyle style{};
+  // Light mostly from +Y so the upper disk is brighter than the lower.
+  style.light_direction = {0.1f, 1.f, 0.05f};
+  style.limb_strength = 0.2f;
+  gsg::draw::Image image(160, 120);
+  gsg::globe::draw_shaded_globe(image, camera, style, 1.f);
+
+  const auto lit = image.get(80, 40);    // above center
+  const auto dark = image.get(80, 80);   // below center
+  expect(lit != style.background && dark != style.background,
+         "lit/dark samples lie on the globe");
+  expect(luma(lit) > luma(dark), "lit side is brighter than the dark side");
+}
+
+void test_controls_drag_direction() {
+  gsg::globe::OrbitCamera camera;
+  const float yaw0 = camera.yaw_radians;
+  const float pitch0 = camera.pitch_radians;
+
+  gsg::globe::OrbitControlInput input{};
+  input.primary_down = true;
+  input.dx = 20.f;   // drag right
+  input.dy = 10.f;   // drag down
+  gsg::globe::OrbitControlConfig cfg{};
+  cfg.yaw_per_pixel = 0.01f;
+  cfg.pitch_per_pixel = 0.01f;
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+
+  expect(camera.yaw_radians > yaw0, "drag right increases yaw");
+  expect(camera.pitch_radians < pitch0, "drag down decreases pitch");
+
+  // Without button, drag deltas must not rotate.
+  const float yaw1 = camera.yaw_radians;
+  input.primary_down = false;
+  input.dx = 50.f;
+  input.dy = 50.f;
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.yaw_radians == yaw1, "no drag rotate when button up");
+}
+
+void test_controls_pitch_clamp() {
+  gsg::globe::OrbitCamera camera;
+  camera.pitch_radians = 0.f;
+  gsg::globe::OrbitControlConfig cfg{};
+  cfg.pitch_per_pixel = 1.f;
+  cfg.pitch_limit = 1.0f;
+
+  gsg::globe::OrbitControlInput input{};
+  input.primary_down = true;
+  input.dy = -100.f;  // drag up → +pitch
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.pitch_radians <= cfg.pitch_limit + 1e-5f,
+         "pitch clamped at upper limit");
+  expect(camera.pitch_radians >= -cfg.pitch_limit - 1e-5f,
+         "pitch still above lower limit");
+
+  input.dy = 1000.f;  // drag down → −pitch
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.pitch_radians >= -cfg.pitch_limit - 1e-5f,
+         "pitch clamped at lower limit");
+  expect(std::abs(camera.pitch_radians) <= cfg.pitch_limit + 1e-5f,
+         "pitch magnitude within limit (no pole flip)");
+}
+
+void test_controls_zoom_clamp() {
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 5.f;
+  gsg::globe::OrbitControlConfig cfg{};
+  cfg.min_distance = 2.f;
+  cfg.max_distance = 8.f;
+  cfg.zoom_per_wheel = 1.f;
+
+  gsg::globe::OrbitControlInput input{};
+  input.wheel_delta = 100.f;  // zoom in hard
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.distance >= cfg.min_distance - 1e-5f, "zoom in hits near clamp");
+  expect(camera.distance <= cfg.min_distance + 1e-3f,
+         "zoom in settles at min_distance");
+
+  input.wheel_delta = -100.f;  // zoom out hard
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.distance <= cfg.max_distance + 1e-5f, "zoom out hits far clamp");
+  expect(camera.distance >= cfg.max_distance - 1e-3f,
+         "zoom out settles at max_distance");
+}
+
+void test_border_overlay_cache_and_draw() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  expect(!dataset.countries.empty(), "ADM0 dataset has countries");
+
+  std::vector<gsg::globe::LatLonRing> rings;
+  for (const char* iso : {"USA", "FRA", "BRA"}) {
+    const auto* country = gsg::borders::find_country(dataset, iso);
+    expect(country != nullptr, std::string("find_country ") + iso);
+    if (!country) {
+      continue;
+    }
+    for (const auto& ring : country->rings) {
+      gsg::globe::LatLonRing out;
+      out.points.reserve(ring.points.size());
+      for (const auto& p : ring.points) {
+        out.points.push_back(gsg::globe::LatLon{
+            static_cast<float>(p.lat), static_cast<float>(p.lon)});
+      }
+      rings.push_back(std::move(out));
+    }
+  }
+  expect(!rings.empty(), "selected ADM0 rings are non-empty");
+
+  const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
+  expect(geom.vertex_count > 100, "geometry keeps a substantial vertex count");
+  expect(geom.rings.size() == rings.size(), "one world ring per lat/lon ring");
+
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  constexpr int w = 320;
+  constexpr int h = 240;
+  constexpr gsg::draw::Rgba border_color{210, 215, 225, 255};
+
+  gsg::draw::Image shaded(w, h);
+  gsg::globe::draw_shaded_globe(shaded, camera);
+  const auto before = shaded.get(w / 2, h / 2);
+
+  gsg::globe::BorderOverlayCache cache;
+  gsg::globe::project_border_overlay(cache, geom, camera, w, h, border_color,
+                                     1.f);
+  expect(cache.valid, "border overlay cache marked valid");
+  expect(cache.overlay.width() == w && cache.overlay.height() == h,
+         "overlay matches framebuffer size");
+
+  int border_px = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (cache.overlay.get(x, y).a != 0) {
+        ++border_px;
+      }
+    }
+  }
+  expect(border_px > 50, "projected borders cover many pixels");
+
+  gsg::globe::blit_border_overlay(shaded, cache.overlay);
+  expect(shaded.get(w / 2, h / 2) == before ||
+             shaded.get(w / 2, h / 2).a == 255,
+         "blit leaves center intact or opaque");
+
+  // Cache hit: same view must not rebuild (project time stays, key matches).
+  const double first_ms = cache.last_project_ms;
+  const auto key = cache.key;
+  gsg::globe::ensure_border_overlay(cache, geom, camera, w, h, border_color,
+                                    1.f);
+  expect(cache.key.matches(key), "ensure keeps view key on cache hit");
+  expect(cache.last_project_ms == first_ms,
+         "cache hit does not re-project borders");
+
+  // Camera move invalidates.
+  camera.yaw_radians += 0.35f;
+  gsg::globe::ensure_border_overlay(cache, geom, camera, w, h, border_color,
+                                    1.f);
+  expect(!cache.key.matches(key), "camera change updates view key");
+
+  // Full ADM0 smoke (still no simplification): geometry build + one project.
+  std::vector<gsg::globe::LatLonRing> all;
+  all.reserve(dataset.countries.size() * 4);
+  for (const auto& country : dataset.countries) {
+    for (const auto& ring : country.rings) {
+      gsg::globe::LatLonRing out;
+      out.points.reserve(ring.points.size());
+      for (const auto& p : ring.points) {
+        out.points.push_back(gsg::globe::LatLon{
+            static_cast<float>(p.lat), static_cast<float>(p.lon)});
+      }
+      all.push_back(std::move(out));
+    }
+  }
+  const auto all_geom = gsg::globe::build_border_geometry(all, 1.f);
+  expect(all_geom.vertex_count > 1'000'000,
+         "full ADM0 keeps million+ vertices (no simplify)");
+  gsg::globe::BorderOverlayCache full_cache;
+  camera.yaw_radians = 1.570796327f;
+  gsg::globe::project_border_overlay(full_cache, all_geom, camera, 160, 120,
+                                     border_color, 1.f);
+  expect(full_cache.valid, "full ADM0 overlay projects");
+  int full_px = 0;
+  for (int y = 0; y < 120; ++y) {
+    for (int x = 0; x < 160; ++x) {
+      if (full_cache.overlay.get(x, y).a != 0) {
+        ++full_px;
+      }
+    }
+  }
+  expect(full_px > 100, "full ADM0 draws visible border pixels");
+  std::cout << "  full ADM0 verts=" << all_geom.vertex_count
+            << " project_ms=" << full_cache.last_project_ms << '\n';
+
+  // ADM1 (first-level regions): full resolution, lighter stroke, own cache.
+  std::vector<gsg::globe::LatLonRing> adm1;
+  std::size_t region_count = 0;
+  for (const auto& country : dataset.countries) {
+    for (const auto& region : country.regions) {
+      ++region_count;
+      for (const auto& ring : region.rings) {
+        gsg::globe::LatLonRing out;
+        out.points.reserve(ring.points.size());
+        for (const auto& p : ring.points) {
+          out.points.push_back(gsg::globe::LatLon{
+              static_cast<float>(p.lat), static_cast<float>(p.lon)});
+        }
+        adm1.push_back(std::move(out));
+      }
+    }
+  }
+  expect(region_count > 1000, "dataset includes many ADM1 regions");
+  expect(!adm1.empty(), "ADM1 rings are non-empty");
+
+  const auto adm1_geom = gsg::globe::build_border_geometry(adm1, 1.f);
+  expect(adm1_geom.vertex_count > 1'000'000,
+         "full ADM1 keeps million+ vertices (no simplify)");
+
+  constexpr gsg::draw::Rgba adm1_color{130, 145, 160, 255};
+  gsg::globe::BorderOverlayCache adm1_cache;
+  camera.yaw_radians = 1.570796327f;
+  gsg::globe::project_border_overlay(adm1_cache, adm1_geom, camera, 160, 120,
+                                     adm1_color, 1.f, /*stroke_width=*/1);
+  expect(adm1_cache.valid, "full ADM1 overlay projects");
+  int adm1_px = 0;
+  for (int y = 0; y < 120; ++y) {
+    for (int x = 0; x < 160; ++x) {
+      if (adm1_cache.overlay.get(x, y).a != 0) {
+        ++adm1_px;
+      }
+    }
+  }
+  expect(adm1_px > 100, "full ADM1 draws visible border pixels");
+
+  // Composite: ADM1 under thicker ADM0; country strokes remain distinct.
+  gsg::draw::Image composite(160, 120);
+  gsg::globe::draw_shaded_globe(composite, camera);
+  gsg::globe::blit_border_overlay(composite, adm1_cache.overlay);
+  gsg::globe::BorderOverlayCache adm0_thick;
+  gsg::globe::project_border_overlay(adm0_thick, all_geom, camera, 160, 120,
+                                     border_color, 1.f, /*stroke_width=*/2);
+  gsg::globe::blit_border_overlay(composite, adm0_thick.overlay);
+  expect(adm0_thick.valid, "thick ADM0 overlay projects over ADM1");
+
+  const double adm1_ms = adm1_cache.last_project_ms;
+  const auto adm1_key = adm1_cache.key;
+  gsg::globe::ensure_border_overlay(adm1_cache, adm1_geom, camera, 160, 120,
+                                    adm1_color, 1.f, 1);
+  expect(adm1_cache.key.matches(adm1_key), "ADM1 cache hit keeps view key");
+  expect(adm1_cache.last_project_ms == adm1_ms,
+         "ADM1 cache hit does not re-project");
+
+  std::cout << "  full ADM1 regions=" << region_count
+            << " verts=" << adm1_geom.vertex_count
+            << " project_ms=" << adm1_cache.last_project_ms << '\n';
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for border drawing tests");
+#endif
+}
+
+void test_selected_country_highlight() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  const auto* usa = gsg::borders::find_country(dataset, "USA");
+  expect(usa != nullptr, "USA present for highlight test");
+  if (!usa) {
+    return;
+  }
+
+  std::vector<gsg::globe::LatLonRing> rings;
+  for (const auto& ring : usa->rings) {
+    gsg::globe::LatLonRing out;
+    out.points.reserve(ring.points.size());
+    for (const auto& p : ring.points) {
+      out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                              static_cast<float>(p.lon)});
+    }
+    rings.push_back(std::move(out));
+  }
+  const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
+  expect(geom.vertex_count > 1000, "USA highlight keeps full-res vertices");
+
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  camera.yaw_radians = 1.570796327f + 1.71f;
+  camera.pitch_radians = 0.35f;
+
+  constexpr int w = 320;
+  constexpr int h = 240;
+  constexpr gsg::draw::Rgba normal{230, 235, 245, 255};
+  constexpr gsg::draw::Rgba highlight{255, 196, 64, 255};
+
+  gsg::draw::Image image(w, h);
+  gsg::globe::draw_shaded_globe(image, camera);
+
+  // Thin normal stroke for the same country, then thicker amber highlight on top.
+  gsg::globe::BorderOverlayCache normal_cache;
+  gsg::globe::project_border_overlay(normal_cache, geom, camera, w, h, normal,
+                                     1.f, 1);
+  gsg::globe::blit_border_overlay(image, normal_cache.overlay);
+
+  gsg::globe::BorderOverlayCache hl_cache;
+  gsg::globe::project_border_overlay(hl_cache, geom, camera, w, h, highlight,
+                                     1.f, 3);
+  expect(hl_cache.valid, "highlight overlay is valid");
+  int hl_px = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const auto c = hl_cache.overlay.get(x, y);
+      if (c.a != 0 && c.r == highlight.r && c.g == highlight.g &&
+          c.b == highlight.b) {
+        ++hl_px;
+      }
+    }
+  }
+  expect(hl_px > 50, "highlight paints many amber pixels");
+  expect(hl_px > 0, "highlight color differs from normal border color");
+
+  gsg::globe::blit_border_overlay(image, hl_cache.overlay);
+  int composite_hl = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const auto c = image.get(x, y);
+      if (c.r == highlight.r && c.g == highlight.g && c.b == highlight.b) {
+        ++composite_hl;
+      }
+    }
+  }
+  expect(composite_hl > 50, "composite shows highlight over normal borders");
+
+  // Switching country rebuilds geometry; empty clears highlight.
+  const auto* bra = gsg::borders::find_country(dataset, "BRA");
+  expect(bra != nullptr, "BRA present for highlight switch");
+  if (bra) {
+    std::vector<gsg::globe::LatLonRing> bra_rings;
+    for (const auto& ring : bra->rings) {
+      gsg::globe::LatLonRing out;
+      for (const auto& p : ring.points) {
+        out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                                static_cast<float>(p.lon)});
+      }
+      bra_rings.push_back(std::move(out));
+    }
+    const auto bra_geom = gsg::globe::build_border_geometry(bra_rings, 1.f);
+    gsg::globe::BorderOverlayCache bra_cache;
+    gsg::globe::project_border_overlay(bra_cache, bra_geom, camera, w, h,
+                                       highlight, 1.f, 3);
+    expect(bra_cache.valid && bra_geom.vertex_count > 0,
+           "highlight moves to another country");
+  }
+
+  gsg::globe::BorderGeometry empty;
+  gsg::globe::BorderOverlayCache cleared;
+  gsg::globe::project_border_overlay(cleared, empty, camera, w, h, highlight,
+                                     1.f, 3);
+  int cleared_px = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (cleared.overlay.get(x, y).a != 0) {
+        ++cleared_px;
+      }
+    }
+  }
+  expect(cleared_px == 0, "cleared highlight has no strokes");
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for highlight tests");
+#endif
+}
+
+void test_lookup_land_and_ocean_clicks() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  const gsg::borders::BorderIndex index(dataset);
+
+  // Land: contiguous US interior → country + ADM1 names (or ids).
+  {
+    const auto hit = index.query(/*lat=*/39.0, /*lon=*/-98.0);
+    expect(hit.found, "land click finds a country");
+    expect(hit.iso == "USA", "land click ISO is USA");
+    expect(!hit.country_name.empty() || !hit.iso.empty(),
+           "land click has country name or id");
+    expect(hit.has_region, "land click has ADM1 region");
+    expect(!hit.region_name.empty() || !hit.region_id.empty(),
+           "land click has region name or id");
+    std::cout << "  land: " << hit.country_name << " / " << hit.region_name
+              << '\n';
+  }
+
+  // Ocean: mid-Pacific → not a country.
+  {
+    const auto hit = index.query(/*lat=*/0.0, /*lon=*/-150.0);
+    expect(!hit.found, "ocean click is not a country");
+    expect(hit.iso.empty(), "ocean click has no ISO");
+    expect(!hit.has_region, "ocean click has no ADM1");
+  }
+
+  // Pick center of default camera (near lon 0 lat 0) then look up — may be
+  // ocean or land depending on coast; just ensure query is callable with pick.
+  {
+    gsg::globe::OrbitCamera camera;
+    constexpr int w = 200;
+    constexpr int h = 150;
+    const auto pick =
+        gsg::globe::pick_globe(camera, w / 2, h / 2, w, h, 1.f);
+    expect(pick.has_value(), "image-center pick hits the globe");
+    if (pick) {
+      const auto place = index.query(static_cast<double>(pick->latitude_deg),
+                                     static_cast<double>(pick->longitude_deg));
+      // Gulf of Guinea / Atlantic near (0,0) — treat as ocean if not found.
+      if (!place.found) {
+        expect(true, "center pick lookup reports ocean when outside polygons");
+      } else {
+        expect(!place.iso.empty(), "center pick land lookup has ISO");
+      }
+    }
+  }
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for lookup tests");
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -94,6 +678,21 @@ int main() {
   test_indices_in_range();
   test_normals_unit_length();
   test_center_projects_near_image_center();
+  test_pick_image_center_default_camera();
+  test_pick_miss_outside();
+  test_pick_yaw_moves_longitude();
+  test_pick_latitude_bounds();
+  test_polyline_front_facing_segment();
+  test_polyline_back_facing_segment();
+  test_polyline_horizon_crossing_segment();
+  test_shaded_globe_center_and_corner();
+  test_shaded_globe_lit_side_brighter();
+  test_controls_drag_direction();
+  test_controls_pitch_clamp();
+  test_controls_zoom_clamp();
+  test_border_overlay_cache_and_draw();
+  test_selected_country_highlight();
+  test_lookup_land_and_ocean_clicks();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

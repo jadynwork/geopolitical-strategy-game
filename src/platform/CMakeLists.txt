@@ -1,18 +1,14 @@
-# Win32 window library + blank DX12 executable (Windows / MSVC).
+# Win32 window + DX12 present of the CPU globe framebuffer (Windows / MSVC).
 #
-# Standalone (from this folder, no root CMake edits required):
+# Standalone:
 #   cmake -S src/platform -B build/platform -G "Visual Studio 18 2026" -A x64
 #   cmake --build build/platform --config Release
-#
-# Or later, from the repo root CMakeLists.txt (see README.md in this folder):
-#   add_subdirectory(src/render)
-#   add_subdirectory(src/platform)
+#   .\build\platform\Release\gsg_blank.exe
 
 set(_gsg_platform_standalone FALSE)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(_gsg_platform_standalone TRUE)
   cmake_minimum_required(VERSION 3.20)
-  # Fail before project()/compiler detection on non-Windows hosts.
   if(NOT CMAKE_HOST_WIN32)
     message(FATAL_ERROR
       "src/platform requires Windows (Win32 + DirectX 12 / MSVC). "
@@ -30,6 +26,14 @@ if(NOT WIN32)
 endif()
 
 if(_gsg_platform_standalone)
+  # CPU content stack used by gsg_blank (GameClock via ui; borders + globe).
+  # Do not add_subdirectory(src/sim): foundation sim may require gsg::data.
+  # ui embeds calendar/clock sources when gsg::sim is absent.
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../text" gsg_text_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ui" gsg_ui_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../draw" gsg_draw_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../borders" gsg_borders_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../globe" gsg_globe_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../render" gsg_render_build)
 endif()
 
@@ -63,12 +67,22 @@ if(MSVC)
   target_compile_options(gsg_platform PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()
 
-# Small Windows executable: Win32 window + DX12 clear loop.
+# Windows executable: CPU shaded globe presented via DX12 texture copy.
 add_executable(gsg_blank WIN32
   src/blank_main.cpp
 )
-target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render)
+target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render gsg::globe
+                      gsg::borders)
 target_compile_features(gsg_blank PRIVATE cxx_std_20)
 if(MSVC)
   target_compile_options(gsg_blank PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()
+
+if(NOT GSG_BORDERS_DATA_DIR)
+  set(GSG_BORDERS_DATA_DIR
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../data/borders")
+endif()
+target_compile_definitions(gsg_blank
+  PRIVATE
+    GSG_BORDERS_MANIFEST="${GSG_BORDERS_DATA_DIR}/manifest.gsgbm"
+)

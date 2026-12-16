@@ -1,5 +1,6 @@
 #include "gsg/platform/window.hpp"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -32,7 +33,7 @@ Window::Window(const WindowDesc& desc) {
   wc.lpfnWndProc = &Window::wnd_proc;
   wc.hInstance = instance;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  wc.hbrBackground = nullptr;  // DX12 draws the client area
+  wc.hbrBackground = nullptr;
   wc.lpszClassName = k_window_class;
 
   const ATOM atom = RegisterClassExW(&wc);
@@ -84,6 +85,45 @@ bool Window::consume_resize() {
   return changed;
 }
 
+PointerFrame Window::consume_pointer() {
+  PointerFrame frame{};
+  frame.dx = accum_dx_;
+  frame.dy = accum_dy_;
+  frame.wheel_delta = accum_wheel_;
+  frame.primary_down = primary_down_;
+  frame.had_input = pointer_event_ || pending_click_;
+  frame.click = pending_click_;
+  frame.click_x = pending_click_x_;
+  frame.click_y = pending_click_y_;
+  accum_dx_ = 0.f;
+  accum_dy_ = 0.f;
+  accum_wheel_ = 0.f;
+  pointer_event_ = false;
+  pending_click_ = false;
+  return frame;
+}
+
+KeyFrame Window::consume_keys() {
+  KeyFrame frame{};
+  frame.had_input = key_event_;
+  frame.toggle_adm1 = pending_toggle_adm1_;
+  frame.toggle_pause = pending_toggle_pause_;
+  frame.speed_1 = pending_speed_1_;
+  frame.speed_7 = pending_speed_7_;
+  frame.speed_30 = pending_speed_30_;
+  frame.speed_faster = pending_speed_faster_;
+  frame.speed_slower = pending_speed_slower_;
+  key_event_ = false;
+  pending_toggle_adm1_ = false;
+  pending_toggle_pause_ = false;
+  pending_speed_1_ = false;
+  pending_speed_7_ = false;
+  pending_speed_30_ = false;
+  pending_speed_faster_ = false;
+  pending_speed_slower_ = false;
+  return frame;
+}
+
 LRESULT CALLBACK Window::wnd_proc(HWND hwnd, UINT msg, WPARAM wparam,
                                   LPARAM lparam) {
   Window* self = nullptr;
@@ -110,9 +150,105 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       resized_ = true;
       return 0;
     }
+    case WM_LBUTTONDOWN: {
+      primary_down_ = true;
+      pointer_event_ = true;
+      gesture_is_drag_ = false;
+      gesture_dist_ = 0.f;
+      press_x_ = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+      press_y_ = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      last_x_ = press_x_;
+      last_y_ = press_y_;
+      have_last_pos_ = true;
+      SetCapture(hwnd_);
+      return 0;
+    }
+    case WM_LBUTTONUP: {
+      const int x = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+      const int y = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      if (primary_down_ && !gesture_is_drag_) {
+        pending_click_ = true;
+        pending_click_x_ = x;
+        pending_click_y_ = y;
+      }
+      primary_down_ = false;
+      pointer_event_ = true;
+      have_last_pos_ = false;
+      gesture_is_drag_ = false;
+      gesture_dist_ = 0.f;
+      ReleaseCapture();
+      return 0;
+    }
+    case WM_MOUSEMOVE: {
+      const int x = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+      const int y = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      if (primary_down_ && have_last_pos_) {
+        const float ddx = static_cast<float>(x - last_x_);
+        const float ddy = static_cast<float>(y - last_y_);
+        gesture_dist_ += std::sqrt(ddx * ddx + ddy * ddy);
+        if (!gesture_is_drag_ && gesture_dist_ >= k_click_slop_px) {
+          gesture_is_drag_ = true;
+        }
+        // Only feed orbit deltas after the gesture is a drag (not a click).
+        if (gesture_is_drag_) {
+          accum_dx_ += ddx;
+          accum_dy_ += ddy;
+        }
+        pointer_event_ = true;
+      }
+      last_x_ = x;
+      last_y_ = y;
+      have_last_pos_ = true;
+      return 0;
+    }
+    case WM_MOUSEWHEEL: {
+      const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
+      accum_wheel_ += static_cast<float>(delta) / static_cast<float>(WHEEL_DELTA);
+      pointer_event_ = true;
+      return 0;
+    }
+    case WM_KEYDOWN: {
+      // Ignore auto-repeat so one physical press toggles once.
+      if ((lparam & (1 << 30)) != 0) {
+        return 0;
+      }
+      if (wparam == 'R' || wparam == 'r' || wparam == '1') {
+        pending_toggle_adm1_ = true;
+        key_event_ = true;
+      } else if (wparam == VK_SPACE) {
+        pending_toggle_pause_ = true;
+        key_event_ = true;
+      } else if (wparam == '2') {
+        pending_speed_1_ = true;
+        key_event_ = true;
+      } else if (wparam == '3') {
+        pending_speed_7_ = true;
+        key_event_ = true;
+      } else if (wparam == '4') {
+        pending_speed_30_ = true;
+        key_event_ = true;
+      } else if (wparam == VK_OEM_PLUS || wparam == VK_ADD || wparam == '=') {
+        pending_speed_faster_ = true;
+        key_event_ = true;
+      } else if (wparam == VK_OEM_MINUS || wparam == VK_SUBTRACT ||
+                 wparam == '-') {
+        pending_speed_slower_ = true;
+        key_event_ = true;
+      }
+      return 0;
+    }
+    case WM_CAPTURECHANGED: {
+      if (reinterpret_cast<HWND>(lparam) != hwnd_) {
+        primary_down_ = false;
+        have_last_pos_ = false;
+        gesture_is_drag_ = false;
+        gesture_dist_ = 0.f;
+      }
+      return 0;
+    }
     case WM_DESTROY:
       should_close_ = true;
-      hwnd_ = nullptr;  // DestroyWindow already owns teardown
+      hwnd_ = nullptr;
       PostQuitMessage(0);
       return 0;
     default:

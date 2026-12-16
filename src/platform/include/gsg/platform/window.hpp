@@ -20,6 +20,36 @@ struct WindowDesc {
   int height = 720;
 };
 
+/// Accumulated pointer deltas since the last consume (plain values for controls).
+struct PointerFrame {
+  float dx = 0.f;            ///< + right
+  float dy = 0.f;            ///< + down
+  float wheel_delta = 0.f;   ///< + zoom in (wheel away / up)
+  bool primary_down = false; ///< Left button currently held
+  bool had_input = false;    ///< Any pointer/wheel event since last consume
+
+  /// True if the left button was released with little movement (not a drag).
+  bool click = false;
+  int click_x = 0;  ///< Client coords of the click
+  int click_y = 0;
+};
+
+/// Keyboard edges since the last consume.
+struct KeyFrame {
+  bool had_input = false;
+  /// True once per physical press of R / 1 (toggle ADM1 region borders).
+  bool toggle_adm1 = false;
+  /// Space — pause / resume simulation time.
+  bool toggle_pause = false;
+  /// Digits 2 / 3 / 4 — set speed to 1 / 7 / 30 days per second.
+  bool speed_1 = false;
+  bool speed_7 = false;
+  bool speed_30 = false;
+  /// + / = — next faster preset; - / _ — next slower.
+  bool speed_faster = false;
+  bool speed_slower = false;
+};
+
 /// Minimal Win32 window: create, pump messages, track client size, close cleanly.
 class Window {
 public:
@@ -45,16 +75,49 @@ public:
   /// True if client size changed since the last call; clears the flag.
   [[nodiscard]] bool consume_resize();
 
+  /// Snapshot and clear pointer deltas / click flags from `pump_events`.
+  [[nodiscard]] PointerFrame consume_pointer();
+
+  /// Snapshot and clear key edges from `pump_events`.
+  [[nodiscard]] KeyFrame consume_keys();
+
 private:
   static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam,
                                    LPARAM lparam);
   LRESULT handle_message(UINT msg, WPARAM wparam, LPARAM lparam);
+
+  static constexpr float k_click_slop_px = 4.f;
 
   HWND hwnd_ = nullptr;
   int width_ = 0;
   int height_ = 0;
   bool should_close_ = false;
   bool resized_ = false;
+
+  bool primary_down_ = false;
+  bool have_last_pos_ = false;
+  bool gesture_is_drag_ = false;
+  int press_x_ = 0;
+  int press_y_ = 0;
+  int last_x_ = 0;
+  int last_y_ = 0;
+  float gesture_dist_ = 0.f;
+  float accum_dx_ = 0.f;
+  float accum_dy_ = 0.f;
+  float accum_wheel_ = 0.f;
+  bool pointer_event_ = false;
+  bool pending_click_ = false;
+  int pending_click_x_ = 0;
+  int pending_click_y_ = 0;
+
+  bool key_event_ = false;
+  bool pending_toggle_adm1_ = false;
+  bool pending_toggle_pause_ = false;
+  bool pending_speed_1_ = false;
+  bool pending_speed_7_ = false;
+  bool pending_speed_30_ = false;
+  bool pending_speed_faster_ = false;
+  bool pending_speed_slower_ = false;
 };
 
 }  // namespace gsg::platform

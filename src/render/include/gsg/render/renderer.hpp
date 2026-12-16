@@ -13,6 +13,7 @@
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <vector>
 
 namespace gsg::render {
 
@@ -23,8 +24,9 @@ struct ClearColor {
   float a = 1.0f;
 };
 
-/// DirectX 12 device + flip-model swap chain. Clears to a flat color each frame.
-/// No UI, text, or scene graph — presentation only.
+/// DirectX 12 device + flip-model swap chain.
+/// Can clear to a flat color or present a CPU RGBA8 framebuffer as a
+/// fullscreen copy (no globe shaders — CPU content is uploaded as-is).
 class Renderer {
 public:
   Renderer(HWND hwnd, int width, int height);
@@ -35,10 +37,18 @@ public:
   Renderer(Renderer&&) = delete;
   Renderer& operator=(Renderer&&) = delete;
 
+  [[nodiscard]] int width() const noexcept { return width_; }
+  [[nodiscard]] int height() const noexcept { return height_; }
+
   void resize(int width, int height);
 
   /// Clear the back buffer to `color` and present.
   void render_frame(const ClearColor& color);
+
+  /// Upload row-major RGBA8 (`width * height * 4` bytes) and present fullscreen.
+  /// Size must match the current swap-chain client size.
+  void present_rgba(const std::uint8_t* rgba, int width, int height,
+                    std::size_t row_pitch_bytes = 0);
 
 private:
   template <typename T>
@@ -50,6 +60,7 @@ private:
   void create_rtv_heap();
   void create_frame_resources();
   void release_frame_resources();
+  void ensure_upload_resources(int width, int height);
   void wait_for_gpu();
   void move_to_next_frame();
 
@@ -63,6 +74,12 @@ private:
   ComPtr<ID3D12CommandAllocator> command_allocators_[k_frame_count];
   ComPtr<ID3D12GraphicsCommandList> command_list_;
   ComPtr<ID3D12Fence> fence_;
+
+  ComPtr<ID3D12Resource> upload_buffer_;
+  ComPtr<ID3D12Resource> staging_texture_;
+  UINT64 upload_buffer_size_ = 0;
+  int staging_width_ = 0;
+  int staging_height_ = 0;
 
   UINT rtv_descriptor_size_ = 0;
   UINT frame_index_ = 0;

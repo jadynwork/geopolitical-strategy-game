@@ -5,10 +5,13 @@
 namespace gsg::globe {
 
 /// Orbit camera around a target (default: origin / sphere center).
+///
+/// Defaults look from **+X** (yaw = π/2, pitch = 0) so the image-center ray
+/// hits near latitude 0°, longitude 0° on the unit sphere (see `pick.hpp`).
 struct OrbitCamera {
   Vec3 target{0.f, 0.f, 0.f};
-  float yaw_radians = 0.f;     ///< Around +Y
-  float pitch_radians = 0.3f;  ///< Elevation; clamped in `eye_position`
+  float yaw_radians = 1.570796327f;  ///< Around +Y (default: from +X)
+  float pitch_radians = 0.f;         ///< Elevation; clamped in `eye_position`
   float distance = 3.f;
   float fovy_radians = 0.785398163f;  ///< ~45°
   float z_near = 0.1f;

@@ -1,7 +1,7 @@
 # Globe geometry (CPU)
 
-UV sphere mesh + orbit camera + CPU wireframe preview. No country borders or
-map data. Matrix math is hand-written (no GLM).
+UV sphere mesh + orbit camera + CPU shaded preview with imported ADM0 country
+borders. Matrix math is hand-written (no GLM).
 
 ## Mesh
 
@@ -20,20 +20,91 @@ Latitude stacks run north→south pole; longitude slices around +Y.
 `OrbitCamera`: yaw, pitch, distance around `target`. Produces right-handed
 view + perspective matrices (`view_projection_matrix`).
 
-## Sample image
+Defaults look from **+X** so the image-center ray hits near lat 0° / lon 0°.
 
-`samples/globe_wireframe.ppm` — 16×24 segment sphere wireframe (320×240).
+## Picking
+
+`pick_globe(camera, pixel_x, pixel_y, width, height, radius)` casts a ray and
+intersects the sphere at `camera.target`. Miss → empty optional.
+
+**Lat/lon convention** (also in `pick.hpp`):
+
+| Axis / range | Meaning |
+|--------------|---------|
+| +Y / −Y | North pole (+90°) / south pole (−90°) |
+| Latitude | `asin(n_y)` degrees, **[-90, 90]** |
+| Longitude 0° | Along **+X** from the sphere center |
+| Longitude + | Toward **+Z** (right-hand around +Y), matches UV θ |
+| Longitude range | `atan2(n_z, n_x)` degrees, **(-180, 180]** |
+
+Increasing yaw from the default moves the center-hit longitude **negative**.
+
+## Lat/lon polylines
+
+`draw_lat_lon_polyline` projects a sequence of lat/lon vertices, hides the far
+hemisphere, and **splits** segments that cross the silhouette horizon.
+
+## ADM0 / ADM1 border overlays
+
+`border_overlay.hpp` draws full-resolution outlines from `gsg::borders` (via
+lat/lon rings — **no simplification**):
+
+1. `build_border_geometry` — lat/lon → sphere `Vec3` once.
+2. `ensure_border_overlay` / `project_border_overlay` — horizon-clipped
+   projection into a transparent overlay (`stroke_width` 2 for countries,
+   1 for regions; regions use a lighter color).
+3. `blit_border_overlay` — copy opaque strokes onto the shaded framebuffer.
+
+ADM1 is drawn under ADM0 so country borders stay readable. The DX12 window
+toggles ADM1 with **R** / **1**.
+
+**Measured** (Linux Release, parallel project, cached world points):
+
+| Layer | Vertices (full) | Project @ 640×480 |
+|-------|-----------------|-------------------|
+| ADM0  | ~19.5M          | ~460 ms           |
+| ADM1  | ~63.6M          | ~1510 ms          |
+
+Earlier naïve per-frame ADM0 draw was ~1400 ms @ 1280×720; cached ADM0
+project there was ~290–350 ms. Overlay blit ≈ **0.25 ms**. Rebuild only when
+camera/size changes; mid-drag skips rebuild so orbit stays responsive.
+
+## Orbit controls (no window wiring)
+
+`apply_orbit_controls(camera, input)` takes plain `dx` / `dy` / `wheel_delta` /
+`primary_down`. Drag right increases yaw; drag down decreases pitch (clamped).
+Positive wheel zooms in (distance clamped to `[min_distance, max_distance]`).
+
+## Shaded fill
+
+`draw_shaded_globe` ray-marches each pixel, applies Lambert lighting from a
+fixed directional light, and darkens the limb. Wireframe (`clear_background =
+false`) and the border overlay draw on top.
+
+## Sample images
+
+| File | Contents |
+|------|----------|
+| `samples/globe_wireframe.ppm` | UV sphere wireframe |
+| `samples/globe_polylines.ppm` | Wireframe + yellow test lat/lon polyline |
+| `samples/globe_shaded.ppm` | Shaded globe + faint wireframe + test polyline |
+| `samples/globe_borders.ppm` | Shaded globe + full-res ADM0 country borders |
+| `samples/globe_adm1.ppm` | Shaded globe + ADM1 regions under ADM0 |
+| `samples/globe_highlight.ppm` | ADM0 + amber highlight on USA |
 
 ```bash
 cmake -S src/globe -B build/globe -DCMAKE_CXX_COMPILER=g++
 cmake --build build/globe
 ctest --test-dir build/globe --output-on-failure
-./build/globe/gsg_globe_sample src/globe/samples/globe_wireframe.ppm
+./build/globe/gsg_globe_sample src/globe/samples/globe_highlight.ppm
+./build/globe/gsg_globe_sample src/globe/samples/globe_adm1.ppm
+./build/globe/gsg_globe_sample src/globe/samples/globe_borders.ppm
 ```
+
+Requires `data/borders` (geoBoundaries packs) next to the repo root.
 
 ## Later
 
-Upload mesh buffers / replace wireframe with a DX12 shaded pass; drape
-borders only after a licensed dataset is chosen. Not done here.
+Upload mesh buffers / replace the CPU present path with a DX12 shaded pass.
 
-Out of scope: DirectX 12, input, Natural Earth, economy, battles, root CMake.
+Out of scope: DirectX 12 shaders, simulation, root CMake edits in this module.
