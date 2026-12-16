@@ -26,6 +26,9 @@ public:
   bool set_bounds(WidgetId id, Rect bounds);
   bool set_z(WidgetId id, int z);
   bool set_visible(WidgetId id, bool visible);
+  /// Opaque panel fill. Used for the country color swatch.
+  bool set_fill(WidgetId id, std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                std::uint8_t a);
 
   [[nodiscard]] const Widget* find(WidgetId id) const noexcept;
   [[nodiscard]] Widget* find(WidgetId id) noexcept;

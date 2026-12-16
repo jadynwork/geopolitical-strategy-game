@@ -217,11 +217,12 @@ void test_play_hud_layout() {
   const auto* day = hud.ui.find(hud.speed_day_btn);
   const auto* week = hud.ui.find(hud.speed_week_btn);
   const auto* month = hud.ui.find(hud.speed_month_btn);
+  const auto* overview = hud.ui.find(hud.overview_panel);
   const auto* sanction = hud.ui.find(hud.sanction_btn);
   const auto* aid = hud.ui.find(hud.aid_btn);
   const auto* war = hud.ui.find(hud.war_btn);
-  const auto* pop = hud.ui.find(hud.insp_pop);
-  expect(top && inspector && policy && diplo, "four panels exist");
+  const auto* pop = hud.ui.find(hud.overview_pop_value);
+  expect(top && inspector && overview && policy && diplo, "five panels exist");
   expect(pause && day && week && month, "pause and speed buttons exist");
   expect(sanction && aid && war, "sanction, aid, and war buttons exist");
   expect(pop && pop->text.find("unavailable") != std::string::npos,
@@ -229,8 +230,10 @@ void test_play_hud_layout() {
 
   expect(inspector->bounds.y >= top->bounds.y + top->bounds.height,
          "inspector sits below the top bar");
-  expect(policy->bounds.y >= inspector->bounds.y + inspector->bounds.height,
-         "policy sits below the inspector");
+  expect(overview->bounds.y >= inspector->bounds.y + inspector->bounds.height,
+         "overview sits below the inspector");
+  expect(policy->bounds.y >= overview->bounds.y + overview->bounds.height,
+         "policy sits below the overview");
   expect(diplo->bounds.y >= policy->bounds.y + policy->bounds.height,
          "diplomacy sits below policy");
   expect(diplo->bounds.y + diplo->bounds.height <= 720,
@@ -292,8 +295,9 @@ void test_play_hud_layout() {
          "policy level sits in the middle of the row");
   expect(minus && plus && plus->bounds.x > minus->bounds.x,
          "each policy row has minus then plus");
-  expect(inspector && diplo &&
+  expect(inspector && overview && diplo &&
              inspector->bounds.x + inspector->bounds.width <= 12 + 340 &&
+             overview->bounds.x + overview->bounds.width <= 12 + 340 &&
              diplo->bounds.y + diplo->bounds.height <= 704,
          "left column does not cover more of the globe");
   expect(policy->bounds.contains(minus->bounds.x, minus->bounds.y),
@@ -308,6 +312,39 @@ void test_play_hud_layout() {
   expect(hidden && !hidden->visible, "policy panel hides");
   expect(hidden_war && !hidden_war->visible, "war button hides with policy");
   expect(still_top && still_top->visible, "top bar stays when policy closes");
+  const auto* overview_still = closed.ui.find(closed.overview_panel);
+  expect(overview_still && overview_still->visible,
+         "country overview stays open when policy closes");
+
+  (void)hud.ui.set_visible(hud.overview_gov_label, true);
+  (void)hud.ui.set_visible(hud.overview_gov_value, true);
+  (void)hud.ui.set_visible(hud.overview_leader_label, true);
+  (void)hud.ui.set_visible(hud.overview_leader_value, true);
+  (void)hud.ui.set_label_text(hud.overview_gov_value, "Republic");
+  (void)hud.ui.set_label_text(hud.overview_leader_value, "A. Leader");
+  gsg::ui::layout_play_hud(hud, 1280, 800);
+  const auto* gov_label = hud.ui.find(hud.overview_gov_label);
+  const auto* gov_value = hud.ui.find(hud.overview_gov_value);
+  const auto* leader_label = hud.ui.find(hud.overview_leader_label);
+  const auto* leader_value = hud.ui.find(hud.overview_leader_value);
+  const auto* ov_panel = hud.ui.find(hud.overview_panel);
+  const auto* pop_label = hud.ui.find(hud.overview_pop_label);
+  const auto* name = hud.ui.find(hud.overview_name);
+  expect_inside(ov_panel, gov_label, "government label stays inside");
+  expect_inside(ov_panel, gov_value, "government value stays inside");
+  expect_inside(ov_panel, leader_label, "leader label stays inside");
+  expect_inside(ov_panel, leader_value, "leader value stays inside");
+  expect(name && gov_label && leader_label && pop_label &&
+             gov_label->bounds.y == name->bounds.y + 14 &&
+             leader_label->bounds.y == gov_label->bounds.y + 14 &&
+             pop_label->bounds.y == leader_label->bounds.y + 14,
+         "government and leader insert their own rows");
+  expect(gov_value && pop_label &&
+             gov_value->bounds.x == hud.ui.find(hud.overview_pop_value)->bounds.x,
+         "government value uses the value column");
+  expect_clear(gov_label, gov_value, "government label clears its value");
+  expect_clear(leader_label, leader_value, "leader label clears its value");
+  expect_clear(gov_label, leader_label, "government does not overlap leader");
 }
 
 void test_left_panels_and_legend_at_1280() {
@@ -327,12 +364,19 @@ void test_left_panels_and_legend_at_1280() {
   set_line(hud.insp_iso, "ISO", "COD");
   set_line(hud.insp_region, "Region", "Cuvette-Ouest");
   set_line(hud.insp_coords, "Coords", "+1.23, +15.28");
-  set_line(hud.insp_treasury, "Treasury", "100.0");
-  set_line(hud.insp_gdp, "GDP", "1000.0");
-  set_line(hud.insp_debt, "Debt", "0.0");
-  set_line(hud.insp_unrest, "Unrest", "0.100");
-  set_line(hud.insp_army, "Army", "10.0");
-  set_line(hud.insp_pop, "Population", "unavailable");
+  (void)hud.ui.set_label_text(hud.overview_name,
+                              "Democratic Republic of the Congo");
+  (void)hud.ui.set_label_text(hud.overview_pop_value, "1000000");
+  (void)hud.ui.set_label_text(hud.overview_gdp_value, "1000.0");
+  (void)hud.ui.set_label_text(hud.overview_per_value, "0.00");
+  (void)hud.ui.set_label_text(hud.overview_treasury_value, "100000.0");
+  (void)hud.ui.set_label_text(hud.overview_approval_value, "0.500");
+  (void)hud.ui.set_label_text(hud.overview_stability_value, "0.00");
+  (void)hud.ui.set_label_text(hud.overview_debt_value, "0.0");
+  (void)hud.ui.set_label_text(hud.overview_army_value, "10.0");
+  (void)hud.ui.set_label_text(hud.overview_unrest_value, "0.100");
+  (void)hud.ui.set_label_text(hud.overview_resources_value,
+                              "F 100.0  E 100.0  M 100.0");
   (void)hud.ui.set_label_text(hud.policy_title, "National policy  ABCDEFGH");
   set_line(hud.policy_treasury, "Treasury", "100000.0");
   for (const auto& row : hud.rows) {
@@ -348,10 +392,11 @@ void test_left_panels_and_legend_at_1280() {
 
   const auto* top = hud.ui.find(hud.top_panel);
   const auto* inspector = hud.ui.find(hud.inspector_panel);
+  const auto* overview = hud.ui.find(hud.overview_panel);
   const auto* policy = hud.ui.find(hud.policy_panel);
   const auto* diplo = hud.ui.find(hud.diplo_panel);
   int min_x = 0;
-  for (const auto* panel : {inspector, policy, diplo}) {
+  for (const auto* panel : {inspector, overview, policy, diplo}) {
     if (panel) {
       min_x = std::max(min_x, panel->bounds.x + panel->bounds.width);
     }
@@ -359,15 +404,85 @@ void test_left_panels_and_legend_at_1280() {
   const int min_y = top ? top->bounds.y + top->bounds.height : 0;
 
   const gsg::ui::WidgetId insp_ids[] = {
-      hud.insp_title,    hud.insp_name,     hud.insp_iso,   hud.insp_region,
-      hud.insp_coords,   hud.insp_treasury, hud.insp_gdp,   hud.insp_debt,
-      hud.insp_unrest,   hud.insp_army,     hud.insp_pop};
+      hud.insp_title, hud.insp_name, hud.insp_iso, hud.insp_region,
+      hud.insp_coords};
   for (std::size_t i = 0; i < std::size(insp_ids); ++i) {
     expect_inside(inspector, hud.ui.find(insp_ids[i]),
                   "inspector line stays inside the panel");
     if (i > 0) {
       expect_clear(hud.ui.find(insp_ids[i - 1]), hud.ui.find(insp_ids[i]),
                    "inspector lines do not overlap");
+    }
+  }
+
+  const auto* swatch = hud.ui.find(hud.overview_swatch);
+  const auto* ov_name = hud.ui.find(hud.overview_name);
+  expect_inside(overview, swatch, "flag swatch stays inside the overview");
+  expect_inside(overview, ov_name, "country name stays inside the overview");
+  expect(swatch && ov_name &&
+             swatch->bounds.x + swatch->bounds.width + 4 <= ov_name->bounds.x &&
+             ov_name->bounds.y >= swatch->bounds.y &&
+             ov_name->bounds.y < swatch->bounds.y + swatch->bounds.height,
+         "name sits to the right of the flag swatch");
+  expect(swatch && swatch->fill_a == 255, "flag swatch has its own fill");
+  const auto* gov = hud.ui.find(hud.overview_gov_label);
+  const auto* leader = hud.ui.find(hud.overview_leader_label);
+  expect(gov && leader && !gov->visible && !leader->visible,
+         "government and leader stay hidden without those fields");
+
+  const gsg::ui::WidgetId left_labels[] = {
+      hud.overview_pop_label,      hud.overview_per_label,
+      hud.overview_approval_label, hud.overview_debt_label,
+      hud.overview_unrest_label,   hud.overview_resources_label};
+  const gsg::ui::WidgetId left_values[] = {
+      hud.overview_pop_value,      hud.overview_per_value,
+      hud.overview_approval_value, hud.overview_debt_value,
+      hud.overview_unrest_value,   hud.overview_resources_value};
+  const gsg::ui::WidgetId right_labels[] = {
+      hud.overview_gdp_label, hud.overview_treasury_label,
+      hud.overview_stability_label, hud.overview_army_label};
+  const gsg::ui::WidgetId right_values[] = {
+      hud.overview_gdp_value, hud.overview_treasury_value,
+      hud.overview_stability_value, hud.overview_army_value};
+  expect(ov_name && hud.ui.find(left_labels[0]) &&
+             hud.ui.find(left_labels[0])->bounds.y ==
+                 ov_name->bounds.y + 14,
+         "hidden government rows take no space");
+  for (std::size_t i = 0; i < std::size(left_labels); ++i) {
+    const auto* label = hud.ui.find(left_labels[i]);
+    const auto* value = hud.ui.find(left_values[i]);
+    expect_inside(overview, label, "overview label stays inside the panel");
+    expect_inside(overview, value, "overview value stays inside the panel");
+    expect_clear(label, value, "overview label does not overlap its value");
+    expect(label && value && label->bounds.y == value->bounds.y,
+           "overview label and value share a row");
+    if (i > 0) {
+      const auto* above = hud.ui.find(left_labels[i - 1]);
+      expect(above && label && label->bounds.x == above->bounds.x,
+             "overview labels share a column");
+      expect(hud.ui.find(left_values[i - 1]) && value &&
+                 value->bounds.x == hud.ui.find(left_values[i - 1])->bounds.x,
+             "overview values share a column");
+      expect_clear(above, label, "overview rows do not overlap");
+    }
+    if (i < std::size(right_labels)) {
+      const auto* right_label = hud.ui.find(right_labels[i]);
+      const auto* right_value = hud.ui.find(right_values[i]);
+      expect_inside(overview, right_label, "overview right label stays inside");
+      expect_inside(overview, right_value, "overview right value stays inside");
+      expect(label && right_label && label->bounds.y == right_label->bounds.y,
+             "overview pair shares a row");
+      expect_clear(value, right_label,
+                   "overview value does not run into the next label");
+      expect_clear(right_label, right_value,
+                   "overview right label does not overlap its value");
+      if (i > 0) {
+        expect(hud.ui.find(right_labels[0]) && right_label &&
+                   right_label->bounds.x == hud.ui.find(right_labels[0])->bounds.x &&
+                   right_value && hud.ui.find(right_values[0]) &&
+                   right_value->bounds.x == hud.ui.find(right_values[0])->bounds.x,
+               "overview right column stays aligned");
+      }
     }
   }
 

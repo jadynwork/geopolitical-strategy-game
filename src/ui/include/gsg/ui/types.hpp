@@ -50,6 +50,11 @@ struct Widget {
   bool pressed = false;
   /// Sticky selection (active speed, open policy). `update` does not clear it.
   bool selected = false;
+  /// Panel fill override. Alpha 0 keeps the theme panel color.
+  std::uint8_t fill_r = 0;
+  std::uint8_t fill_g = 0;
+  std::uint8_t fill_b = 0;
+  std::uint8_t fill_a = 0;
 };
 
 }  // namespace gsg::ui

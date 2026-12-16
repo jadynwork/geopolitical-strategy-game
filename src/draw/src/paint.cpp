@@ -64,16 +64,19 @@ void paint_widget(Image& image, const gsg::ui::Widget& w,
                   const UiTheme& theme) {
   using gsg::ui::WidgetKind;
   switch (w.kind) {
-    case WidgetKind::Panel:
+    case WidgetKind::Panel: {
+      const Rgba face = w.fill_a != 0
+                            ? Rgba{w.fill_r, w.fill_g, w.fill_b, w.fill_a}
+                            : theme.panel;
       if (theme.panel_edge.a != 0 && w.bounds.width > 2 &&
           w.bounds.height > 2) {
         image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width,
                         w.bounds.height, theme.panel_edge);
         image.fill_rect(w.bounds.x + 1, w.bounds.y + 1, w.bounds.width - 2,
-                        w.bounds.height - 2, theme.panel);
+                        w.bounds.height - 2, face);
       } else {
         image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width,
-                        w.bounds.height, theme.panel);
+                        w.bounds.height, face);
       }
       if (theme.separator.a != 0 && w.divider > 1 &&
           w.divider < w.bounds.height - 1 && w.bounds.width > 2) {
@@ -81,6 +84,7 @@ void paint_widget(Image& image, const gsg::ui::Widget& w,
                         w.bounds.width - 2, 1, theme.separator);
       }
       break;
+    }
     case WidgetKind::Label: {
       const Rgba ink = label_color(w, theme);
       draw_text(image, w.bounds.x, w.bounds.y, w.text, ink);

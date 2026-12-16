@@ -710,13 +710,54 @@ void refresh_top_bar(gsg::ui::PlayHud& hud,
   }
 }
 
-void clear_inspector_stats(gsg::ui::PlayHud& hud) {
-  set_hud_line(hud.ui, hud.insp_treasury, "Treasury", k_unavailable);
-  set_hud_line(hud.ui, hud.insp_gdp, "GDP", k_unavailable);
-  set_hud_line(hud.ui, hud.insp_debt, "Debt", k_unavailable);
-  set_hud_line(hud.ui, hud.insp_unrest, "Unrest", k_unavailable);
-  set_hud_line(hud.ui, hud.insp_army, "Army", k_unavailable);
-  set_hud_line(hud.ui, hud.insp_pop, "Population", k_unavailable);
+void set_overview_value(gsg::ui::PlayHud& hud, gsg::ui::WidgetId id,
+                       const std::string& value) {
+  std::string text = value;
+  // Value column is shared; keep a figure from running across the panel.
+  constexpr std::size_t k_max_chars = 40;
+  if (text.size() > k_max_chars) {
+    text.resize(k_max_chars);
+  }
+  (void)hud.ui.set_label_text(id, std::move(text));
+}
+
+void set_swatch(gsg::ui::PlayHud& hud, std::string_view iso) {
+  // World state has no flag color. A stable palette entry keeps the swatch
+  // distinct per country without inventing a stored field.
+  static constexpr std::uint8_t k_palette[][3] = {
+      {176, 48, 48},  {32, 92, 168},  {36, 120, 72},  {196, 148, 42},
+      {112, 56, 148}, {168, 84, 36},  {36, 128, 140}, {148, 52, 88},
+      {72, 96, 48},   {48, 72, 140},  {160, 64, 64},  {40, 100, 120},
+  };
+  if (iso.empty()) {
+    (void)hud.ui.set_fill(hud.overview_swatch, 72, 80, 90, 255);
+    return;
+  }
+  unsigned hash = 2166136261u;
+  for (unsigned char c : iso) {
+    hash ^= c;
+    hash *= 16777619u;
+  }
+  const auto& rgb = k_palette[hash % (sizeof(k_palette) / sizeof(k_palette[0]))];
+  (void)hud.ui.set_fill(hud.overview_swatch, rgb[0], rgb[1], rgb[2], 255);
+}
+
+void clear_overview(gsg::ui::PlayHud& hud) {
+  (void)hud.ui.set_label_text(hud.overview_name, k_unavailable);
+  set_swatch(hud, {});
+  (void)hud.ui.set_visible(hud.overview_gov_label, false);
+  (void)hud.ui.set_visible(hud.overview_gov_value, false);
+  (void)hud.ui.set_visible(hud.overview_leader_label, false);
+  (void)hud.ui.set_visible(hud.overview_leader_value, false);
+  const gsg::ui::WidgetId values[] = {
+      hud.overview_pop_value,        hud.overview_gdp_value,
+      hud.overview_per_value,        hud.overview_treasury_value,
+      hud.overview_approval_value,   hud.overview_stability_value,
+      hud.overview_debt_value,       hud.overview_army_value,
+      hud.overview_unrest_value,     hud.overview_resources_value};
+  for (const gsg::ui::WidgetId id : values) {
+    set_overview_value(hud, id, k_unavailable);
+  }
 }
 
 void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
@@ -727,7 +768,7 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     set_hud_line(hud.ui, hud.insp_iso, "ISO", k_unavailable);
     set_hud_line(hud.ui, hud.insp_region, "Region", k_unavailable);
     set_hud_line(hud.ui, hud.insp_coords, "Coords", k_unavailable);
-    clear_inspector_stats(hud);
+    clear_overview(hud);
     return;
   }
 
@@ -740,7 +781,7 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     set_hud_line(hud.ui, hud.insp_name, "Name", k_unavailable);
     set_hud_line(hud.ui, hud.insp_iso, "ISO", k_unavailable);
     set_hud_line(hud.ui, hud.insp_region, "Region", k_unavailable);
-    clear_inspector_stats(hud);
+    clear_overview(hud);
     return;
   }
 
@@ -756,25 +797,68 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
 
   const auto* country = find_sim_country(world, selection->place.iso);
   if (!country) {
-    clear_inspector_stats(hud);
+    std::string name = country_status_text(selection->place);
+    if (name.size() > 48) {
+      name.resize(48);
+    }
+    (void)hud.ui.set_label_text(hud.overview_name, std::move(name));
+    set_swatch(hud, selection->place.iso);
+    const gsg::ui::WidgetId values[] = {
+        hud.overview_pop_value,      hud.overview_gdp_value,
+        hud.overview_per_value,      hud.overview_treasury_value,
+        hud.overview_approval_value, hud.overview_stability_value,
+        hud.overview_debt_value,     hud.overview_army_value,
+        hud.overview_unrest_value,   hud.overview_resources_value};
+    for (const gsg::ui::WidgetId id : values) {
+      set_overview_value(hud, id, k_unavailable);
+    }
     return;
   }
-  const auto summary = gsg::make_country_summary(
+  std::string name = country->name.empty() ? country->id : country->name;
+  if (name.empty()) {
+    name = k_unavailable;
+  }
+  if (name.size() > 48) {
+    name.resize(48);
+  }
+  (void)hud.ui.set_label_text(hud.overview_name, std::move(name));
+  set_swatch(hud, country->iso2.empty() ? selection->place.iso : country->iso2);
+  // No government or leader fields on CountryState.
+  (void)hud.ui.set_visible(hud.overview_gov_label, false);
+  (void)hud.ui.set_visible(hud.overview_gov_value, false);
+  (void)hud.ui.set_visible(hud.overview_leader_label, false);
+  (void)hud.ui.set_visible(hud.overview_leader_value, false);
+
+  const auto report = gsg::make_country_report(
       world, sim_time.clock().current_date(), country->id);
-  if (!summary) {
-    clear_inspector_stats(hud);
+  if (!report) {
+    clear_overview(hud);
     return;
   }
-  set_hud_line(hud.ui, hud.insp_treasury, "Treasury",
-               format_fixed(summary->treasury, 1));
-  set_hud_line(hud.ui, hud.insp_gdp, "GDP", format_fixed(summary->gdp, 1));
-  set_hud_line(hud.ui, hud.insp_debt, "Debt", format_fixed(summary->debt, 1));
-  set_hud_line(hud.ui, hud.insp_unrest, "Unrest",
-               format_fixed(summary->unrest, 3));
-  set_hud_line(hud.ui, hud.insp_army, "Army",
-               format_fixed(country->army_strength, 1));
-  // Population is filled by a separate data task. Do not sum placeholders.
-  set_hud_line(hud.ui, hud.insp_pop, "Population", k_unavailable);
+  set_overview_value(hud, hud.overview_pop_value,
+                     format_fixed(report->population, 0));
+  set_overview_value(hud, hud.overview_gdp_value, format_fixed(report->gdp, 1));
+  if (report->population > 0.0) {
+    set_overview_value(hud, hud.overview_per_value,
+                       format_fixed(report->gdp / report->population, 2));
+  } else {
+    set_overview_value(hud, hud.overview_per_value, k_unavailable);
+  }
+  set_overview_value(hud, hud.overview_treasury_value,
+                     format_fixed(report->treasury, 1));
+  set_overview_value(hud, hud.overview_approval_value,
+                     format_fixed(report->approval, 3));
+  set_overview_value(hud, hud.overview_stability_value,
+                     format_fixed(report->stability_spending, 2));
+  set_overview_value(hud, hud.overview_debt_value, format_fixed(report->debt, 1));
+  set_overview_value(hud, hud.overview_army_value,
+                     format_fixed(report->army_strength, 1));
+  set_overview_value(hud, hud.overview_unrest_value,
+                     format_fixed(report->unrest, 3));
+  const std::string resources = "F " + format_fixed(report->food, 1) + "  E " +
+                                format_fixed(report->energy, 1) + "  M " +
+                                format_fixed(report->materials, 1);
+  set_overview_value(hud, hud.overview_resources_value, resources);
 }
 
 void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {

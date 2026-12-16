@@ -7,8 +7,9 @@
 
 namespace gsg::ui {
 
-/// In-game panels: top bar, geospatial inspector, national policy rows,
-/// and diplomatic actions. Built from the retained UI (no third-party widgets).
+/// In-game panels: top bar, geospatial inspector, country overview,
+/// national policy rows, and diplomatic actions. Built from the retained UI
+/// (no third-party widgets).
 /// Policy row order matches the player spending knobs:
 /// agriculture, energy, materials, research, military, tax, stability,
 /// education, healthcare.
@@ -43,12 +44,36 @@ struct PlayHud {
   WidgetId insp_iso = k_invalid_id;
   WidgetId insp_region = k_invalid_id;
   WidgetId insp_coords = k_invalid_id;
-  WidgetId insp_treasury = k_invalid_id;
-  WidgetId insp_gdp = k_invalid_id;
-  WidgetId insp_debt = k_invalid_id;
-  WidgetId insp_unrest = k_invalid_id;
-  WidgetId insp_army = k_invalid_id;
-  WidgetId insp_pop = k_invalid_id;
+
+  /// Selected-country block. Government and leader stay hidden unless the
+  /// caller shows them: world state has no government or leader fields.
+  WidgetId overview_panel = k_invalid_id;
+  WidgetId overview_swatch = k_invalid_id;
+  WidgetId overview_name = k_invalid_id;
+  WidgetId overview_gov_label = k_invalid_id;
+  WidgetId overview_gov_value = k_invalid_id;
+  WidgetId overview_leader_label = k_invalid_id;
+  WidgetId overview_leader_value = k_invalid_id;
+  WidgetId overview_pop_label = k_invalid_id;
+  WidgetId overview_pop_value = k_invalid_id;
+  WidgetId overview_gdp_label = k_invalid_id;
+  WidgetId overview_gdp_value = k_invalid_id;
+  WidgetId overview_per_label = k_invalid_id;
+  WidgetId overview_per_value = k_invalid_id;
+  WidgetId overview_treasury_label = k_invalid_id;
+  WidgetId overview_treasury_value = k_invalid_id;
+  WidgetId overview_approval_label = k_invalid_id;
+  WidgetId overview_approval_value = k_invalid_id;
+  WidgetId overview_stability_label = k_invalid_id;
+  WidgetId overview_stability_value = k_invalid_id;
+  WidgetId overview_debt_label = k_invalid_id;
+  WidgetId overview_debt_value = k_invalid_id;
+  WidgetId overview_army_label = k_invalid_id;
+  WidgetId overview_army_value = k_invalid_id;
+  WidgetId overview_unrest_label = k_invalid_id;
+  WidgetId overview_unrest_value = k_invalid_id;
+  WidgetId overview_resources_label = k_invalid_id;
+  WidgetId overview_resources_value = k_invalid_id;
 
   WidgetId policy_panel = k_invalid_id;
   WidgetId policy_title = k_invalid_id;

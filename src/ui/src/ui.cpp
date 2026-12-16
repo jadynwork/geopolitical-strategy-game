@@ -97,6 +97,19 @@ bool Ui::set_visible(WidgetId id, bool visible) {
   return true;
 }
 
+bool Ui::set_fill(WidgetId id, std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                  std::uint8_t a) {
+  Widget* w = find(id);
+  if (!w) {
+    return false;
+  }
+  w->fill_r = r;
+  w->fill_g = g;
+  w->fill_b = b;
+  w->fill_a = a;
+  return true;
+}
+
 const Widget* Ui::find(WidgetId id) const noexcept {
   for (const auto& w : widgets_) {
     if (w.id == id) {

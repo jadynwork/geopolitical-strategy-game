@@ -18,9 +18,27 @@ constexpr int k_divider = 16;
 constexpr int k_row_h = 29;
 constexpr int k_step_w = 36;
 constexpr int k_step_h = 24;
+/// Country overview is one step tighter than the inspector so the column
+/// still ends above the bottom margin at 720p.
+constexpr int k_ov_line = 14;
+constexpr int k_ov_divider = 18;
+constexpr int k_swatch_w = 16;
+constexpr int k_swatch_h = 10;
 constexpr int k_z_panel = 20;
 constexpr int k_z_label = 21;
 constexpr int k_z_button = 22;
+
+struct StatPair {
+  WidgetId label = k_invalid_id;
+  WidgetId value = k_invalid_id;
+  WidgetId label_r = k_invalid_id;
+  WidgetId value_r = k_invalid_id;
+};
+
+[[nodiscard]] bool shown(const PlayHud& hud, WidgetId id) {
+  const auto* widget = hud.ui.find(id);
+  return widget && widget->visible;
+}
 
 void show(PlayHud& hud, WidgetId id, bool visible) {
   if (id != k_invalid_id) {
@@ -107,20 +125,80 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       std::min(k_col_w, std::max(220, width - k_margin * 2 - 160));
   int y = bar_y + k_top_h + 4;
 
-  constexpr int k_insp_lines = 11;
-  // 8px pad above and below: 8 + 10*18 + 7 + 8.
+  constexpr int k_insp_lines = 5;
+  // 8px pad above and below: 8 + 4*18 + 7 + 8.
   const int insp_h =
       k_pad * 2 + (k_insp_lines - 1) * k_line + gsg::text::k_glyph_height;
   (void)hud.ui.set_bounds(hud.inspector_panel, {col_x, y, col_w, insp_h});
-  WidgetId insp_lines[] = {
-      hud.insp_title,   hud.insp_name,   hud.insp_iso,     hud.insp_region,
-      hud.insp_coords,  hud.insp_treasury, hud.insp_gdp,   hud.insp_debt,
-      hud.insp_unrest,  hud.insp_army,   hud.insp_pop};
+  WidgetId insp_lines[] = {hud.insp_title, hud.insp_name, hud.insp_iso,
+                           hud.insp_region, hud.insp_coords};
   for (int i = 0; i < k_insp_lines; ++i) {
     (void)hud.ui.set_bounds(insp_lines[i],
                             {col_x + k_pad, y + k_pad + i * k_line, 0, 0});
   }
   y += insp_h + 4;
+
+  // Two aligned columns. Hidden government / leader rows take no height.
+  int ov_rows = 1;
+  if (shown(hud, hud.overview_gov_label)) {
+    ++ov_rows;
+  }
+  if (shown(hud, hud.overview_leader_label)) {
+    ++ov_rows;
+  }
+  constexpr int k_stat_rows = 6;
+  ov_rows += k_stat_rows;
+  const int ov_h =
+      k_pad * 2 + (ov_rows - 1) * k_ov_line + gsg::text::k_glyph_height;
+  (void)hud.ui.set_bounds(hud.overview_panel, {col_x, y, col_w, ov_h});
+  const int label_x = col_x + k_pad;
+  const int half = col_w / 2;
+  const int value_x = label_x + std::min(14 * gsg::text::k_glyph_advance,
+                                          half - k_pad - 6 * gsg::text::k_glyph_advance);
+  const int label_r = col_x + half;
+  const int value_r =
+      label_r + std::min(12 * gsg::text::k_glyph_advance,
+                         col_w - half - k_pad - 6 * gsg::text::k_glyph_advance);
+  int oy = y + k_pad;
+  (void)hud.ui.set_bounds(hud.overview_swatch,
+                          {label_x, oy - 1, k_swatch_w, k_swatch_h});
+  (void)hud.ui.set_bounds(hud.overview_name,
+                          {label_x + k_swatch_w + 6, oy, 0, 0});
+  oy += k_ov_line;
+  auto place_full = [&](WidgetId label, WidgetId value) {
+    if (!shown(hud, label)) {
+      return;
+    }
+    (void)hud.ui.set_bounds(label, {label_x, oy, 0, 0});
+    (void)hud.ui.set_bounds(value, {value_x, oy, 0, 0});
+    oy += k_ov_line;
+  };
+  place_full(hud.overview_gov_label, hud.overview_gov_value);
+  place_full(hud.overview_leader_label, hud.overview_leader_value);
+  const StatPair stats[] = {
+      {hud.overview_pop_label, hud.overview_pop_value, hud.overview_gdp_label,
+       hud.overview_gdp_value},
+      {hud.overview_per_label, hud.overview_per_value,
+       hud.overview_treasury_label, hud.overview_treasury_value},
+      {hud.overview_approval_label, hud.overview_approval_value,
+       hud.overview_stability_label, hud.overview_stability_value},
+      {hud.overview_debt_label, hud.overview_debt_value, hud.overview_army_label,
+       hud.overview_army_value},
+      {hud.overview_unrest_label, hud.overview_unrest_value, k_invalid_id,
+       k_invalid_id},
+  };
+  for (const StatPair& row : stats) {
+    (void)hud.ui.set_bounds(row.label, {label_x, oy, 0, 0});
+    (void)hud.ui.set_bounds(row.value, {value_x, oy, 0, 0});
+    if (row.label_r != k_invalid_id) {
+      (void)hud.ui.set_bounds(row.label_r, {label_r, oy, 0, 0});
+      (void)hud.ui.set_bounds(row.value_r, {value_r, oy, 0, 0});
+    }
+    oy += k_ov_line;
+  }
+  (void)hud.ui.set_bounds(hud.overview_resources_label, {label_x, oy, 0, 0});
+  (void)hud.ui.set_bounds(hud.overview_resources_value, {value_x, oy, 0, 0});
+  y += ov_h + 4;
 
   constexpr int k_rows = 9;
   constexpr int k_header = 22;
@@ -226,12 +304,40 @@ PlayHud build_play_hud(int width, int height) {
   hud.insp_iso = ui.add_label(0, 0, "ISO  unavailable", k_z_label);
   hud.insp_region = ui.add_label(0, 0, "Region  unavailable", k_z_label);
   hud.insp_coords = ui.add_label(0, 0, "Coords  unavailable", k_z_label);
-  hud.insp_treasury = ui.add_label(0, 0, "Treasury  unavailable", k_z_label);
-  hud.insp_gdp = ui.add_label(0, 0, "GDP  unavailable", k_z_label);
-  hud.insp_debt = ui.add_label(0, 0, "Debt  unavailable", k_z_label);
-  hud.insp_unrest = ui.add_label(0, 0, "Unrest  unavailable", k_z_label);
-  hud.insp_army = ui.add_label(0, 0, "Army  unavailable", k_z_label);
-  hud.insp_pop = ui.add_label(0, 0, "Population  unavailable", k_z_label);
+
+  hud.overview_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel, k_ov_divider);
+  hud.overview_swatch = ui.add_panel({0, 0, k_swatch_w, k_swatch_h}, k_z_label);
+  (void)ui.set_fill(hud.overview_swatch, 72, 80, 90, 255);
+  hud.overview_name =
+      ui.add_label(0, 0, "unavailable", k_z_label, TextStyle::Heading);
+  hud.overview_gov_label = ui.add_label(0, 0, "Government", k_z_label);
+  hud.overview_gov_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_leader_label = ui.add_label(0, 0, "Leader", k_z_label);
+  hud.overview_leader_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  show(hud, hud.overview_gov_label, false);
+  show(hud, hud.overview_gov_value, false);
+  show(hud, hud.overview_leader_label, false);
+  show(hud, hud.overview_leader_value, false);
+  hud.overview_pop_label = ui.add_label(0, 0, "Population", k_z_label);
+  hud.overview_pop_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_gdp_label = ui.add_label(0, 0, "GDP", k_z_label);
+  hud.overview_gdp_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_per_label = ui.add_label(0, 0, "GDP / person", k_z_label);
+  hud.overview_per_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_treasury_label = ui.add_label(0, 0, "Treasury", k_z_label);
+  hud.overview_treasury_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_approval_label = ui.add_label(0, 0, "Approval", k_z_label);
+  hud.overview_approval_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_stability_label = ui.add_label(0, 0, "Stability", k_z_label);
+  hud.overview_stability_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_debt_label = ui.add_label(0, 0, "Debt", k_z_label);
+  hud.overview_debt_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_army_label = ui.add_label(0, 0, "Army", k_z_label);
+  hud.overview_army_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_unrest_label = ui.add_label(0, 0, "Unrest", k_z_label);
+  hud.overview_unrest_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_resources_label = ui.add_label(0, 0, "Resources", k_z_label);
+  hud.overview_resources_value = ui.add_label(0, 0, "unavailable", k_z_label);
 
   hud.policy_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel, k_divider);
   hud.policy_title =
