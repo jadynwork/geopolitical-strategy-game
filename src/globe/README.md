@@ -46,6 +46,12 @@ hemisphere, and **splits** segments that cross the silhouette horizon instead of
 drawing through the globe. Use this for imported border arcs later; the bundled
 `sample_test_polyline()` is a hand-written placeholder only.
 
+## Orbit controls (no window wiring)
+
+`apply_orbit_controls(camera, input)` takes plain `dx` / `dy` / `wheel_delta` /
+`primary_down`. Drag right increases yaw; drag down decreases pitch (clamped).
+Positive wheel zooms in (distance clamped to `[min_distance, max_distance]`).
+
 ## Shaded fill
 
 `draw_shaded_globe` ray-marches each pixel, applies Lambert lighting from a

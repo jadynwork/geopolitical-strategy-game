@@ -26,6 +26,7 @@ add_library(gsg_globe
   src/pick.cpp
   src/polyline.cpp
   src/shade.cpp
+  src/controls.cpp
 )
 add_library(gsg::globe ALIAS gsg_globe)
 

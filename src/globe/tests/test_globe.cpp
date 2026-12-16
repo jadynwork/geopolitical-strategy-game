@@ -1,5 +1,6 @@
 #include "gsg/draw/image.hpp"
 #include "gsg/globe/camera.hpp"
+#include "gsg/globe/controls.hpp"
 #include "gsg/globe/math.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
@@ -255,6 +256,78 @@ void test_shaded_globe_lit_side_brighter() {
   expect(luma(lit) > luma(dark), "lit side is brighter than the dark side");
 }
 
+void test_controls_drag_direction() {
+  gsg::globe::OrbitCamera camera;
+  const float yaw0 = camera.yaw_radians;
+  const float pitch0 = camera.pitch_radians;
+
+  gsg::globe::OrbitControlInput input{};
+  input.primary_down = true;
+  input.dx = 20.f;   // drag right
+  input.dy = 10.f;   // drag down
+  gsg::globe::OrbitControlConfig cfg{};
+  cfg.yaw_per_pixel = 0.01f;
+  cfg.pitch_per_pixel = 0.01f;
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+
+  expect(camera.yaw_radians > yaw0, "drag right increases yaw");
+  expect(camera.pitch_radians < pitch0, "drag down decreases pitch");
+
+  // Without button, drag deltas must not rotate.
+  const float yaw1 = camera.yaw_radians;
+  input.primary_down = false;
+  input.dx = 50.f;
+  input.dy = 50.f;
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.yaw_radians == yaw1, "no drag rotate when button up");
+}
+
+void test_controls_pitch_clamp() {
+  gsg::globe::OrbitCamera camera;
+  camera.pitch_radians = 0.f;
+  gsg::globe::OrbitControlConfig cfg{};
+  cfg.pitch_per_pixel = 1.f;
+  cfg.pitch_limit = 1.0f;
+
+  gsg::globe::OrbitControlInput input{};
+  input.primary_down = true;
+  input.dy = -100.f;  // drag up → +pitch
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.pitch_radians <= cfg.pitch_limit + 1e-5f,
+         "pitch clamped at upper limit");
+  expect(camera.pitch_radians >= -cfg.pitch_limit - 1e-5f,
+         "pitch still above lower limit");
+
+  input.dy = 1000.f;  // drag down → −pitch
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.pitch_radians >= -cfg.pitch_limit - 1e-5f,
+         "pitch clamped at lower limit");
+  expect(std::abs(camera.pitch_radians) <= cfg.pitch_limit + 1e-5f,
+         "pitch magnitude within limit (no pole flip)");
+}
+
+void test_controls_zoom_clamp() {
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 5.f;
+  gsg::globe::OrbitControlConfig cfg{};
+  cfg.min_distance = 2.f;
+  cfg.max_distance = 8.f;
+  cfg.zoom_per_wheel = 1.f;
+
+  gsg::globe::OrbitControlInput input{};
+  input.wheel_delta = 100.f;  // zoom in hard
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.distance >= cfg.min_distance - 1e-5f, "zoom in hits near clamp");
+  expect(camera.distance <= cfg.min_distance + 1e-3f,
+         "zoom in settles at min_distance");
+
+  input.wheel_delta = -100.f;  // zoom out hard
+  gsg::globe::apply_orbit_controls(camera, input, cfg);
+  expect(camera.distance <= cfg.max_distance + 1e-5f, "zoom out hits far clamp");
+  expect(camera.distance >= cfg.max_distance - 1e-3f,
+         "zoom out settles at max_distance");
+}
+
 }  // namespace
 
 int main() {
@@ -271,6 +344,9 @@ int main() {
   test_polyline_horizon_crossing_segment();
   test_shaded_globe_center_and_corner();
   test_shaded_globe_lit_side_brighter();
+  test_controls_drag_direction();
+  test_controls_pitch_clamp();
+  test_controls_zoom_clamp();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";
