@@ -400,6 +400,10 @@ namespace gsg {
 ///     set existing education_investment / healthcare_investment in [0, 1];
 ///     reject missing player or out-of-range (no change); daily education/
 ///     healthcare and treasury effects unchanged; already persisted (no bump)
+///   apply_player_stance: set the player country's directed stance toward a
+///     target in [-1, 1] via existing set_stance; reject missing player,
+///     missing/self target, or out-of-range (no change); relation drift and
+///     alliance rules unchanged; stances already persisted (no save bump)
 ///   domestic budget readout (ephemeral last_* fields / --budget-readout):
 ///     PLACEHOLDER daily effects already applied in economy — food/energy/
 ///     materials stock gains, research_level delta, army_strength delta, and
@@ -800,6 +804,11 @@ public:
   /// player or out-of-range values (no change). Reuses existing healthcare
   /// investment / daily healthcare and treasury effects.
   bool apply_player_healthcare_investment(double level) noexcept;
+
+  /// Set the player country's directed stance toward `target` (`id` or `iso2`)
+  /// in [-1, 1]. Rejects missing player, unknown/self target, or out-of-range
+  /// values (no change). Reuses existing set_stance / relation drift / alliances.
+  bool apply_player_stance(std::string_view target, double stance) noexcept;
 
   bool set_spending_level(std::string_view country_id, double level) noexcept;
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;

@@ -270,6 +270,17 @@ std::optional<CountrySummary> make_country_summary(const WorldState& world,
   summary.stability_spending = report->stability_spending;
   summary.education_investment = report->education_investment;
   summary.healthcare_investment = report->healthcare_investment;
+  for (const auto& other : world.countries()) {
+    if (other.id == summary.id) {
+      continue;
+    }
+    const double stance = world.stance_toward(summary.id, other.id);
+    if (stance != EconomyParams::k_default_stance) {
+      std::ostringstream entry;
+      entry << other.id << ':' << stance;
+      summary.stances.push_back(entry.str());
+    }
+  }
   summary.allies = report->allies;
   summary.wars = report->wars;
   summary.sanctioning = report->sanctioning;
@@ -290,7 +301,14 @@ std::string format_country_summary(const CountrySummary& summary) {
       << "  stability_spending=" << summary.stability_spending << '\n'
       << "  education_investment=" << summary.education_investment << '\n'
       << "  healthcare_investment=" << summary.healthcare_investment << '\n'
-      << "  allies=";
+      << "  stances=";
+  for (std::size_t i = 0; i < summary.stances.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << summary.stances[i];
+  }
+  out << '\n' << "  allies=";
   for (std::size_t i = 0; i < summary.allies.size(); ++i) {
     if (i > 0) {
       out << ',';

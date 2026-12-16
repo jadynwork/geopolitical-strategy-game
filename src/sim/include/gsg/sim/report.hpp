@@ -111,6 +111,8 @@ struct CountrySummary {
   double stability_spending{0.0};
   double education_investment{0.0};
   double healthcare_investment{0.0};
+  /// Non-default outgoing directed stances as "target_id:value" (compact).
+  std::vector<std::string> stances;
   std::vector<std::string> allies;
   std::vector<std::string> wars;
   std::vector<std::string> sanctioning;

@@ -177,6 +177,8 @@ GSG_TEST(country_summary_matches_underlying_state) {
   GSG_EXPECT(text.find("stability_spending=") != std::string::npos);
   GSG_EXPECT(text.find("education_investment=") != std::string::npos);
   GSG_EXPECT(text.find("healthcare_investment=") != std::string::npos);
+  GSG_EXPECT(text.find("stances=") != std::string::npos);
+  GSG_EXPECT(summary->stances.empty());
   GSG_EXPECT(text.find("allies=bbb") != std::string::npos);
   GSG_EXPECT(text.find("wars=ccc") != std::string::npos);
   GSG_EXPECT(text.find("sanctioning=ccc") != std::string::npos);

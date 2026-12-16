@@ -292,6 +292,18 @@ bool WorldState::apply_player_healthcare_investment(double level) noexcept {
   return set_healthcare_investment(player_country_id_, level);
 }
 
+bool WorldState::apply_player_stance(std::string_view target,
+                                     double stance) noexcept {
+  if (player_country_id_.empty() || stance < -1.0 || stance > 1.0) {
+    return false;
+  }
+  const auto target_id = resolve_country_id(target);
+  if (target_id.empty() || target_id == player_country_id_) {
+    return false;
+  }
+  return set_stance(player_country_id_, target_id, stance);
+}
+
 bool WorldState::set_spending_level(std::string_view country_id, double level) noexcept {
   auto* country = find_country(country_id);
   if (country == nullptr) {

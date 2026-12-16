@@ -39,6 +39,7 @@ void print_usage(const char* argv0) {
       << "       [--player-budget AG EN MAT RS MIL]\n"
       << "       [--player-tax RATE] [--player-stability LEVEL]\n"
       << "       [--player-education LEVEL] [--player-healthcare LEVEL]\n"
+      << "       [--player-stance TARGET VALUE]\n"
       << "       [--budget-readout [ISO]] [--summary [ISO]] [--report ISO]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
@@ -74,6 +75,8 @@ void print_usage(const char* argv0) {
       << "  --player-stability LEVEL  Set player stability_spending in [0,1]\n"
       << "  --player-education LEVEL  Set player education_investment in [0,1]\n"
       << "  --player-healthcare LEVEL  Set player healthcare_investment in [0,1]\n"
+      << "  --player-stance TARGET VALUE\n"
+      << "                   Set player stance toward TARGET in [-1,1]\n"
       << "  --budget-readout [ISO]\n"
       << "                   Print domestic budget levels + PLACEHOLDER daily deltas\n"
       << "                   (defaults to --player)\n"
@@ -190,6 +193,7 @@ int main(int argc, char** argv) {
   std::optional<double> player_stability_decision;
   std::optional<double> player_education_decision;
   std::optional<double> player_healthcare_decision;
+  std::optional<std::pair<std::string, double>> player_stance_decision;
   bool budget_readout_requested = false;
   std::optional<std::string> budget_readout_iso;
   bool summary_requested = false;
@@ -524,6 +528,17 @@ int main(int argc, char** argv) {
         return 2;
       }
       player_healthcare_decision = level;
+      continue;
+    }
+    if (arg == "--player-stance") {
+      const auto target = std::string{need_value("--player-stance")};
+      double value = 0.0;
+      if (!parse_f64_arg(need_value("--player-stance value"), value) || value < -1.0 ||
+          value > 1.0) {
+        std::cerr << "Invalid --player-stance (need TARGET VALUE in [-1,1])\n";
+        return 2;
+      }
+      player_stance_decision = std::make_pair(target, value);
       continue;
     }
     if (arg == "--budget-readout") {
@@ -879,6 +894,15 @@ int main(int argc, char** argv) {
     }
     std::cout << "Decision: player_healthcare_investment=" << *player_healthcare_decision
               << '\n';
+  }
+  if (player_stance_decision) {
+    if (!sim.world().apply_player_stance(player_stance_decision->first,
+                                         player_stance_decision->second)) {
+      std::cerr << "Invalid --player-stance (need --player, valid TARGET, VALUE in [-1,1])\n";
+      return 1;
+    }
+    std::cout << "Decision: player_stance toward " << player_stance_decision->first
+              << "=" << player_stance_decision->second << '\n';
   }
 
   std::cout << "Start " << sim.clock().current_date().to_string()
