@@ -1166,7 +1166,7 @@ void test_space_backdrop_draws_sun_and_skips_second_earth() {
   gsg::draw::Image image(320, 180);
   gsg::globe::draw_space_backdrop(image, 2000, 1);
   // Sun is placed left-of-center; that neighborhood should not be void black.
-  const auto sunish = image.get(70, 104);
+  const auto sunish = image.get(64, 104);
   const int sun_luma =
       static_cast<int>(sunish.r) + sunish.g + sunish.b;
   expect(sun_luma > 200, "sun neighborhood is bright");
@@ -1174,6 +1174,47 @@ void test_space_backdrop_draws_sun_and_skips_second_earth() {
   const auto corner = image.get(2, 2);
   expect(corner.r < 40 && corner.g < 40 && corner.b < 50,
          "backdrop corner is deep space");
+}
+
+void test_backdrop_planets_are_shaded_spheres() {
+  // Large canvas so body radii have enough pixels to show lit vs dark sides.
+  gsg::draw::Image image(960, 540);
+  gsg::globe::draw_space_backdrop(image, 2000, 1);
+
+  const float scale = 0.16f * 540.f;
+  const float sun_x = 0.20f * 960.f;
+  const float sun_y = 0.58f * 540.f;
+  const float orbit_r =
+      gsg::globe::planet_orbit_radius_au(gsg::globe::Planet::Mars) * scale;
+  const double ang = gsg::globe::planet_mean_anomaly_radians(
+      gsg::globe::Planet::Mars, 2000, 1);
+  const float px = sun_x + orbit_r * static_cast<float>(std::cos(ang));
+  const float py = sun_y + orbit_r * static_cast<float>(std::sin(ang));
+  const float body_r = std::max(2.5f, 0.62f * scale * 0.22f);
+
+  // Sample toward the sun (lit) and away from the sun (dark).
+  const float lx = sun_x - px;
+  const float ly = sun_y - py;
+  const float llen = std::sqrt(lx * lx + ly * ly);
+  expect(llen > 1.f, "Mars is not on top of the sun");
+  const float ux = lx / llen;
+  const float uy = ly / llen;
+  const int lit_x =
+      static_cast<int>(std::lround(px + ux * body_r * 0.45f));
+  const int lit_y =
+      static_cast<int>(std::lround(py + uy * body_r * 0.45f));
+  const int dark_x =
+      static_cast<int>(std::lround(px - ux * body_r * 0.45f));
+  const int dark_y =
+      static_cast<int>(std::lround(py - uy * body_r * 0.45f));
+  const auto lit = image.get(lit_x, lit_y);
+  const auto dark = image.get(dark_x, dark_y);
+  const int lit_luma = lit.r + lit.g + lit.b;
+  const int dark_luma = dark.r + dark.g + dark.b;
+  expect(lit_luma > dark_luma + 40,
+         "Mars lit side is brighter than the night side (3D shade)");
+  // Rusty tint on the lit sample.
+  expect(lit.r > lit.b, "Mars lit sample reads warm/red");
 }
 
 }  // namespace
@@ -1207,6 +1248,7 @@ int main() {
   test_orbital_periods_ordering();
   test_planet_angles_advance_with_date();
   test_space_backdrop_draws_sun_and_skips_second_earth();
+  test_backdrop_planets_are_shaded_spheres();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";
