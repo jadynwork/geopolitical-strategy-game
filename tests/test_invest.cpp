@@ -97,10 +97,12 @@ GSG_TEST(invest_daily_cost_and_infra_gain) {
   GSG_EXPECT(full.countries()[0].treasury < none.countries()[0].treasury);
   GSG_EXPECT(nearly_equal(none.countries()[0].treasury - full.countries()[0].treasury, 6.0));
 
-  // net = -0.0001 decay + 0.002 * I gain per region
-  GSG_EXPECT(nearly_equal(full.regions()[0].infrastructure, 0.5019));
-  GSG_EXPECT(nearly_equal(full.regions()[1].infrastructure, 0.5019));
-  GSG_EXPECT(nearly_equal(none.regions()[0].infrastructure, 0.4999));
+  // net = -decay + gain * I per region
+  const double decay = gsg::EconomyParams::k_placeholder_infra_decay;
+  const double gain = gsg::EconomyParams::k_placeholder_infra_invest_gain;
+  GSG_EXPECT(nearly_equal(full.regions()[0].infrastructure, 0.5 - decay + gain));
+  GSG_EXPECT(nearly_equal(full.regions()[1].infrastructure, 0.5 - decay + gain));
+  GSG_EXPECT(nearly_equal(none.regions()[0].infrastructure, 0.5 - decay));
 }
 
 GSG_TEST(invest_infrastructure_clamped_at_one) {
