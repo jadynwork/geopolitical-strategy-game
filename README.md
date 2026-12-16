@@ -146,6 +146,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `unrest < 0.40`: `rebelling = false`
   - while rebelling: region GDP is excluded from `national_gdp` that day; unrest does not drift down in the stability step
   - after flags update: each rebelling region adds `0.002` unrest to every other region with the same country (clamped to `[0, 1]`; no cross-country spread)
+  - each day: country `approval -= 0.001 * (owned rebelling region count)` (clamped to `[0, 1]`; no rebelling regions → unchanged)
 - **Placeholder population (not real statistics):** after rebellion, using final unrest:
   - default start `1_000_000` when `.gsd` omits `population`
   - `population += population * 0.00005 * (1 - unrest)`; clamp at **`≥ 0`**
@@ -205,6 +206,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each country stores `approval` in `[0, 1]`, default **`0.5`** (optional `.gsd` field)
   - each day moves toward `clamp(0.5 - 0.4 * avg unrest + 0.1 * (S - 0.5), 0, 1)` by at most `0.002` (unchanged if no owned regions)
   - if `approval < 0.3`: each owned region unrest `+= 0.001`
+  - later in rebellion: `approval -= 0.001` per owned rebelling region (clamped to `[0, 1]`)
   - does **not** change income, corruption, education, healthcare, population, or resource stocks
 - **Placeholder inflation:** after approval,
   - each country stores yearly `inflation` in `[-0.05, 1.0]`, default **`0.02`** (optional `.gsd` field)

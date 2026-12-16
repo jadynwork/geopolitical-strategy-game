@@ -180,6 +180,7 @@ namespace gsg {
 ///     approval moves toward target by ≤ k_approval_adjust_step
 ///   if approval < k_approval_low_threshold:
 ///     each owned region: unrest += k_approval_low_unrest
+///   (rebellion later subtracts k_rebellion_approval_penalty per rebelling region)
 ///   does not change income, corruption, education, healthcare, population, or resource stocks
 ///
 /// Inflation (after approval; PLACEHOLDER — yearly rate, not real statistics):
@@ -254,6 +255,8 @@ namespace gsg {
 ///   after flags update: each rebelling region adds k_rebellion_spread_unrest
 ///     to every other region with the same country id (not across countries);
 ///     unrest clamped to [0, 1]
+///   each country: approval -= k_rebellion_approval_penalty * (owned rebelling
+///     region count); clamp to [0, 1]; no rebelling regions → unchanged
 ///
 /// Population (after rebellion; PLACEHOLDER — not real statistics):
 ///   default starting population when .gsd omits it: k_default_region_population
@@ -298,6 +301,7 @@ struct EconomyParams {
   static constexpr double k_rebellion_end_unrest = 0.40;
   static constexpr std::uint32_t k_rebellion_days_required = 30;
   static constexpr double k_rebellion_spread_unrest = 0.002;
+  static constexpr double k_rebellion_approval_penalty = 0.001;
   static constexpr double k_default_region_population = 1000000.0;
   static constexpr double k_population_growth_rate = 0.00005;
   static constexpr double k_default_infrastructure = 0.5;

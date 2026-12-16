@@ -771,6 +771,22 @@ void WorldState::apply_rebellion_day() noexcept {
           clamp01(regions_[j].unrest + EconomyParams::k_rebellion_spread_unrest);
     }
   }
+
+  // Approval hit: -k_rebellion_approval_penalty per owned rebelling region.
+  for (auto& country : countries_) {
+    std::size_t rebelling = 0;
+    for (const auto& region : regions_) {
+      if (region.country == country.id && region.rebelling) {
+        ++rebelling;
+      }
+    }
+    if (rebelling == 0) {
+      continue;
+    }
+    country.approval = clamp01(
+        country.approval -
+        EconomyParams::k_rebellion_approval_penalty * static_cast<double>(rebelling));
+  }
 }
 
 void WorldState::apply_population_day() noexcept {

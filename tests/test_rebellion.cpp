@@ -381,3 +381,38 @@ GSG_TEST(rebellion_no_spread_when_country_has_no_rebellion) {
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.30));
   GSG_EXPECT(nearly_equal(world.regions()[1].unrest, 0.40));
 }
+
+GSG_TEST(rebellion_lowers_approval_by_rebelling_region_count) {
+  auto world = make_two_gdp_regions(1000.0, 1000.0, true);
+  world.regions()[0].unrest = 0.50;
+  world.regions()[1].unrest = 0.50;
+  world.regions()[1].rebelling = true;
+  world.countries()[0].approval = 0.50;
+  world.apply_rebellion_day();
+  GSG_EXPECT(world.regions()[0].rebelling);
+  GSG_EXPECT(world.regions()[1].rebelling);
+  GSG_EXPECT(nearly_equal(world.countries()[0].approval,
+                          0.50 - 2.0 * gsg::EconomyParams::k_rebellion_approval_penalty));
+}
+
+GSG_TEST(rebellion_leaves_approval_unchanged_with_no_rebelling_regions) {
+  auto world = make_two_gdp_regions(1000.0, 1000.0, false);
+  world.regions()[0].unrest = 0.20;
+  world.regions()[1].unrest = 0.30;
+  world.countries()[0].approval = 0.55;
+  world.apply_rebellion_day();
+  GSG_EXPECT(!world.regions()[0].rebelling);
+  GSG_EXPECT(!world.regions()[1].rebelling);
+  GSG_EXPECT(nearly_equal(world.countries()[0].approval, 0.55));
+}
+
+GSG_TEST(rebellion_approval_penalty_floored_at_zero) {
+  auto world = make_two_gdp_regions(1000.0, 1000.0, true);
+  world.regions()[0].unrest = 0.50;
+  world.regions()[1].unrest = 0.50;
+  world.regions()[1].rebelling = true;
+  world.countries()[0].approval = 0.0015; // 2 * 0.001 would go negative
+  world.apply_rebellion_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].approval, 0.0));
+  GSG_EXPECT(world.countries()[0].approval >= 0.0);
+}
