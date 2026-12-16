@@ -1,5 +1,6 @@
 #include "gsg/data/loader.hpp"
 #include "gsg/sim/report.hpp"
+#include "gsg/sim/save.hpp"
 #include "gsg/sim/rng.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -98,6 +99,39 @@ gsg::WorldState make_two_country_food_trade_world() {
     }
   }
   return nullptr;
+}
+
+[[nodiscard]] const gsg::ContributionLine* find_key(
+    const std::vector<gsg::ContributionLine>& lines, const char* key) {
+  for (const auto& line : lines) {
+    if (line.key == key) {
+      return &line;
+    }
+  }
+  return nullptr;
+}
+
+gsg::WorldState make_price_country(double food, double energy, double materials) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "aaa";
+  country.name = "Alpha";
+  country.iso2 = "AA";
+  country.capital_region = "aaa_cap";
+  country.army_strength = 0.0;
+  gsg::RegionState region;
+  region.id = "aaa_cap";
+  region.country = "aaa";
+  region.name = "Cap";
+  region.population = gsg::EconomyParams::k_default_region_population;
+  region.production = 0.0;
+  region.gdp = 1000.0;
+  region.food = food;
+  region.energy = energy;
+  region.materials = materials;
+  world.set_countries({country});
+  world.set_regions({region});
+  return world;
 }
 
 } // namespace
@@ -437,4 +471,92 @@ GSG_TEST(trade_cash_is_a_treasury_contribution) {
   GSG_EXPECT(nearly_equal(broke.countries()[0].debt, borrowed->amount));
   GSG_EXPECT(nearly_equal(broke.countries()[1].period.trade,
                           -broke.countries()[0].period.trade + borrowed->amount));
+}
+
+GSG_TEST(domestic_price_is_separate_from_the_trade_quote) {
+  const double reserve = gsg::EconomyParams::k_default_region_population *
+                         gsg::EconomyParams::k_food_consumption_per_population;
+  GSG_EXPECT(nearly_equal(gsg::domestic_price_factor(0.0, reserve),
+                          1.0 + gsg::EconomyParams::k_domestic_shortage_price));
+  GSG_EXPECT(nearly_equal(gsg::domestic_price_factor(reserve, reserve), 1.0));
+  const double eased = gsg::domestic_price_factor(reserve * 10.0, reserve);
+  GSG_EXPECT(eased < 1.0);
+  GSG_EXPECT(eased > 1.0 - gsg::EconomyParams::k_domestic_surplus_ease);
+
+  auto world = make_two_country_food_trade_world();
+  const double quote = gsg::trade_unit_price(
+      gsg::EconomyParams::k_trade_food_price,
+      gsg::EconomyParams::k_food_consumption_per_population, world.regions()[0],
+      world.regions()[0].food, 0.0, world.regions()[1], world.regions()[1].food, 0.0, 0.0);
+  GSG_EXPECT(quote > 0.0);
+  GSG_EXPECT(!nearly_equal(quote, gsg::domestic_price_factor(0.0, reserve)));
+}
+
+GSG_TEST(domestic_shortage_cuts_real_gdp_and_surplus_eases_it) {
+  const double reserve = gsg::EconomyParams::k_default_region_population *
+                         gsg::EconomyParams::k_food_consumption_per_population;
+  auto shortage = make_price_country(0.0, reserve, reserve);
+  auto neutral = make_price_country(reserve, reserve, reserve);
+  auto surplus = make_price_country(reserve * 10.0, reserve, reserve);
+  shortage.apply_resource_gdp_penalties_day();
+  neutral.apply_resource_gdp_penalties_day();
+  surplus.apply_resource_gdp_penalties_day();
+
+  GSG_EXPECT(shortage.countries()[0].domestic_food_price > 1.0);
+  GSG_EXPECT(nearly_equal(neutral.countries()[0].domestic_food_price, 1.0));
+  GSG_EXPECT(surplus.countries()[0].domestic_food_price < 1.0);
+  GSG_EXPECT(shortage.regions()[0].gdp < neutral.regions()[0].gdp);
+  GSG_EXPECT(surplus.regions()[0].gdp > neutral.regions()[0].gdp);
+  GSG_EXPECT(nearly_equal(neutral.regions()[0].gdp, 1000.0));
+
+  const auto short_lines = gsg::make_period_contributions(shortage, "aaa");
+  const auto surplus_lines = gsg::make_period_contributions(surplus, "aaa");
+  const auto* short_food = find_key(short_lines->gdp, "food_price");
+  const auto* surplus_food = find_key(surplus_lines->gdp, "food_price");
+  GSG_EXPECT(short_food != nullptr && short_food->amount < 0.0);
+  GSG_EXPECT(surplus_food != nullptr && surplus_food->amount > 0.0);
+  GSG_EXPECT(nearly_equal(short_food->amount, shortage.regions()[0].gdp - 1000.0));
+  GSG_EXPECT(nearly_equal(surplus_food->amount, surplus.regions()[0].gdp - 1000.0));
+  GSG_EXPECT(find_key(short_lines->gdp, "energy_price") == nullptr);
+}
+
+GSG_TEST(imports_relieve_a_domestic_food_shortage) {
+  auto open = make_two_country_food_trade_world();
+  auto blocked = make_two_country_food_trade_world();
+  const double reserve = gsg::EconomyParams::k_default_region_population *
+                         gsg::EconomyParams::k_food_consumption_per_population;
+  for (auto* world : {&open, &blocked}) {
+    for (auto& region : world->regions()) {
+      region.gdp = 1000.0;
+      region.energy = reserve * 2.0;
+      region.materials = reserve * 2.0;
+    }
+    world->countries()[0].treasury = 1000.0;
+  }
+  GSG_EXPECT(blocked.set_war("buy", "sel", true));
+  open.apply_resources_day();
+  blocked.apply_resources_day();
+
+  GSG_EXPECT(nearly_equal(open.regions()[0].food, reserve));
+  GSG_EXPECT(nearly_equal(open.countries()[0].domestic_food_price, 1.0));
+  GSG_EXPECT(nearly_equal(open.regions()[0].gdp, 1000.0));
+  GSG_EXPECT(nearly_equal(blocked.regions()[0].food, 0.0));
+  GSG_EXPECT(blocked.countries()[0].domestic_food_price > 1.0);
+  GSG_EXPECT(blocked.regions()[0].gdp < open.regions()[0].gdp);
+  GSG_EXPECT(open.countries()[0].last_food_imported > 0.0);
+  GSG_EXPECT(nearly_equal(blocked.countries()[0].last_food_imported, 0.0));
+
+  const auto lines = gsg::make_period_contributions(blocked, "buy");
+  const auto* food_price = find_key(lines->gdp, "food_price");
+  GSG_EXPECT(food_price != nullptr);
+  GSG_EXPECT(nearly_equal(food_price->amount, blocked.regions()[0].gdp - 1000.0));
+
+  gsg::Simulation saved;
+  saved.world() = blocked;
+  const auto text = gsg::serialize_simulation(saved);
+  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  gsg::Simulation loaded;
+  gsg::deserialize_simulation(loaded, text);
+  GSG_EXPECT(nearly_equal(loaded.world().regions()[0].gdp, blocked.regions()[0].gdp));
+  GSG_EXPECT(nearly_equal(loaded.world().countries()[0].domestic_food_price, 1.0));
 }

@@ -1741,6 +1741,20 @@ namespace {
 
 } // namespace
 
+double domestic_price_factor(double stock, double reserve) noexcept {
+  if (!(reserve > 0.0)) {
+    return 1.0;
+  }
+  const double held = stock > 0.0 ? stock : 0.0;
+  const double coverage = held / reserve;
+  if (coverage < 1.0) {
+    return 1.0 + EconomyParams::k_domestic_shortage_price * (1.0 - coverage);
+  }
+  const double extra = coverage - 1.0;
+  const double glut = extra / (1.0 + extra);
+  return 1.0 - EconomyParams::k_domestic_surplus_ease * glut;
+}
+
 double trade_unit_price(double base_price, double consumption_per_population,
                         const RegionState& buyer, double buyer_stock, double buyer_research,
                         const RegionState& seller, double seller_stock, double seller_research,
@@ -1909,6 +1923,12 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
   for (auto& country : countries_) {
     country.period.gdp_energy = 0.0;
     country.period.gdp_materials = 0.0;
+    country.period.gdp_food_price = 0.0;
+    country.period.gdp_energy_price = 0.0;
+    country.period.gdp_materials_price = 0.0;
+    country.domestic_food_price = 0.0;
+    country.domestic_energy_price = 0.0;
+    country.domestic_materials_price = 0.0;
   }
   for (auto& region : regions_) {
     const double before = region.gdp;
@@ -1948,6 +1968,62 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
     if (auto* owner = find_country(region.country)) {
       owner->period.gdp_energy -= energy_hit;
       owner->period.gdp_materials -= materials_hit;
+    }
+
+    const double food_reserve =
+        region.population * EconomyParams::k_food_consumption_per_population *
+        EconomyParams::k_resource_shortage_coverage_days;
+    const double food_price = domestic_price_factor(region.food, food_reserve);
+    const double energy_price = domestic_price_factor(region.energy, energy_shortage_stock);
+    const double materials_price =
+        domestic_price_factor(region.materials, materials_shortage_stock);
+    const auto price_delta = [](double gdp, double price) noexcept {
+      if (price > 1.0) {
+        return -gdp * EconomyParams::k_gdp_domestic_price_rate * (price - 1.0);
+      }
+      if (price < 1.0) {
+        return gdp * EconomyParams::k_gdp_domestic_price_rate * (1.0 - price);
+      }
+      return 0.0;
+    };
+    double food_delta = price_delta(region.gdp, food_price);
+    double energy_delta = price_delta(region.gdp, energy_price);
+    double materials_delta = price_delta(region.gdp, materials_price);
+    const double priced = clamp_low_zero(region.gdp + food_delta + energy_delta + materials_delta);
+    const double raw_price = food_delta + energy_delta + materials_delta;
+    const double actual_price = priced - region.gdp;
+    if (raw_price < 0.0 && actual_price != raw_price) {
+      const double scale = actual_price / raw_price;
+      food_delta *= scale;
+      energy_delta *= scale;
+      materials_delta *= scale;
+    }
+    region.gdp = priced;
+    if (auto* owner = find_country(region.country)) {
+      owner->period.gdp_food_price += food_delta;
+      owner->period.gdp_energy_price += energy_delta;
+      owner->period.gdp_materials_price += materials_delta;
+      const double weight = region.population > 0.0 ? region.population : 0.0;
+      owner->domestic_food_price += food_price * weight;
+      owner->domestic_energy_price += energy_price * weight;
+      owner->domestic_materials_price += materials_price * weight;
+    }
+  }
+  for (auto& country : countries_) {
+    double weight = 0.0;
+    for (const auto& region : regions_) {
+      if (region.country == country.id && region.population > 0.0) {
+        weight += region.population;
+      }
+    }
+    if (weight > 0.0) {
+      country.domestic_food_price /= weight;
+      country.domestic_energy_price /= weight;
+      country.domestic_materials_price /= weight;
+    } else {
+      country.domestic_food_price = 1.0;
+      country.domestic_energy_price = 1.0;
+      country.domestic_materials_price = 1.0;
     }
   }
 }

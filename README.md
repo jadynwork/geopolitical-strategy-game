@@ -224,6 +224,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each day: `energy -= population * 0.0001`, clamp at **`≥ 0`**
   - each day: `materials -= population * 0.0001`, clamp at **`≥ 0`**
   - empty/shortage energy and materials GDP penalties apply after sharing+trade (same rates as before; same-day stocks)
+  - domestic prices are separate from the international unit price and are not saved. A stock below a one-day reserve raises that good's price above 1 and cuts real GDP; a surplus eases the price below 1 and supports real GDP. Exact reserve is price 1. An import that refills the reserve removes that pressure the same day. The GDP change is a period contribution (`food_price`, `energy_price`, `materials_price`)
   - does **not** change income
 - **Placeholder education:** after unemployment,
   - each region stores `education` in `[0, 1]`, default **`0.4`** (optional `.gsd` field)

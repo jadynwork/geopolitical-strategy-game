@@ -344,10 +344,35 @@ GSG_TEST(economy_pass_partial_shortage_less_than_empty_gdp) {
   GSG_EXPECT(empty.regions()[0].gdp < partial.regions()[0].gdp);
   GSG_EXPECT(partial.regions()[0].gdp < full.regions()[0].gdp);
 
-  // After growth 1000.065: empty subtracts 1000.065*0.0002; partial *0.00005 at severity 0.5.
-  GSG_EXPECT(nearly_equal(empty.regions()[0].gdp, 1000.065 - 1000.065 * 0.0002));
-  GSG_EXPECT(nearly_equal(partial.regions()[0].gdp, 1000.065 - 1000.065 * 0.00005));
-  GSG_EXPECT(nearly_equal(full.regions()[0].gdp, 1000.065));
+  // Growth is still 1000.065. Empty and partial then take the stock penalty,
+  // and every case also takes the domestic price of energy plus the materials surplus.
+  const double grown = 1000.065;
+  const double reserve = gsg::EconomyParams::k_default_region_population *
+                         gsg::EconomyParams::k_energy_consumption_per_population;
+  const auto priced = [reserve](double energy, double grown_gdp) {
+    double energy_hit = 0.0;
+    if (energy == 0.0) {
+      energy_hit = grown_gdp * gsg::EconomyParams::k_gdp_energy_empty_penalty_rate;
+    } else if (energy < reserve) {
+      const double severity = 1.0 - energy / reserve;
+      energy_hit = grown_gdp * gsg::EconomyParams::k_gdp_energy_shortage_penalty_rate * severity;
+    }
+    const double after = grown_gdp - energy_hit;
+    const double food_price = gsg::domestic_price_factor(100.0, reserve);
+    const double energy_price = gsg::domestic_price_factor(energy, reserve);
+    const double materials_price = gsg::domestic_price_factor(1000.0, reserve);
+    const double rate = gsg::EconomyParams::k_gdp_domestic_price_rate;
+    return after + after * rate * ((1.0 - food_price) + (1.0 - energy_price) +
+                                   (1.0 - materials_price));
+  };
+  GSG_EXPECT(nearly_equal(empty.regions()[0].gdp, priced(0.0, grown)));
+  GSG_EXPECT(nearly_equal(partial.regions()[0].gdp, priced(50.0, grown)));
+  GSG_EXPECT(nearly_equal(full.regions()[0].gdp, priced(1000.0, grown)));
+  GSG_EXPECT(empty.countries()[0].domestic_energy_price >
+             partial.countries()[0].domestic_energy_price);
+  GSG_EXPECT(partial.countries()[0].domestic_energy_price >
+             full.countries()[0].domestic_energy_price);
+  GSG_EXPECT(full.countries()[0].domestic_energy_price < 1.0);
 }
 
 GSG_TEST(economy_pass_gdp_shortage_uses_post_sharing_stocks) {
@@ -382,8 +407,9 @@ GSG_TEST(economy_pass_gdp_shortage_uses_post_sharing_stocks) {
   poor.education = 0.5;
   poor.healthcare = 0.5;
   poor.energy = 50.0; // after consume → 0; share fills to reserve 100
-  poor.food = 1000.0;
-  poor.materials = 1000.0;
+  // Land on the one-day reserve after consumption so food and materials prices stay neutral.
+  poor.food = 200.0;
+  poor.materials = 200.0;
   poor.gdp = 1000.0;
 
   world.set_countries({country});

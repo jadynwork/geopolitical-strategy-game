@@ -447,6 +447,16 @@ namespace gsg {
 ///       gdp -= gdp * k_gdp_energy_shortage_penalty_rate * severity
 ///     same empty/shortage form for materials; gdp = max(0, gdp)
 ///     (shortage rate < empty rate; empty stays at least as strong)
+///     domestic prices (separate from trade_unit_price; not saved):
+///       coverage = stock / one-day reserve
+///       coverage < 1: price = 1 + k_domestic_shortage_price * (1 - coverage)
+///       coverage > 1: price = 1 - k_domestic_surplus_ease * glut
+///         glut = (coverage - 1) / coverage, so a deep surplus eases toward
+///         1 - k_domestic_surplus_ease and exact reserve stays at 1
+///       real GDP then moves by k_gdp_domestic_price_rate * (1 - price) * gdp
+///         (a high price cuts real growth; a low price eases it)
+///       measured on post-trade stocks, so an import that refills the reserve
+///       removes that good's domestic price pressure the same day
 ///   unrest clamped to [0, 1]
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
@@ -606,6 +616,12 @@ struct EconomyParams {
   static constexpr double k_gdp_unrest_threshold = 0.5;
   static constexpr double k_gdp_unrest_penalty_rate = 0.0003;
   static constexpr double k_gdp_energy_empty_penalty_rate = 0.0002;
+  /// Domestic price above 1 when a stock is empty (1 + this). Not a market quote.
+  static constexpr double k_domestic_shortage_price = 1.0;
+  /// How far a deep surplus can pull the domestic price below 1.
+  static constexpr double k_domestic_surplus_ease = 0.5;
+  /// Real GDP change per unit the domestic price sits away from 1.
+  static constexpr double k_gdp_domestic_price_rate = 0.0001;
   static constexpr double k_gdp_materials_empty_penalty_rate = 0.0002;
   static constexpr double k_gdp_energy_shortage_penalty_rate = 0.0001;
   static constexpr double k_gdp_materials_shortage_penalty_rate = 0.0001;
@@ -696,6 +712,9 @@ struct EconomyPeriod {
   double gdp_programs{0.0};
   double gdp_energy{0.0};
   double gdp_materials{0.0};
+  double gdp_food_price{0.0};
+  double gdp_energy_price{0.0};
+  double gdp_materials_price{0.0};
   double gdp_floor{0.0};
 };
 
@@ -721,6 +740,11 @@ struct CountryState {
   double last_energy_imported{0.0};
   double last_materials_exported{0.0};
   double last_materials_imported{0.0};
+  /// Population-weighted domestic prices after the latest resource day.
+  /// 1 is neutral (stock at a one-day reserve). Ephemeral; not saved.
+  double domestic_food_price{1.0};
+  double domestic_energy_price{1.0};
+  double domestic_materials_price{1.0};
   /// Army strength reduced by rebelling regions on the most recent rebellion day.
   /// Ephemeral for `--report` (not saved; omitted from equality).
   double last_army_tied_down{0.0};
@@ -809,6 +833,10 @@ struct RegionState {
            a.healthcare == b.healthcare && a.crime == b.crime && a.gdp == b.gdp;
   }
 };
+
+/// Domestic price level for one good. 1 when `stock` equals `reserve`.
+/// Above 1 in a shortage, below 1 in a surplus. Not the international trade price.
+[[nodiscard]] double domestic_price_factor(double stock, double reserve) noexcept;
 
 /// Unit price for one international trade deal. `buyer_stock` and `seller_stock`
 /// are the resource being traded. Neutral relation and reference production

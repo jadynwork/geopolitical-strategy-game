@@ -373,6 +373,9 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.gdp, "programs", period.gdp_programs);
   push_if(out.gdp, "energy", period.gdp_energy);
   push_if(out.gdp, "materials", period.gdp_materials);
+  push_if(out.gdp, "food_price", period.gdp_food_price);
+  push_if(out.gdp, "energy_price", period.gdp_energy_price);
+  push_if(out.gdp, "materials_price", period.gdp_materials_price);
   push_if(out.gdp, "floor", period.gdp_floor);
   return out;
 }
