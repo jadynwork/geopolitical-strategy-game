@@ -1,4 +1,5 @@
 #include "gsg/draw/image.hpp"
+#include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/controls.hpp"
 #include "gsg/globe/math.hpp"
@@ -7,9 +8,14 @@
 #include "gsg/globe/polyline.hpp"
 #include "gsg/globe/shade.hpp"
 
+#ifdef GSG_BORDERS_MANIFEST
+#include "gsg/borders/borders.hpp"
+#endif
+
 #include <cmath>
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -328,6 +334,119 @@ void test_controls_zoom_clamp() {
          "zoom out settles at max_distance");
 }
 
+void test_border_overlay_cache_and_draw() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  expect(!dataset.countries.empty(), "ADM0 dataset has countries");
+
+  std::vector<gsg::globe::LatLonRing> rings;
+  for (const char* iso : {"USA", "FRA", "BRA"}) {
+    const auto* country = gsg::borders::find_country(dataset, iso);
+    expect(country != nullptr, std::string("find_country ") + iso);
+    if (!country) {
+      continue;
+    }
+    for (const auto& ring : country->rings) {
+      gsg::globe::LatLonRing out;
+      out.points.reserve(ring.points.size());
+      for (const auto& p : ring.points) {
+        out.points.push_back(gsg::globe::LatLon{
+            static_cast<float>(p.lat), static_cast<float>(p.lon)});
+      }
+      rings.push_back(std::move(out));
+    }
+  }
+  expect(!rings.empty(), "selected ADM0 rings are non-empty");
+
+  const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
+  expect(geom.vertex_count > 100, "geometry keeps a substantial vertex count");
+  expect(geom.rings.size() == rings.size(), "one world ring per lat/lon ring");
+
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  constexpr int w = 320;
+  constexpr int h = 240;
+  constexpr gsg::draw::Rgba border_color{210, 215, 225, 255};
+
+  gsg::draw::Image shaded(w, h);
+  gsg::globe::draw_shaded_globe(shaded, camera);
+  const auto before = shaded.get(w / 2, h / 2);
+
+  gsg::globe::BorderOverlayCache cache;
+  gsg::globe::project_border_overlay(cache, geom, camera, w, h, border_color,
+                                     1.f);
+  expect(cache.valid, "border overlay cache marked valid");
+  expect(cache.overlay.width() == w && cache.overlay.height() == h,
+         "overlay matches framebuffer size");
+
+  int border_px = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (cache.overlay.get(x, y).a != 0) {
+        ++border_px;
+      }
+    }
+  }
+  expect(border_px > 50, "projected borders cover many pixels");
+
+  gsg::globe::blit_border_overlay(shaded, cache.overlay);
+  expect(shaded.get(w / 2, h / 2) == before ||
+             shaded.get(w / 2, h / 2).a == 255,
+         "blit leaves center intact or opaque");
+
+  // Cache hit: same view must not rebuild (project time stays, key matches).
+  const double first_ms = cache.last_project_ms;
+  const auto key = cache.key;
+  gsg::globe::ensure_border_overlay(cache, geom, camera, w, h, border_color,
+                                    1.f);
+  expect(cache.key.matches(key), "ensure keeps view key on cache hit");
+  expect(cache.last_project_ms == first_ms,
+         "cache hit does not re-project borders");
+
+  // Camera move invalidates.
+  camera.yaw_radians += 0.35f;
+  gsg::globe::ensure_border_overlay(cache, geom, camera, w, h, border_color,
+                                    1.f);
+  expect(!cache.key.matches(key), "camera change updates view key");
+
+  // Full ADM0 smoke (still no simplification): geometry build + one project.
+  std::vector<gsg::globe::LatLonRing> all;
+  all.reserve(dataset.countries.size() * 4);
+  for (const auto& country : dataset.countries) {
+    for (const auto& ring : country.rings) {
+      gsg::globe::LatLonRing out;
+      out.points.reserve(ring.points.size());
+      for (const auto& p : ring.points) {
+        out.points.push_back(gsg::globe::LatLon{
+            static_cast<float>(p.lat), static_cast<float>(p.lon)});
+      }
+      all.push_back(std::move(out));
+    }
+  }
+  const auto all_geom = gsg::globe::build_border_geometry(all, 1.f);
+  expect(all_geom.vertex_count > 1'000'000,
+         "full ADM0 keeps million+ vertices (no simplify)");
+  gsg::globe::BorderOverlayCache full_cache;
+  camera.yaw_radians = 1.570796327f;
+  gsg::globe::project_border_overlay(full_cache, all_geom, camera, 160, 120,
+                                     border_color, 1.f);
+  expect(full_cache.valid, "full ADM0 overlay projects");
+  int full_px = 0;
+  for (int y = 0; y < 120; ++y) {
+    for (int x = 0; x < 160; ++x) {
+      if (full_cache.overlay.get(x, y).a != 0) {
+        ++full_px;
+      }
+    }
+  }
+  expect(full_px > 100, "full ADM0 draws visible border pixels");
+  std::cout << "  full ADM0 verts=" << all_geom.vertex_count
+            << " project_ms=" << full_cache.last_project_ms << '\n';
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for border drawing tests");
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -347,6 +466,7 @@ int main() {
   test_controls_drag_direction();
   test_controls_pitch_clamp();
   test_controls_zoom_clamp();
+  test_border_overlay_cache_and_draw();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

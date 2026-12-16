@@ -12,11 +12,16 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+set(_gsg_globe_standalone FALSE)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  set(_gsg_globe_standalone TRUE)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../text" gsg_text_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ui" gsg_ui_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../draw" gsg_draw_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../borders" gsg_borders_build)
 endif()
+
+find_package(Threads REQUIRED)
 
 add_library(gsg_globe
   src/math.cpp
@@ -27,6 +32,7 @@ add_library(gsg_globe
   src/polyline.cpp
   src/shade.cpp
   src/controls.cpp
+  src/border_overlay.cpp
 )
 add_library(gsg::globe ALIAS gsg_globe)
 
@@ -36,7 +42,7 @@ target_include_directories(gsg_globe
 )
 
 target_compile_features(gsg_globe PUBLIC cxx_std_20)
-target_link_libraries(gsg_globe PUBLIC gsg::draw)
+target_link_libraries(gsg_globe PUBLIC gsg::draw Threads::Threads)
 
 if(MSVC)
   target_compile_options(gsg_globe PRIVATE /W4 /permissive- /Zc:__cplusplus)
@@ -61,3 +67,24 @@ add_executable(gsg_globe_sample
   src/sample_main.cpp
 )
 target_link_libraries(gsg_globe_sample PRIVATE gsg_globe)
+
+# Border drawing tests + sample need the ADM0 packs and gsg::borders.
+# Standalone globe pulls borders in; platform adds borders before globe.
+if(TARGET gsg_borders OR TARGET gsg::borders)
+  if(NOT GSG_BORDERS_DATA_DIR)
+    set(GSG_BORDERS_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../data/borders")
+  endif()
+  set(_gsg_borders_manifest "${GSG_BORDERS_DATA_DIR}/manifest.gsgbm")
+
+  target_link_libraries(gsg_globe_tests PRIVATE gsg::borders)
+  target_compile_definitions(gsg_globe_tests
+    PRIVATE
+      GSG_BORDERS_MANIFEST="${_gsg_borders_manifest}"
+  )
+
+  target_link_libraries(gsg_globe_sample PRIVATE gsg::borders)
+  target_compile_definitions(gsg_globe_sample
+    PRIVATE
+      GSG_BORDERS_MANIFEST="${_gsg_borders_manifest}"
+  )
+endif()

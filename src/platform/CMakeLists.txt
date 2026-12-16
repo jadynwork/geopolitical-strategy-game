@@ -26,10 +26,11 @@ if(NOT WIN32)
 endif()
 
 if(_gsg_platform_standalone)
-  # CPU content stack used by gsg_blank (globe → draw → ui → text).
+  # CPU content stack used by gsg_blank (borders + globe → draw → ui → text).
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../text" gsg_text_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ui" gsg_ui_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../draw" gsg_draw_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../borders" gsg_borders_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../globe" gsg_globe_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../render" gsg_render_build)
 endif()
@@ -68,8 +69,18 @@ endif()
 add_executable(gsg_blank WIN32
   src/blank_main.cpp
 )
-target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render gsg::globe)
+target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render gsg::globe
+                      gsg::borders)
 target_compile_features(gsg_blank PRIVATE cxx_std_20)
 if(MSVC)
   target_compile_options(gsg_blank PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()
+
+if(NOT GSG_BORDERS_DATA_DIR)
+  set(GSG_BORDERS_DATA_DIR
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../data/borders")
+endif()
+target_compile_definitions(gsg_blank
+  PRIVATE
+    GSG_BORDERS_MANIFEST="${GSG_BORDERS_DATA_DIR}/manifest.gsgbm"
+)

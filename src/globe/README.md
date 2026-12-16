@@ -1,7 +1,7 @@
 # Globe geometry (CPU)
 
-UV sphere mesh + orbit camera + CPU wireframe preview. No country borders or
-map data. Matrix math is hand-written (no GLM).
+UV sphere mesh + orbit camera + CPU shaded preview with imported ADM0 country
+borders. Matrix math is hand-written (no GLM).
 
 ## Mesh
 
@@ -39,12 +39,27 @@ intersects the sphere at `camera.target`. Miss → empty optional.
 
 Increasing yaw from the default moves the center-hit longitude **negative**.
 
-## Lat/lon polylines (border-ready)
+## Lat/lon polylines
 
 `draw_lat_lon_polyline` projects a sequence of lat/lon vertices, hides the far
-hemisphere, and **splits** segments that cross the silhouette horizon instead of
-drawing through the globe. Use this for imported border arcs later; the bundled
-`sample_test_polyline()` is a hand-written placeholder only.
+hemisphere, and **splits** segments that cross the silhouette horizon.
+
+## ADM0 border overlay
+
+`border_overlay.hpp` draws full-resolution country outlines from
+`gsg::borders` (via lat/lon rings — no simplification):
+
+1. `build_border_geometry` — lat/lon → sphere `Vec3` once (~19.5M ADM0 verts).
+2. `ensure_border_overlay` / `project_border_overlay` — horizon-clipped
+   projection into a transparent overlay image.
+3. `blit_border_overlay` — copy opaque strokes onto the shaded framebuffer.
+
+**Measured** (Linux Release, 1280×720, full ADM0, 4 threads): naïve
+`draw_lat_lon_polyline` per ring ≈ **1400 ms**; world-point cache + parallel
+project ≈ **290–350 ms**. Overlay blit of a cached frame ≈ **0.25 ms**. The
+DX12 blank window therefore caches the projected overlay and rebuilds only
+when the camera or size changes; mid-drag skips the rebuild so orbit stays
+responsive, then refreshes borders on release.
 
 ## Orbit controls (no window wiring)
 
@@ -56,7 +71,7 @@ Positive wheel zooms in (distance clamped to `[min_distance, max_distance]`).
 
 `draw_shaded_globe` ray-marches each pixel, applies Lambert lighting from a
 fixed directional light, and darkens the limb. Wireframe (`clear_background =
-false`) and `draw_lat_lon_polyline` can draw on top.
+false`) and the border overlay draw on top.
 
 ## Sample images
 
@@ -65,17 +80,19 @@ false`) and `draw_lat_lon_polyline` can draw on top.
 | `samples/globe_wireframe.ppm` | UV sphere wireframe |
 | `samples/globe_polylines.ppm` | Wireframe + yellow test lat/lon polyline |
 | `samples/globe_shaded.ppm` | Shaded globe + faint wireframe + test polyline |
+| `samples/globe_borders.ppm` | Shaded globe + full-res ADM0 country borders |
 
 ```bash
 cmake -S src/globe -B build/globe -DCMAKE_CXX_COMPILER=g++
 cmake --build build/globe
 ctest --test-dir build/globe --output-on-failure
-./build/globe/gsg_globe_sample src/globe/samples/globe_shaded.ppm
+./build/globe/gsg_globe_sample src/globe/samples/globe_borders.ppm
 ```
+
+Requires `data/borders` (geoBoundaries packs) next to the repo root.
 
 ## Later
 
-Upload mesh buffers / replace wireframe with a DX12 shaded pass; drape
-borders only after a licensed dataset is chosen. Not done here.
+Upload mesh buffers / replace the CPU present path with a DX12 shaded pass.
 
-Out of scope: DirectX 12, input, Natural Earth, economy, battles, root CMake.
+Out of scope: DirectX 12 shaders, simulation, root CMake edits in this module.

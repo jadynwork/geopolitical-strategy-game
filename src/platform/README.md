@@ -1,17 +1,18 @@
-# Platform + blank DirectX 12 window
+# Platform + DirectX 12 window (CPU globe + borders)
 
-Win32 windowing (`gsg::platform`) and a first DirectX 12 clear (`gsg::render`),
-with a small Windows executable `gsg_blank`. No UI, text, globe, or combat.
+Win32 windowing (`gsg::platform`), DirectX 12 present (`gsg::render`), and
+`gsg_blank`: the CPU shaded globe with **ADM0 country borders**, orbit, click
+pick, and a status panel.
 
 ## What Jadyn should see on a Windows PC
 
-1. Build with MSVC (see below).
+1. Build with MSVC (see below). Requires `data/borders` packs in the repo.
 2. Run `gsg_blank.exe`.
 3. A window titled **Geopolitical Strategy Game** opens at 1280×720.
-4. The client shows the **CPU shaded globe** (with faint wireframe + yellow
-   test polyline), uploaded each frame as a DX12 texture copy — not a GPU
-   globe shader.
+4. The client shows the **CPU shaded globe** with country outlines, uploaded
+   each frame as a DX12 texture copy — not a GPU globe shader.
 5. **Drag** with the left mouse button to orbit; **mouse wheel** to zoom.
+   Borders refresh when the drag ends (projected overlay is cached).
 6. **Click** (without dragging) picks a point: a red marker appears and a
    corner status panel shows latitude/longitude (or clears on a miss).
 7. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
@@ -44,31 +45,23 @@ if(WIN32 AND GSG_BUILD_DX12_BLANK)
 endif()
 ```
 
-Order matters: `src/render` before `src/platform` when both are root
-subdirectories (the platform executable links `gsg::render`). The standalone
-`src/platform` project already `add_subdirectory`s `../render` itself.
+### Libraries linked by `gsg_blank`
 
-### Libraries to link (already set in these CMake files)
-
-| Target | Links |
-|--------|--------|
-| `gsg_platform` | `user32`, `gdi32` |
-| `gsg_render` | `d3d12`, `dxgi`, `dxguid` |
-| `gsg_blank` | `gsg::platform`, `gsg::render` (and thus the above) |
-
-Headers use `UNICODE` / `_UNICODE`, `NOMINMAX`, and `WIN32_LEAN_AND_MEAN`.
+`gsg::platform`, `gsg::render`, `gsg::globe`, `gsg::borders` (plus draw/ui/text
+via globe). Manifest path is compiled in as `GSG_BORDERS_MANIFEST`.
 
 ## Layout
 
 | Path | Role |
 |------|------|
-| `include/gsg/platform/window.hpp` | Win32 window API |
+| `include/gsg/platform/window.hpp` | Win32 window API (click vs drag) |
 | `src/window.cpp` | Create / pump / resize / close |
-| `src/blank_main.cpp` | `wWinMain` message + render loop |
-| `../render/include/gsg/render/renderer.hpp` | DX12 clear API |
-| `../render/src/renderer.cpp` | Device, swap chain, RTVs, present |
+| `src/blank_main.cpp` | Globe + borders + pick + present loop |
+| `../globe` | Shade, pick, border overlay cache |
+| `../borders` | ADM0 loader (imported unchanged) |
+| `../../data/borders` | geoBoundaries packs (imported unchanged) |
 
 ## Out of scope here
 
-UI toolkit, text renderer, world globe, simulation tick on the render thread,
-and tactical battles.
+Simulation tick on the render thread, tactical battles, editing border packs,
+root CMake.
