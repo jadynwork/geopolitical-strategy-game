@@ -80,11 +80,15 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 - **Placeholder economy (not real statistics):**
   - Initial treasury per country: `100` (`EconomyParams::k_placeholder_initial_treasury`)
   - Region production (loader has no production field yet): `10` (`k_placeholder_region_production`)
-  - Each day, after unrest churn, for each country in stable order:
+  - Each day, after RNG unrest churn, for each country in stable order:
     - `income = Σ production * (1 - unrest)` over owned regions
     - `upkeep = 2 * owned_region_count` (`k_placeholder_upkeep_per_region`)
     - `treasury = max(0, treasury + income - upkeep)` — **clamp at zero** (no deficit ledger)
-- **Save format:** `GSGSAVE` **v3** (clock, RNG, world, treasury, production). **v2 loads** with placeholder treasury/production defaults. **v1 is not supported.**
+- **Placeholder stability (not rebellion):** after the economy step,
+  - if `treasury == 0`: owned regions `unrest += 0.01` (`k_placeholder_broke_unrest_raise`)
+  - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005` (`k_placeholder_stable_unrest_recover`)
+  - unrest always clamped to **`[0, 1]`**
+- **Save format:** `GSGSAVE` **v4** (adds `baseline_unrest`). **v2 and v3 still load** (missing fields get placeholder defaults; baseline defaults to saved unrest). **v1 is not supported.**
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI

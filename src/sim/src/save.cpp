@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 3;
+constexpr int k_format_version = 4;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -137,6 +137,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "country") << '=' << r.country << '\n';
     out << key_for("region", i, "name") << '=' << r.name << '\n';
     out << key_for("region", i, "unrest") << '=' << r.unrest << '\n';
+    out << key_for("region", i, "baseline_unrest") << '=' << r.baseline_unrest << '\n';
     out << key_for("region", i, "production") << '=' << r.production << '\n';
   }
   return out.str();
@@ -214,6 +215,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     r.unrest = parse_f64(require_key(map, unrest_key), unrest_key.c_str());
     if (r.unrest < 0.0 || r.unrest > 1.0) {
       throw SaveError("region unrest out of range");
+    }
+    if (version >= 4) {
+      const auto baseline_key = key_for("region", idx, "baseline_unrest");
+      r.baseline_unrest = parse_f64(require_key(map, baseline_key), baseline_key.c_str());
+      if (r.baseline_unrest < 0.0 || r.baseline_unrest > 1.0) {
+        throw SaveError("region baseline_unrest out of range");
+      }
+    } else {
+      // v2/v3: recovery target defaults to the saved live unrest.
+      r.baseline_unrest = r.unrest;
     }
     if (version >= 3) {
       const auto production_key = key_for("region", idx, "production");

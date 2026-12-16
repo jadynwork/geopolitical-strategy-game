@@ -39,6 +39,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.country = r.country;
     live.name = r.name;
     live.unrest = clamp01(r.unrest);
+    live.baseline_unrest = live.unrest;
     // Sample .gsd has no production field; use a clearly named placeholder.
     live.production = EconomyParams::k_placeholder_region_production;
     world.regions_.push_back(std::move(live));
@@ -83,6 +84,32 @@ void WorldState::apply_economy_day() noexcept {
   }
 }
 
+void WorldState::apply_stability_day() noexcept {
+  // After economy: broke → raise unrest; solvent → drift toward baseline.
+  for (const auto& country : countries_) {
+    const bool broke = country.treasury == 0.0;
+    for (auto& region : regions_) {
+      if (region.country != country.id) {
+        continue;
+      }
+      if (broke) {
+        region.unrest =
+            clamp01(region.unrest + EconomyParams::k_placeholder_broke_unrest_raise);
+      } else {
+        const double baseline = clamp01(region.baseline_unrest);
+        const double step = EconomyParams::k_placeholder_stable_unrest_recover;
+        const double delta = baseline - region.unrest;
+        if (delta > 0.0) {
+          region.unrest = clamp01(region.unrest + (delta < step ? delta : step));
+        } else if (delta < 0.0) {
+          const double down = -delta;
+          region.unrest = clamp01(region.unrest - (down < step ? down : step));
+        }
+      }
+    }
+  }
+}
+
 void WorldState::advance_day(DeterministicRng& rng) noexcept {
   // Placeholder daily unrest churn: ±0.001 from a uniform [0,1) draw, clamped.
   constexpr double k_span = 0.002;
@@ -92,6 +119,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
     region.unrest = clamp01(region.unrest + delta);
   }
   apply_economy_day();
+  apply_stability_day();
 }
 
 } // namespace gsg
