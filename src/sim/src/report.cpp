@@ -52,10 +52,31 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.name = country->name;
   report.date = date;
   report.treasury = country->treasury;
+  report.debt = country->debt;
   report.approval = country->approval;
+  report.corruption = country->corruption;
+  report.military = country->military_spending;
+  report.army_strength = country->army_strength;
+  report.stability = country->stability_spending;
+  report.spending_level = country->spending_level;
+  report.tax_rate = country->tax_rate;
+  report.debt_repayment = country->debt_repayment;
+  report.infrastructure_investment = country->infrastructure_investment;
+  report.education_investment = country->education_investment;
+  report.healthcare_investment = country->healthcare_investment;
+  report.anti_corruption_spending = country->anti_corruption_spending;
+  report.policing_spending = country->policing_spending;
+  report.welfare_spending = country->welfare_spending;
+  report.research_spending = country->research_spending;
+  report.agriculture_spending = country->agriculture_spending;
+  report.energy_spending = country->energy_spending;
+  report.materials_spending = country->materials_spending;
 
   std::size_t owned = 0;
   double unrest_sum = 0.0;
+  double unemployment_sum = 0.0;
+  double education_sum = 0.0;
+  double healthcare_sum = 0.0;
   for (const auto& region : world.regions()) {
     if (region.country != country->id) {
       continue;
@@ -67,9 +88,16 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
     report.energy += region.energy;
     report.materials += region.materials;
     unrest_sum += region.unrest;
+    unemployment_sum += region.unemployment;
+    education_sum += region.education;
+    healthcare_sum += region.healthcare;
   }
   if (owned > 0) {
-    report.unrest = unrest_sum / static_cast<double>(owned);
+    const double owned_d = static_cast<double>(owned);
+    report.unrest = unrest_sum / owned_d;
+    report.unemployment = unemployment_sum / owned_d;
+    report.education = education_sum / owned_d;
+    report.healthcare = healthcare_sum / owned_d;
   }
   return report;
 }
@@ -79,13 +107,34 @@ std::string format_country_report(const CountryReport& report) {
   out << "Report " << report.iso2 << " (" << report.id << ") " << report.name << '\n'
       << "  date=" << report.date.to_string() << '\n'
       << "  treasury=" << report.treasury << '\n'
+      << "  debt=" << report.debt << '\n'
       << "  gdp=" << report.gdp << '\n'
       << "  population=" << report.population << '\n'
       << "  food=" << report.food << '\n'
       << "  energy=" << report.energy << '\n'
       << "  materials=" << report.materials << '\n'
       << "  unrest=" << report.unrest << '\n'
-      << "  approval=" << report.approval << '\n';
+      << "  unemployment=" << report.unemployment << '\n'
+      << "  education=" << report.education << '\n'
+      << "  healthcare=" << report.healthcare << '\n'
+      << "  approval=" << report.approval << '\n'
+      << "  corruption=" << report.corruption << '\n'
+      << "  military=" << report.military << '\n'
+      << "  army_strength=" << report.army_strength << '\n'
+      << "  stability=" << report.stability << '\n'
+      << "  spending_level=" << report.spending_level << '\n'
+      << "  tax_rate=" << report.tax_rate << '\n'
+      << "  debt_repayment=" << report.debt_repayment << '\n'
+      << "  infrastructure_investment=" << report.infrastructure_investment << '\n'
+      << "  education_investment=" << report.education_investment << '\n'
+      << "  healthcare_investment=" << report.healthcare_investment << '\n'
+      << "  anti_corruption_spending=" << report.anti_corruption_spending << '\n'
+      << "  policing_spending=" << report.policing_spending << '\n'
+      << "  welfare_spending=" << report.welfare_spending << '\n'
+      << "  research_spending=" << report.research_spending << '\n'
+      << "  agriculture_spending=" << report.agriculture_spending << '\n'
+      << "  energy_spending=" << report.energy_spending << '\n'
+      << "  materials_spending=" << report.materials_spending << '\n';
   return out.str();
 }
 

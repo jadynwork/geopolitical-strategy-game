@@ -86,12 +86,12 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                               : EconomyParams::k_default_infrastructure;
     live.unemployment = r.unemployment.has_value() ? clamp01(*r.unemployment)
                                                    : EconomyParams::k_default_unemployment;
-    live.food = r.food.has_value() ? clamp_low_zero(*r.food)
-                                   : EconomyParams::k_default_resource_stock;
-    live.energy = r.energy.has_value() ? clamp_low_zero(*r.energy)
-                                       : EconomyParams::k_default_resource_stock;
-    live.materials = r.materials.has_value() ? clamp_low_zero(*r.materials)
-                                             : EconomyParams::k_default_resource_stock;
+    const double starting_stock =
+        EconomyParams::starting_resource_stock(live.population);
+    live.food = r.food.has_value() ? clamp_low_zero(*r.food) : starting_stock;
+    live.energy = r.energy.has_value() ? clamp_low_zero(*r.energy) : starting_stock;
+    live.materials =
+        r.materials.has_value() ? clamp_low_zero(*r.materials) : starting_stock;
     live.education = r.education.has_value() ? clamp01(*r.education)
                                              : EconomyParams::k_default_education;
     live.healthcare = r.healthcare.has_value() ? clamp01(*r.healthcare)

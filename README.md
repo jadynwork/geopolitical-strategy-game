@@ -78,7 +78,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 ## Simulation notes
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. Default start is **2026-01-01** (saves keep their stored date). `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
-- **Headless report:** `--report ISO` prints date, treasury, GDP, population, food, energy, materials, unrest, and approval for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
+- **Headless report:** `--report ISO` prints date, treasury, debt, GDP, population, food, energy, materials, unrest, unemployment, education, healthcare, approval, corruption, military, stability, and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**
@@ -160,7 +160,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - target = `clamp(0.05 + 0.25 * unrest, 0, 1)`; unemployment moves toward it by ≤ `0.002`
   - if `unemployment > 0.05`: unrest `+= 0.002 * (unemployment - 0.05)` (clamped to `[0, 1]`)
 - **Placeholder regional resources (not real statistics):** after population,
-  - each region stores `food`, `energy`, `materials` ≥ `0`, default **`100`** (optional `.gsd` fields)
+  - each region stores `food`, `energy`, `materials` ≥ `0` (optional `.gsd` fields)
+  - new-game default when omitted: `population * 0.0001 * 90` (~90 days of daily use at spending 0)
   - player **agriculture** `Ag` in `[0, 1]`, default `0` (`--agriculture COUNTRY LEVEL`)
   - player **energy spending** `En` in `[0, 1]`, default `0` (`--energy COUNTRY LEVEL`)
   - player **materials spending** `Mt` in `[0, 1]`, default `0` (`--materials COUNTRY LEVEL`)

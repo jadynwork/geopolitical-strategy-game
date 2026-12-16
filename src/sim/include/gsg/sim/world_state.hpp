@@ -255,8 +255,12 @@ namespace gsg {
 ///   population = max(0, population + growth)
 ///
 /// Regional resources (after population; PLACEHOLDER — not real statistics):
-///   each region stores food, energy, materials >= 0 (default k_default_resource_stock)
+///   each region stores food, energy, materials >= 0
 ///   optional .gsd fields food / energy / materials
+///   when .gsd omits a stock (new game): starting_resource_stock(population)
+///     = population * k_food_consumption_per_population * k_starting_resource_days
+///     (~90 days of daily use at population * 0.0001 / day if spending stays 0)
+///   k_default_resource_stock remains the fallback for older saves missing stock fields
 ///   stocks grow only from spending (agriculture / energy / materials; applied in economy)
 ///   each day: food -= population * k_food_consumption_per_population
 ///             food = max(0, food)
@@ -334,6 +338,13 @@ struct EconomyParams {
   static constexpr double k_food_empty_unrest = 0.001;
   static constexpr double k_energy_consumption_per_population = 0.0001;
   static constexpr double k_materials_consumption_per_population = 0.0001;
+  /// Days of self-consumption covered by default starting stocks in new games.
+  static constexpr double k_starting_resource_days = 90.0;
+
+  /// New-game default stock when .gsd omits food/energy/materials.
+  [[nodiscard]] static constexpr double starting_resource_stock(double population) noexcept {
+    return population * k_food_consumption_per_population * k_starting_resource_days;
+  }
   static constexpr double k_default_education = 0.4;
   static constexpr double k_education_gain_rate = 0.0004;
   static constexpr double k_education_low_threshold = 0.3;

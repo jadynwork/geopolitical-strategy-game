@@ -48,7 +48,8 @@ gsg::WorldState make_resource_region(double production, double population, doubl
 
 } // namespace
 
-GSG_TEST(resources_default_to_100) {
+GSG_TEST(resources_new_game_starts_with_population_scaled_stocks) {
+  // starting = population * 0.0001 * 90 (~90 days of daily use).
   if (const char* env = std::getenv("GSG_DATA_ROOT")) {
     const fs::path root = fs::path(env) / "world" / "example";
     const auto result = gsg::data::load_world((root / "countries.gsd").string(),
@@ -56,11 +57,30 @@ GSG_TEST(resources_default_to_100) {
     GSG_EXPECT(result.ok());
     const auto world = gsg::WorldState::from_world_data(*result.world);
     for (const auto& r : world.regions()) {
-      GSG_EXPECT(nearly_equal(r.food, gsg::EconomyParams::k_default_resource_stock));
-      GSG_EXPECT(nearly_equal(r.energy, gsg::EconomyParams::k_default_resource_stock));
-      GSG_EXPECT(nearly_equal(r.materials, gsg::EconomyParams::k_default_resource_stock));
+      const double expected =
+          gsg::EconomyParams::starting_resource_stock(r.population);
+      GSG_EXPECT(expected > 0.0);
+      GSG_EXPECT(r.food > 0.0);
+      GSG_EXPECT(r.energy > 0.0);
+      GSG_EXPECT(r.materials > 0.0);
+      GSG_EXPECT(nearly_equal(r.food, expected));
+      GSG_EXPECT(nearly_equal(r.energy, expected));
+      GSG_EXPECT(nearly_equal(r.materials, expected));
     }
   }
+}
+
+GSG_TEST(resources_loaded_save_keeps_stored_stocks) {
+  gsg::Simulation original{};
+  auto world = make_resource_region(10.0, 1000000.0, 11.0, 22.0, 33.0);
+  original.world() = world;
+
+  const auto text = gsg::serialize_simulation(original);
+  gsg::Simulation restored{};
+  gsg::deserialize_simulation(restored, text);
+  GSG_EXPECT(nearly_equal(restored.world().regions()[0].food, 11.0));
+  GSG_EXPECT(nearly_equal(restored.world().regions()[0].energy, 22.0));
+  GSG_EXPECT(nearly_equal(restored.world().regions()[0].materials, 33.0));
 }
 
 GSG_TEST(resources_spending_only_no_production_growth) {

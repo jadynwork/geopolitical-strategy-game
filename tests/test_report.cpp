@@ -52,13 +52,25 @@ GSG_TEST(report_includes_required_fields_for_known_country) {
   const auto text = gsg::format_country_report(*report);
   GSG_EXPECT(text.find("date=") != std::string::npos);
   GSG_EXPECT(text.find("treasury=") != std::string::npos);
+  GSG_EXPECT(text.find("debt=") != std::string::npos);
   GSG_EXPECT(text.find("gdp=") != std::string::npos);
   GSG_EXPECT(text.find("population=") != std::string::npos);
   GSG_EXPECT(text.find("food=") != std::string::npos);
   GSG_EXPECT(text.find("energy=") != std::string::npos);
   GSG_EXPECT(text.find("materials=") != std::string::npos);
   GSG_EXPECT(text.find("unrest=") != std::string::npos);
+  GSG_EXPECT(text.find("unemployment=") != std::string::npos);
+  GSG_EXPECT(text.find("education=") != std::string::npos);
+  GSG_EXPECT(text.find("healthcare=") != std::string::npos);
   GSG_EXPECT(text.find("approval=") != std::string::npos);
+  GSG_EXPECT(text.find("corruption=") != std::string::npos);
+  GSG_EXPECT(text.find("military=") != std::string::npos);
+  GSG_EXPECT(text.find("stability=") != std::string::npos);
+  GSG_EXPECT(text.find("spending_level=") != std::string::npos);
+  GSG_EXPECT(text.find("tax_rate=") != std::string::npos);
+  GSG_EXPECT(text.find("agriculture_spending=") != std::string::npos);
+  GSG_EXPECT(text.find("energy_spending=") != std::string::npos);
+  GSG_EXPECT(text.find("materials_spending=") != std::string::npos);
 
   // Also accept country id (case-insensitive).
   const auto by_id =
@@ -88,7 +100,14 @@ GSG_TEST(report_aggregates_owned_regions) {
   country.iso2 = "AA";
   country.capital_region = "a1";
   country.treasury = 42.0;
+  country.debt = 7.0;
   country.approval = 0.6;
+  country.corruption = 0.25;
+  country.military_spending = 0.3;
+  country.army_strength = 12.0;
+  country.stability_spending = 0.15;
+  country.spending_level = 0.55;
+  country.tax_rate = 0.45;
 
   gsg::RegionState a;
   a.id = "a1";
@@ -100,6 +119,9 @@ GSG_TEST(report_aggregates_owned_regions) {
   a.energy = 2.0;
   a.materials = 3.0;
   a.unrest = 0.2;
+  a.unemployment = 0.1;
+  a.education = 0.4;
+  a.healthcare = 0.5;
 
   gsg::RegionState b;
   b.id = "a2";
@@ -111,6 +133,9 @@ GSG_TEST(report_aggregates_owned_regions) {
   b.energy = 5.0;
   b.materials = 6.0;
   b.unrest = 0.4;
+  b.unemployment = 0.2;
+  b.education = 0.6;
+  b.healthcare = 0.7;
 
   gsg::RegionState other;
   other.id = "x1";
@@ -129,12 +154,30 @@ GSG_TEST(report_aggregates_owned_regions) {
   const auto report = gsg::make_country_report(world, gsg::CalendarDate{2026, 1, 10}, "aa");
   GSG_EXPECT(report.has_value());
   GSG_EXPECT(nearly_equal(report->treasury, 42.0));
+  GSG_EXPECT(nearly_equal(report->debt, 7.0));
   GSG_EXPECT(nearly_equal(report->gdp, 150.0));
   GSG_EXPECT(nearly_equal(report->population, 15.0));
   GSG_EXPECT(nearly_equal(report->food, 5.0));
   GSG_EXPECT(nearly_equal(report->energy, 7.0));
   GSG_EXPECT(nearly_equal(report->materials, 9.0));
   GSG_EXPECT(nearly_equal(report->unrest, 0.3));
+  GSG_EXPECT(nearly_equal(report->unemployment, 0.15));
+  GSG_EXPECT(nearly_equal(report->education, 0.5));
+  GSG_EXPECT(nearly_equal(report->healthcare, 0.6));
   GSG_EXPECT(nearly_equal(report->approval, 0.6));
+  GSG_EXPECT(nearly_equal(report->corruption, 0.25));
+  GSG_EXPECT(nearly_equal(report->military, 0.3));
+  GSG_EXPECT(nearly_equal(report->stability, 0.15));
+  GSG_EXPECT(nearly_equal(report->spending_level, 0.55));
   GSG_EXPECT(report->date.to_string() == "2026-01-10");
+
+  const auto text = gsg::format_country_report(*report);
+  GSG_EXPECT(text.find("debt=") != std::string::npos);
+  GSG_EXPECT(text.find("unemployment=") != std::string::npos);
+  GSG_EXPECT(text.find("military=") != std::string::npos);
+  GSG_EXPECT(text.find("education=") != std::string::npos);
+  GSG_EXPECT(text.find("healthcare=") != std::string::npos);
+  GSG_EXPECT(text.find("corruption=") != std::string::npos);
+  GSG_EXPECT(text.find("stability=") != std::string::npos);
+  GSG_EXPECT(text.find("spending_level=") != std::string::npos);
 }

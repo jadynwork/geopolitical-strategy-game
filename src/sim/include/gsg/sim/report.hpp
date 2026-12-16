@@ -16,13 +16,36 @@ struct CountryReport {
   std::string name;
   CalendarDate date{};
   double treasury{0.0};
-  double gdp{0.0};        // sum of owned regional gdp
-  double population{0.0}; // sum of owned regional population
-  double food{0.0};       // sum of owned regional food
-  double energy{0.0};     // sum of owned regional energy
-  double materials{0.0};  // sum of owned regional materials
-  double unrest{0.0};     // mean unrest over owned regions (0 if none)
+  double debt{0.0};
+  double gdp{0.0};          // sum of owned regional gdp
+  double population{0.0};   // sum of owned regional population
+  double food{0.0};         // sum of owned regional food
+  double energy{0.0};       // sum of owned regional energy
+  double materials{0.0};    // sum of owned regional materials
+  double unrest{0.0};       // mean unrest over owned regions (0 if none)
+  double unemployment{0.0}; // mean unemployment over owned regions (0 if none)
+  double education{0.0};    // mean education over owned regions (0 if none)
+  double healthcare{0.0};   // mean healthcare over owned regions (0 if none)
   double approval{0.0};
+  double corruption{0.0};
+  double military{0.0};  // military_spending
+  double army_strength{0.0};
+  double stability{0.0}; // stability_spending
+
+  // Current spending / decision levels
+  double spending_level{0.0};
+  double tax_rate{0.0};
+  double debt_repayment{0.0};
+  double infrastructure_investment{0.0};
+  double education_investment{0.0};
+  double healthcare_investment{0.0};
+  double anti_corruption_spending{0.0};
+  double policing_spending{0.0};
+  double welfare_spending{0.0};
+  double research_spending{0.0};
+  double agriculture_spending{0.0};
+  double energy_spending{0.0};
+  double materials_spending{0.0};
 };
 
 /// Find a country by `id` or `iso2` (case-insensitive). Returns nullptr if unknown.
