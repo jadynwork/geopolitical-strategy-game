@@ -60,6 +60,7 @@ GSG_TEST(economy_pass_default_new_game_stable_day_one) {
   for (const auto& c : sim.world().countries()) {
     GSG_EXPECT(nearly_equal(c.debt, 0.0));
     GSG_EXPECT(c.treasury > 0.0);
+    GSG_EXPECT(nearly_equal(c.research_level, 0.0));
   }
   for (const auto& r : sim.world().regions()) {
     GSG_EXPECT(r.food > 0.0);
@@ -72,6 +73,7 @@ GSG_TEST(economy_pass_default_new_game_stable_day_one) {
   for (const auto& c : sim.world().countries()) {
     GSG_EXPECT(nearly_equal(c.debt, 0.0));
     GSG_EXPECT(c.treasury > 0.0);
+    GSG_EXPECT(nearly_equal(c.research_level, 0.0));
   }
   for (const auto& r : sim.world().regions()) {
     // Starting ~90 days of use; day 1 must not empty stocks.
@@ -79,6 +81,168 @@ GSG_TEST(economy_pass_default_new_game_stable_day_one) {
     GSG_EXPECT(r.energy > 0.0);
     GSG_EXPECT(r.materials > 0.0);
   }
+}
+
+GSG_TEST(economy_pass_default_stocks_hold_near_start_over_days) {
+  // Isolated default region: production covers use → stock stays near start.
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "aaa";
+  country.name = "Alpha";
+  country.iso2 = "AA";
+  country.capital_region = "aaa_cap";
+  country.treasury = 100.0;
+  gsg::RegionState region;
+  region.id = "aaa_cap";
+  region.country = "aaa";
+  region.name = "Cap";
+  region.production = gsg::EconomyParams::k_placeholder_region_production;
+  region.infrastructure = gsg::EconomyParams::k_default_infrastructure;
+  region.population = gsg::EconomyParams::k_default_region_population;
+  const double start = gsg::EconomyParams::starting_resource_stock(region.population);
+  region.food = start;
+  region.energy = start;
+  region.materials = start;
+  world.set_countries({country});
+  world.set_regions({region});
+
+  for (int i = 0; i < 10; ++i) {
+    world.apply_resources_day();
+  }
+  // Population is unchanged here (resources-only); stocks should stay at start.
+  GSG_EXPECT(nearly_equal(world.regions()[0].food, start));
+  GSG_EXPECT(nearly_equal(world.regions()[0].energy, start));
+  GSG_EXPECT(nearly_equal(world.regions()[0].materials, start));
+}
+
+GSG_TEST(economy_pass_resources_respond_to_matching_spending) {
+  auto make = [](double agri, double energy, double materials) {
+    gsg::WorldState world;
+    gsg::CountryState country;
+    country.id = "aaa";
+    country.name = "Alpha";
+    country.iso2 = "AA";
+    country.capital_region = "aaa_cap";
+    country.agriculture_spending = agri;
+    country.energy_spending = energy;
+    country.materials_spending = materials;
+    gsg::RegionState region;
+    region.id = "aaa_cap";
+    region.country = "aaa";
+    region.name = "Cap";
+    region.production = 10.0;
+    region.infrastructure = 0.5;
+    region.population = gsg::EconomyParams::k_default_region_population;
+    region.food = 1000.0;
+    region.energy = 1000.0;
+    region.materials = 1000.0;
+    world.set_countries({country});
+    world.set_regions({region});
+    return world;
+  };
+
+  auto baseline = make(0.0, 0.0, 0.0);
+  auto agri = make(1.0, 0.0, 0.0);
+  auto energy = make(0.0, 1.0, 0.0);
+  auto materials = make(0.0, 0.0, 1.0);
+  baseline.apply_resources_day();
+  agri.apply_resources_day();
+  energy.apply_resources_day();
+  materials.apply_resources_day();
+
+  // Primary spend raises its resource more than the other two.
+  GSG_EXPECT(agri.regions()[0].food > baseline.regions()[0].food);
+  GSG_EXPECT(agri.regions()[0].food - baseline.regions()[0].food >
+             agri.regions()[0].energy - baseline.regions()[0].energy);
+  GSG_EXPECT(agri.regions()[0].food - baseline.regions()[0].food >
+             agri.regions()[0].materials - baseline.regions()[0].materials);
+
+  GSG_EXPECT(energy.regions()[0].energy > baseline.regions()[0].energy);
+  GSG_EXPECT(energy.regions()[0].energy - baseline.regions()[0].energy >
+             energy.regions()[0].food - baseline.regions()[0].food);
+
+  GSG_EXPECT(materials.regions()[0].materials > baseline.regions()[0].materials);
+  GSG_EXPECT(materials.regions()[0].materials - baseline.regions()[0].materials >
+             materials.regions()[0].food - baseline.regions()[0].food);
+}
+
+GSG_TEST(economy_pass_domestic_sharing_conserves_and_skips_rebels) {
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "aaa";
+  country.name = "Alpha";
+  country.iso2 = "AA";
+  country.capital_region = "rich";
+  gsg::CountryState other;
+  other.id = "bbb";
+  other.name = "Beta";
+  other.iso2 = "BB";
+  other.capital_region = "foreign";
+
+  gsg::RegionState rich;
+  rich.id = "rich";
+  rich.country = "aaa";
+  rich.name = "Rich";
+  rich.production = 0.0; // isolate sharing after consume
+  rich.population = gsg::EconomyParams::k_default_region_population;
+  rich.food = 500.0; // after -100 → 400; reserve 100 → surplus 300
+  rich.energy = 500.0;
+  rich.materials = 500.0;
+
+  gsg::RegionState poor;
+  poor.id = "poor";
+  poor.country = "aaa";
+  poor.name = "Poor";
+  poor.production = 0.0;
+  poor.population = gsg::EconomyParams::k_default_region_population;
+  poor.food = 50.0; // after -100 → 0; needs reserve fill from donor
+  poor.energy = 50.0;
+  poor.materials = 50.0;
+
+  gsg::RegionState rebel;
+  rebel.id = "rebel";
+  rebel.country = "aaa";
+  rebel.name = "Rebel";
+  rebel.production = 0.0;
+  rebel.population = gsg::EconomyParams::k_default_region_population;
+  rebel.food = 50.0;
+  rebel.energy = 50.0;
+  rebel.materials = 50.0;
+  rebel.rebelling = true;
+
+  gsg::RegionState foreign;
+  foreign.id = "foreign";
+  foreign.country = "bbb";
+  foreign.name = "Foreign";
+  foreign.production = 0.0;
+  foreign.population = gsg::EconomyParams::k_default_region_population;
+  foreign.food = 50.0;
+  foreign.energy = 50.0;
+  foreign.materials = 50.0;
+
+  world.set_countries({country, other});
+  world.set_regions({rich, poor, rebel, foreign});
+  for (const auto& r : world.regions()) {
+    GSG_EXPECT(nearly_equal(r.production, 0.0));
+  }
+
+  double sum_before = 0.0;
+  for (const auto& r : world.regions()) {
+    sum_before += r.food;
+  }
+  GSG_EXPECT(nearly_equal(sum_before, 650.0));
+  world.apply_resources_day();
+  double sum_after = 0.0;
+  for (const auto& r : world.regions()) {
+    sum_after += r.food;
+  }
+  // After consume: rich 400, others 0 (sum 400). Sharing moves 100 rich→poor; sum stays 400.
+  GSG_EXPECT(nearly_equal(sum_after, 400.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].food, 300.0));
+  GSG_EXPECT(nearly_equal(world.regions()[1].food, 100.0)); // filled to reserve
+  // Rebel and foreign are not helped by aaa's rich region.
+  GSG_EXPECT(nearly_equal(world.regions()[2].food, 0.0));
+  GSG_EXPECT(nearly_equal(world.regions()[3].food, 0.0));
 }
 
 GSG_TEST(economy_pass_army_upkeep_costs_treasury) {

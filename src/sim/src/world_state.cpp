@@ -1,5 +1,7 @@
 #include "gsg/sim/world_state.hpp"
 
+#include <vector>
+
 namespace gsg {
 namespace {
 
@@ -52,6 +54,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.policing_spending = EconomyParams::k_default_policing_spending;
     live.welfare_spending = EconomyParams::k_default_welfare_spending;
     live.research_spending = EconomyParams::k_default_research_spending;
+    live.research_level = EconomyParams::k_default_research_level;
     live.stability_spending = EconomyParams::k_default_stability_spending;
     live.agriculture_spending = EconomyParams::k_default_agriculture_spending;
     live.energy_spending = EconomyParams::k_default_energy_spending;
@@ -286,8 +289,12 @@ void WorldState::apply_economy_day() noexcept {
       const double pop_scale =
           clamp_low_zero(region.population) /
           EconomyParams::k_default_region_population;
+      const double research_mult =
+          1.0 +
+          EconomyParams::k_research_production_factor *
+              clamp_low_zero(country.research_level);
       const double effective_production =
-          region.production * (0.5 + infra) * pop_scale;
+          region.production * (0.5 + infra) * pop_scale * research_mult;
       base += effective_production * (1.0 - clamp01(region.unrest));
     }
 
@@ -349,6 +356,10 @@ void WorldState::apply_economy_day() noexcept {
     const double research = clamp01(country.research_spending);
     const double research_cost =
         EconomyParams::k_placeholder_research_cost_per_region * research * owned_d;
+    country.research_level = clamp_low_zero(
+        country.research_level +
+        EconomyParams::k_research_level_gain * research -
+        EconomyParams::k_research_level_decay);
 
     const double stability_spend = clamp01(country.stability_spending);
     const double stability_cost =
@@ -839,44 +850,124 @@ void WorldState::apply_population_day() noexcept {
 }
 
 void WorldState::apply_resources_day() noexcept {
+  // 1) Differentiated regional production (non-rebelling), then consumption.
   for (auto& region : regions_) {
-    // Regional production (non-rebelling) adds stocks; spending gains are applied
-    // earlier in economy. Then daily consumption and scarcity checks.
+    const auto* country = find_country(region.country);
+    const double agri =
+        country != nullptr ? clamp01(country->agriculture_spending) : 0.0;
+    const double energy_spend =
+        country != nullptr ? clamp01(country->energy_spending) : 0.0;
+    const double materials_spend =
+        country != nullptr ? clamp01(country->materials_spending) : 0.0;
+    const double research_level =
+        country != nullptr ? clamp_low_zero(country->research_level) : 0.0;
+
+    const double food_use =
+        region.population * EconomyParams::k_food_consumption_per_population;
+    const double energy_use =
+        region.population * EconomyParams::k_energy_consumption_per_population;
+    const double materials_use =
+        region.population * EconomyParams::k_materials_consumption_per_population;
+
     if (!region.rebelling) {
       const double infra = clamp01(region.infrastructure);
-      const double pop_scale =
-          clamp_low_zero(region.population) /
-          EconomyParams::k_default_region_population;
-      const double produced =
-          region.production * (0.5 + infra) * pop_scale;
-      region.food = clamp_low_zero(region.food + produced);
-      region.energy = clamp_low_zero(region.energy + produced);
-      region.materials = clamp_low_zero(region.materials + produced);
+      const double prod_factor =
+          (EconomyParams::k_placeholder_region_production > 0.0
+               ? region.production / EconomyParams::k_placeholder_region_production
+               : 0.0) *
+          (0.5 + infra) *
+          (1.0 + EconomyParams::k_research_production_factor * research_level);
+      const double food_out =
+          food_use * prod_factor *
+          (1.0 + EconomyParams::k_resource_primary_boost * agri +
+           EconomyParams::k_resource_secondary_boost * energy_spend +
+           EconomyParams::k_resource_secondary_boost * materials_spend);
+      const double energy_out =
+          energy_use * prod_factor *
+          (1.0 + EconomyParams::k_resource_primary_boost * energy_spend +
+           EconomyParams::k_resource_secondary_boost * agri +
+           EconomyParams::k_resource_secondary_boost * materials_spend);
+      const double materials_out =
+          materials_use * prod_factor *
+          (1.0 + EconomyParams::k_resource_primary_boost * materials_spend +
+           EconomyParams::k_resource_secondary_boost * agri +
+           EconomyParams::k_resource_secondary_boost * energy_spend);
+      region.food = clamp_low_zero(region.food + food_out);
+      region.energy = clamp_low_zero(region.energy + energy_out);
+      region.materials = clamp_low_zero(region.materials + materials_out);
     }
 
-    const double food_consumed =
+    region.food = clamp_low_zero(region.food - food_use);
+    region.energy = clamp_low_zero(region.energy - energy_use);
+    region.materials = clamp_low_zero(region.materials - materials_use);
+  }
+
+  // 2) Domestic sharing within each country (non-rebelling only).
+  auto share_one = [this](double RegionState::*stock_member,
+                          double (*use_of)(const RegionState&)) {
+    for (const auto& country : countries_) {
+      std::vector<std::size_t> idxs;
+      idxs.reserve(regions_.size());
+      for (std::size_t i = 0; i < regions_.size(); ++i) {
+        if (regions_[i].country == country.id && !regions_[i].rebelling) {
+          idxs.push_back(i);
+        }
+      }
+      for (const std::size_t recv : idxs) {
+        const double reserve =
+            use_of(regions_[recv]) * EconomyParams::k_resource_shortage_coverage_days;
+        double need = reserve - regions_[recv].*stock_member;
+        if (need <= 0.0) {
+          continue;
+        }
+        for (const std::size_t don : idxs) {
+          if (don == recv) {
+            continue;
+          }
+          const double don_reserve =
+              use_of(regions_[don]) * EconomyParams::k_resource_shortage_coverage_days;
+          const double surplus = regions_[don].*stock_member - don_reserve;
+          if (surplus <= 0.0) {
+            continue;
+          }
+          const double x = surplus < need ? surplus : need;
+          regions_[don].*stock_member =
+              clamp_low_zero(regions_[don].*stock_member - x);
+          regions_[recv].*stock_member =
+              clamp_low_zero(regions_[recv].*stock_member + x);
+          need -= x;
+          if (need <= 0.0) {
+            break;
+          }
+        }
+      }
+    }
+  };
+  share_one(&RegionState::food, [](const RegionState& r) {
+    return r.population * EconomyParams::k_food_consumption_per_population;
+  });
+  share_one(&RegionState::energy, [](const RegionState& r) {
+    return r.population * EconomyParams::k_energy_consumption_per_population;
+  });
+  share_one(&RegionState::materials, [](const RegionState& r) {
+    return r.population * EconomyParams::k_materials_consumption_per_population;
+  });
+
+  // 3) Shortage / empty penalties after sharing.
+  for (auto& region : regions_) {
+    const double food_use =
         region.population * EconomyParams::k_food_consumption_per_population;
-    region.food = clamp_low_zero(region.food - food_consumed);
     if (region.food == 0.0) {
       region.unrest = clamp01(region.unrest + EconomyParams::k_food_empty_unrest);
     } else {
-      const double food_shortage_stock =
-          food_consumed * EconomyParams::k_resource_shortage_coverage_days;
-      if (food_shortage_stock > 0.0 && region.food < food_shortage_stock) {
-        const double severity = 1.0 - (region.food / food_shortage_stock);
+      const double food_reserve =
+          food_use * EconomyParams::k_resource_shortage_coverage_days;
+      if (food_reserve > 0.0 && region.food < food_reserve) {
+        const double severity = 1.0 - (region.food / food_reserve);
         region.unrest = clamp01(
-            region.unrest +
-            EconomyParams::k_food_shortage_unrest * severity);
+            region.unrest + EconomyParams::k_food_shortage_unrest * severity);
       }
     }
-
-    const double energy_consumed =
-        region.population * EconomyParams::k_energy_consumption_per_population;
-    region.energy = clamp_low_zero(region.energy - energy_consumed);
-
-    const double materials_consumed =
-        region.population * EconomyParams::k_materials_consumption_per_population;
-    region.materials = clamp_low_zero(region.materials - materials_consumed);
   }
 }
 

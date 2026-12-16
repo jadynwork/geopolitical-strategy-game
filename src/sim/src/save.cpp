@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 33;
+constexpr int k_format_version = 34;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -148,6 +148,7 @@ std::string serialize_simulation(const Simulation& sim) {
         << '\n';
     out << key_for("country", i, "research_spending") << '=' << c.research_spending
         << '\n';
+    out << key_for("country", i, "research_level") << '=' << c.research_level << '\n';
     out << key_for("country", i, "stability_spending") << '=' << c.stability_spending
         << '\n';
     out << key_for("country", i, "agriculture_spending") << '='
@@ -382,6 +383,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       c.materials_spending = EconomyParams::k_default_materials_spending;
+    }
+    if (version >= 34) {
+      const auto research_level_key = key_for("country", idx, "research_level");
+      c.research_level =
+          parse_f64(require_key(map, research_level_key), research_level_key.c_str());
+      if (c.research_level < 0.0) {
+        throw SaveError("country research_level out of range");
+      }
+    } else {
+      c.research_level = EconomyParams::k_default_research_level;
     }
     if (version >= 13) {
       const auto debt_key = key_for("country", idx, "debt");

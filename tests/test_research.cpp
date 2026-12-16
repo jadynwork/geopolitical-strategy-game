@@ -73,7 +73,110 @@ GSG_TEST(research_defaults_to_zero) {
   const auto world = gsg::WorldState::from_world_data(data);
   for (const auto& c : world.countries()) {
     GSG_EXPECT(c.research_spending == gsg::EconomyParams::k_default_research_spending);
+    GSG_EXPECT(nearly_equal(c.research_level, gsg::EconomyParams::k_default_research_level));
   }
+}
+
+GSG_TEST(research_level_unchanged_at_default_spending) {
+  auto world = make_two_region_country();
+  const double prod0 = world.regions()[0].production;
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].research_level, 0.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].production, prod0));
+}
+
+GSG_TEST(research_level_raises_effective_production_when_funded) {
+  auto none = make_two_region_country();
+  auto funded = make_two_region_country();
+  GSG_EXPECT(funded.set_research_spending("testland", 1.0));
+
+  // Accumulate research_level for several days, then compare income via treasury.
+  for (int i = 0; i < 20; ++i) {
+    none.apply_economy_day();
+    funded.apply_economy_day();
+  }
+  GSG_EXPECT(funded.countries()[0].research_level > none.countries()[0].research_level);
+  GSG_EXPECT(none.countries()[0].research_level == 0.0);
+
+  // Snapshot treasuries, run one more day with identical spenders except level.
+  // Reset spending cost difference: set both research spending to 0 after levels differ.
+  funded.countries()[0].research_spending = 0.0;
+  const double none_t = none.countries()[0].treasury;
+  const double funded_t = funded.countries()[0].treasury;
+  none.apply_economy_day();
+  funded.apply_economy_day();
+  const double none_gain = none.countries()[0].treasury - none_t;
+  const double funded_gain = funded.countries()[0].treasury - funded_t;
+  GSG_EXPECT(funded_gain > none_gain);
+}
+
+GSG_TEST(research_level_old_save_loads_default_zero) {
+  // v33 save has no research_level field.
+  const std::string v33 = R"(GSGSAVE
+version=33
+start_year=2000
+start_month=1
+start_day=1
+current_year=2000
+current_month=1
+current_day=1
+day_index=0
+paused=0
+speed=1
+rng_state=1
+country_count=1
+country0_id=aaa
+country0_name=Alpha
+country0_iso2=AA
+country0_capital_region=aaa_cap
+country0_treasury=0x1.9p+6
+country0_debt=0x0p+0
+country0_debt_repayment=0x0p+0
+country0_spending_level=0x1p-1
+country0_tax_rate=0x1p-1
+country0_military_spending=0x1p-2
+country0_army_strength=0x1.4p+3
+country0_infrastructure_investment=0x0p+0
+country0_education_investment=0x0p+0
+country0_healthcare_investment=0x0p+0
+country0_anti_corruption_spending=0x0p+0
+country0_policing_spending=0x0p+0
+country0_welfare_spending=0x0p+0
+country0_research_spending=0x0p+0
+country0_stability_spending=0x0p+0
+country0_agriculture_spending=0x0p+0
+country0_energy_spending=0x0p+0
+country0_materials_spending=0x0p+0
+country0_corruption=0x1.3333333333333p-2
+country0_approval=0x1p-1
+country0_inflation=0x1.47ae147ae147bp-6
+country0_interest_rate=0x1.47ae147ae147bp-5
+region_count=1
+region0_id=aaa_cap
+region0_country=aaa
+region0_name=Cap
+region0_unrest=0x0p+0
+region0_baseline_unrest=0x0p+0
+region0_production=0x1.4p+3
+region0_high_unrest_days=0
+region0_rebelling=0
+region0_population=0x1.e848p+19
+region0_infrastructure=0x1p-1
+region0_unemployment=0x1.999999999999ap-5
+region0_food=0x1.9p+6
+region0_energy=0x1.9p+6
+region0_materials=0x1.9p+6
+region0_education=0x1.999999999999ap-2
+region0_healthcare=0x1.999999999999ap-2
+region0_crime=0x1.3333333333333p-2
+region0_gdp=0x1.f4p+9
+)";
+  gsg::Simulation restored{};
+  gsg::deserialize_simulation(restored, v33);
+  GSG_EXPECT(nearly_equal(restored.world().countries()[0].research_level, 0.0));
+  const auto text = gsg::serialize_simulation(restored);
+  GSG_EXPECT(text.find("version=34") != std::string::npos);
+  GSG_EXPECT(text.find("research_level") != std::string::npos);
 }
 
 GSG_TEST(research_cli_setter_clamps_level) {
@@ -166,7 +269,7 @@ GSG_TEST(research_save_load_preserves_level) {
   GSG_EXPECT(original.world().set_research_spending("gbr", 0.55));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=33") != std::string::npos);
+  GSG_EXPECT(text.find("version=34") != std::string::npos);
   GSG_EXPECT(text.find("research_spending") != std::string::npos);
 
   gsg::Simulation restored{};

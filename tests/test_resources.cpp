@@ -84,16 +84,14 @@ GSG_TEST(resources_loaded_save_keeps_stored_stocks) {
 }
 
 GSG_TEST(resources_production_raises_stocks) {
-  // pop=0 → no consumption; production 10 * (0.5+0.5) * 0 = 0 with pop 0.
-  // Use default pop scale via population=default, then subtract consumption.
+  // Defaults: base output == daily use (100) → stock unchanged at 1000.
   auto world = make_resource_region(
       10.0, gsg::EconomyParams::k_default_region_population, 1000.0, 1000.0, 1000.0);
   world.regions()[0].infrastructure = gsg::EconomyParams::k_default_infrastructure;
   world.apply_resources_day();
-  // produced = 10 * 1.0 * 1.0 = 10; consumed = 100 → net -90
-  GSG_EXPECT(nearly_equal(world.regions()[0].food, 910.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 910.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 910.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].food, 1000.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 1000.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 1000.0));
 
   // Higher production raises stocks vs lower production (same pop/infra).
   auto low = make_resource_region(
@@ -114,8 +112,8 @@ GSG_TEST(resources_rebelling_skips_production) {
   rebel.regions()[0].rebelling = true;
   calm.apply_resources_day();
   rebel.apply_resources_day();
-  // Both consume 100; calm produces +10 → 910; rebel produces 0 → 900
-  GSG_EXPECT(nearly_equal(calm.regions()[0].food, 910.0));
+  // Calm: produce 100, consume 100 → 1000; rebel: produce 0, consume 100 → 900
+  GSG_EXPECT(nearly_equal(calm.regions()[0].food, 1000.0));
   GSG_EXPECT(nearly_equal(rebel.regions()[0].food, 900.0));
   GSG_EXPECT(calm.regions()[0].food > rebel.regions()[0].food);
 }
@@ -281,7 +279,7 @@ region0_unemployment=0x1.999999999999ap-5
   GSG_EXPECT(nearly_equal(restored.world().regions()[0].materials, 100.0));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=33") != std::string::npos);
+  GSG_EXPECT(text.find("version=34") != std::string::npos);
   GSG_EXPECT(text.find("food") != std::string::npos);
   GSG_EXPECT(text.find("energy") != std::string::npos);
   GSG_EXPECT(text.find("materials") != std::string::npos);
@@ -293,7 +291,7 @@ GSG_TEST(resources_save_load_preserves_stocks) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=33") != std::string::npos);
+  GSG_EXPECT(text.find("version=34") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);

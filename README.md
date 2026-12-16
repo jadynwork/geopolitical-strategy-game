@@ -175,10 +175,12 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - each day in economy: `agriculture_cost = 3 * Ag * owned`; owned regions `food += 1.0 * Ag` (clamped to `≥ 0`)
   - each day in economy: `energy_cost = 3 * En * owned`; owned regions `energy += 1.0 * En` (clamped to `≥ 0`)
   - each day in economy: `materials_cost = 3 * Mt * owned`; owned regions `materials += 1.0 * Mt` (clamped to `≥ 0`)
-  - spending gains stay as above; each non-rebelling region also produces
-    `production * (0.5 + infrastructure) * (population / 1_000_000)` into food, energy, and materials
+  - spending flat gains stay as above; each non-rebelling region also produces differentiated stocks:
+    - `base = daily_use * (production / 10) * (0.5 + infrastructure) * (1 + 0.5 * research_level)`
+    - defaults match daily use so stocks hold roughly steady; spending multiplies output (primary boost 1.0 on the matching slider, secondary 0.1 on the others)
+  - after consumption, same-country non-rebelling regions share surplus above a one-day reserve with short regions (conserved; no cross-country / no rebelling)
   - each day: `food -= population * 0.0001`, clamp at **`≥ 0`**
-  - if `food == 0` after consumption: unrest `+= 0.001`; else if `food < daily_use`: unrest `+= 0.0005 * (1 - food/daily_use)` (partial < empty)
+  - if `food == 0` after sharing: unrest `+= 0.001`; else if `food < daily_use`: unrest `+= 0.0005 * (1 - food/daily_use)` (partial < empty)
   - each day: `energy -= population * 0.0001`, clamp at **`≥ 0`**
   - each day: `materials -= population * 0.0001`, clamp at **`≥ 0`**
   - does **not** change income
@@ -188,9 +190,11 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - player **research** `Rs` in `[0, 1]`, default `0` (`--research COUNTRY LEVEL`; distinct from educate)
   - each day in economy: `educate_cost = 3 * E * owned`; owned regions `education += 0.002 * E`
   - each day in economy: `research_cost = 3 * Rs * owned`; owned regions `education += 0.001 * Rs` (smaller than educate)
+  - country `research_level` ≥ 0, default **0** (saved since GSGSAVE v34); each day `research_level += 0.002 * Rs - 0.0001` (clamp ≥ 0)
+  - effective production uses `production * (1 + 0.5 * research_level)` for income and resource output; Rs=0 leaves level/production unchanged on day 1
   - each day after unemployment: `education -= 0.00005`, then `education += 0.0004 * S * (0.5 + infrastructure)` (clamped to `[0, 1]`)
   - if `education < 0.3`: unrest `+= 0.001`
-  - does **not** change income, population growth, or resource stocks
+  - does **not** change income, population growth, or resource stocks beyond the research_level production multiplier
 - **Placeholder healthcare:** after education,
   - each region stores `healthcare` in `[0, 1]`, default **`0.4`** (optional `.gsd` field)
   - player **healthcare** `H` in `[0, 1]`, default `0` (`--healthcare COUNTRY LEVEL`)
@@ -241,7 +245,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `energy == 0`: also `gdp -= gdp * 0.0002`; else if `energy < daily_use`: `gdp -= gdp * 0.0001 * (1 - energy/daily_use)` (partial < empty)
   - if `materials == 0`: also `gdp -= gdp * 0.0002`; else if `materials < daily_use`: same partial shortage form; clamp at **`≥ 0`**
   - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, unemployment, energy, or materials
-- **Save format:** `GSGSAVE` **v33** (adds country `materials_spending`). **v2–v32 still load** with defaults for missing fields. **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v34** (adds country `research_level`). **v2–v33 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

@@ -33,11 +33,14 @@ namespace gsg {
 /// Gross regional output:
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
 ///                             * (R.population / k_default_region_population)
-///     so default infrastructure 0.5 and default population leave prior income
-///     unchanged. Population scale uses a fixed reference (k_default_region_population)
-///     equal to the new-game start when .gsd omits population — not a stored
-///     per-region start population (avoids a GSGSAVE bump). Regions with a
-///     non-default loaded population already scale on day 1.
+///                             * (1 + k_research_production_factor
+///                                  * owner.research_level)
+///     so default infrastructure 0.5, default population, and research_level 0
+///     leave prior income unchanged. Population scale uses a fixed reference
+///     (k_default_region_population) equal to the new-game start when .gsd omits
+///     population — not a stored per-region start population (avoids a save bump
+///     for that field). Regions with a non-default loaded population already
+///     scale on day 1.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
 ///   national_gdp(C) = Σ_{owned R, not rebelling} R.gdp  (derived; not stored)
 ///     rebelling regions contribute 0 GDP to the country that day
@@ -101,6 +104,11 @@ namespace gsg {
 ///   research_cost(C) = k_research_cost_per_region * R * owned
 ///   each owned region: education += k_research_education_gain * R  (clamped to [0, 1])
 ///   (k_research_education_gain < k_edu_invest_gain)
+///   country stores research_level >= 0 (default 0; saved)
+///   research_level += k_research_level_gain * R - k_research_level_decay
+///     (clamped to >= 0; R=0 and level 0 → unchanged on day 1)
+///   effective production uses production * (1 + k_research_production_factor *
+///     research_level) for income and regional resource output
 ///
 /// Stability spending (St in [0, 1], default 0; distinct from post-economy stability):
 ///   stability_cost(C) = k_stability_cost_per_region * St * owned
@@ -297,24 +305,31 @@ namespace gsg {
 ///     = population * k_food_consumption_per_population * k_starting_resource_days
 ///     (~90 days of daily use; day-1 default game does not empty stocks)
 ///   k_default_resource_stock remains the fallback for older saves missing stock fields
-///   spending gains (agriculture / energy / materials) applied in economy
-///   each non-rebelling region also produces:
-///     produced = production * (0.5 + infrastructure)
-///                * (population / k_default_region_population)
-///     food/energy/materials += produced  (rebelling regions produce 0)
-///   each day: food -= population * k_food_consumption_per_population
-///             food = max(0, food)
-///   if food == 0 after consumption: unrest += k_food_empty_unrest
-///   else if food < daily_food_use * k_resource_shortage_coverage_days:
-///     unrest += k_food_shortage_unrest * (1 - food / (daily_food_use * coverage))
+///   spending flat gains (agriculture / energy / materials) applied in economy
+///   each non-rebelling region also produces differentiated stocks:
+///     daily_use_X = population * k_X_consumption_per_population
+///     prod_factor = (production / k_placeholder_region_production)
+///                  * (0.5 + infrastructure)
+///                  * (1 + k_research_production_factor * owner.research_level)
+///     base_X = daily_use_X * prod_factor
+///       (defaults → base_X == daily_use_X, so stocks hold roughly steady)
+///     food_out = base_food * (1 + k_resource_primary_boost * Ag
+///                              + k_resource_secondary_boost * En
+///                              + k_resource_secondary_boost * Mt)
+///     energy_out / materials_out: same form with En / Mt as the primary spend
+///     rebelling regions produce 0
+///   each day: food -= daily_use_food; food = max(0, food); same for energy/materials
+///   domestic sharing (same country, non-rebelling only; deterministic order):
+///     reserve_X = daily_use_X * k_resource_shortage_coverage_days
+///     donors with stock > reserve cover receivers with stock < reserve
+///     transfer conserves the resource (donor loses what receiver gains)
+///     no cross-country sharing; rebelling regions neither give nor receive
+///   if food == 0 after sharing: unrest += k_food_empty_unrest
+///   else if food < reserve_food:
+///     unrest += k_food_shortage_unrest * (1 - food / reserve_food)
 ///     (shortage < empty; empty stays at least as strong)
 ///   unrest clamped to [0, 1]
-///   each day: energy -= population * k_energy_consumption_per_population
-///             energy = max(0, energy)
-///   (empty/shortage energy slows GDP in apply_gdp_day; no unrest link)
-///   each day: materials -= population * k_materials_consumption_per_population
-///             materials = max(0, materials)
-///   (empty/shortage materials slows GDP in apply_gdp_day; no unrest link)
+///   (empty/shortage energy/materials slow GDP in apply_gdp_day; no unrest link)
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
   static constexpr double k_placeholder_region_production = 10.0;
@@ -362,6 +377,14 @@ struct EconomyParams {
   static constexpr double k_default_research_spending = 0.0;
   static constexpr double k_placeholder_research_cost_per_region = 3.0;
   static constexpr double k_placeholder_research_education_gain = 0.001;
+  static constexpr double k_default_research_level = 0.0;
+  static constexpr double k_research_level_gain = 0.002;
+  static constexpr double k_research_level_decay = 0.0001;
+  static constexpr double k_research_production_factor = 0.5;
+  /// Matching national spend boosts that resource's regional output.
+  static constexpr double k_resource_primary_boost = 1.0;
+  /// Cross-resource spend boost (weaker than primary).
+  static constexpr double k_resource_secondary_boost = 0.1;
   static constexpr double k_default_stability_spending = 0.0;
   static constexpr double k_placeholder_stability_cost_per_region = 3.0;
   static constexpr double k_placeholder_stability_unrest_reduction = 0.002;
@@ -481,6 +504,7 @@ struct CountryState {
   double policing_spending{EconomyParams::k_default_policing_spending};
   double welfare_spending{EconomyParams::k_default_welfare_spending};
   double research_spending{EconomyParams::k_default_research_spending};
+  double research_level{EconomyParams::k_default_research_level};
   double stability_spending{EconomyParams::k_default_stability_spending};
   double agriculture_spending{EconomyParams::k_default_agriculture_spending};
   double energy_spending{EconomyParams::k_default_energy_spending};
@@ -503,6 +527,7 @@ struct CountryState {
            a.policing_spending == b.policing_spending &&
            a.welfare_spending == b.welfare_spending &&
            a.research_spending == b.research_spending &&
+           a.research_level == b.research_level &&
            a.stability_spending == b.stability_spending &&
            a.agriculture_spending == b.agriculture_spending &&
            a.energy_spending == b.energy_spending &&
