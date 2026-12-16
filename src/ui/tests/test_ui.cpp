@@ -273,10 +273,21 @@ void test_play_hud_layout() {
   const auto* minus = hud.ui.find(hud.rows[0].minus);
   const auto* plus = hud.ui.find(hud.rows[0].plus);
   expect(row0 && row0->text == "Agriculture", "first policy row is agriculture");
-  expect(row0 && row1 && row1->bounds.y - row0->bounds.y >= 22,
+  expect(row0 && row1 && row1->bounds.y - row0->bounds.y >= 28,
          "policy rows have room between labels");
+  expect(minus && plus && minus->bounds.width >= 34 &&
+             minus->bounds.height >= 22 && plus->bounds.width >= 34 &&
+             plus->bounds.height >= 22,
+         "plus and minus are large enough to hit");
+  expect(minus && plus &&
+             plus->bounds.x >= minus->bounds.x + minus->bounds.width + 8,
+         "plus and minus have a gap");
   expect(minus && plus && plus->bounds.x > minus->bounds.x,
          "each policy row has minus then plus");
+  expect(inspector && diplo &&
+             inspector->bounds.x + inspector->bounds.width <= 12 + 340 &&
+             diplo->bounds.y + diplo->bounds.height <= 704,
+         "left column does not cover more of the globe");
   expect(policy->bounds.contains(minus->bounds.x, minus->bounds.y),
          "policy buttons sit inside the policy panel");
 

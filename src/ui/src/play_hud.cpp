@@ -11,8 +11,10 @@ constexpr int k_margin = 12;
 constexpr int k_col_w = 340;
 constexpr int k_top_h = 44;
 constexpr int k_btn_h = 24;
-constexpr int k_line = 18;
-constexpr int k_row_h = 28;
+constexpr int k_line = 19;
+constexpr int k_row_h = 30;
+constexpr int k_step_w = 36;
+constexpr int k_step_h = 24;
 constexpr int k_z_panel = 20;
 constexpr int k_z_label = 21;
 constexpr int k_z_button = 22;
@@ -103,7 +105,9 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   int y = bar_y + k_top_h + 8;
 
   constexpr int k_insp_lines = 11;
-  const int insp_h = 16 + k_insp_lines * k_line;
+  // Same outer height as the 18px pitch, so the column does not cover
+  // more of the globe. The extra pixel comes out of the old bottom pad.
+  const int insp_h = 214;
   (void)hud.ui.set_bounds(hud.inspector_panel, {col_x, y, col_w, insp_h});
   WidgetId insp_lines[] = {
       hud.insp_title,   hud.insp_name,   hud.insp_iso,     hud.insp_region,
@@ -111,22 +115,30 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       hud.insp_unrest,  hud.insp_army,   hud.insp_pop};
   for (int i = 0; i < k_insp_lines; ++i) {
     (void)hud.ui.set_bounds(insp_lines[i],
-                            {col_x + 14, y + 10 + i * k_line, 0, 0});
+                            {col_x + 14, y + 8 + i * k_line, 0, 0});
   }
   y += insp_h + 8;
 
   constexpr int k_rows = 9;
-  const int policy_h = 36 + k_rows * k_row_h + 8;
+  // Header and footer give up a few pixels so the row pitch can grow
+  // without lengthening the column.
+  const int policy_h = 296;
   (void)hud.ui.set_bounds(hud.policy_panel, {col_x, y, col_w, policy_h});
-  (void)hud.ui.set_bounds(hud.policy_title, {col_x + 14, y + 12, 0, 0});
-  (void)hud.ui.set_bounds(hud.policy_treasury, {col_x + 188, y + 12, 0, 0});
+  (void)hud.ui.set_bounds(hud.policy_title, {col_x + 14, y + 8, 0, 0});
+  (void)hud.ui.set_bounds(hud.policy_treasury, {col_x + 188, y + 8, 0, 0});
+  const int text_dy = (k_row_h - gsg::text::k_glyph_height) / 2;
+  const int step_dy = (k_row_h - k_step_h) / 2;
+  const int plus_x = col_x + col_w - 14 - k_step_w;
+  const int minus_x = plus_x - 8 - k_step_w;
   for (int i = 0; i < k_rows; ++i) {
-    const int ry = y + 34 + i * k_row_h;
+    const int ry = y + 22 + i * k_row_h;
     auto& row = hud.rows[static_cast<std::size_t>(i)];
-    (void)hud.ui.set_bounds(row.name, {col_x + 14, ry + 6, 0, 0});
-    (void)hud.ui.set_bounds(row.value, {col_x + 168, ry + 6, 0, 0});
-    (void)hud.ui.set_bounds(row.minus, {col_x + col_w - 78, ry, 28, 20});
-    (void)hud.ui.set_bounds(row.plus, {col_x + col_w - 44, ry, 28, 20});
+    (void)hud.ui.set_bounds(row.name, {col_x + 14, ry + text_dy, 0, 0});
+    (void)hud.ui.set_bounds(row.value, {col_x + 168, ry + text_dy, 0, 0});
+    (void)hud.ui.set_bounds(row.minus,
+                            {minus_x, ry + step_dy, k_step_w, k_step_h});
+    (void)hud.ui.set_bounds(row.plus,
+                            {plus_x, ry + step_dy, k_step_w, k_step_h});
   }
   y += policy_h + 8;
 

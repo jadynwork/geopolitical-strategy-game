@@ -1216,14 +1216,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       dirty = true;
     };
 
-    // Opaque navy panels. CPU fill replaces pixels, so alpha would punch holes.
+    // Lighter navy than the first pass, still opaque. White labels stay.
+    // CPU fill replaces pixels, so alpha would punch holes.
     gsg::draw::UiTheme theme{};
-    theme.panel = {24, 46, 64, 255};
-    theme.panel_edge = {132, 176, 204, 255};
+    theme.panel = {36, 62, 86, 255};
+    theme.panel_edge = {150, 190, 214, 255};
     theme.label = {255, 255, 255, 255};
-    theme.button_normal = {52, 96, 128, 255};
-    theme.button_hover = {72, 124, 160, 255};
-    theme.button_pressed = {36, 72, 98, 255};
+    theme.button_normal = {62, 104, 140, 255};
+    theme.button_hover = {84, 132, 170, 255};
+    theme.button_pressed = {44, 78, 108, 255};
     theme.button_text = {255, 255, 255, 255};
 
     using clock = std::chrono::steady_clock;
