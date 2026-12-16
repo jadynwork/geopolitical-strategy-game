@@ -955,6 +955,147 @@ int main() {
           gsg::borders::FillMeshIndex::load_lod(data_dir, 0);
       expect(!fills0.triangles_for("ISL").empty(),
              "full fill has Iceland");
+
+      // Polygon with a hole: Switzerland (CHE) has hole rings. Pick a point
+      // inside a hole and assert no fill triangle covers it.
+      {
+        auto signed_area_test = [](const gsg::borders::Ring& ring) {
+          if (ring.points.size() < 3) {
+            return 0.0;
+          }
+          double a = 0.0;
+          for (std::size_t i = 0; i + 1 < ring.points.size(); ++i) {
+            const auto& p = ring.points[i];
+            const auto& q = ring.points[i + 1];
+            a += p.lon * q.lat - q.lon * p.lat;
+          }
+          const auto& first = ring.points.front();
+          const auto& last = ring.points.back();
+          if (first.lon != last.lon || first.lat != last.lat) {
+            a += last.lon * first.lat - first.lon * last.lat;
+          }
+          return 0.5 * a;
+        };
+        auto point_in_ring = [](const gsg::borders::Ring& ring, double lon,
+                                double lat) {
+          bool inside = false;
+          const std::size_t n = ring.points.size();
+          for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
+            const double yi = ring.points[i].lat;
+            const double yj = ring.points[j].lat;
+            const double xi = ring.points[i].lon;
+            const double xj = ring.points[j].lon;
+            if ((yi > lat) == (yj > lat)) {
+              continue;
+            }
+            const double denom = yj - yi;
+            if (denom == 0.0) {
+              continue;
+            }
+            const double x_int = (xj - xi) * (lat - yi) / denom + xi;
+            if (lon < x_int) {
+              inside = !inside;
+            }
+          }
+          return inside;
+        };
+        auto point_in_triangle_ll =
+            [](const gsg::borders::FillVertex& a,
+               const gsg::borders::FillVertex& b,
+               const gsg::borders::FillVertex& c, double lon, double lat) {
+              const double area =
+                  (b.lon - a.lon) * (c.lat - a.lat) -
+                  (c.lon - a.lon) * (b.lat - a.lat);
+              if (area == 0.0) {
+                return false;
+              }
+              const double w0 =
+                  (c.lon - b.lon) * (lat - b.lat) - (c.lat - b.lat) * (lon - b.lon);
+              const double w1 =
+                  (a.lon - c.lon) * (lat - c.lat) - (a.lat - c.lat) * (lon - c.lon);
+              const double w2 =
+                  (b.lon - a.lon) * (lat - a.lat) - (b.lat - a.lat) * (lon - a.lon);
+              if (area > 0.0) {
+                return w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0;
+              }
+              return w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0;
+            };
+
+        const gsg::borders::Country* che = nullptr;
+        for (const auto& c : lod2.countries) {
+          if (c.iso == "CHE") {
+            che = &c;
+            break;
+          }
+        }
+        expect(che != nullptr, "CHE present in LOD2");
+        const gsg::borders::Ring* hole = nullptr;
+        for (const auto& r : che->rings) {
+          if (r.points.size() >= 3 && signed_area_test(r) < 0.0) {
+            hole = &r;
+            break;
+          }
+        }
+        expect(hole != nullptr, "CHE has a hole ring");
+
+        double hole_lon = 0.0;
+        double hole_lat = 0.0;
+        bool found_hole_pt = false;
+        double min_lat = hole->points.front().lat;
+        double max_lat = min_lat;
+        for (const auto& p : hole->points) {
+          min_lat = std::min(min_lat, p.lat);
+          max_lat = std::max(max_lat, p.lat);
+        }
+        for (int s = 1; s < 16 && !found_hole_pt; ++s) {
+          const double y = min_lat + (max_lat - min_lat) * (s / 16.0);
+          std::vector<double> xs;
+          const std::size_t n = hole->points.size();
+          for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
+            const double yi = hole->points[i].lat;
+            const double yj = hole->points[j].lat;
+            if ((yi > y) == (yj > y)) {
+              continue;
+            }
+            const double denom = yj - yi;
+            if (denom == 0.0) {
+              continue;
+            }
+            xs.push_back((hole->points[j].lon - hole->points[i].lon) *
+                             (y - yi) / denom +
+                         hole->points[i].lon);
+          }
+          std::sort(xs.begin(), xs.end());
+          for (std::size_t i = 0; i + 1 < xs.size(); i += 2) {
+            const double mid = 0.5 * (xs[i] + xs[i + 1]);
+            if (point_in_ring(*hole, mid, y)) {
+              hole_lon = mid;
+              hole_lat = y;
+              found_hole_pt = true;
+              break;
+            }
+          }
+        }
+        expect(found_hole_pt, "found interior point of CHE hole");
+
+        const auto& che_mesh = fills2.triangles_for("CHE");
+        expect(!che_mesh.empty(), "CHE fill mesh non-empty");
+        int hole_covered = 0;
+        for (std::size_t t = 0; t < che_mesh.triangle_count(); ++t) {
+          const auto i0 = che_mesh.indices[t * 3];
+          const auto i1 = che_mesh.indices[t * 3 + 1];
+          const auto i2 = che_mesh.indices[t * 3 + 2];
+          if (point_in_triangle_ll(che_mesh.vertices[i0], che_mesh.vertices[i1],
+                                   che_mesh.vertices[i2], hole_lon, hole_lat)) {
+            ++hole_covered;
+          }
+        }
+        expect(hole_covered == 0,
+               "CHE fill triangles do not cover hole interior");
+        const auto hole_hit = lod2_index.query(hole_lat, hole_lon);
+        expect(!hole_hit.found || hole_hit.iso != "CHE",
+               "hole point is not CHE in PIP");
+      }
     }
 
   } catch (const std::exception& ex) {

@@ -18,7 +18,8 @@ Packs are delta+zigzag encoded and split under ~40 MiB.
 
 - Polygon parts grouped by GeoJSON winding (CCW exterior, CW holes)
 - Longitudes unwrapped for antimeridian continuity before triangulation
-- Triangulated with Mapbox Earcut (vendored header); holes respected
+- Triangulated with an in-tree ear-clipper (hole bridges + ear clipping); holes
+  respected
 - Multi-part features (islands) → separate parts, concatenated into one mesh
 - Triangle winding is **CCW** in the unwrapped lon/lat plane
 - Vertices stored as degrees×1e7; lon may lie outside [-180, 180] within a part
@@ -48,5 +49,5 @@ Little-endian pack magic `GSBF`. Each entity: kind (ADM0/ADM1), ISO, optional
 region id, vertex count + delta-encoded int32 e7 lon/lat, index count + uint32
 indices (triples). Manifest `GSBFILLMANIFEST 1` lists packs and triangle stats.
 
-Triangulation uses the vendored Mapbox Earcut header
-(`src/borders/third_party/mapbox/earcut.hpp`, ISC license).
+Triangulation is implemented in `src/borders/src/fill_mesh.cpp` (ear clipping
+with hole elimination); no third-party geometry library.

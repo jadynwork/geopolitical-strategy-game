@@ -29,8 +29,6 @@ add_library(gsg::borders ALIAS gsg_borders)
 target_include_directories(gsg_borders
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-  PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party
 )
 
 target_compile_features(gsg_borders PUBLIC cxx_std_20)
