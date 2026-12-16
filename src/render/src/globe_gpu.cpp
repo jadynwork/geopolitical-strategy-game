@@ -460,7 +460,8 @@ void GlobeGpu::clear_region_hl() { region_hl_.index_count = 0; }
 
 void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
                       D3D12_CPU_DESCRIPTOR_HANDLE rtv, int width, int height,
-                      const GlobeGpuConstants& constants, bool draw_adm1) {
+                      const GlobeGpuConstants& constants, bool draw_adm1,
+                      bool clear_color) {
   if (!ready_ || !cmd || !depth_ || width <= 0 || height <= 0 || !cb_mapped_) {
     return;
   }
@@ -494,8 +495,10 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   D3D12_CPU_DESCRIPTOR_HANDLE dsv =
       dsv_heap_->GetCPUDescriptorHandleForHeapStart();
   cmd->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
-  const float clear_color[4] = {0.07f, 0.08f, 0.09f, 1.f};
-  cmd->ClearRenderTargetView(rtv, clear_color, 0, nullptr);
+  if (clear_color) {
+    const float clear[4] = {0.024f, 0.031f, 0.055f, 1.f};  // deep space
+    cmd->ClearRenderTargetView(rtv, clear, 0, nullptr);
+  }
   cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.f, 0, 0, nullptr);
 
   D3D12_VIEWPORT vp{};

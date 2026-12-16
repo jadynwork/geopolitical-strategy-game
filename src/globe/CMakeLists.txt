@@ -33,6 +33,7 @@ add_library(gsg_globe
   src/shade.cpp
   src/controls.cpp
   src/border_overlay.cpp
+  src/solar.cpp
 )
 add_library(gsg::globe ALIAS gsg_globe)
 

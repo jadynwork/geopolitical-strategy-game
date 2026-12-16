@@ -7,8 +7,8 @@
 #include "gsg/globe/controls.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
-#include "gsg/globe/raster.hpp"
 #include "gsg/globe/shade.hpp"
+#include "gsg/globe/solar.hpp"
 #include "gsg/platform/window.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
@@ -214,8 +214,16 @@ gsg::render::GlobeGpuConstants make_globe_constants(
   return rings;
 }
 
+void blit_image(gsg::draw::Image& dst, const gsg::draw::Image& src) {
+  if (dst.width() != src.width() || dst.height() != src.height()) {
+    return;
+  }
+  std::memcpy(dst.bytes().data(), src.bytes().data(),
+              src.bytes().size());
+}
+
 void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
-                  const gsg::globe::Mesh& mesh,
+                  const gsg::draw::Image& space_backdrop,
                   const gsg::globe::BorderGeometry& adm0,
                   const gsg::globe::BorderGeometry& adm0_lod,
                   gsg::globe::BorderOverlayCache& adm0_cache,
@@ -233,15 +241,13 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
                   gsg::ui::WidgetId place_label, gsg::ui::WidgetId region_label,
                   gsg::ui::WidgetId adm1_label, gsg::ui::WidgetId time_label) {
+  // Space backdrop (stars + orbits) first; globe shades over it (no grid).
+  blit_image(image, space_backdrop);
+  gsg::globe::ShadeStyle shade{};
+  shade.clear_background = false;
   // Drag frames: 2×2 shade samples (~4× fewer rays). Idle stays full quality.
-  gsg::globe::draw_shaded_globe(image, camera, {}, 1.f, interactive ? 2 : 1);
-
-  if (!interactive) {
-    gsg::globe::WireframeStyle wire{};
-    wire.clear_background = false;
-    wire.line = {70, 85, 100, 255};
-    gsg::globe::draw_wireframe(image, mesh, camera, wire);
-  }
+  gsg::globe::draw_shaded_globe(image, camera, shade, 1.f,
+                                interactive ? 2 : 1);
 
   double border_ms = 0.0;
   if (update_borders) {
@@ -366,7 +372,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     gsg::globe::OrbitCamera camera;
     camera.distance = 2.8f;
-    const auto mesh = gsg::globe::make_uv_sphere(16, 24, 1.f);
     // Higher-res sphere for the GPU path (transform-only while dragging).
     const auto gpu_mesh = gsg::globe::make_uv_sphere(48, 64, 1.f);
 
@@ -427,11 +432,37 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::optional<PlaceSelection> selection;
 
     gsg::draw::Image framebuffer(window.width(), window.height());
+    gsg::draw::Image space_backdrop(window.width(), window.height());
+    bool space_backdrop_dirty = true;
+    std::int32_t space_year = 0;
+    int space_doy = -1;
     bool dirty = true;
     bool borders_need_refresh = true;
     bool was_primary_down = false;
     double last_gpu_frame_ms = 0.0;
     std::optional<gsg::globe::Vec3> grab_point;
+
+    auto refresh_space_backdrop = [&] {
+      const auto& date = sim_time.clock().current_date();
+      const int doy =
+          gsg::globe::day_of_year(date.year, date.month, date.day);
+      if (!space_backdrop_dirty && date.year == space_year &&
+          doy == space_doy &&
+          space_backdrop.width() == window.width() &&
+          space_backdrop.height() == window.height()) {
+        return;
+      }
+      space_backdrop = gsg::draw::Image(window.width(), window.height());
+      gsg::globe::draw_space_backdrop(space_backdrop, date.year, doy);
+      space_year = date.year;
+      space_doy = doy;
+      space_backdrop_dirty = false;
+      if (use_gpu) {
+        renderer.upload_globe_background(space_backdrop.bytes().data(),
+                                         space_backdrop.width(),
+                                         space_backdrop.height());
+      }
+    };
 
     using clock = std::chrono::steady_clock;
     auto last_tick = clock::now();
@@ -485,6 +516,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       if (window.consume_resize() && !window.is_minimized()) {
         renderer.resize(window.width(), window.height());
         framebuffer = gsg::draw::Image(window.width(), window.height());
+        space_backdrop_dirty = true;
         gsg::ui::layout_controls_legend(status_ui, legend, window.width(),
                                         window.height());
         dirty = true;
@@ -644,10 +676,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       if (dirty) {
         const bool interactive = primary_down && pointer.dragging;
         const auto frame_t0 = clock::now();
+        refresh_space_backdrop();
 
         if (use_gpu) {
           // UI + marker only on a transparent overlay; globe/borders are GPU.
           // Camera motion updates a constant buffer — no CPU reproject/redraw.
+          // Space backdrop is a cached GPU underlay (rebuilt on date/resize).
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           if (selection) {
             char buf[64];
@@ -708,9 +742,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           const gsg::globe::BorderGeometry* rhl =
               region_hl_geom.rings.empty() ? nullptr : &region_hl_geom;
           double border_ms = 0.0;
-          redraw_scene(framebuffer, camera, mesh, adm0_geom, adm0_lod,
-                       adm0_cache, adm1_geom, adm1_lod, adm1_cache, chl,
-                       country_hl_cache, rhl, region_hl_cache, show_adm1,
+          redraw_scene(framebuffer, camera, space_backdrop, adm0_geom,
+                       adm0_lod, adm0_cache, adm1_geom, adm1_lod, adm1_cache,
+                       chl, country_hl_cache, rhl, region_hl_cache, show_adm1,
                        update_borders, interactive, &border_ms, selection,
                        sim_time, status_ui, status_label, place_label,
                        region_label, adm1_label, time_label);

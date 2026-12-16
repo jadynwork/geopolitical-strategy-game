@@ -75,8 +75,12 @@ public:
   void clear_globe_country_hl();
   void clear_globe_region_hl();
 
-  /// Draw GPU globe + borders, then alpha-blend optional UI RGBA overlay
-  /// (nullptr skips overlay).
+  /// Upload a full-frame space backdrop (starfield / orbits). Reuse across
+  /// drag frames; only re-upload when the sim date or window size changes.
+  void upload_globe_background(const std::uint8_t* rgba, int width, int height);
+
+  /// Draw optional background, GPU globe + borders, then alpha-blend UI
+  /// overlay (`ui_rgba` nullptr skips overlay).
   void present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
                      const std::uint8_t* ui_rgba, int ui_width, int ui_height);
 
@@ -113,6 +117,13 @@ private:
   UINT64 upload_buffer_size_ = 0;
   int staging_width_ = 0;
   int staging_height_ = 0;
+
+  // Opaque space backdrop under the GPU globe (starfield / orbits).
+  ComPtr<ID3D12Resource> bg_texture_;
+  ComPtr<ID3D12Resource> bg_upload_;
+  int bg_tex_w_ = 0;
+  int bg_tex_h_ = 0;
+  bool bg_ready_ = false;
 
   // UI overlay (alpha blend over GPU globe).
   ComPtr<ID3D12RootSignature> ui_root_;

@@ -267,6 +267,11 @@ void Renderer::resize(int width, int height) {
   ui_upload_.Reset();
   ui_tex_w_ = 0;
   ui_tex_h_ = 0;
+  bg_texture_.Reset();
+  bg_upload_.Reset();
+  bg_tex_w_ = 0;
+  bg_tex_h_ = 0;
+  bg_ready_ = false;
   if (globe_gpu_.ready()) {
     globe_gpu_.resize(device_.Get(), width_, height_);
   }
@@ -566,6 +571,110 @@ void Renderer::upload_globe_region_hl(std::span<const GlobeGpuVertex> vertices,
 void Renderer::clear_globe_country_hl() { globe_gpu_.clear_country_hl(); }
 void Renderer::clear_globe_region_hl() { globe_gpu_.clear_region_hl(); }
 
+void Renderer::upload_globe_background(const std::uint8_t* rgba, int width,
+                                       int height) {
+  if (!rgba || width <= 0 || height <= 0 || width != width_ ||
+      height != height_) {
+    bg_ready_ = false;
+    return;
+  }
+
+  wait_for_gpu();
+  if (!bg_texture_ || bg_tex_w_ != width || bg_tex_h_ != height) {
+    bg_texture_.Reset();
+    bg_upload_.Reset();
+    bg_tex_w_ = width;
+    bg_tex_h_ = height;
+
+    D3D12_RESOURCE_DESC tex{};
+    tex.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    tex.Width = static_cast<UINT64>(width);
+    tex.Height = static_cast<UINT>(height);
+    tex.DepthOrArraySize = 1;
+    tex.MipLevels = 1;
+    tex.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    tex.SampleDesc.Count = 1;
+    tex.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+
+    D3D12_HEAP_PROPERTIES def{};
+    def.Type = D3D12_HEAP_TYPE_DEFAULT;
+    throw_if_failed(device_->CreateCommittedResource(
+                        &def, D3D12_HEAP_FLAG_NONE, &tex,
+                        D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                        IID_PPV_ARGS(&bg_texture_)),
+                    "Create background texture failed");
+
+    UINT64 required = 0;
+    device_->GetCopyableFootprints(&tex, 0, 1, 0, nullptr, nullptr, nullptr,
+                                   &required);
+    D3D12_RESOURCE_DESC up{};
+    up.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    up.Width = required;
+    up.Height = 1;
+    up.DepthOrArraySize = 1;
+    up.MipLevels = 1;
+    up.SampleDesc.Count = 1;
+    up.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    D3D12_HEAP_PROPERTIES up_heap{};
+    up_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    throw_if_failed(device_->CreateCommittedResource(
+                        &up_heap, D3D12_HEAP_FLAG_NONE, &up,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                        IID_PPV_ARGS(&bg_upload_)),
+                    "Create background upload failed");
+  }
+
+  D3D12_RESOURCE_DESC tex_desc = bg_texture_->GetDesc();
+  D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+  UINT num_rows = 0;
+  UINT64 row_size = 0;
+  UINT64 total = 0;
+  device_->GetCopyableFootprints(&tex_desc, 0, 1, 0, &footprint, &num_rows,
+                                 &row_size, &total);
+
+  void* mapped = nullptr;
+  throw_if_failed(bg_upload_->Map(0, nullptr, &mapped), "BG Map failed");
+  auto* dst = static_cast<std::uint8_t*>(mapped);
+  const std::size_t src_pitch = static_cast<std::size_t>(width) * 4u;
+  for (UINT row = 0; row < num_rows; ++row) {
+    std::memcpy(dst + footprint.Offset +
+                    static_cast<std::size_t>(row) * footprint.Footprint.RowPitch,
+                rgba + static_cast<std::size_t>(row) * src_pitch, src_pitch);
+  }
+  bg_upload_->Unmap(0, nullptr);
+
+  begin_upload_list();
+  D3D12_TEXTURE_COPY_LOCATION dst_loc{};
+  dst_loc.pResource = bg_texture_.Get();
+  dst_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+  D3D12_TEXTURE_COPY_LOCATION src_loc{};
+  src_loc.pResource = bg_upload_.Get();
+  src_loc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+  src_loc.PlacedFootprint = footprint;
+
+  // First create leaves the texture in COPY_DEST; later uploads start from
+  // COPY_SOURCE (left that way after the previous upload / present blit).
+  if (bg_ready_) {
+    D3D12_RESOURCE_BARRIER to_dest{};
+    to_dest.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    to_dest.Transition.pResource = bg_texture_.Get();
+    to_dest.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    to_dest.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    to_dest.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    command_list_->ResourceBarrier(1, &to_dest);
+  }
+  command_list_->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, nullptr);
+  D3D12_RESOURCE_BARRIER to_src{};
+  to_src.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  to_src.Transition.pResource = bg_texture_.Get();
+  to_src.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+  to_src.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+  to_src.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+  command_list_->ResourceBarrier(1, &to_src);
+  end_upload_list();
+  bg_ready_ = true;
+}
+
 void Renderer::ensure_ui_overlay_pipeline() {
   if (ui_pipeline_ready_ || !device_) {
     return;
@@ -746,20 +855,43 @@ void Renderer::present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
       command_list_->Reset(command_allocators_[frame_index_].Get(), nullptr),
       "CommandList Reset (globe) failed");
 
-  D3D12_RESOURCE_BARRIER to_rt{};
-  to_rt.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-  to_rt.Transition.pResource = render_targets_[frame_index_].Get();
-  to_rt.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
-  to_rt.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
-  to_rt.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-  command_list_->ResourceBarrier(1, &to_rt);
+  const bool use_bg = bg_ready_ && bg_texture_ && bg_tex_w_ == width_ &&
+                      bg_tex_h_ == height_;
+
+  if (use_bg) {
+    // Copy space backdrop into the back buffer, then draw the globe over it.
+    D3D12_RESOURCE_BARRIER to_copy{};
+    to_copy.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    to_copy.Transition.pResource = render_targets_[frame_index_].Get();
+    to_copy.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+    to_copy.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    to_copy.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    command_list_->ResourceBarrier(1, &to_copy);
+    command_list_->CopyResource(render_targets_[frame_index_].Get(),
+                                bg_texture_.Get());
+    D3D12_RESOURCE_BARRIER to_rt{};
+    to_rt.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    to_rt.Transition.pResource = render_targets_[frame_index_].Get();
+    to_rt.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    to_rt.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    to_rt.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    command_list_->ResourceBarrier(1, &to_rt);
+  } else {
+    D3D12_RESOURCE_BARRIER to_rt{};
+    to_rt.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    to_rt.Transition.pResource = render_targets_[frame_index_].Get();
+    to_rt.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+    to_rt.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    to_rt.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    command_list_->ResourceBarrier(1, &to_rt);
+  }
 
   D3D12_CPU_DESCRIPTOR_HANDLE rtv =
       rtv_heap_->GetCPUDescriptorHandleForHeapStart();
   rtv.ptr += static_cast<SIZE_T>(frame_index_) * rtv_descriptor_size_;
 
   globe_gpu_.record(command_list_.Get(), rtv, width_, height_, constants,
-                    draw_adm1);
+                    draw_adm1, /*clear_color=*/!use_bg);
 
   if (draw_ui) {
     D3D12_RESOURCE_DESC tex_desc = ui_texture_->GetDesc();

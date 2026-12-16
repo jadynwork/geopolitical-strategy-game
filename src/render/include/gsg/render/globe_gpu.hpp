@@ -96,10 +96,11 @@ public:
   void clear_region_hl();
 
   /// Record draws into an open command list. RTV must already be bound;
-  /// this binds the DSV and sets viewports.
+  /// this binds the DSV and sets viewports. When `clear_color` is false,
+  /// the existing render-target contents (e.g. a space backdrop) are kept.
   void record(ID3D12GraphicsCommandList* cmd, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
               int width, int height, const GlobeGpuConstants& constants,
-              bool draw_adm1);
+              bool draw_adm1, bool clear_color = true);
 
   [[nodiscard]] ID3D12Resource* depth_resource() const noexcept {
     return depth_.Get();

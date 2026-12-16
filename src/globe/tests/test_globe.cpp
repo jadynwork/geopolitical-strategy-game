@@ -7,6 +7,7 @@
 #include "gsg/globe/pick.hpp"
 #include "gsg/globe/polyline.hpp"
 #include "gsg/globe/shade.hpp"
+#include "gsg/globe/solar.hpp"
 
 #ifdef GSG_BORDERS_MANIFEST
 #include "gsg/borders/borders.hpp"
@@ -1071,6 +1072,110 @@ void test_lookup_land_and_ocean_clicks() {
 #endif
 }
 
+void test_day_of_year_known_dates() {
+  expect(gsg::globe::day_of_year(2000, 1, 1) == 1, "2000-01-01 is day 1");
+  expect(gsg::globe::day_of_year(2000, 3, 1) == 61,
+         "2000 leap year: Mar 1 is day 61");
+  expect(gsg::globe::day_of_year(2001, 3, 1) == 60,
+         "2001 non-leap: Mar 1 is day 60");
+  expect(gsg::globe::day_of_year(2000, 12, 31) == 366,
+         "2000-12-31 is day 366");
+}
+
+void test_orbital_periods_ordering() {
+  using gsg::globe::Planet;
+  expect(gsg::globe::planet_orbital_period_days(Planet::Mercury) <
+             gsg::globe::planet_orbital_period_days(Planet::Venus),
+         "Mercury period < Venus");
+  expect(gsg::globe::planet_orbital_period_days(Planet::Venus) <
+             gsg::globe::planet_orbital_period_days(Planet::Earth),
+         "Venus period < Earth");
+  expect(gsg::globe::planet_orbital_period_days(Planet::Earth) <
+             gsg::globe::planet_orbital_period_days(Planet::Mars),
+         "Earth period < Mars");
+  expect(gsg::globe::planet_orbital_period_days(Planet::Mars) <
+             gsg::globe::planet_orbital_period_days(Planet::Jupiter),
+         "Mars period < Jupiter");
+  expect(gsg::globe::planet_orbital_period_days(Planet::Jupiter) <
+             gsg::globe::planet_orbital_period_days(Planet::Saturn),
+         "Jupiter period < Saturn");
+  expect(gsg::globe::planet_orbital_period_days(Planet::Saturn) <
+             gsg::globe::planet_orbital_period_days(Planet::Uranus),
+         "Saturn period < Uranus");
+  expect(gsg::globe::planet_orbital_period_days(Planet::Uranus) <
+             gsg::globe::planet_orbital_period_days(Planet::Neptune),
+         "Uranus period < Neptune");
+}
+
+void test_planet_angles_advance_with_date() {
+  using gsg::globe::Planet;
+  constexpr double k_two_pi = 6.283185307179586;
+  const double a0 =
+      gsg::globe::planet_mean_anomaly_radians(Planet::Mercury, 2000, 1);
+  const double period =
+      gsg::globe::planet_orbital_period_days(Planet::Mercury);
+  // ~1/4 orbit later.
+  const int doy_quarter = 1 + static_cast<int>(period * 0.25);
+  const double a1 = gsg::globe::planet_mean_anomaly_radians(
+      Planet::Mercury, 2000, doy_quarter);
+  double delta = a1 - a0;
+  while (delta < 0.0) {
+    delta += k_two_pi;
+  }
+  while (delta >= k_two_pi) {
+    delta -= k_two_pi;
+  }
+  expect(delta > 1.4 && delta < 1.8,
+         "Mercury advances ~π/2 over a quarter period");
+
+  // After one full Mercury period, angle returns (mod 2π).
+  const int doy_full = 1 + static_cast<int>(std::lround(period));
+  const double a2 = gsg::globe::planet_mean_anomaly_radians(
+      Planet::Mercury, 2000, doy_full);
+  double wrap = std::fabs(a2 - a0);
+  if (wrap > k_two_pi * 0.5) {
+    wrap = k_two_pi - wrap;
+  }
+  expect(wrap < 0.05, "Mercury angle wraps after one sidereal period");
+
+  // Inner planets move farther than outer ones over the same Earth year.
+  const double m0 =
+      gsg::globe::planet_mean_anomaly_radians(Planet::Mercury, 2000, 1);
+  const double m1 =
+      gsg::globe::planet_mean_anomaly_radians(Planet::Mercury, 2001, 1);
+  const double n0 =
+      gsg::globe::planet_mean_anomaly_radians(Planet::Neptune, 2000, 1);
+  const double n1 =
+      gsg::globe::planet_mean_anomaly_radians(Planet::Neptune, 2001, 1);
+  auto arc = [](double a, double b) {
+    double d = b - a;
+    constexpr double twopi = 6.283185307179586;
+    while (d < 0.0) {
+      d += twopi;
+    }
+    while (d >= twopi) {
+      d -= twopi;
+    }
+    return d;
+  };
+  expect(arc(m0, m1) > arc(n0, n1) * 10.0,
+         "Mercury travels much farther than Neptune in one Earth year");
+}
+
+void test_space_backdrop_draws_sun_and_skips_second_earth() {
+  gsg::draw::Image image(320, 180);
+  gsg::globe::draw_space_backdrop(image, 2000, 1);
+  // Sun is placed left-of-center; that neighborhood should not be void black.
+  const auto sunish = image.get(70, 104);
+  const int sun_luma =
+      static_cast<int>(sunish.r) + sunish.g + sunish.b;
+  expect(sun_luma > 200, "sun neighborhood is bright");
+  // Corner should be dark starfield void, not the old flat gray UI bg.
+  const auto corner = image.get(2, 2);
+  expect(corner.r < 40 && corner.g < 40 && corner.b < 50,
+         "backdrop corner is deep space");
+}
+
 }  // namespace
 
 int main() {
@@ -1098,6 +1203,10 @@ int main() {
   test_selected_country_highlight();
   test_selected_region_highlight();
   test_lookup_land_and_ocean_clicks();
+  test_day_of_year_known_dates();
+  test_orbital_periods_ordering();
+  test_planet_angles_advance_with_date();
+  test_space_backdrop_draws_sun_and_skips_second_earth();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";
