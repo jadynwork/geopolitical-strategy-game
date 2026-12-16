@@ -84,15 +84,18 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - Player **public spending** `S` in `[0, 1]`, default `0.5` (`--spend COUNTRY LEVEL`)
   - Player **military spending** `M` in `[0, 1]`, default `0.25` (`--military COUNTRY LEVEL`); army starts at `10`
   - Player **infrastructure investment** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
+  - National **debt** ≥ `0`, default `0` (optional `.gsd` `debt`); daily interest rate `0.0001`
   - Each day, after RNG unrest churn, for each country in stable order:
-    - `base = Σ production * (1 - unrest)`
+    - `base = Σ production * (0.5 + infrastructure) * (1 - unrest)`
     - `income = base * (T / 0.5)` — at default tax, income equals the prior base formula
     - `upkeep = 2 * owned`
     - `public_spend = 3 * S * owned`
-    - `treasury = max(0, treasury + income - upkeep - public_spend)` — **clamp at zero**
-    - `military_cost = 4 * M * owned`; then `treasury = max(0, treasury - military_cost)`
+    - `military_cost = 4 * M * owned`
     - `army_strength = max(0, army_strength + 0.5 * (M - 0.25) * owned)` (no combat)
-    - `invest_cost = 3 * I * owned`; then `treasury = max(0, treasury - invest_cost)`
+    - `invest_cost = 3 * I * owned`
+    - `costs = upkeep + public_spend + military_cost + invest_cost`
+    - if `costs <= treasury + income`: `treasury = treasury + income - costs`; else unpaid → `debt`, `treasury = 0`
+    - interest = `debt * 0.0001`; paid from treasury when possible, else unpaid interest → `debt`
     - owned regions: `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
     - unrest `+= 0.004 * (T - 0.5)` (higher tax raises unrest; lower tax reduces it)
     - if `S > 0.5`: unrest `-= 0.004 * (S - 0.5)` (no spend relief at/below default)
@@ -117,7 +120,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - default `0.05` when `.gsd` omits `unemployment`
   - target = `clamp(0.05 + 0.25 * unrest, 0, 1)`; unemployment moves toward it by ≤ `0.002`
   - if `unemployment > 0.05`: unrest `+= 0.002 * (unemployment - 0.05)` (clamped to `[0, 1]`)
-- **Save format:** `GSGSAVE` **v12** (adds region `unemployment`). **v2–v11 still load** with defaults for missing fields. **v1 is not supported.**
+- **Save format:** `GSGSAVE` **v13** (adds country `debt`). **v2–v12 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
 ## CI

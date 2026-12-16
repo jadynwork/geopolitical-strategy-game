@@ -29,6 +29,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.iso2 = c.iso2;
     live.capital_region = c.capital_region;
     live.treasury = EconomyParams::k_placeholder_initial_treasury;
+    live.debt = c.debt.has_value() ? clamp_low_zero(*c.debt) : EconomyParams::k_default_debt;
     live.spending_level = EconomyParams::k_default_spending_level;
     live.tax_rate = EconomyParams::k_default_tax_rate;
     live.military_spending = EconomyParams::k_default_military_spending;
@@ -140,13 +141,10 @@ void WorldState::apply_economy_day() noexcept {
     const double spend_level = clamp01(country.spending_level);
     const double public_spend =
         EconomyParams::k_placeholder_public_spend_per_region * spend_level * owned_d;
-    // Existing economy terms first, then military cost; treasury clamped at zero.
-    country.treasury = clamp_low_zero(country.treasury + income - upkeep - public_spend);
 
     const double military = clamp01(country.military_spending);
     const double military_cost =
         EconomyParams::k_placeholder_military_cost_per_region * military * owned_d;
-    country.treasury = clamp_low_zero(country.treasury - military_cost);
 
     country.army_strength = clamp_low_zero(
         country.army_strength +
@@ -156,7 +154,27 @@ void WorldState::apply_economy_day() noexcept {
     const double invest = clamp01(country.infrastructure_investment);
     const double invest_cost =
         EconomyParams::k_placeholder_infra_invest_cost_per_region * invest * owned_d;
-    country.treasury = clamp_low_zero(country.treasury - invest_cost);
+
+    // Treasury never goes below 0; unpaid daily costs become debt.
+    const double costs = upkeep + public_spend + military_cost + invest_cost;
+    const double available = country.treasury + income;
+    if (costs <= available) {
+      country.treasury = available - costs;
+    } else {
+      country.debt = clamp_low_zero(country.debt + (costs - available));
+      country.treasury = 0.0;
+    }
+
+    // Daily interest on outstanding debt (PLACEHOLDER rate).
+    const double interest = country.debt * EconomyParams::k_debt_daily_interest_rate;
+    if (interest > 0.0) {
+      if (country.treasury >= interest) {
+        country.treasury -= interest;
+      } else {
+        country.debt = clamp_low_zero(country.debt + (interest - country.treasury));
+        country.treasury = 0.0;
+      }
+    }
 
     // Tax pressure: above default raises unrest; below default lowers it.
     const double tax_pressure =

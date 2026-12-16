@@ -8,13 +8,13 @@ namespace gsg::data {
 
 /// A sovereign country entry loaded from world data.
 ///
-/// First playable slice will also need (not loaded yet as live systems):
-/// economy strength, budget, and national approval.
+/// Optional `debt` seeds live national debt (PLACEHOLDER). When absent → 0.
 struct Country {
   std::string id;              ///< Stable modder id, e.g. "usa"
   std::string name;            ///< Display name
   std::string iso2;            ///< ISO-3166-1 alpha-2 style code (identifier)
   std::string capital_region;  ///< Region id of the capital
+  std::optional<double> debt;  ///< Optional PLACEHOLDER national debt ≥ 0
 };
 
 /// A subnational region. Regions are the unit of unrest / regional mood.

@@ -20,6 +20,7 @@ struct RawCountry {
   std::optional<std::string> name;
   std::optional<std::string> iso2;
   std::optional<std::string> capital_region;
+  std::optional<double> debt;
   std::unordered_map<std::string, int> field_lines;
 };
 
@@ -170,6 +171,17 @@ bool parse_file_into_raw(const std::string& path,
         country->iso2 = value;
       } else if (key == "capital_region") {
         country->capital_region = value;
+      } else if (key == "debt") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "debt must be a number, got '" + value + "'");
+        } else if (parsed < 0.0) {
+          push_error(errors, path, line_no,
+                     "debt must be >= 0, got '" + value + "'");
+        } else {
+          country->debt = parsed;
+        }
       } else {
         push_error(errors, path, line_no,
                    "unknown country field '" + key + "'");
@@ -338,8 +350,11 @@ LoadResult load_world(std::string_view countries_path,
 
     country_ids.insert(*raw.id);
     country_id_line[*raw.id] = raw.start_line;
-    world.countries.push_back(Country{*raw.id, *raw.name, *raw.iso2,
-                                      *raw.capital_region});
+    Country country{*raw.id, *raw.name, *raw.iso2, *raw.capital_region, std::nullopt};
+    if (raw.debt.has_value()) {
+      country.debt = *raw.debt;
+    }
+    world.countries.push_back(std::move(country));
   }
 
   for (const auto& raw : raw_regions) {

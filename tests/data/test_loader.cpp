@@ -182,6 +182,32 @@ infrastructure = 0.8
          "infrastructure value 0.8");
 }
 
+void test_optional_debt(const fs::path& tmp) {
+  const auto countries = write_temp(tmp, "debt_country.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+debt = 77.5
+)");
+  const auto regions = write_temp(tmp, "debt_region.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 0.1
+)");
+  const auto result = load_world(countries.string(), regions.string());
+  expect(result.ok(), "optional debt loads");
+  if (!result.world || result.world->countries.empty()) {
+    return;
+  }
+  expect(result.world->countries[0].debt.has_value(), "debt present");
+  expect(result.world->countries[0].debt && *result.world->countries[0].debt == 77.5,
+         "debt value 77.5");
+}
+
 void test_optional_unemployment(const fs::path& tmp) {
   const auto countries = write_temp(tmp, "unemp_country.gsd", R"(
 [country]
@@ -353,6 +379,7 @@ int main() {
   test_roster_load();
   test_optional_population(tmp);
   test_optional_infrastructure(tmp);
+  test_optional_debt(tmp);
   test_optional_unemployment(tmp);
   test_missing_fields(tmp);
   test_bad_values(tmp);

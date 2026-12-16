@@ -301,6 +301,7 @@ int main(int argc, char** argv) {
   }
   if (sample != nullptr) {
     std::cout << "Treasury (PLACEHOLDER) " << sample->id << '=' << sample->treasury
+              << " debt=" << sample->debt
               << " spending_level=" << sample->spending_level << " tax_rate=" << sample->tax_rate
               << " military_spending=" << sample->military_spending
               << " army_strength=" << sample->army_strength

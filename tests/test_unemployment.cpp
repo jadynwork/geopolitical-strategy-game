@@ -130,7 +130,11 @@ GSG_TEST(unemployment_and_unrest_clamped) {
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 1.0));
 
   gsg::data::WorldData data;
-  gsg::data::Country c{"aaa", "A", "AA", "aaa_cap"};
+  gsg::data::Country c;
+  c.id = "aaa";
+  c.name = "A";
+  c.iso2 = "AA";
+  c.capital_region = "aaa_cap";
   data.countries.push_back(c);
   gsg::data::Region r;
   r.id = "aaa_cap";
@@ -167,7 +171,7 @@ GSG_TEST(unemployment_save_load_preserves_value) {
   original.world().regions()[0].unemployment = 0.17;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=12") != std::string::npos);
+  GSG_EXPECT(text.find("version=13") != std::string::npos);
   GSG_EXPECT(text.find("unemployment") != std::string::npos);
 
   gsg::Simulation restored{};

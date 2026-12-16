@@ -39,14 +39,21 @@ namespace gsg {
 ///
 /// Military (military_spending M in [0, 1], default 0.25; no combat):
 ///   military_cost(C) = k_military_cost_per_region * M * owned
-///   treasury = max(0, treasury + income - upkeep - public_spend - military_cost)
 ///   army_strength += k_army_growth_per_region * (M - k_default_military_spending) * owned
 ///   army_strength = max(0, army_strength)  (initial k_placeholder_initial_army_strength)
 ///
-/// Infrastructure investment (I in [0, 1], default 0; after military cost):
+/// Infrastructure investment (I in [0, 1], default 0):
 ///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned
-///   treasury = max(0, treasury - invest_cost)
 ///   each owned region: infrastructure += k_infra_invest_gain * I  (clamped to [0, 1])
+///
+/// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
+///   costs = upkeep + public_spend + military_cost + invest_cost
+///   available = treasury + income
+///   if costs <= available: treasury = available - costs
+///   else: unpaid = costs - available; treasury = 0; debt += unpaid
+///   interest = debt * k_debt_daily_interest_rate
+///   if treasury >= interest: treasury -= interest
+///   else: unpaid_interest = interest - treasury; treasury = 0; debt += unpaid_interest
 ///
 /// Stability (after economy):
 ///   if treasury == 0: unrest += k_broke_unrest_raise
@@ -98,6 +105,8 @@ struct EconomyParams {
   static constexpr double k_unemployment_unrest_weight = 0.25;
   static constexpr double k_unemployment_adjust_step = 0.002;
   static constexpr double k_unemployment_unrest_pressure = 0.002;
+  static constexpr double k_default_debt = 0.0;
+  static constexpr double k_debt_daily_interest_rate = 0.0001;
 };
 
 /// Live country entity.
@@ -107,6 +116,7 @@ struct CountryState {
   std::string iso2;
   std::string capital_region;
   double treasury{EconomyParams::k_placeholder_initial_treasury};
+  double debt{EconomyParams::k_default_debt};
   double spending_level{EconomyParams::k_default_spending_level};
   double tax_rate{EconomyParams::k_default_tax_rate};
   double military_spending{EconomyParams::k_default_military_spending};
@@ -115,7 +125,7 @@ struct CountryState {
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
-           a.capital_region == b.capital_region && a.treasury == b.treasury &&
+           a.capital_region == b.capital_region && a.treasury == b.treasury && a.debt == b.debt &&
            a.spending_level == b.spending_level && a.tax_rate == b.tax_rate &&
            a.military_spending == b.military_spending && a.army_strength == b.army_strength &&
            a.infrastructure_investment == b.infrastructure_investment;

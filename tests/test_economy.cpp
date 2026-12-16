@@ -89,12 +89,13 @@ GSG_TEST(economy_treasury_clamps_at_zero) {
   a.country = "broke";
   a.name = "A";
   a.unrest = 0.0;
-  a.production = 0.0; // no income; upkeep 2.0 would go negative
+  a.production = 0.0; // no income; unpaid costs become debt
 
   world.set_countries({country});
   world.set_regions({a});
   world.apply_economy_day();
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 0.0));
+  GSG_EXPECT(world.countries()[0].debt > 0.0);
 }
 
 GSG_TEST(economy_same_seed_same_treasury) {
@@ -133,7 +134,7 @@ GSG_TEST(economy_save_load_preserves_treasury) {
   }
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=12") != std::string::npos);
+  GSG_EXPECT(text.find("version=13") != std::string::npos);
   GSG_EXPECT(text.find("treasury") != std::string::npos);
   GSG_EXPECT(text.find("production") != std::string::npos);
 
