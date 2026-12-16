@@ -78,7 +78,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 ## Simulation notes
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. Default start is **2026-01-01** (saves keep their stored date). `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
-- **Headless report:** `--report ISO` prints date, treasury, debt, debt_interest (interest charged on the last economy day; 0 if debt was 0), GDP, population, food, energy, materials, unrest, rebelling_regions, rebelling_gdp_lost, unemployment, education, healthcare, approval, corruption, military, stability_spending (default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
+- **Headless report:** `--report ISO` prints date, treasury, debt, debt_interest (interest charged on the last economy day; 0 if debt was 0), trade_balance and per-resource export/import quantities from the last international trade day, GDP, population, food, energy, materials, unrest, rebelling_regions, rebelling_gdp_lost, unemployment, education, healthcare, approval, corruption, military, stability_spending (default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**
@@ -179,10 +179,16 @@ See `src/data/README.md` for the `.gsd` format and field notes.
     - `base = daily_use * (production / 10) * (0.5 + infrastructure) * (1 + 0.5 * research_level)`
     - defaults match daily use so stocks hold roughly steady; spending multiplies output (primary boost 1.0 on the matching slider, secondary 0.1 on the others)
   - after consumption, same-country non-rebelling regions share surplus above a one-day reserve with short regions (conserved; no cross-country / no rebelling)
+  - after domestic sharing: international trade — short non-rebelling regions may buy surplus above reserve from other countries' non-rebelling regions (conserved; deterministic country/region order)
+    - PLACEHOLDER prices: food `0.10`, energy `0.12`, materials `0.15` treasury per unit
+    - buyer pays from treasury, else unpaid → debt; seller treasury gains the payment
+    - default new game (steady production + ~90-day stocks) does not trade on day 1
+    - ephemeral `last_trade_balance` and per-resource import/export quantities for `--report` (not saved)
   - each day: `food -= population * 0.0001`, clamp at **`≥ 0`**
-  - if `food == 0` after sharing: unrest `+= 0.001`; else if `food < daily_use`: unrest `+= 0.0005 * (1 - food/daily_use)` (partial < empty)
+  - if `food == 0` after sharing+trade: unrest `+= 0.001`; else if `food < daily_use`: unrest `+= 0.0005 * (1 - food/daily_use)` (partial < empty)
   - each day: `energy -= population * 0.0001`, clamp at **`≥ 0`**
   - each day: `materials -= population * 0.0001`, clamp at **`≥ 0`**
+  - empty/shortage energy and materials GDP penalties apply after sharing+trade (same rates as before; same-day stocks)
   - does **not** change income
 - **Placeholder education:** after unemployment,
   - each region stores `education` in `[0, 1]`, default **`0.4`** (optional `.gsd` field)
@@ -242,8 +248,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `education < 0.5`: also `gdp -= gdp * 0.0002 * (0.5 - education)`
   - if `crime > 0.3`: also `gdp -= gdp * 0.0002 * (crime - 0.3)`
   - if `unrest > 0.5`: also `gdp -= gdp * 0.0003 * (unrest - 0.5)` (in addition to the base unrest term)
-  - if `energy == 0`: also `gdp -= gdp * 0.0002`; else if `energy < daily_use`: `gdp -= gdp * 0.0001 * (1 - energy/daily_use)` (partial < empty)
-  - if `materials == 0`: also `gdp -= gdp * 0.0002`; else if `materials < daily_use`: same partial shortage form; clamp at **`≥ 0`**
+  - energy/materials empty+shortage GDP penalties apply later in the resources step (after produce/consume/share/trade) using same-day stocks: empty `gdp -= gdp * 0.0002`; partial `gdp -= gdp * 0.0001 * severity`; clamp at **`≥ 0`**
   - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, unemployment, energy, or materials
 - **Save format:** `GSGSAVE` **v34** (adds country `research_level`). **v2–v33 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.

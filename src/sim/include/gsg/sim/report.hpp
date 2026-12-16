@@ -18,6 +18,13 @@ struct CountryReport {
   double treasury{0.0};
   double debt{0.0};
   double debt_interest{0.0}; // interest charged on the last economy day (0 if debt was 0)
+  double trade_balance{0.0}; // net cash from last international trade day (exports − imports)
+  double food_exported{0.0};
+  double food_imported{0.0};
+  double energy_exported{0.0};
+  double energy_imported{0.0};
+  double materials_exported{0.0};
+  double materials_imported{0.0};
   double gdp{0.0};          // sum of owned regional gdp
   double population{0.0};   // sum of owned regional population
   double food{0.0};         // sum of owned regional food

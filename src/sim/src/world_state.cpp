@@ -762,29 +762,8 @@ void WorldState::apply_gdp_day() noexcept {
       gdp -= region.gdp * EconomyParams::k_gdp_unrest_penalty_rate *
              (unrest - EconomyParams::k_gdp_unrest_threshold);
     }
-    const double energy_consumed =
-        region.population * EconomyParams::k_energy_consumption_per_population;
-    const double energy_shortage_stock =
-        energy_consumed * EconomyParams::k_resource_shortage_coverage_days;
-    if (region.energy == 0.0) {
-      gdp -= region.gdp * EconomyParams::k_gdp_energy_empty_penalty_rate;
-    } else if (energy_shortage_stock > 0.0 && region.energy < energy_shortage_stock) {
-      const double severity =
-          1.0 - (region.energy / energy_shortage_stock);
-      gdp -= region.gdp * EconomyParams::k_gdp_energy_shortage_penalty_rate * severity;
-    }
-    const double materials_consumed =
-        region.population * EconomyParams::k_materials_consumption_per_population;
-    const double materials_shortage_stock =
-        materials_consumed * EconomyParams::k_resource_shortage_coverage_days;
-    if (region.materials == 0.0) {
-      gdp -= region.gdp * EconomyParams::k_gdp_materials_empty_penalty_rate;
-    } else if (materials_shortage_stock > 0.0 &&
-               region.materials < materials_shortage_stock) {
-      const double severity =
-          1.0 - (region.materials / materials_shortage_stock);
-      gdp -= region.gdp * EconomyParams::k_gdp_materials_shortage_penalty_rate * severity;
-    }
+    // Energy/materials empty+shortage GDP penalties run after produce/consume/
+    // share/trade so they use same-day stocks (apply_resource_gdp_penalties_day).
     region.gdp = clamp_low_zero(gdp);
   }
 }
@@ -953,7 +932,10 @@ void WorldState::apply_resources_day() noexcept {
     return r.population * EconomyParams::k_materials_consumption_per_population;
   });
 
-  // 3) Shortage / empty penalties after sharing.
+  // 3) International trade for remaining shortages.
+  apply_international_trade_day();
+
+  // 4) Shortage / empty penalties after sharing + trade.
   for (auto& region : regions_) {
     const double food_use =
         region.population * EconomyParams::k_food_consumption_per_population;
@@ -968,6 +950,139 @@ void WorldState::apply_resources_day() noexcept {
             region.unrest + EconomyParams::k_food_shortage_unrest * severity);
       }
     }
+  }
+  apply_resource_gdp_penalties_day();
+}
+
+void WorldState::apply_international_trade_day() noexcept {
+  for (auto& country : countries_) {
+    country.last_trade_balance = 0.0;
+    country.last_food_exported = 0.0;
+    country.last_food_imported = 0.0;
+    country.last_energy_exported = 0.0;
+    country.last_energy_imported = 0.0;
+    country.last_materials_exported = 0.0;
+    country.last_materials_imported = 0.0;
+  }
+
+  auto pay = [](CountryState& buyer, CountryState& seller, double payment) {
+    if (payment <= 0.0) {
+      return;
+    }
+    if (buyer.treasury >= payment) {
+      buyer.treasury -= payment;
+    } else {
+      buyer.debt = clamp_low_zero(buyer.debt + (payment - buyer.treasury));
+      buyer.treasury = 0.0;
+    }
+    seller.treasury = clamp_low_zero(seller.treasury + payment);
+    buyer.last_trade_balance -= payment;
+    seller.last_trade_balance += payment;
+  };
+
+  auto trade_one = [this, &pay](double RegionState::*stock_member,
+                                double (*use_of)(const RegionState&), double price,
+                                double CountryState::*exported_member,
+                                double CountryState::*imported_member) {
+    for (std::size_t bi = 0; bi < countries_.size(); ++bi) {
+      for (std::size_t ri = 0; ri < regions_.size(); ++ri) {
+        if (regions_[ri].country != countries_[bi].id || regions_[ri].rebelling) {
+          continue;
+        }
+        const double reserve =
+            use_of(regions_[ri]) * EconomyParams::k_resource_shortage_coverage_days;
+        double need = reserve - regions_[ri].*stock_member;
+        if (need <= 0.0) {
+          continue;
+        }
+        for (std::size_t si = 0; si < countries_.size(); ++si) {
+          if (si == bi) {
+            continue;
+          }
+          for (std::size_t di = 0; di < regions_.size(); ++di) {
+            if (regions_[di].country != countries_[si].id ||
+                regions_[di].rebelling) {
+              continue;
+            }
+            const double don_reserve =
+                use_of(regions_[di]) * EconomyParams::k_resource_shortage_coverage_days;
+            const double surplus = regions_[di].*stock_member - don_reserve;
+            if (surplus <= 0.0) {
+              continue;
+            }
+            const double x = surplus < need ? surplus : need;
+            const double payment = x * price;
+            regions_[di].*stock_member =
+                clamp_low_zero(regions_[di].*stock_member - x);
+            regions_[ri].*stock_member =
+                clamp_low_zero(regions_[ri].*stock_member + x);
+            pay(countries_[bi], countries_[si], payment);
+            countries_[si].*exported_member =
+                clamp_low_zero(countries_[si].*exported_member + x);
+            countries_[bi].*imported_member =
+                clamp_low_zero(countries_[bi].*imported_member + x);
+            need -= x;
+            if (need <= 0.0) {
+              break;
+            }
+          }
+          if (need <= 0.0) {
+            break;
+          }
+        }
+      }
+    }
+  };
+
+  trade_one(&RegionState::food,
+            [](const RegionState& r) {
+              return r.population * EconomyParams::k_food_consumption_per_population;
+            },
+            EconomyParams::k_trade_food_price, &CountryState::last_food_exported,
+            &CountryState::last_food_imported);
+  trade_one(&RegionState::energy,
+            [](const RegionState& r) {
+              return r.population *
+                     EconomyParams::k_energy_consumption_per_population;
+            },
+            EconomyParams::k_trade_energy_price, &CountryState::last_energy_exported,
+            &CountryState::last_energy_imported);
+  trade_one(&RegionState::materials,
+            [](const RegionState& r) {
+              return r.population *
+                     EconomyParams::k_materials_consumption_per_population;
+            },
+            EconomyParams::k_trade_materials_price,
+            &CountryState::last_materials_exported,
+            &CountryState::last_materials_imported);
+}
+
+void WorldState::apply_resource_gdp_penalties_day() noexcept {
+  for (auto& region : regions_) {
+    double gdp = region.gdp;
+    const double energy_consumed =
+        region.population * EconomyParams::k_energy_consumption_per_population;
+    const double energy_shortage_stock =
+        energy_consumed * EconomyParams::k_resource_shortage_coverage_days;
+    if (region.energy == 0.0) {
+      gdp -= region.gdp * EconomyParams::k_gdp_energy_empty_penalty_rate;
+    } else if (energy_shortage_stock > 0.0 && region.energy < energy_shortage_stock) {
+      const double severity = 1.0 - (region.energy / energy_shortage_stock);
+      gdp -= region.gdp * EconomyParams::k_gdp_energy_shortage_penalty_rate * severity;
+    }
+    const double materials_consumed =
+        region.population * EconomyParams::k_materials_consumption_per_population;
+    const double materials_shortage_stock =
+        materials_consumed * EconomyParams::k_resource_shortage_coverage_days;
+    if (region.materials == 0.0) {
+      gdp -= region.gdp * EconomyParams::k_gdp_materials_empty_penalty_rate;
+    } else if (materials_shortage_stock > 0.0 &&
+               region.materials < materials_shortage_stock) {
+      const double severity = 1.0 - (region.materials / materials_shortage_stock);
+      gdp -=
+          region.gdp * EconomyParams::k_gdp_materials_shortage_penalty_rate * severity;
+    }
+    region.gdp = clamp_low_zero(gdp);
   }
 }
 

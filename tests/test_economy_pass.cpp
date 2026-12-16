@@ -216,9 +216,10 @@ GSG_TEST(economy_pass_domestic_sharing_conserves_and_skips_rebels) {
   foreign.name = "Foreign";
   foreign.production = 0.0;
   foreign.population = gsg::EconomyParams::k_default_region_population;
-  foreign.food = 50.0;
-  foreign.energy = 50.0;
-  foreign.materials = 50.0;
+  // Well-stocked so international trade does not pull from aaa after sharing.
+  foreign.food = 1000.0;
+  foreign.energy = 1000.0;
+  foreign.materials = 1000.0;
 
   world.set_countries({country, other});
   world.set_regions({rich, poor, rebel, foreign});
@@ -230,19 +231,15 @@ GSG_TEST(economy_pass_domestic_sharing_conserves_and_skips_rebels) {
   for (const auto& r : world.regions()) {
     sum_before += r.food;
   }
-  GSG_EXPECT(nearly_equal(sum_before, 650.0));
+  GSG_EXPECT(nearly_equal(sum_before, 1600.0));
   world.apply_resources_day();
-  double sum_after = 0.0;
-  for (const auto& r : world.regions()) {
-    sum_after += r.food;
-  }
-  // After consume: rich 400, others 0 (sum 400). Sharing moves 100 rich→poor; sum stays 400.
-  GSG_EXPECT(nearly_equal(sum_after, 400.0));
+  // After consume+share: rich 300, poor 100, rebel 0, foreign 900; no cross-country share.
   GSG_EXPECT(nearly_equal(world.regions()[0].food, 300.0));
   GSG_EXPECT(nearly_equal(world.regions()[1].food, 100.0)); // filled to reserve
-  // Rebel and foreign are not helped by aaa's rich region.
-  GSG_EXPECT(nearly_equal(world.regions()[2].food, 0.0));
-  GSG_EXPECT(nearly_equal(world.regions()[3].food, 0.0));
+  GSG_EXPECT(nearly_equal(world.regions()[2].food, 0.0));   // rebel skipped
+  GSG_EXPECT(nearly_equal(world.regions()[3].food, 900.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].last_trade_balance, 0.0));
+  GSG_EXPECT(nearly_equal(world.countries()[1].last_trade_balance, 0.0));
 }
 
 GSG_TEST(economy_pass_army_upkeep_costs_treasury) {
@@ -333,22 +330,73 @@ GSG_TEST(economy_pass_partial_shortage_less_than_empty_gdp) {
     return world;
   };
 
-  // daily energy use = 100; shortage band = 100.
+  // daily energy use = 100; shortage band = 100. Penalties after gdp growth.
   auto empty = make(0.0);
   auto partial = make(50.0); // severity 0.5 → half of shortage rate
   auto full = make(1000.0);
   empty.apply_gdp_day();
   partial.apply_gdp_day();
   full.apply_gdp_day();
+  empty.apply_resource_gdp_penalties_day();
+  partial.apply_resource_gdp_penalties_day();
+  full.apply_resource_gdp_penalties_day();
 
   GSG_EXPECT(empty.regions()[0].gdp < partial.regions()[0].gdp);
   GSG_EXPECT(partial.regions()[0].gdp < full.regions()[0].gdp);
 
-  // infra/edu/default unemployment → base +0.065; empty -0.2 → 999.865
-  GSG_EXPECT(nearly_equal(empty.regions()[0].gdp, 999.865));
-  // shortage: rate 0.0001 * 0.5 = 0.00005 → -0.05 → 1000.015
-  GSG_EXPECT(nearly_equal(partial.regions()[0].gdp, 1000.015));
+  // After growth 1000.065: empty subtracts 1000.065*0.0002; partial *0.00005 at severity 0.5.
+  GSG_EXPECT(nearly_equal(empty.regions()[0].gdp, 1000.065 - 1000.065 * 0.0002));
+  GSG_EXPECT(nearly_equal(partial.regions()[0].gdp, 1000.065 - 1000.065 * 0.00005));
   GSG_EXPECT(nearly_equal(full.regions()[0].gdp, 1000.065));
+}
+
+GSG_TEST(economy_pass_gdp_shortage_uses_post_sharing_stocks) {
+  // Same-country surplus covers a short region before GDP energy penalties.
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "aaa";
+  country.name = "Alpha";
+  country.iso2 = "AA";
+  country.capital_region = "rich";
+  country.army_strength = 0.0;
+
+  gsg::RegionState rich;
+  rich.id = "rich";
+  rich.country = "aaa";
+  rich.name = "Rich";
+  rich.production = 0.0;
+  rich.population = gsg::EconomyParams::k_default_region_population;
+  rich.education = 0.5;
+  rich.healthcare = 0.5;
+  rich.energy = 500.0;
+  rich.food = 1000.0;
+  rich.materials = 1000.0;
+  rich.gdp = 1000.0;
+
+  gsg::RegionState poor;
+  poor.id = "poor";
+  poor.country = "aaa";
+  poor.name = "Poor";
+  poor.production = 0.0;
+  poor.population = gsg::EconomyParams::k_default_region_population;
+  poor.education = 0.5;
+  poor.healthcare = 0.5;
+  poor.energy = 50.0; // after consume → 0; share fills to reserve 100
+  poor.food = 1000.0;
+  poor.materials = 1000.0;
+  poor.gdp = 1000.0;
+
+  world.set_countries({country});
+  world.set_regions({rich, poor});
+
+  world.apply_gdp_day();
+  const double gdp_after_growth = world.regions()[1].gdp;
+  GSG_EXPECT(nearly_equal(gdp_after_growth, 1000.065));
+
+  world.apply_resources_day();
+  GSG_EXPECT(nearly_equal(world.regions()[1].energy, 100.0));
+  // Post-sharing stock is at reserve → no energy GDP penalty.
+  GSG_EXPECT(nearly_equal(world.regions()[1].gdp, gdp_after_growth));
 }
 
 GSG_TEST(economy_pass_partial_food_shortage_less_than_empty) {

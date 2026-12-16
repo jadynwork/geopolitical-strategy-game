@@ -54,6 +54,13 @@ GSG_TEST(report_includes_required_fields_for_known_country) {
   GSG_EXPECT(text.find("treasury=") != std::string::npos);
   GSG_EXPECT(text.find("debt=") != std::string::npos);
   GSG_EXPECT(text.find("debt_interest=") != std::string::npos);
+  GSG_EXPECT(text.find("trade_balance=") != std::string::npos);
+  GSG_EXPECT(text.find("food_exported=") != std::string::npos);
+  GSG_EXPECT(text.find("food_imported=") != std::string::npos);
+  GSG_EXPECT(text.find("energy_exported=") != std::string::npos);
+  GSG_EXPECT(text.find("energy_imported=") != std::string::npos);
+  GSG_EXPECT(text.find("materials_exported=") != std::string::npos);
+  GSG_EXPECT(text.find("materials_imported=") != std::string::npos);
   GSG_EXPECT(text.find("gdp=") != std::string::npos);
   GSG_EXPECT(text.find("population=") != std::string::npos);
   GSG_EXPECT(text.find("food=") != std::string::npos);

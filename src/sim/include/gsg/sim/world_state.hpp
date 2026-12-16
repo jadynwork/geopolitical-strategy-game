@@ -26,9 +26,11 @@ namespace gsg {
 ///  10) national interest rate drift from inflation + debt accrual
 ///  11) regional crime drift from unemployment + high-crime unrest
 ///  12) regional GDP drift from infrastructure / education / unemployment / unrest
+///      (energy/materials empty+shortage GDP penalties wait for resources step)
 ///  13) rebellion tracking from unrest
 ///  14) population growth from unrest (halved when healthcare is low)
-///  15) regional resource stocks (food/energy/materials) + scarcity unrest
+///  15) regional resources: produce/consume, domestic share, international trade,
+///      then food unrest + energy/materials GDP penalties on post-trade stocks
 ///
 /// Gross regional output:
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
@@ -263,17 +265,9 @@ namespace gsg {
 ///   if unrest > k_gdp_unrest_threshold:
 ///     gdp -= gdp * k_gdp_unrest_penalty_rate
 ///            * (unrest - k_gdp_unrest_threshold)
-///   if energy == 0:
-///     gdp -= gdp * k_gdp_energy_empty_penalty_rate
-///   else if energy < daily_energy_use * k_resource_shortage_coverage_days:
-///     gdp -= gdp * k_gdp_energy_shortage_penalty_rate
-///            * (1 - energy / (daily_energy_use * coverage))
-///     (shortage rate < empty rate; empty stays at least as strong)
-///   if materials == 0:
-///     gdp -= gdp * k_gdp_materials_empty_penalty_rate
-///   else if materials < daily_materials_use * k_resource_shortage_coverage_days:
-///     gdp -= gdp * k_gdp_materials_shortage_penalty_rate
-///            * (1 - materials / (daily_materials_use * coverage))
+///   energy/materials empty+shortage GDP penalties are applied later in the
+///     resources step (after produce/consume/share/trade) so they use same-day
+///     stocks; rates unchanged (see Regional resources)
 ///   gdp = max(0, gdp)
 ///   does not change unrest, crime, education, healthcare, corruption,
 ///   inflation, treasury, debt, unemployment, energy, or materials
@@ -324,12 +318,26 @@ namespace gsg {
 ///     donors with stock > reserve cover receivers with stock < reserve
 ///     transfer conserves the resource (donor loses what receiver gains)
 ///     no cross-country sharing; rebelling regions neither give nor receive
-///   if food == 0 after sharing: unrest += k_food_empty_unrest
-///   else if food < reserve_food:
-///     unrest += k_food_shortage_unrest * (1 - food / reserve_food)
-///     (shortage < empty; empty stays at least as strong)
+///   international trade (after domestic sharing; PLACEHOLDER prices):
+///     a country whose non-rebelling regions are still short may buy from
+///       another country's non-rebelling surplus above reserve
+///     transfer conserves the resource; payment = qty * k_trade_X_price
+///     buyer pays from treasury, else unpaid amount → debt; seller treasury += pay
+///     rebelling regions neither buy nor sell; no same-country trade here
+///     deterministic country then region order
+///     default new game (steady production + ~90-day stocks) does not trade
+///     ephemeral last_trade_balance / per-resource import+export qty for --report
+///     (daily flow only; not saved)
+///   after trade:
+///     if food == 0: unrest += k_food_empty_unrest
+///     else if food < reserve_food:
+///       unrest += k_food_shortage_unrest * (1 - food / reserve_food)
+///     if energy == 0: gdp -= gdp * k_gdp_energy_empty_penalty_rate
+///     else if energy < reserve_energy:
+///       gdp -= gdp * k_gdp_energy_shortage_penalty_rate * severity
+///     same empty/shortage form for materials; gdp = max(0, gdp)
+///     (shortage rate < empty rate; empty stays at least as strong)
 ///   unrest clamped to [0, 1]
-///   (empty/shortage energy/materials slow GDP in apply_gdp_day; no unrest link)
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
   static constexpr double k_placeholder_region_production = 10.0;
@@ -478,6 +486,10 @@ struct EconomyParams {
   static constexpr double k_gdp_materials_empty_penalty_rate = 0.0002;
   static constexpr double k_gdp_energy_shortage_penalty_rate = 0.0001;
   static constexpr double k_gdp_materials_shortage_penalty_rate = 0.0001;
+  /// PLACEHOLDER unit prices for international resource trade (treasury per unit).
+  static constexpr double k_trade_food_price = 0.10;
+  static constexpr double k_trade_energy_price = 0.12;
+  static constexpr double k_trade_materials_price = 0.15;
 };
 
 /// Live country entity.
@@ -493,6 +505,15 @@ struct CountryState {
   /// (`debt * interest_rate / k_interest_rate_days_per_year`).
   /// Ephemeral for `--report` (not saved; omitted from equality).
   double last_debt_interest{0.0};
+  /// Net cash from the most recent international trade day
+  /// (exports − imports; seller +, buyer −). Ephemeral; not saved.
+  double last_trade_balance{0.0};
+  double last_food_exported{0.0};
+  double last_food_imported{0.0};
+  double last_energy_exported{0.0};
+  double last_energy_imported{0.0};
+  double last_materials_exported{0.0};
+  double last_materials_imported{0.0};
   double spending_level{EconomyParams::k_default_spending_level};
   double tax_rate{EconomyParams::k_default_tax_rate};
   double military_spending{EconomyParams::k_default_military_spending};
@@ -623,6 +644,8 @@ public:
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void apply_resources_day() noexcept;
+  void apply_international_trade_day() noexcept;
+  void apply_resource_gdp_penalties_day() noexcept;
   void advance_day(DeterministicRng& rng) noexcept;
 
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
