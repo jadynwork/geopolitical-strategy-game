@@ -70,6 +70,24 @@ struct CountryChoice {
   std::string name;
 };
 
+/// Empty status-panel placeholder. Font is printable ASCII only (no em dash).
+constexpr const char* k_empty_place = "-";
+
+/// GPU border radii sit inside the tessellated unit sphere so limb chords
+/// cannot freckle outside the Earth disk.
+constexpr float k_gpu_border_radius = 0.997f;
+constexpr float k_gpu_country_hl_radius = 0.998f;
+constexpr float k_gpu_region_hl_radius = 0.999f;
+
+void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
+  // Match the globe build: large Earth from +X (Africa / lon 0), sun upper-left.
+  camera.target = {0.f, 0.f, 0.f};
+  camera.yaw_radians = 1.570796327f;
+  camera.pitch_radians = 0.f;
+  camera.distance = 2.8f;
+  camera.fovy_radians = 0.785398163f;
+}
+
 [[nodiscard]] std::string display_or_id(const std::string& name,
                                         const std::string& id) {
   if (!name.empty()) {
@@ -92,7 +110,7 @@ struct CountryChoice {
 [[nodiscard]] std::string region_status_text(
     const gsg::borders::LookupResult& place) {
   if (!place.found) {
-    return "—";
+    return k_empty_place;
   }
   if (!place.has_region) {
     return "No region";
@@ -396,7 +414,8 @@ void apply_player_country_highlight(
     if (country_hl_geom.rings.empty()) {
       renderer.clear_globe_country_hl();
     } else {
-      border_geometry_to_gpu_lines(country_hl_geom, verts, indices, 1.003f);
+      border_geometry_to_gpu_lines(country_hl_geom, verts, indices,
+                                   k_gpu_country_hl_radius);
       renderer.upload_globe_country_hl(verts, indices);
     }
   }
@@ -458,7 +477,7 @@ CountrySelectUi build_country_select(int width, int height) {
   for (int i = 0; i < k_country_page_size; ++i) {
     const int by = panel_y + 58 + i * 26;
     sel.country_buttons.push_back(
-        sel.ui.add_button({panel_x + 20, by, 380, 22}, "—", 12));
+        sel.ui.add_button({panel_x + 20, by, 380, 22}, "-", 12));
   }
   const int nav_y = panel_y + panel_h - 44;
   sel.prev = sel.ui.add_button({panel_x + 20, nav_y, 100, 26}, "Prev", 12);
@@ -494,7 +513,7 @@ void refresh_country_page(CountrySelectUi& sel,
       widget->text = label;
       widget->visible = true;
     } else {
-      widget->text = "—";
+      widget->text = "-";
       widget->visible = false;
     }
   }
@@ -556,7 +575,7 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
     if (adm0_cache.valid) {
       gsg::globe::blit_border_overlay(image, adm0_cache.overlay);
     }
-    // Country then region highlights — region stays visible even if ADM1
+    // Country then region highlights - region stays visible even if ADM1
     // layer is toggled off.
     if (country_hl && !country_hl->rings.empty()) {
       if (gsg::globe::ensure_border_overlay(country_hl_cache, *country_hl,
@@ -625,8 +644,8 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                                    region_status_text(selection->place));
   } else {
     (void)status_ui.set_label_text(status_label, "No selection");
-    (void)status_ui.set_label_text(place_label, "—");
-    (void)status_ui.set_label_text(region_label, "—");
+    (void)status_ui.set_label_text(place_label, "-");
+    (void)status_ui.set_label_text(region_label, "-");
   }
   (void)status_ui.set_label_text(adm1_label,
                                  show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
@@ -652,7 +671,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                    window.height());
 
     gsg::globe::OrbitCamera camera;
-    camera.distance = 2.8f;
+    reset_default_camera(camera);
     // Higher-res sphere for the GPU path (transform-only while dragging).
     const auto gpu_mesh = gsg::globe::make_uv_sphere(48, 64, 1.f);
 
@@ -684,7 +703,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       mesh_to_gpu_sphere(gpu_mesh, verts, indices);
       renderer.upload_globe_sphere(verts, indices);
       // Full-detail ADM0 on the GPU (no LOD while dragging).
-      border_geometry_to_gpu_lines(adm0_geom, verts, indices);
+      border_geometry_to_gpu_lines(adm0_geom, verts, indices, k_gpu_border_radius);
       renderer.upload_globe_borders(verts, indices);
       std::cerr << "GPU globe path enabled (full-detail ADM0 borders)\n";
     } else {
@@ -711,18 +730,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     (void)status_ui.add_panel({8, 8, 300, 168}, /*z=*/10);
     const auto status_label =
         status_ui.add_label(16, 12, "No selection", /*z=*/11);
-    const auto place_label = status_ui.add_label(16, 28, "—", /*z=*/11);
-    const auto region_label = status_ui.add_label(16, 44, "—", /*z=*/11);
+    const auto place_label = status_ui.add_label(16, 28, "-", /*z=*/11);
+    const auto region_label = status_ui.add_label(16, 44, "-", /*z=*/11);
     const auto adm1_label =
         status_ui.add_label(16, 60, "Regions OFF (R)", /*z=*/11);
     const auto time_label =
         status_ui.add_label(16, 76, sim_time.status_line(), /*z=*/11);
     const auto player_line0 =
-        status_ui.add_label(16, 96, "Player —", /*z=*/11);
+        status_ui.add_label(16, 96, "Player -", /*z=*/11);
     const auto player_line1 =
-        status_ui.add_label(16, 112, "Treasury —", /*z=*/11);
+        status_ui.add_label(16, 112, "Treasury -", /*z=*/11);
     const auto player_line2 =
-        status_ui.add_label(16, 128, "Debt —", /*z=*/11);
+        status_ui.add_label(16, 128, "Debt -", /*z=*/11);
     const auto frame_label =
         status_ui.add_label(16, 148, "frame -- ms", /*z=*/11);
     const auto save_btn =
@@ -770,7 +789,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (country_hl_geom.rings.empty()) {
           renderer.clear_globe_country_hl();
         } else {
-          border_geometry_to_gpu_lines(country_hl_geom, verts, indices, 1.003f);
+          border_geometry_to_gpu_lines(country_hl_geom, verts, indices,
+                                       k_gpu_country_hl_radius);
           renderer.upload_globe_country_hl(verts, indices);
         }
       }
@@ -778,7 +798,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (region_hl_geom.rings.empty()) {
           renderer.clear_globe_region_hl();
         } else {
-          border_geometry_to_gpu_lines(region_hl_geom, verts, indices, 1.004f);
+          border_geometry_to_gpu_lines(region_hl_geom, verts, indices,
+                                       k_gpu_region_hl_radius);
           renderer.upload_globe_region_hl(verts, indices);
         }
       }
@@ -796,7 +817,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
       if (use_gpu) {
         // World-space GPU meshes: rebuild only when the date (or first load)
-        // changes. Camera orbit/zoom updates viewProj each frame — no
+        // changes. Camera orbit/zoom updates viewProj each frame - no
         // screen-space underlay, so drag stays transform-only.
         if (date_changed) {
           upload_space_backdrop_gpu(renderer, date.year, doy);
@@ -823,16 +844,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       const auto& player_id = sim.world().player_country();
       if (player_id.empty()) {
         (void)status_ui.set_label_text(player_line0, "Player (none)");
-        (void)status_ui.set_label_text(player_line1, "Treasury —");
-        (void)status_ui.set_label_text(player_line2, "Debt —  GDP —");
+        (void)status_ui.set_label_text(player_line1, "Treasury -");
+        (void)status_ui.set_label_text(player_line2, "Debt -  GDP -");
         return;
       }
       const auto summary = gsg::make_country_summary(
           sim.world(), sim_time.clock().current_date(), player_id);
       if (!summary) {
         (void)status_ui.set_label_text(player_line0, "Player (unknown)");
-        (void)status_ui.set_label_text(player_line1, "Treasury —");
-        (void)status_ui.set_label_text(player_line2, "Debt —  GDP —");
+        (void)status_ui.set_label_text(player_line1, "Treasury -");
+        (void)status_ui.set_label_text(player_line2, "Debt -  GDP -");
         return;
       }
       (void)status_ui.set_label_text(player_line0,
@@ -848,6 +869,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     auto enter_playing = [&] {
       screen = AppScreen::Playing;
       selection = std::nullopt;
+      grab_point.reset();
+      was_primary_down = false;
+      // Always reopen on the default Africa framing with sun + planets visible.
+      reset_default_camera(camera);
       clear_highlights();
       const auto& player_id = sim.world().player_country();
       if (!player_id.empty()) {
@@ -856,6 +881,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                        use_gpu, renderer);
       }
       sync_sim_time_from_sim(sim_time, sim);
+      space_year = 0;
+      space_doy = -1;
       space_backdrop_dirty = true;
       borders_need_refresh = true;
       dirty = true;
@@ -1059,7 +1086,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             if (use_gpu && show_adm1 && !gpu_adm1_uploaded) {
               std::vector<gsg::render::GlobeGpuVertex> verts;
               std::vector<std::uint32_t> indices;
-              border_geometry_to_gpu_lines(adm1_geom, verts, indices);
+              border_geometry_to_gpu_lines(adm1_geom, verts, indices,
+                                           k_gpu_border_radius);
               renderer.upload_globe_adm1(verts, indices);
               gpu_adm1_uploaded = true;
             }
@@ -1113,7 +1141,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             return_to_menu();
             clicked_ui = true;
           } else if (hit) {
-            // Click on status panel / legend — don't pick the globe.
+            // Click on status panel / legend - don't pick the globe.
             clicked_ui = true;
           }
         }
@@ -1266,8 +1294,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             }
           } else {
             (void)status_ui.set_label_text(status_label, "No selection");
-            (void)status_ui.set_label_text(place_label, "—");
-            (void)status_ui.set_label_text(region_label, "—");
+            (void)status_ui.set_label_text(place_label, "-");
+            (void)status_ui.set_label_text(region_label, "-");
           }
           (void)status_ui.set_label_text(
               adm1_label, show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");

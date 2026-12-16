@@ -62,20 +62,20 @@ float4 PSSphere(VSOut i) : SV_TARGET {
 }
 
 float4 PSLine(VSOut i) : SV_TARGET {
-  // Border chords dive inside the sphere. Deep interiors near the limb project
-  // as detached white coastline strokes; keep only near-surface front fragments.
+  // Stencil keeps strokes on tessellated Earth pixels. The UV sphere is inside
+  // the mathematical unit ball, so unit-radius border chords still freckle the
+  // limb; pull well back from the conical silhouette and keep only shallow
+  // front-surface fragments.
   float3 pc = i.world - center;
   float3 ec = eye - center;
   float lenP2 = dot(pc, pc);
   float lenE2 = dot(ec, ec);
-  // Reject anything outside the sphere or too deep inside a chord shortcut.
-  clip(radiusSq * 1.00005 - lenP2);
-  clip(lenP2 - radiusSq * 0.990);
+  clip(radiusSq * 1.00001 - lenP2);
+  clip(lenP2 - radiusSq * 0.996);
   float cosA = dot(pc, ec) * rsqrt(max(lenP2 * lenE2, 1e-20));
   float cosH = sqrt(radiusSq) * rsqrt(max(lenE2, 1e-20));
-  // Stop short of the true silhouette so limb dashes do not freckle the void.
-  clip(cosA - cosH - 2e-3);
-  // Ray eye→fragment must hit the front of the sphere near this point.
+  // Aggressive limb inset: detached white coastline sits on these pixels.
+  clip(cosA - cosH - 0.018);
   float3 dir = normalize(i.world - eye);
   float3 eyeToC = center - eye;
   float tca = dot(eyeToC, dir);
@@ -84,7 +84,7 @@ float4 PSLine(VSOut i) : SV_TARGET {
   float thc = sqrt(max(radiusSq - d2, 0.0));
   float tFront = tca - thc;
   float tFrag = length(i.world - eye);
-  clip(0.06 - (tFrag - tFront));
+  clip(0.02 - (tFrag - tFront));
   return lineColor;
 }
 
@@ -401,7 +401,7 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
     pso.InputLayout = {layout, 2};
     pso.NumRenderTargets = 1;
     pso.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-    pso.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+    pso.DSVFormat = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
     pso.SampleDesc.Count = 1;
   };
 
@@ -410,6 +410,16 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   sphere.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
   sphere.PS = {ps_sphere->GetBufferPointer(), ps_sphere->GetBufferSize()};
   sphere.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+  // Mark Earth pixels in stencil so border lines cannot draw in the void.
+  sphere.DepthStencilState.StencilEnable = TRUE;
+  sphere.DepthStencilState.StencilReadMask = 0xff;
+  sphere.DepthStencilState.StencilWriteMask = 0xff;
+  sphere.DepthStencilState.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+  sphere.DepthStencilState.FrontFace.StencilDepthFailOp =
+      D3D12_STENCIL_OP_KEEP;
+  sphere.DepthStencilState.FrontFace.StencilPassOp = D3D12_STENCIL_OP_REPLACE;
+  sphere.DepthStencilState.FrontFace.StencilFailOp = D3D12_STENCIL_OP_KEEP;
+  sphere.DepthStencilState.BackFace = sphere.DepthStencilState.FrontFace;
   if (FAILED(device->CreateGraphicsPipelineState(&sphere,
                                                  IID_PPV_ARGS(&pso_sphere_)))) {
     return false;
@@ -421,11 +431,18 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   lines.PS = {ps_line->GetBufferPointer(), ps_line->GetBufferSize()};
   lines.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
   lines.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+  // Depth off: chords sit inside the sphere and would lose to the surface.
+  // Stencil keeps strokes on the Earth disk only (kills void freckles).
+  lines.DepthStencilState.DepthEnable = FALSE;
   lines.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
-  // Mild bias only — large negative bias pulled ADM0 chords off the sphere
-  // as a floating white coastline to the right of Earth.
-  // No depth bias: negative bias pulled grazing coastline chords off the
-  // sphere into detached white strokes along the limb.
+  lines.DepthStencilState.StencilEnable = TRUE;
+  lines.DepthStencilState.StencilReadMask = 0xff;
+  lines.DepthStencilState.StencilWriteMask = 0;
+  lines.DepthStencilState.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_EQUAL;
+  lines.DepthStencilState.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP;
+  lines.DepthStencilState.FrontFace.StencilPassOp = D3D12_STENCIL_OP_KEEP;
+  lines.DepthStencilState.FrontFace.StencilFailOp = D3D12_STENCIL_OP_KEEP;
+  lines.DepthStencilState.BackFace = lines.DepthStencilState.FrontFace;
   lines.RasterizerState.DepthBias = 0;
   lines.RasterizerState.SlopeScaledDepthBias = 0.f;
   if (FAILED(device->CreateGraphicsPipelineState(&lines,
@@ -525,9 +542,11 @@ bool GlobeGpu::create_depth(ID3D12Device* device, int width, int height) {
   depth_w_ = width;
   depth_h_ = height;
 
+  // Typeless resource + typed DSV: required for D32S8 on many D3D12 devices.
   D3D12_CLEAR_VALUE clear{};
-  clear.Format = DXGI_FORMAT_D32_FLOAT;
+  clear.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
   clear.DepthStencil.Depth = 1.f;
+  clear.DepthStencil.Stencil = 0;
 
   D3D12_HEAP_PROPERTIES heap{};
   heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -537,7 +556,7 @@ bool GlobeGpu::create_depth(ID3D12Device* device, int width, int height) {
   desc.Height = static_cast<UINT>(height);
   desc.DepthOrArraySize = 1;
   desc.MipLevels = 1;
-  desc.Format = DXGI_FORMAT_D32_FLOAT;
+  desc.Format = DXGI_FORMAT_R32G8X24_TYPELESS;
   desc.SampleDesc.Count = 1;
   desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
@@ -547,7 +566,7 @@ bool GlobeGpu::create_depth(ID3D12Device* device, int width, int height) {
     return false;
   }
   D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
-  dsv.Format = DXGI_FORMAT_D32_FLOAT;
+  dsv.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
   dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
   device->CreateDepthStencilView(
       depth_.Get(), &dsv, dsv_heap_->GetCPUDescriptorHandleForHeapStart());
@@ -893,7 +912,9 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     const float clear[4] = {0.024f, 0.031f, 0.055f, 1.f};  // deep space
     cmd->ClearRenderTargetView(rtv, clear, 0, nullptr);
   }
-  cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.f, 0, 0, nullptr);
+  cmd->ClearDepthStencilView(
+      dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.f, 0, 0,
+      nullptr);
 
   D3D12_VIEWPORT vp{};
   vp.Width = static_cast<float>(width);
@@ -949,6 +970,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   write_slot(3, region);
 
   cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
+  cmd->OMSetStencilRef(1);
   if (sphere_.index_count > 0) {
     cmd->SetPipelineState(pso_sphere_.Get());
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -982,6 +1004,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
         0, cb_upload_->GetGPUVirtualAddress() +
                static_cast<UINT64>(slot) * 256ull);
     cmd->SetPipelineState(pso_lines_.Get());
+    cmd->OMSetStencilRef(1);
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
     cmd->IASetVertexBuffers(0, 1, &mesh.vbv);
     cmd->IASetIndexBuffer(&mesh.ibv);

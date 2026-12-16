@@ -101,8 +101,8 @@ void paint_controls_legend_scene(Image& image, bool legend_visible,
   // Match the live window: status top-left, legend bottom-right.
   (void)ui.add_panel({8, 8, 280, 92}, /*z=*/10);
   (void)ui.add_label(16, 12, "No selection", /*z=*/11);
-  (void)ui.add_label(16, 28, "—", /*z=*/11);
-  (void)ui.add_label(16, 44, "—", /*z=*/11);
+  (void)ui.add_label(16, 28, "-", /*z=*/11);
+  (void)ui.add_label(16, 44, "-", /*z=*/11);
   (void)ui.add_label(16, 60, "Regions OFF (R)", /*z=*/11);
   (void)ui.add_label(16, 76, "PAUSED  2000-01-01  1d/s", /*z=*/11);
 
