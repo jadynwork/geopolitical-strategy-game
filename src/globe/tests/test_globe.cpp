@@ -1,8 +1,10 @@
+#include "gsg/draw/image.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/math.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
 #include "gsg/globe/polyline.hpp"
+#include "gsg/globe/shade.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -219,6 +221,40 @@ void test_polyline_horizon_crossing_segment() {
   expect(stub < full * 0.95f, "horizon split shortens the drawn segment");
 }
 
+int luma(gsg::draw::Rgba c) {
+  return static_cast<int>(c.r) + static_cast<int>(c.g) + static_cast<int>(c.b);
+}
+
+void test_shaded_globe_center_and_corner() {
+  gsg::globe::OrbitCamera camera;
+  gsg::globe::ShadeStyle style{};
+  gsg::draw::Image image(160, 120);
+  gsg::globe::draw_shaded_globe(image, camera, style, 1.f);
+
+  const auto center = image.get(80, 60);
+  const auto corner = image.get(0, 0);
+  expect(center != style.background, "center pixel is globe-colored");
+  expect(corner == style.background, "corner pixel stays background");
+  expect(luma(center) > luma(style.background),
+         "center is brighter than empty background");
+}
+
+void test_shaded_globe_lit_side_brighter() {
+  gsg::globe::OrbitCamera camera;
+  gsg::globe::ShadeStyle style{};
+  // Light mostly from +Y so the upper disk is brighter than the lower.
+  style.light_direction = {0.1f, 1.f, 0.05f};
+  style.limb_strength = 0.2f;
+  gsg::draw::Image image(160, 120);
+  gsg::globe::draw_shaded_globe(image, camera, style, 1.f);
+
+  const auto lit = image.get(80, 40);    // above center
+  const auto dark = image.get(80, 80);   // below center
+  expect(lit != style.background && dark != style.background,
+         "lit/dark samples lie on the globe");
+  expect(luma(lit) > luma(dark), "lit side is brighter than the dark side");
+}
+
 }  // namespace
 
 int main() {
@@ -233,6 +269,8 @@ int main() {
   test_polyline_front_facing_segment();
   test_polyline_back_facing_segment();
   test_polyline_horizon_crossing_segment();
+  test_shaded_globe_center_and_corner();
+  test_shaded_globe_lit_side_brighter();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

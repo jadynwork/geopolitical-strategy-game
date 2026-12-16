@@ -9,6 +9,8 @@ namespace gsg::globe {
 struct WireframeStyle {
   gsg::draw::Rgba background{18, 20, 24, 255};
   gsg::draw::Rgba line{180, 200, 220, 255};
+  /// When false, lines are drawn over the existing image (e.g. shaded fill).
+  bool clear_background = true;
 };
 
 /// Bresenham line into `image` (clips via `Image::set`).

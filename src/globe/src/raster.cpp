@@ -34,7 +34,9 @@ void draw_image_line(gsg::draw::Image& image, int x0, int y0, int x1, int y1,
 void draw_wireframe(gsg::draw::Image& image, const Mesh& mesh,
                     const OrbitCamera& camera,
                     const WireframeStyle& style) noexcept {
-  image.clear(style.background);
+  if (style.clear_background) {
+    image.clear(style.background);
+  }
   if (mesh.indices.size() < 3 || mesh.positions.empty()) {
     return;
   }

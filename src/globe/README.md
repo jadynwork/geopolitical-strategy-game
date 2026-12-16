@@ -46,18 +46,25 @@ hemisphere, and **splits** segments that cross the silhouette horizon instead of
 drawing through the globe. Use this for imported border arcs later; the bundled
 `sample_test_polyline()` is a hand-written placeholder only.
 
+## Shaded fill
+
+`draw_shaded_globe` ray-marches each pixel, applies Lambert lighting from a
+fixed directional light, and darkens the limb. Wireframe (`clear_background =
+false`) and `draw_lat_lon_polyline` can draw on top.
+
 ## Sample images
 
 | File | Contents |
 |------|----------|
 | `samples/globe_wireframe.ppm` | UV sphere wireframe |
-| `samples/globe_polylines.ppm` | Wireframe + yellow test lat/lon polyline on the +X face |
+| `samples/globe_polylines.ppm` | Wireframe + yellow test lat/lon polyline |
+| `samples/globe_shaded.ppm` | Shaded globe + faint wireframe + test polyline |
 
 ```bash
 cmake -S src/globe -B build/globe -DCMAKE_CXX_COMPILER=g++
 cmake --build build/globe
 ctest --test-dir build/globe --output-on-failure
-./build/globe/gsg_globe_sample src/globe/samples/globe_polylines.ppm
+./build/globe/gsg_globe_sample src/globe/samples/globe_shaded.ppm
 ```
 
 ## Later

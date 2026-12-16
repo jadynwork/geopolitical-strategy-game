@@ -3,27 +3,31 @@
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/polyline.hpp"
 #include "gsg/globe/raster.hpp"
+#include "gsg/globe/shade.hpp"
 
 #include <iostream>
 #include <string>
 
 int main(int argc, char** argv) {
-  const std::string path = (argc > 1)
-                               ? argv[1]
-                               : std::string("src/globe/samples/globe_polylines.ppm");
+  const std::string path =
+      (argc > 1) ? argv[1]
+                 : std::string("src/globe/samples/globe_shaded.ppm");
 
   constexpr int k_lat = 16;
   constexpr int k_lon = 24;
   const auto mesh = gsg::globe::make_uv_sphere(k_lat, k_lon, 1.f);
 
-  // Default camera faces +X so the hand-written equatorial arc is on the front.
+  // Default camera faces +X so the hand-written test polyline is on the front.
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
 
   gsg::draw::Image image(320, 240);
-  gsg::globe::WireframeStyle style{};
-  style.line = {70, 80, 90, 255};
-  gsg::globe::draw_wireframe(image, mesh, camera, style);
+  gsg::globe::draw_shaded_globe(image, camera);
+
+  gsg::globe::WireframeStyle wire{};
+  wire.clear_background = false;
+  wire.line = {90, 110, 130, 255};
+  gsg::globe::draw_wireframe(image, mesh, camera, wire);
 
   const auto path_ll = gsg::globe::sample_test_polyline();
   gsg::globe::draw_lat_lon_polyline(image, camera, path_ll,
@@ -34,6 +38,6 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::cout << "Wrote " << path
-            << " (wireframe + hand-written lat/lon test polyline)\n";
+            << " (shaded globe + wireframe + test polyline)\n";
   return 0;
 }
