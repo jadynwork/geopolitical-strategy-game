@@ -244,6 +244,26 @@ bool WorldState::apply_player_action(PlayerAction action, std::string_view targe
   return false;
 }
 
+bool WorldState::apply_player_domestic_budget(
+    const PlayerDomesticBudget& budget) noexcept {
+  if (player_country_id_.empty()) {
+    return false;
+  }
+  auto in01 = [](double value) noexcept {
+    return value >= 0.0 && value <= 1.0;
+  };
+  if (!in01(budget.agriculture) || !in01(budget.energy) || !in01(budget.materials) ||
+      !in01(budget.research) || !in01(budget.military)) {
+    return false;
+  }
+  // Existing setters clamp to [0, 1]; levels are already validated above.
+  return set_agriculture_spending(player_country_id_, budget.agriculture) &&
+         set_energy_spending(player_country_id_, budget.energy) &&
+         set_materials_spending(player_country_id_, budget.materials) &&
+         set_research_spending(player_country_id_, budget.research) &&
+         set_military_spending(player_country_id_, budget.military);
+}
+
 bool WorldState::set_spending_level(std::string_view country_id, double level) noexcept {
   auto* country = find_country(country_id);
   if (country == nullptr) {

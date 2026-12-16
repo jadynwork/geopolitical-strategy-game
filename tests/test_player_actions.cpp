@@ -149,3 +149,121 @@ GSG_TEST(player_actions_save_load_keeps_player_country) {
     GSG_EXPECT(!sim.world().player_country().empty());
   }
 }
+
+GSG_TEST(player_domestic_budget_sets_existing_levers) {
+  auto world = make_three_country_world();
+  GSG_EXPECT(world.set_player_country("aaa"));
+
+  gsg::WorldState::PlayerDomesticBudget budget;
+  budget.agriculture = 0.4;
+  budget.energy = 0.5;
+  budget.materials = 0.6;
+  budget.research = 0.7;
+  budget.military = 0.8;
+  GSG_EXPECT(world.apply_player_domestic_budget(budget));
+
+  const auto* player = world.find_country("aaa");
+  GSG_EXPECT(player != nullptr);
+  GSG_EXPECT(nearly_equal(player->agriculture_spending, 0.4));
+  GSG_EXPECT(nearly_equal(player->energy_spending, 0.5));
+  GSG_EXPECT(nearly_equal(player->materials_spending, 0.6));
+  GSG_EXPECT(nearly_equal(player->research_spending, 0.7));
+  GSG_EXPECT(nearly_equal(player->military_spending, 0.8));
+
+  // Other countries unchanged.
+  const auto* other = world.find_country("bbb");
+  GSG_EXPECT(nearly_equal(other->agriculture_spending,
+                          gsg::EconomyParams::k_default_agriculture_spending));
+  GSG_EXPECT(nearly_equal(other->military_spending,
+                          gsg::EconomyParams::k_default_military_spending));
+
+  // Matches setting the same levers directly, then advancing economy.
+  auto via_budget = make_three_country_world();
+  auto via_setters = make_three_country_world();
+  via_budget.set_player_country("aaa");
+  via_setters.set_player_country("aaa");
+  GSG_EXPECT(via_budget.apply_player_domestic_budget(budget));
+  GSG_EXPECT(via_setters.set_agriculture_spending("aaa", 0.4));
+  GSG_EXPECT(via_setters.set_energy_spending("aaa", 0.5));
+  GSG_EXPECT(via_setters.set_materials_spending("aaa", 0.6));
+  GSG_EXPECT(via_setters.set_research_spending("aaa", 0.7));
+  GSG_EXPECT(via_setters.set_military_spending("aaa", 0.8));
+  via_budget.apply_economy_day();
+  via_setters.apply_economy_day();
+  GSG_EXPECT(nearly_equal(via_budget.find_country("aaa")->treasury,
+                          via_setters.find_country("aaa")->treasury));
+  GSG_EXPECT(nearly_equal(via_budget.find_country("aaa")->army_strength,
+                          via_setters.find_country("aaa")->army_strength));
+  GSG_EXPECT(nearly_equal(via_budget.find_country("aaa")->research_level,
+                          via_setters.find_country("aaa")->research_level));
+  GSG_EXPECT(nearly_equal(via_budget.regions()[0].food, via_setters.regions()[0].food));
+  GSG_EXPECT(nearly_equal(via_budget.regions()[0].energy, via_setters.regions()[0].energy));
+  GSG_EXPECT(
+      nearly_equal(via_budget.regions()[0].materials, via_setters.regions()[0].materials));
+}
+
+GSG_TEST(player_domestic_budget_rejects_no_player_and_invalid) {
+  auto world = make_three_country_world();
+  gsg::WorldState::PlayerDomesticBudget budget;
+  budget.agriculture = 0.2;
+  budget.energy = 0.2;
+  budget.materials = 0.2;
+  budget.research = 0.2;
+  budget.military = 0.2;
+
+  GSG_EXPECT(!world.apply_player_domestic_budget(budget));
+  GSG_EXPECT(nearly_equal(world.find_country("aaa")->agriculture_spending,
+                          gsg::EconomyParams::k_default_agriculture_spending));
+
+  GSG_EXPECT(world.set_player_country("aaa"));
+  const double prior_agri = world.find_country("aaa")->agriculture_spending;
+  const double prior_mil = world.find_country("aaa")->military_spending;
+
+  budget.agriculture = 1.5; // invalid — must not partially apply
+  GSG_EXPECT(!world.apply_player_domestic_budget(budget));
+  GSG_EXPECT(nearly_equal(world.find_country("aaa")->agriculture_spending, prior_agri));
+  GSG_EXPECT(nearly_equal(world.find_country("aaa")->military_spending, prior_mil));
+
+  budget.agriculture = 0.2;
+  budget.military = -0.1;
+  GSG_EXPECT(!world.apply_player_domestic_budget(budget));
+  GSG_EXPECT(nearly_equal(world.find_country("aaa")->military_spending, prior_mil));
+
+  budget.military = 0.2;
+  budget.research = 0.0;
+  GSG_EXPECT(world.apply_player_domestic_budget(budget));
+  GSG_EXPECT(nearly_equal(world.find_country("aaa")->research_spending, 0.0));
+}
+
+GSG_TEST(player_domestic_budget_save_load_no_version_bump) {
+  auto world = make_three_country_world();
+  GSG_EXPECT(world.set_player_country("bbb"));
+  gsg::WorldState::PlayerDomesticBudget budget;
+  budget.agriculture = 0.3;
+  budget.energy = 0.4;
+  budget.materials = 0.5;
+  budget.research = 0.6;
+  budget.military = 0.75;
+  GSG_EXPECT(world.apply_player_domestic_budget(budget));
+
+  gsg::Simulation original{};
+  {
+    gsg::GameClock clock{gsg::CalendarDate{2026, 1, 1}};
+    gsg::DeterministicRng rng{0x42554447ULL};
+    original.replace_state(std::move(clock), std::move(rng), std::move(world));
+  }
+  const auto text = gsg::serialize_simulation(original);
+  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=41") == std::string::npos);
+
+  gsg::Simulation restored{};
+  gsg::deserialize_simulation(restored, text);
+  GSG_EXPECT(restored.world().player_country() == "bbb");
+  const auto* c = restored.world().find_country("bbb");
+  GSG_EXPECT(c != nullptr);
+  GSG_EXPECT(nearly_equal(c->agriculture_spending, 0.3));
+  GSG_EXPECT(nearly_equal(c->energy_spending, 0.4));
+  GSG_EXPECT(nearly_equal(c->materials_spending, 0.5));
+  GSG_EXPECT(nearly_equal(c->research_spending, 0.6));
+  GSG_EXPECT(nearly_equal(c->military_spending, 0.75));
+}

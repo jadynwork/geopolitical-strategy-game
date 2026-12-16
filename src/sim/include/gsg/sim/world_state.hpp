@@ -388,6 +388,10 @@ namespace gsg {
 ///     (impose_sanction / lift_sanction / send_aid / declare_war / make_peace);
 ///     rejects when no player country, unknown target, or self-target; reuses the
 ///     helpers above (no new rules)
+///   apply_player_domestic_budget (set_domestic_budget): set the player country's
+///     agriculture / energy / materials / research / military spending levels
+///     (each in [0, 1]) via existing setters; reject missing player or any
+///     invalid level (atomic); no new economy rules; no save-format bump
 ///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
@@ -734,11 +738,27 @@ public:
     MakePeace,      ///< set_war(player, target, false)
   };
 
+  /// Domestic budget levers for the player country (each level in [0, 1]).
+  /// Maps onto existing country spending fields; economy effects are unchanged.
+  struct PlayerDomesticBudget {
+    double agriculture{EconomyParams::k_default_agriculture_spending};
+    double energy{EconomyParams::k_default_energy_spending};
+    double materials{EconomyParams::k_default_materials_spending};
+    double research{EconomyParams::k_default_research_spending};
+    double military{EconomyParams::k_default_military_spending};
+  };
+
   /// Apply `action` from the player country toward `target` (`id` or `iso2`).
   /// Rejects when no player country is set, the target is unknown/empty, or the
   /// target is the player country. `amount` is used only for `SendAid` (>= 0).
   bool apply_player_action(PlayerAction action, std::string_view target,
                            double amount = 0.0) noexcept;
+
+  /// Set the player country's domestic budget in one validated action
+  /// (`set_domestic_budget`): agriculture, energy, materials, research, and
+  /// military spending. Rejects when no player country is set or any level is
+  /// outside [0, 1] (no partial apply). Reuses existing spend setters.
+  bool apply_player_domestic_budget(const PlayerDomesticBudget& budget) noexcept;
 
   bool set_spending_level(std::string_view country_id, double level) noexcept;
   bool set_tax_rate(std::string_view country_id, double rate) noexcept;

@@ -36,6 +36,7 @@ void print_usage(const char* argv0) {
       << "       [--sanction FROM TO] [--unsanction FROM TO]\n"
       << "       [--war FROM TO] [--peace FROM TO]\n"
       << "       [--player COUNTRY] [--player-action ACTION TARGET [AMOUNT]]\n"
+      << "       [--player-budget AG EN MAT RS MIL]\n"
       << "       [--summary [ISO]] [--report ISO]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
@@ -64,6 +65,9 @@ void print_usage(const char* argv0) {
       << "  --player-action ACTION TARGET [AMOUNT]\n"
       << "                   From --player: impose_sanction|lift_sanction|send_aid|\n"
       << "                   declare_war|make_peace (AMOUNT required for send_aid)\n"
+      << "  --player-budget AG EN MAT RS MIL\n"
+      << "                   set_domestic_budget for --player: agriculture, energy,\n"
+      << "                   materials, research, military (each in [0,1])\n"
       << "  --summary [ISO]  Print compact country summary (defaults to --player)\n"
       << "  --report ISO     After days, print full country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
@@ -172,6 +176,7 @@ int main(int argc, char** argv) {
   std::optional<std::string> player_country;
   std::optional<std::tuple<gsg::WorldState::PlayerAction, std::string, double>>
       player_action_decision;
+  std::optional<gsg::WorldState::PlayerDomesticBudget> player_budget_decision;
   bool summary_requested = false;
   std::optional<std::string> summary_iso;
   std::optional<std::string> report_iso;
@@ -446,6 +451,25 @@ int main(int argc, char** argv) {
         }
       }
       player_action_decision = std::make_tuple(*action, target, amount);
+      continue;
+    }
+    if (arg == "--player-budget") {
+      gsg::WorldState::PlayerDomesticBudget budget;
+      auto read_level = [&](const char* label, double& out) -> bool {
+        if (!parse_f64_arg(need_value(label), out) || out < 0.0 || out > 1.0) {
+          std::cerr << "Invalid --player-budget (need AG EN MAT RS MIL each in [0,1])\n";
+          return false;
+        }
+        return true;
+      };
+      if (!read_level("--player-budget agriculture", budget.agriculture) ||
+          !read_level("--player-budget energy", budget.energy) ||
+          !read_level("--player-budget materials", budget.materials) ||
+          !read_level("--player-budget research", budget.research) ||
+          !read_level("--player-budget military", budget.military)) {
+        return 2;
+      }
+      player_budget_decision = budget;
       continue;
     }
     if (arg == "--summary") {
@@ -750,6 +774,16 @@ int main(int argc, char** argv) {
       std::cout << " amount=" << amount;
     }
     std::cout << '\n';
+  }
+  if (player_budget_decision) {
+    if (!sim.world().apply_player_domestic_budget(*player_budget_decision)) {
+      std::cerr << "Invalid --player-budget (need --player and levels in [0,1])\n";
+      return 1;
+    }
+    const auto& b = *player_budget_decision;
+    std::cout << "Decision: set_domestic_budget agriculture=" << b.agriculture
+              << " energy=" << b.energy << " materials=" << b.materials
+              << " research=" << b.research << " military=" << b.military << '\n';
   }
 
   std::cout << "Start " << sim.clock().current_date().to_string()
