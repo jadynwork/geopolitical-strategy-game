@@ -73,9 +73,9 @@ struct CountryChoice {
 /// Empty status-panel placeholder. Font is printable ASCII only (no em dash).
 constexpr const char* k_empty_place = "-";
 
-/// GPU border radii on the unit sphere. Void freckles are rejected by the
-/// Earth stencil mask in globe_gpu — do not sink these or face borders vanish.
-constexpr float k_gpu_border_radius = 1.0f;
+/// Slightly outside the unit sphere so depth-tested borders sit in front of
+/// the Earth mesh. Do not sink below 1.0 — that blanked ADM0 on Windows.
+constexpr float k_gpu_border_radius = 1.0015f;
 constexpr float k_gpu_country_hl_radius = 1.003f;
 constexpr float k_gpu_region_hl_radius = 1.004f;
 
@@ -146,7 +146,7 @@ void border_geometry_to_gpu_lines(
     return id;
   };
 
-  constexpr float k_max_chord = 0.045f;  // ~2.6° on the unit sphere
+  constexpr float k_max_chord = 0.02f;  // finer arcs → fewer deep limb chords
   for (const auto& ring : geom.rings) {
     if (ring.size() < 2) {
       continue;
