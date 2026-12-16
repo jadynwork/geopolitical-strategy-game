@@ -1,1 +1,0 @@
-/usr/bin/g++ CMakeFiles/gsg_data_tests.dir/workspace/tests/data/test_loader.cpp.o -o gsg_data_tests  libgsg_data.a 
