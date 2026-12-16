@@ -146,7 +146,7 @@ GSG_TEST(healthcare_invest_save_load_preserves_level) {
   GSG_EXPECT(original.world().set_healthcare_investment("gbr", 0.55));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=36") != std::string::npos);
+  GSG_EXPECT(text.find("version=37") != std::string::npos);
   GSG_EXPECT(text.find("healthcare_investment") != std::string::npos);
 
   gsg::Simulation restored{};

@@ -345,6 +345,17 @@ namespace gsg {
 ///     if either stance != 0: relation moves toward target by k_relation_stance_step
 ///     else: relation drifts toward 0 by k_relation_decay_step
 ///     clamp relation to [-1, 1]
+///   alliances (unordered; default none):
+///     form when both directed stances >= k_relation_friendly_threshold and
+///       relation > k_relation_hostile_threshold
+///     end when either stance < k_relation_friendly_threshold or
+///       relation <= k_relation_hostile_threshold
+///     while allied and relation < k_alliance_relation_target: relation also
+///       moves toward that target by k_alliance_relation_step (in addition to
+///       stance/decay; still clamped; does not pull down when already above)
+///     does not add a separate trade rule (hostile already blocks trade; allies
+///       are never hostile by construction)
+///     default new game has no alliances; breakaways start hostile → not allied
 ///   does not change treasury, debt, or resource stocks by itself
 ///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
@@ -532,8 +543,14 @@ struct EconomyParams {
   static constexpr double k_relation_decay_step = 0.0005;
   /// Relation at or below this blocks international trade between the pair.
   static constexpr double k_relation_hostile_threshold = -0.5;
-  /// Report lists partners at or above this as friendly.
+  /// Report lists partners at or above this as friendly; also the mutual stance
+  /// floor required to form/keep an alliance.
   static constexpr double k_relation_friendly_threshold = 0.5;
+  /// Allied pairs drift relation toward this level (in addition to stance/decay).
+  static constexpr double k_alliance_relation_target =
+      k_relation_friendly_threshold;
+  /// PLACEHOLDER daily step toward k_alliance_relation_target while allied.
+  static constexpr double k_alliance_relation_step = 0.001;
 };
 
 /// Live country entity.
@@ -679,11 +696,14 @@ public:
                   double stance) noexcept;
   /// Unordered bilateral relation score in [-1, 1] (tests / load helpers).
   bool set_relation(std::string_view a_id, std::string_view b_id, double score) noexcept;
+  /// Unordered mutual alliance flag (tests / load helpers).
+  bool set_alliance(std::string_view a_id, std::string_view b_id, bool allied) noexcept;
 
   [[nodiscard]] double relation_between(std::string_view a_id,
                                         std::string_view b_id) const noexcept;
   [[nodiscard]] double stance_toward(std::string_view from_id,
                                      std::string_view toward_id) const noexcept;
+  [[nodiscard]] bool allied(std::string_view a_id, std::string_view b_id) const noexcept;
 
   /// Flat unordered pair scores, index order i<j over country vector indices.
   [[nodiscard]] const std::vector<double>& relations() const noexcept { return relations_; }
@@ -691,12 +711,16 @@ public:
   /// Directed stances, index from * n + toward (diagonal unused).
   [[nodiscard]] const std::vector<double>& stances() const noexcept { return stances_; }
   [[nodiscard]] std::vector<double>& stances() noexcept { return stances_; }
+  /// Unordered alliance flags, same pair index order as relations_.
+  [[nodiscard]] const std::vector<char>& alliances() const noexcept { return alliances_; }
+  [[nodiscard]] std::vector<char>& alliances() noexcept { return alliances_; }
 
   void clear() noexcept {
     countries_.clear();
     regions_.clear();
     relations_.clear();
     stances_.clear();
+    alliances_.clear();
   }
 
   void set_countries(std::vector<CountryState> countries) {
@@ -726,7 +750,8 @@ public:
 
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
     return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
-           a.relations_ == b.relations_ && a.stances_ == b.stances_;
+           a.relations_ == b.relations_ && a.stances_ == b.stances_ &&
+           a.alliances_ == b.alliances_;
   }
 
 private:
@@ -743,6 +768,7 @@ private:
   std::vector<RegionState> regions_;
   std::vector<double> relations_;
   std::vector<double> stances_;
+  std::vector<char> alliances_; // 0/1; same pair order as relations_
 };
 
 } // namespace gsg

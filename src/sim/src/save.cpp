@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 36;
+constexpr int k_format_version = 37;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -197,6 +197,24 @@ std::string serialize_simulation(const Simulation& sim) {
         ++stance_i;
       }
     }
+  }
+  // Active alliances only (unordered; deterministic country-index order i < j).
+  {
+    std::size_t alliance_i = 0;
+    std::ostringstream alliance_block;
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = i + 1; j < n; ++j) {
+        if (!world.allied(world.countries()[i].id, world.countries()[j].id)) {
+          continue;
+        }
+        alliance_block << key_for("alliance", alliance_i, "a") << '='
+                       << world.countries()[i].id << '\n';
+        alliance_block << key_for("alliance", alliance_i, "b") << '='
+                       << world.countries()[j].id << '\n';
+        ++alliance_i;
+      }
+    }
+    out << "alliance_count=" << alliance_i << '\n' << alliance_block.str();
   }
 
   out << "region_count=" << world.region_count() << '\n';
@@ -677,6 +695,19 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v34 leave rebuild_relations defaults (neutral 0)
+
+  if (version >= 37) {
+    const auto alliance_count = static_cast<std::size_t>(
+        parse_u64(require_key(map, "alliance_count"), "alliance_count"));
+    for (std::size_t i = 0; i < alliance_count; ++i) {
+      const auto a = require_key(map, key_for("alliance", i, "a"));
+      const auto b = require_key(map, key_for("alliance", i, "b"));
+      if (!world.set_alliance(a, b, true)) {
+        throw SaveError("invalid alliance country ids");
+      }
+    }
+  }
+  // else: v2–v36 leave no alliances
 
   sim.replace_state(std::move(clock), std::move(rng), std::move(world));
 }

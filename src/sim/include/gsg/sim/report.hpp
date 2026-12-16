@@ -37,6 +37,8 @@ struct CountryReport {
   std::vector<RelationReportEntry> hostile_partners;
   /// Partners with relation >= friendly threshold (deterministic country order).
   std::vector<RelationReportEntry> friendly_partners;
+  /// Allied country ids (deterministic country order).
+  std::vector<std::string> allies;
   double gdp{0.0};          // sum of owned regional gdp
   double population{0.0};   // sum of owned regional population
   double food{0.0};         // sum of owned regional food
