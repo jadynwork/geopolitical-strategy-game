@@ -6,6 +6,7 @@
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/controls.hpp"
+#include "gsg/globe/highlight.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
 #include "gsg/globe/shade.hpp"
@@ -77,9 +78,10 @@ constexpr const char* k_empty_place = "-";
 
 /// Unit-sphere GPU borders. Do not sink below 1.0 (blanked ADM0) and do not
 /// push outward (projects past the limb as detached white strokes).
+/// Selection highlight is NOT a PSLine shell: PSLine clips anything past
+/// radius^2 * 1.0002, which discarded the old 1.003/1.004 highlight lines.
+/// Highlights are triangle meshes from build_selection_highlight.
 constexpr float k_gpu_border_radius = 1.0f;
-constexpr float k_gpu_country_hl_radius = 1.003f;
-constexpr float k_gpu_region_hl_radius = 1.004f;
 
 void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
   // Match the globe build: large Earth from +X (Africa / lon 0), sun upper-left.
@@ -174,6 +176,52 @@ void border_geometry_to_gpu_lines(
       }
     }
   }
+}
+
+void highlight_mesh_to_gpu(const gsg::globe::HighlightMesh& mesh,
+                          std::vector<gsg::render::GlobeGpuVertex>& out_verts,
+                          std::vector<std::uint32_t>& out_indices) {
+  out_verts.resize(mesh.positions.size());
+  for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
+    const auto& p = mesh.positions[i];
+    // NORMAL is unused by PSHighlight; keep it non-zero so VSMain's
+    // normalize() stays finite.
+    out_verts[i] = {p.x, p.y, p.z, p.x, p.y, p.z};
+  }
+  out_indices = mesh.indices;
+}
+
+void upload_selection_highlight(gsg::render::Renderer& renderer,
+                                const gsg::globe::SelectionHighlight& hl,
+                                bool country) {
+  std::vector<gsg::render::GlobeGpuVertex> verts;
+  std::vector<std::uint32_t> indices;
+  auto upload_part = [&](const gsg::globe::HighlightMesh& mesh, bool fill) {
+    if (mesh.indices.empty() || mesh.positions.empty()) {
+      if (country && fill) {
+        renderer.clear_globe_country_fill();
+      } else if (country) {
+        renderer.clear_globe_country_hl();
+      } else if (fill) {
+        renderer.clear_globe_region_fill();
+      } else {
+        renderer.clear_globe_region_hl();
+      }
+      return;
+    }
+    highlight_mesh_to_gpu(mesh, verts, indices);
+    if (country && fill) {
+      renderer.upload_globe_country_fill(verts, indices);
+    } else if (country) {
+      renderer.upload_globe_country_hl(verts, indices);
+    } else if (fill) {
+      renderer.upload_globe_region_fill(verts, indices);
+    } else {
+      renderer.upload_globe_region_hl(verts, indices);
+    }
+  };
+  upload_part(hl.fill, true);
+  upload_part(hl.outline, false);
 }
 
 void mesh_to_gpu_sphere(const gsg::globe::Mesh& mesh,
@@ -408,22 +456,17 @@ void sync_sim_from_sim_time(gsg::Simulation& sim,
 void apply_player_country_highlight(
     const gsg::borders::Dataset& dataset, const std::string& player_id,
     std::string& highlight_iso, gsg::globe::BorderGeometry& country_hl_geom,
+    gsg::globe::SelectionHighlight& country_hl_mesh,
     gsg::globe::BorderOverlayCache& country_hl_cache, bool use_gpu,
     gsg::render::Renderer& renderer) {
   highlight_iso = player_id;
-  country_hl_geom = gsg::globe::build_border_geometry(
-      adm0_rings_for_iso(dataset, highlight_iso), 1.f);
+  const auto rings = adm0_rings_for_iso(dataset, highlight_iso);
+  country_hl_geom = gsg::globe::build_border_geometry(rings, 1.f);
+  country_hl_mesh = gsg::globe::build_selection_highlight(
+      rings, gsg::globe::country_highlight_style());
   country_hl_cache = {};
   if (use_gpu) {
-    std::vector<gsg::render::GlobeGpuVertex> verts;
-    std::vector<std::uint32_t> indices;
-    if (country_hl_geom.rings.empty()) {
-      renderer.clear_globe_country_hl();
-    } else {
-      border_geometry_to_gpu_lines(country_hl_geom, verts, indices,
-                                   k_gpu_country_hl_radius);
-      renderer.upload_globe_country_hl(verts, indices);
-    }
+    upload_selection_highlight(renderer, country_hl_mesh, true);
   }
 }
 
@@ -793,8 +836,10 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   gsg::globe::BorderOverlayCache& adm1_cache,
                   const gsg::globe::BorderGeometry* country_hl,
                   gsg::globe::BorderOverlayCache& country_hl_cache,
+                  const gsg::globe::SelectionHighlight* country_hl_mesh,
                   const gsg::globe::BorderGeometry* region_hl,
                   gsg::globe::BorderOverlayCache& region_hl_cache,
+                  const gsg::globe::SelectionHighlight* region_hl_mesh,
                   bool show_adm1, bool update_borders, bool interactive,
                   double* out_border_ms,
                   const std::optional<PlaceSelection>& selection,
@@ -812,6 +857,18 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   // Drag frames: 2×2 shade samples (~4× fewer rays). Idle stays full quality.
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f,
                                 interactive ? 2 : 1);
+
+  // Warm fill under the strokes so the CPU fallback matches the GPU shell.
+  // Outline ribbons are the GPU path; here the thicker amber/cyan strokes
+  // (below) are the outline, drawn after this tint.
+  if (country_hl_mesh && !country_hl_mesh->fill.indices.empty()) {
+    gsg::globe::paint_highlight_mesh(image, camera, country_hl_mesh->fill,
+                                     gsg::globe::k_country_fill_tint);
+  }
+  if (region_hl_mesh && !region_hl_mesh->fill.indices.empty()) {
+    gsg::globe::paint_highlight_mesh(image, camera, region_hl_mesh->fill,
+                                     gsg::globe::k_region_fill_tint);
+  }
 
   double border_ms = 0.0;
   if (update_borders) {
@@ -955,6 +1012,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::globe::BorderOverlayCache region_hl_cache;
     gsg::globe::BorderGeometry country_hl_geom;
     gsg::globe::BorderGeometry region_hl_geom;
+    gsg::globe::SelectionHighlight country_hl_mesh;
+    gsg::globe::SelectionHighlight region_hl_mesh;
     std::string highlight_iso;
     std::string highlight_region_id;
     bool show_adm1 = false;
@@ -1039,11 +1098,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       highlight_region_id.clear();
       country_hl_geom = {};
       region_hl_geom = {};
+      country_hl_mesh = {};
+      region_hl_mesh = {};
       country_hl_cache = {};
       region_hl_cache = {};
       if (use_gpu) {
         renderer.clear_globe_country_hl();
         renderer.clear_globe_region_hl();
+        renderer.clear_globe_country_fill();
+        renderer.clear_globe_region_fill();
       }
     };
 
@@ -1051,25 +1114,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       if (!use_gpu) {
         return;
       }
-      std::vector<gsg::render::GlobeGpuVertex> verts;
-      std::vector<std::uint32_t> indices;
       if (country) {
-        if (country_hl_geom.rings.empty()) {
-          renderer.clear_globe_country_hl();
-        } else {
-          border_geometry_to_gpu_lines(country_hl_geom, verts, indices,
-                                       k_gpu_country_hl_radius);
-          renderer.upload_globe_country_hl(verts, indices);
-        }
+        upload_selection_highlight(renderer, country_hl_mesh, true);
       }
       if (region) {
-        if (region_hl_geom.rings.empty()) {
-          renderer.clear_globe_region_hl();
-        } else {
-          border_geometry_to_gpu_lines(region_hl_geom, verts, indices,
-                                       k_gpu_region_hl_radius);
-          renderer.upload_globe_region_hl(verts, indices);
-        }
+        upload_selection_highlight(renderer, region_hl_mesh, false);
       }
     };
 
@@ -1146,8 +1195,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       const auto& player_id = sim.world().player_country();
       if (!player_id.empty()) {
         apply_player_country_highlight(dataset, player_id, highlight_iso,
-                                       country_hl_geom, country_hl_cache,
-                                       use_gpu, renderer);
+                                       country_hl_geom, country_hl_mesh,
+                                       country_hl_cache, use_gpu, renderer);
       }
       sync_sim_time_from_sim(sim_time, sim);
       space_year = 0;
@@ -1582,8 +1631,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 bool region_changed = false;
                 if (country_changed) {
                   highlight_iso = selection->place.iso;
-                  country_hl_geom = gsg::globe::build_border_geometry(
-                      adm0_rings_for_iso(dataset, highlight_iso), 1.f);
+                  const auto rings =
+                      adm0_rings_for_iso(dataset, highlight_iso);
+                  country_hl_geom =
+                      gsg::globe::build_border_geometry(rings, 1.f);
+                  country_hl_mesh = gsg::globe::build_selection_highlight(
+                      rings, gsg::globe::country_highlight_style());
                   country_hl_cache = {};
                 }
                 if (selection->place.has_region &&
@@ -1591,10 +1644,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   if (country_changed ||
                       selection->place.region_id != highlight_region_id) {
                     highlight_region_id = selection->place.region_id;
-                    region_hl_geom = gsg::globe::build_border_geometry(
-                        adm1_rings_for_region(dataset, highlight_iso,
-                                              highlight_region_id),
-                        1.f);
+                    const auto rings = adm1_rings_for_region(
+                        dataset, highlight_iso, highlight_region_id);
+                    region_hl_geom =
+                        gsg::globe::build_border_geometry(rings, 1.f);
+                    region_hl_mesh = gsg::globe::build_selection_highlight(
+                        rings, gsg::globe::region_highlight_style());
                     region_hl_cache = {};
                     region_changed = true;
                   }
@@ -1604,6 +1659,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   }
                   highlight_region_id.clear();
                   region_hl_geom = {};
+                  region_hl_mesh = {};
                   region_hl_cache = {};
                 }
                 upload_hl_gpu(country_changed, region_changed || country_changed);
@@ -1715,7 +1771,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           double border_ms = 0.0;
           redraw_scene(framebuffer, camera, space_backdrop, adm0_geom,
                        adm0_lod, adm0_cache, adm1_geom, adm1_lod, adm1_cache,
-                       chl, country_hl_cache, rhl, region_hl_cache, show_adm1,
+                       chl, country_hl_cache, &country_hl_mesh, rhl,
+                       region_hl_cache, &region_hl_mesh, show_adm1,
                        update_borders, interactive, &border_ms, selection,
                        sim_time, status_ui, status_label, place_label,
                        region_label, adm1_label, time_label);
