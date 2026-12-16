@@ -235,9 +235,11 @@ namespace gsg {
 ///            * (unrest - k_gdp_unrest_threshold)
 ///   if energy == 0:
 ///     gdp -= gdp * k_gdp_energy_empty_penalty_rate
+///   if materials == 0:
+///     gdp -= gdp * k_gdp_materials_empty_penalty_rate
 ///   gdp = max(0, gdp)
 ///   does not change unrest, crime, education, healthcare, corruption,
-///   inflation, treasury, debt, unemployment, or energy
+///   inflation, treasury, debt, unemployment, energy, or materials
 ///   (tax income uses national_gdp derived from current gdp; see Tax above)
 ///
 /// Rebellion (after gdp; placeholder — no battles / ownership change):
@@ -263,7 +265,9 @@ namespace gsg {
 ///   each day: energy -= population * k_energy_consumption_per_population
 ///             energy = max(0, energy)
 ///   (empty energy slows GDP in apply_gdp_day; no unrest link)
-///   materials have no daily use yet
+///   each day: materials -= population * k_materials_consumption_per_population
+///             materials = max(0, materials)
+///   (empty materials slows GDP in apply_gdp_day; no unrest link)
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
   static constexpr double k_placeholder_region_production = 10.0;
@@ -329,6 +333,7 @@ struct EconomyParams {
   static constexpr double k_food_consumption_per_population = 0.0001;
   static constexpr double k_food_empty_unrest = 0.001;
   static constexpr double k_energy_consumption_per_population = 0.0001;
+  static constexpr double k_materials_consumption_per_population = 0.0001;
   static constexpr double k_default_education = 0.4;
   static constexpr double k_education_gain_rate = 0.0004;
   static constexpr double k_education_low_threshold = 0.3;
@@ -382,6 +387,7 @@ struct EconomyParams {
   static constexpr double k_gdp_unrest_threshold = 0.5;
   static constexpr double k_gdp_unrest_penalty_rate = 0.0003;
   static constexpr double k_gdp_energy_empty_penalty_rate = 0.0002;
+  static constexpr double k_gdp_materials_empty_penalty_rate = 0.0002;
 };
 
 /// Live country entity.

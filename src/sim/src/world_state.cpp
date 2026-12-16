@@ -730,6 +730,9 @@ void WorldState::apply_gdp_day() noexcept {
     if (region.energy == 0.0) {
       gdp -= region.gdp * EconomyParams::k_gdp_energy_empty_penalty_rate;
     }
+    if (region.materials == 0.0) {
+      gdp -= region.gdp * EconomyParams::k_gdp_materials_empty_penalty_rate;
+    }
     region.gdp = clamp_low_zero(gdp);
   }
 }
@@ -761,7 +764,7 @@ void WorldState::apply_population_day() noexcept {
 
 void WorldState::apply_resources_day() noexcept {
   for (auto& region : regions_) {
-    // Stocks grow only from spending; food and energy have daily population use.
+    // Stocks grow only from spending; food/energy/materials have daily use.
     const double food_consumed =
         region.population * EconomyParams::k_food_consumption_per_population;
     region.food = clamp_low_zero(region.food - food_consumed);
@@ -772,6 +775,10 @@ void WorldState::apply_resources_day() noexcept {
     const double energy_consumed =
         region.population * EconomyParams::k_energy_consumption_per_population;
     region.energy = clamp_low_zero(region.energy - energy_consumed);
+
+    const double materials_consumed =
+        region.population * EconomyParams::k_materials_consumption_per_population;
+    region.materials = clamp_low_zero(region.materials - materials_consumed);
   }
 }
 

@@ -169,7 +169,8 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `food == 0` after consumption: unrest `+= 0.001` (clamped to `[0, 1]`)
   - each day: `energy -= population * 0.0001`, clamp at **`≥ 0`**
   - if `energy == 0`: GDP penalty `gdp -= gdp * 0.0002` (in the GDP step; no unrest)
-  - materials have no daily use yet
+  - each day: `materials -= population * 0.0001`, clamp at **`≥ 0`**
+  - if `materials == 0`: GDP penalty `gdp -= gdp * 0.0002` (in the GDP step; no unrest)
   - does **not** change income
 - **Placeholder education:** after unemployment,
   - each region stores `education` in `[0, 1]`, default **`0.4`** (optional `.gsd` field)
@@ -225,8 +226,9 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `education < 0.5`: also `gdp -= gdp * 0.0002 * (0.5 - education)`
   - if `crime > 0.6`: also `gdp -= gdp * 0.0002 * (crime - 0.6)`
   - if `unrest > 0.5`: also `gdp -= gdp * 0.0003 * (unrest - 0.5)` (in addition to the base unrest term)
-  - if `energy == 0`: also `gdp -= gdp * 0.0002`; clamp at **`≥ 0`**
-  - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, unemployment, or energy
+  - if `energy == 0`: also `gdp -= gdp * 0.0002`
+  - if `materials == 0`: also `gdp -= gdp * 0.0002`; clamp at **`≥ 0`**
+  - national GDP (sum of owned regional GDP) scales tax income; does **not** change unrest, crime, education, healthcare, corruption, inflation, treasury rules, debt, unemployment, energy, or materials
 - **Save format:** `GSGSAVE` **v33** (adds country `materials_spending`). **v2–v32 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** default pack is `data/world/roster/` (195 UN members + observers; ISO alpha-3 ids). `data/world/example/` remains a small placeholder pack. Numeric gameplay fields are PLACEHOLDER defaults — not real statistics.
 
