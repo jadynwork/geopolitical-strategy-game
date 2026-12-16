@@ -84,10 +84,11 @@ GSG_TEST(gdp_grows_with_positive_drivers) {
 GSG_TEST(gdp_declines_with_negative_drivers) {
   // infra=0, edu=0, unemp=1, unrest=1
   // rate = -0.0002 - 0.0001 = -0.0003 → 999.7
-  // education < 0.5 also subtracts 1000 * 0.0002 * 0.5 = 0.1 → 999.6
+  // education < 0.5 subtracts 1000 * 0.0002 * 0.5 = 0.1 → 999.6
+  // unrest > 0.5 subtracts 1000 * 0.0003 * 0.5 = 0.15 → 999.45
   auto world = make_gdp_world(1000.0, 0.0, 0.0, 1.0, 1.0);
   world.apply_gdp_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.6));
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.45));
 }
 
 GSG_TEST(gdp_floored_at_zero) {
@@ -296,6 +297,43 @@ GSG_TEST(gdp_crime_penalty_floored_at_zero) {
   // Positive GDP with crime penalty stays >= 0
   auto tiny = make_gdp_world(0.0001, 0.0, 0.5, 0.0, 0.0);
   tiny.regions()[0].crime = 1.0;
+  tiny.apply_gdp_day();
+  GSG_EXPECT(tiny.regions()[0].gdp >= 0.0);
+  GSG_EXPECT(tiny.regions()[0].gdp < 0.0001);
+}
+
+GSG_TEST(gdp_high_unrest_extra_penalty_reduces_gdp) {
+  // edu=0.5 → base edu +0.025; unrest=1 → base unrest -0.1; net base -0.075
+  // unrest > 0.5 extra penalty = 0.0003 * 0.5 → -0.15
+  // gdp 1000 → 1000 - 0.075 - 0.15 = 999.775; unrest itself unchanged
+  auto world = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 1.0);
+  world.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 999.775));
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 1.0));
+}
+
+GSG_TEST(gdp_unrest_at_or_below_threshold_leaves_extra_penalty_off) {
+  // unrest == 0.5 → no extra penalty; base rate = 0.000025 - 0.00005 = -0.000025
+  auto at_threshold = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.5);
+  at_threshold.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(at_threshold.regions()[0].gdp, 999.975));
+  GSG_EXPECT(nearly_equal(at_threshold.regions()[0].unrest, 0.5));
+
+  // unrest below 0.5 → no extra penalty; base rate = 0.000025
+  auto below = make_gdp_world(1000.0, 0.0, 0.5, 0.0, 0.0);
+  below.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(below.regions()[0].gdp, 1000.025));
+  GSG_EXPECT(nearly_equal(below.regions()[0].unrest, 0.0));
+}
+
+GSG_TEST(gdp_unrest_extra_penalty_floored_at_zero) {
+  // gdp already 0 stays 0 under high unrest
+  auto zero = make_gdp_world(0.0, 0.0, 0.5, 0.0, 1.0);
+  zero.apply_gdp_day();
+  GSG_EXPECT(nearly_equal(zero.regions()[0].gdp, 0.0));
+
+  // Positive GDP with unrest extra penalty stays >= 0
+  auto tiny = make_gdp_world(0.0001, 0.0, 0.5, 0.0, 1.0);
   tiny.apply_gdp_day();
   GSG_EXPECT(tiny.regions()[0].gdp >= 0.0);
   GSG_EXPECT(tiny.regions()[0].gdp < 0.0001);

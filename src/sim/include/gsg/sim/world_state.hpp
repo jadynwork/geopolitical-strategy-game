@@ -180,9 +180,12 @@ namespace gsg {
 ///            * (k_gdp_education_threshold - education)
 ///   if crime > k_crime_high_threshold:
 ///     gdp -= gdp * k_gdp_crime_penalty_rate * (crime - k_crime_high_threshold)
+///   if unrest > k_gdp_unrest_threshold:
+///     gdp -= gdp * k_gdp_unrest_penalty_rate
+///            * (unrest - k_gdp_unrest_threshold)
 ///   gdp = max(0, gdp)
-///   does not change crime, education, healthcare, corruption, inflation,
-///   treasury, debt, unemployment, or population
+///   does not change unrest, crime, education, healthcare, corruption,
+///   inflation, treasury, debt, or unemployment
 ///   (tax income uses national_gdp derived from current gdp; see Tax above)
 ///
 /// Rebellion (after gdp; placeholder — no battles / ownership change):
@@ -290,6 +293,8 @@ struct EconomyParams {
   static constexpr double k_gdp_education_threshold = 0.5;
   static constexpr double k_gdp_education_penalty_rate = 0.0002;
   static constexpr double k_gdp_crime_penalty_rate = 0.0002;
+  static constexpr double k_gdp_unrest_threshold = 0.5;
+  static constexpr double k_gdp_unrest_penalty_rate = 0.0003;
 };
 
 /// Live country entity.
