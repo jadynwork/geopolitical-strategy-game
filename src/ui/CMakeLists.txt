@@ -7,7 +7,6 @@ cmake_minimum_required(VERSION 3.20)
 #
 # Later root integration (do not edit root here):
 #   add_subdirectory(src/text)
-#   add_subdirectory(src/sim)
 #   add_subdirectory(src/ui)
 
 project(gsg_ui LANGUAGES CXX)
@@ -16,15 +15,19 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Pull in dependencies when this file is the top-level project.
+# Pull in text when this file is the top-level project.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../text" gsg_text_build)
-  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sim" gsg_sim_build)
 endif()
 
-# When nested (platform/globe), expect gsg::sim to exist already — or pull it in.
-if(NOT TARGET gsg_sim AND NOT TARGET gsg::sim)
-  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sim" gsg_sim_build)
+# SimTimeController needs GameClock + CalendarDate. Prefer an existing gsg::sim
+# (root / foundation builds). Otherwise compile only calendar+clock sources so
+# standalone platform/ui builds do not pull sim's optional gsg::data dependency.
+set(_gsg_ui_own_clock FALSE)
+if(TARGET gsg::sim OR TARGET gsg_sim)
+  set(_gsg_ui_sim_target gsg::sim)
+else()
+  set(_gsg_ui_own_clock TRUE)
 endif()
 
 add_library(gsg_ui
@@ -38,8 +41,22 @@ target_include_directories(gsg_ui
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
+if(_gsg_ui_own_clock)
+  target_sources(gsg_ui PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../sim/src/calendar.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../sim/src/clock.cpp"
+  )
+  target_include_directories(gsg_ui
+    PUBLIC
+      "${CMAKE_CURRENT_SOURCE_DIR}/../sim/include"
+  )
+endif()
+
 target_compile_features(gsg_ui PUBLIC cxx_std_20)
-target_link_libraries(gsg_ui PUBLIC gsg::text gsg::sim)
+target_link_libraries(gsg_ui PUBLIC gsg::text)
+if(NOT _gsg_ui_own_clock)
+  target_link_libraries(gsg_ui PUBLIC ${_gsg_ui_sim_target})
+endif()
 
 if(MSVC)
   target_compile_options(gsg_ui PRIVATE /W4 /permissive- /Zc:__cplusplus)

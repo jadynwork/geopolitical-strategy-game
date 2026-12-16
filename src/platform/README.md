@@ -18,8 +18,9 @@ pick, and a status panel.
 7. **Space** pauses/resumes simulation time (starts paused). **2** / **3** /
    **4** set speed to 1 / 7 / 30 days per second; **+** / **-** cycle presets.
    The status panel shows date, PAUSED/PLAY, and speed.
-8. **Click** (without dragging) picks a point: a red marker appears and a
-   corner status panel shows latitude/longitude (or clears on a miss).
+8. **Click** (without dragging) picks a point: a red marker appears and the
+   status panel shows latitude/longitude plus **country** and **ADM1 region**
+   names (or ids). Ocean clicks show **Ocean**. A miss clears the selection.
 9. Resize keeps the globe filling the client; **X** / Alt+F4 exits cleanly.
 
 If no hardware DX12 adapter is present, the device falls back to WARP.

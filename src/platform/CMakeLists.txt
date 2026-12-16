@@ -26,9 +26,10 @@ if(NOT WIN32)
 endif()
 
 if(_gsg_platform_standalone)
-  # CPU content stack used by gsg_blank (sim clock via ui; borders + globe).
+  # CPU content stack used by gsg_blank (GameClock via ui; borders + globe).
+  # Do not add_subdirectory(src/sim): foundation sim may require gsg::data.
+  # ui embeds calendar/clock sources when gsg::sim is absent.
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../text" gsg_text_build)
-  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../sim" gsg_sim_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ui" gsg_ui_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../draw" gsg_draw_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../borders" gsg_borders_build)

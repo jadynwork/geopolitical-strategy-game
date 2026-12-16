@@ -1,4 +1,5 @@
 #include "gsg/borders/borders.hpp"
+#include "gsg/borders/lookup.hpp"
 #include "gsg/draw/image.hpp"
 #include "gsg/draw/paint.hpp"
 #include "gsg/globe/border_overlay.hpp"
@@ -32,6 +33,41 @@ constexpr gsg::draw::Rgba k_adm0_color{230, 235, 245, 255};
 constexpr gsg::draw::Rgba k_adm1_color{130, 145, 160, 255};
 constexpr int k_adm0_stroke = 2;
 constexpr int k_adm1_stroke = 1;
+
+struct PlaceSelection {
+  gsg::globe::GlobeHit hit{};
+  gsg::borders::LookupResult place{};
+};
+
+[[nodiscard]] std::string display_or_id(const std::string& name,
+                                        const std::string& id) {
+  if (!name.empty()) {
+    return name;
+  }
+  if (!id.empty()) {
+    return id;
+  }
+  return "(unknown)";
+}
+
+[[nodiscard]] std::string country_status_text(
+    const gsg::borders::LookupResult& place) {
+  if (!place.found) {
+    return "Ocean";
+  }
+  return display_or_id(place.country_name, place.iso);
+}
+
+[[nodiscard]] std::string region_status_text(
+    const gsg::borders::LookupResult& place) {
+  if (!place.found) {
+    return "—";
+  }
+  if (!place.has_region) {
+    return "No region";
+  }
+  return display_or_id(place.region_name, place.region_id);
+}
 
 void draw_marker(gsg::draw::Image& image, int cx, int cy,
                  gsg::draw::Rgba color) {
@@ -83,9 +119,10 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   const gsg::globe::BorderGeometry& adm1,
                   gsg::globe::BorderOverlayCache& adm1_cache,
                   bool show_adm1, bool update_borders,
-                  const std::optional<gsg::globe::GlobeHit>& selection,
+                  const std::optional<PlaceSelection>& selection,
                   const gsg::ui::SimTimeController& sim_time,
                   gsg::ui::Ui& status_ui, gsg::ui::WidgetId status_label,
+                  gsg::ui::WidgetId place_label, gsg::ui::WidgetId region_label,
                   gsg::ui::WidgetId adm1_label, gsg::ui::WidgetId time_label) {
   gsg::globe::draw_shaded_globe(image, camera);
 
@@ -117,7 +154,7 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
     const auto vp = camera.view_projection_matrix(aspect);
     float px = 0.f;
     float py = 0.f;
-    if (gsg::globe::project_to_pixel(vp, selection->point, image.width(),
+    if (gsg::globe::project_to_pixel(vp, selection->hit.point, image.width(),
                                      image.height(), px, py)) {
       draw_marker(image, static_cast<int>(std::lround(px)),
                   static_cast<int>(std::lround(py)),
@@ -128,10 +165,16 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   if (selection) {
     char buf[64];
     std::snprintf(buf, sizeof(buf), "Lat %+.2f  Lon %+.2f",
-                  selection->latitude_deg, selection->longitude_deg);
+                  selection->hit.latitude_deg, selection->hit.longitude_deg);
     (void)status_ui.set_label_text(status_label, buf);
+    (void)status_ui.set_label_text(place_label,
+                                   country_status_text(selection->place));
+    (void)status_ui.set_label_text(region_label,
+                                   region_status_text(selection->place));
   } else {
     (void)status_ui.set_label_text(status_label, "No selection");
+    (void)status_ui.set_label_text(place_label, "—");
+    (void)status_ui.set_label_text(region_label, "—");
   }
   (void)status_ui.set_label_text(adm1_label,
                                  show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
@@ -161,6 +204,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const auto mesh = gsg::globe::make_uv_sphere(16, 24, 1.f);
 
     const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+    const gsg::borders::BorderIndex border_index(dataset);
     const auto adm0_geom =
         gsg::globe::build_border_geometry(adm0_rings_from_dataset(dataset), 1.f);
     const auto adm1_geom =
@@ -173,15 +217,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::ui::SimTimeController sim_time;
 
     gsg::ui::Ui status_ui;
-    (void)status_ui.add_panel({8, 8, 260, 60}, /*z=*/10);
+    (void)status_ui.add_panel({8, 8, 280, 92}, /*z=*/10);
     const auto status_label =
         status_ui.add_label(16, 12, "No selection", /*z=*/11);
+    const auto place_label = status_ui.add_label(16, 28, "—", /*z=*/11);
+    const auto region_label = status_ui.add_label(16, 44, "—", /*z=*/11);
     const auto adm1_label =
-        status_ui.add_label(16, 28, "Regions OFF (R)", /*z=*/11);
+        status_ui.add_label(16, 60, "Regions OFF (R)", /*z=*/11);
     const auto time_label =
-        status_ui.add_label(16, 44, sim_time.status_line(), /*z=*/11);
+        status_ui.add_label(16, 76, sim_time.status_line(), /*z=*/11);
 
-    std::optional<gsg::globe::GlobeHit> selection;
+    std::optional<PlaceSelection> selection;
 
     gsg::draw::Image framebuffer(window.width(), window.height());
     bool dirty = true;
@@ -257,7 +303,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           const auto hit =
               gsg::globe::pick_globe(camera, pointer.click_x, pointer.click_y,
                                     window.width(), window.height(), 1.f);
-          selection = hit ? hit : std::nullopt;
+          if (hit) {
+            PlaceSelection sel;
+            sel.hit = *hit;
+            sel.place = border_index.query(
+                static_cast<double>(hit->latitude_deg),
+                static_cast<double>(hit->longitude_deg));
+            selection = std::move(sel);
+          } else {
+            selection = std::nullopt;
+          }
           dirty = true;
           borders_need_refresh = true;
         }
@@ -275,8 +330,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const bool update_borders = borders_need_refresh && !primary_down;
         redraw_scene(framebuffer, camera, mesh, adm0_geom, adm0_cache,
                      adm1_geom, adm1_cache, show_adm1, update_borders,
-                     selection, sim_time, status_ui, status_label, adm1_label,
-                     time_label);
+                     selection, sim_time, status_ui, status_label, place_label,
+                     region_label, adm1_label, time_label);
         if (update_borders) {
           borders_need_refresh = false;
         }

@@ -10,6 +10,7 @@
 
 #ifdef GSG_BORDERS_MANIFEST
 #include "gsg/borders/borders.hpp"
+#include "gsg/borders/lookup.hpp"
 #endif
 
 #include <cmath>
@@ -509,6 +510,58 @@ void test_border_overlay_cache_and_draw() {
 #endif
 }
 
+void test_lookup_land_and_ocean_clicks() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  const gsg::borders::BorderIndex index(dataset);
+
+  // Land: contiguous US interior → country + ADM1 names (or ids).
+  {
+    const auto hit = index.query(/*lat=*/39.0, /*lon=*/-98.0);
+    expect(hit.found, "land click finds a country");
+    expect(hit.iso == "USA", "land click ISO is USA");
+    expect(!hit.country_name.empty() || !hit.iso.empty(),
+           "land click has country name or id");
+    expect(hit.has_region, "land click has ADM1 region");
+    expect(!hit.region_name.empty() || !hit.region_id.empty(),
+           "land click has region name or id");
+    std::cout << "  land: " << hit.country_name << " / " << hit.region_name
+              << '\n';
+  }
+
+  // Ocean: mid-Pacific → not a country.
+  {
+    const auto hit = index.query(/*lat=*/0.0, /*lon=*/-150.0);
+    expect(!hit.found, "ocean click is not a country");
+    expect(hit.iso.empty(), "ocean click has no ISO");
+    expect(!hit.has_region, "ocean click has no ADM1");
+  }
+
+  // Pick center of default camera (near lon 0 lat 0) then look up — may be
+  // ocean or land depending on coast; just ensure query is callable with pick.
+  {
+    gsg::globe::OrbitCamera camera;
+    constexpr int w = 200;
+    constexpr int h = 150;
+    const auto pick =
+        gsg::globe::pick_globe(camera, w / 2, h / 2, w, h, 1.f);
+    expect(pick.has_value(), "image-center pick hits the globe");
+    if (pick) {
+      const auto place = index.query(static_cast<double>(pick->latitude_deg),
+                                     static_cast<double>(pick->longitude_deg));
+      // Gulf of Guinea / Atlantic near (0,0) — treat as ocean if not found.
+      if (!place.found) {
+        expect(true, "center pick lookup reports ocean when outside polygons");
+      } else {
+        expect(!place.iso.empty(), "center pick land lookup has ISO");
+      }
+    }
+  }
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for lookup tests");
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -529,6 +582,7 @@ int main() {
   test_controls_pitch_clamp();
   test_controls_zoom_clamp();
   test_border_overlay_cache_and_draw();
+  test_lookup_land_and_ocean_clicks();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

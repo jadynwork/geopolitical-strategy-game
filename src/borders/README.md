@@ -1,7 +1,7 @@
 # Borders (`gsg::borders`)
 
-C++20 loader for compact geoBoundaries gbOpen country/region packs stored under
-`data/borders/`. Standard library only.
+C++20 loader and lat/lon containment lookup for compact geoBoundaries gbOpen
+country/region packs under `data/borders/`. Standard library only.
 
 ## Standalone build and test (Linux)
 
@@ -12,6 +12,47 @@ cmake -S src/borders -B build/borders \
 cmake --build build/borders --parallel
 ctest --test-dir build/borders --output-on-failure
 ```
+
+## Lookup API
+
+```cpp
+#include "gsg/borders/lookup.hpp"
+
+auto dataset = gsg::borders::load_manifest("data/borders/manifest.gsgbm");
+gsg::borders::BorderIndex index(dataset);
+auto hit = index.query(/*lat=*/47.6062, /*lon=*/-122.3321);
+// hit.found, hit.iso, hit.country_name, hit.has_region, hit.region_id, hit.region_name
+```
+
+Open ocean (and any point outside every ADM0 polygon) returns `found == false`.
+
+### How it works
+
+- Rings are regrouped into polygon parts using GeoJSON winding (CCW exterior,
+  CW holes). A point is inside a part if it is inside the exterior and outside
+  every hole.
+- Each part stores a lon/lat bounding box (longitudes unwrapped so antimeridian
+  crossings become a continuous span). Polar rings such as Antarctica that walk
+  the antimeridian and polar latitudes are handled by that unwrap + planar PIP.
+- ADM0 parts are inserted into a **2° × 2°** grid (180×90 cells). A query only
+  PIP-tests candidates from the cell that contains the point, then checks that
+  country’s ADM1 parts (bbox + PIP). Among overlaps, the smallest-area match wins.
+
+### Measured cost (Linux Release, this machine)
+
+From `gsg_borders_tests` on the full 233-country / 3243-region dataset:
+
+| Step | Cost |
+| --- | --- |
+| `load_manifest` | ~1.1 s |
+| `BorderIndex` build | ~0.5–0.8 s (`~70k` ADM0 parts, `~236k` ADM1 parts) |
+| Mean `query` (2k mixed land/ocean samples) | ~0.4–0.6 ms |
+| Peak RSS (load + index + tests) | ~1.3–1.4 GiB |
+
+Most resident memory is the expanded `Dataset` (float64 lon/lat for every
+vertex). The index keeps per-part bboxes and a sparse grid of ADM0 part ids;
+unwrapped longitudes are computed on demand during PIP (not cached) to limit
+index overhead.
 
 ## Data
 
