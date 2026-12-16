@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace fs = std::filesystem;
@@ -31,6 +32,7 @@ void print_usage(const char* argv0) {
       << "       [--research COUNTRY LEVEL] [--stability COUNTRY LEVEL]\n"
       << "       [--agriculture COUNTRY LEVEL] [--energy COUNTRY LEVEL]\n"
       << "       [--materials COUNTRY LEVEL] [--repay COUNTRY LEVEL]\n"
+      << "       [--stance FROM TO LEVEL]\n"
       << "       [--report ISO] [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
@@ -48,6 +50,7 @@ void print_usage(const char* argv0) {
       << "  --energy ID L    Set energy_spending in [0,1] (default 0)\n"
       << "  --materials ID L Set materials_spending in [0,1] (default 0)\n"
       << "  --repay ID L     Set debt_repayment in [0,1] (default 0)\n"
+      << "  --stance A B L   Set A's stance toward B in [-1,1] (default 0)\n"
       << "  --report ISO     After days, print country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
 }
@@ -126,6 +129,7 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, double>> energy_decision;
   std::optional<std::pair<std::string, double>> materials_decision;
   std::optional<std::pair<std::string, double>> repay_decision;
+  std::optional<std::tuple<std::string, std::string, double>> stance_decision;
   std::optional<std::string> report_iso;
 
   for (int i = 1; i < argc; ++i) {
@@ -330,6 +334,18 @@ int main(int argc, char** argv) {
       repay_decision = std::make_pair(country, level);
       continue;
     }
+    if (arg == "--stance") {
+      const auto from = std::string{need_value("--stance")};
+      const auto toward = std::string{need_value("--stance toward")};
+      double level = 0.0;
+      if (!parse_f64_arg(need_value("--stance level"), level) || level < -1.0 ||
+          level > 1.0) {
+        std::cerr << "Invalid --stance (need FROM TO LEVEL in [-1,1])\n";
+        return 2;
+      }
+      stance_decision = std::make_tuple(from, toward, level);
+      continue;
+    }
     if (arg == "--report") {
       report_iso = std::string{need_value("--report")};
       if (report_iso->empty()) {
@@ -524,6 +540,16 @@ int main(int argc, char** argv) {
     }
     std::cout << "Decision: debt_repayment " << repay_decision->first << "="
               << repay_decision->second << '\n';
+  }
+  if (stance_decision) {
+    const auto& from = std::get<0>(*stance_decision);
+    const auto& toward = std::get<1>(*stance_decision);
+    const double level = std::get<2>(*stance_decision);
+    if (!sim.world().set_stance(from, toward, level)) {
+      std::cerr << "Unknown country for --stance: " << from << " / " << toward << '\n';
+      return 1;
+    }
+    std::cout << "Decision: stance " << from << "->" << toward << "=" << level << '\n';
   }
 
   std::cout << "Start " << sim.clock().current_date().to_string()

@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 34;
+constexpr int k_format_version = 35;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -161,6 +161,41 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "approval") << '=' << c.approval << '\n';
     out << key_for("country", i, "inflation") << '=' << c.inflation << '\n';
     out << key_for("country", i, "interest_rate") << '=' << c.interest_rate << '\n';
+  }
+
+  // Bilateral relations (unordered pairs) and directed stances. Deterministic
+  // order follows country vector indices (i < j for pairs; from/toward for stances).
+  const std::size_t n = world.countries().size();
+  out << "relation_pair_count=" << world.relations().size() << '\n';
+  {
+    std::size_t pair = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = i + 1; j < n; ++j) {
+        out << key_for("relation", pair, "a") << '=' << world.countries()[i].id << '\n';
+        out << key_for("relation", pair, "b") << '=' << world.countries()[j].id << '\n';
+        out << key_for("relation", pair, "score") << '=' << world.relations()[pair]
+            << '\n';
+        ++pair;
+      }
+    }
+  }
+  out << "stance_count=" << (n < 2 ? 0 : n * (n - 1)) << '\n';
+  {
+    std::size_t stance_i = 0;
+    for (std::size_t from = 0; from < n; ++from) {
+      for (std::size_t toward = 0; toward < n; ++toward) {
+        if (from == toward) {
+          continue;
+        }
+        out << key_for("stance", stance_i, "from") << '=' << world.countries()[from].id
+            << '\n';
+        out << key_for("stance", stance_i, "toward") << '='
+            << world.countries()[toward].id << '\n';
+        out << key_for("stance", stance_i, "value") << '='
+            << world.stances()[from * n + toward] << '\n';
+        ++stance_i;
+      }
+    }
   }
 
   out << "region_count=" << world.region_count() << '\n';
@@ -586,6 +621,49 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   WorldState world;
   world.set_countries(std::move(countries));
   world.set_regions(std::move(regions));
+
+  if (version >= 35) {
+    const auto pair_count =
+        static_cast<std::size_t>(parse_u64(require_key(map, "relation_pair_count"),
+                                           "relation_pair_count"));
+    const std::size_t n = world.countries().size();
+    const std::size_t expected_pairs = n < 2 ? 0 : (n * (n - 1)) / 2;
+    if (pair_count != expected_pairs || world.relations().size() != expected_pairs) {
+      throw SaveError("relation_pair_count mismatch");
+    }
+    for (std::size_t pair = 0; pair < pair_count; ++pair) {
+      const auto a = require_key(map, key_for("relation", pair, "a"));
+      const auto b = require_key(map, key_for("relation", pair, "b"));
+      const auto score_key = key_for("relation", pair, "score");
+      const double score = parse_f64(require_key(map, score_key), score_key.c_str());
+      if (score < -1.0 || score > 1.0) {
+        throw SaveError("relation score out of range");
+      }
+      if (!world.set_relation(a, b, score)) {
+        throw SaveError("invalid relation country ids");
+      }
+    }
+    const auto stance_count = static_cast<std::size_t>(
+        parse_u64(require_key(map, "stance_count"), "stance_count"));
+    const std::size_t expected_stances = n < 2 ? 0 : n * (n - 1);
+    if (stance_count != expected_stances) {
+      throw SaveError("stance_count mismatch");
+    }
+    for (std::size_t i = 0; i < stance_count; ++i) {
+      const auto from = require_key(map, key_for("stance", i, "from"));
+      const auto toward = require_key(map, key_for("stance", i, "toward"));
+      const auto value_key = key_for("stance", i, "value");
+      const double value = parse_f64(require_key(map, value_key), value_key.c_str());
+      if (value < -1.0 || value > 1.0) {
+        throw SaveError("stance value out of range");
+      }
+      if (!world.set_stance(from, toward, value)) {
+        throw SaveError("invalid stance country ids");
+      }
+    }
+  }
+  // else: v2–v34 leave rebuild_relations defaults (neutral 0)
+
   sim.replace_state(std::move(clock), std::move(rng), std::move(world));
 }
 

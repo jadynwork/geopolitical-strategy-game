@@ -6,8 +6,16 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace gsg {
+
+/// One bilateral partner highlighted in `--report` (hostile or friendly band).
+struct RelationReportEntry {
+  std::string id;
+  std::string iso2;
+  double relation{0.0};
+};
 
 /// Snapshot of one country for headless inspection (`--report ISO`).
 struct CountryReport {
@@ -25,6 +33,10 @@ struct CountryReport {
   double energy_imported{0.0};
   double materials_exported{0.0};
   double materials_imported{0.0};
+  /// Partners with relation <= hostile threshold (deterministic country order).
+  std::vector<RelationReportEntry> hostile_partners;
+  /// Partners with relation >= friendly threshold (deterministic country order).
+  std::vector<RelationReportEntry> friendly_partners;
   double gdp{0.0};          // sum of owned regional gdp
   double population{0.0};   // sum of owned regional population
   double food{0.0};         // sum of owned regional food

@@ -30,6 +30,7 @@ add_executable(gsg_tests
   test_repay.cpp
   test_resources.cpp
   test_trade.cpp
+  test_relations.cpp
   test_education.cpp
   test_healthcare.cpp
   test_corruption.cpp

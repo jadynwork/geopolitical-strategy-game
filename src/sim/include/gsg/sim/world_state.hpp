@@ -29,7 +29,8 @@ namespace gsg {
 ///      (energy/materials empty+shortage GDP penalties wait for resources step)
 ///  13) rebellion tracking from unrest
 ///  14) population growth from unrest (halved when healthcare is low)
-///  15) regional resources: produce/consume, domestic share, international trade,
+///  15) bilateral relations drift from stances (unordered scores; directed stances)
+///  16) regional resources: produce/consume, domestic share, international trade,
 ///      then food unrest + energy/materials GDP penalties on post-trade stocks
 ///
 /// Gross regional output:
@@ -318,11 +319,25 @@ namespace gsg {
 ///     donors with stock > reserve cover receivers with stock < reserve
 ///     transfer conserves the resource (donor loses what receiver gains)
 ///     no cross-country sharing; rebelling regions neither give nor receive
+/// Bilateral relations (after population; PLACEHOLDER):
+///   unordered pair score in [-1, 1], default 0 (neutral); deterministic pair order
+///     by country vector indices (i < j)
+///   each country stores a directed stance toward every other country in [-1, 1],
+///     default 0 (simulation decision via set_stance / --stance)
+///   each day for pair (i, j):
+///     target = 0.5 * (stance_i→j + stance_j→i)
+///     if either stance != 0: relation moves toward target by k_relation_stance_step
+///     else: relation drifts toward 0 by k_relation_decay_step
+///     clamp relation to [-1, 1]
+///   does not change treasury, debt, or resource stocks by itself
+///
 ///   international trade (after domestic sharing; PLACEHOLDER prices):
 ///     a country whose non-rebelling regions are still short may buy from
 ///       another country's non-rebelling surplus above reserve
 ///     transfer conserves the resource; payment = qty * k_trade_X_price
 ///     buyer pays from treasury, else unpaid amount → debt; seller treasury += pay
+///     no trade when relation(buyer, seller) <= k_relation_hostile_threshold
+///       (default relation 0 remains tradeable)
 ///     rebelling regions neither buy nor sell; no same-country trade here
 ///     deterministic country then region order
 ///     default new game (steady production + ~90-day stocks) does not trade
@@ -490,6 +505,14 @@ struct EconomyParams {
   static constexpr double k_trade_food_price = 0.10;
   static constexpr double k_trade_energy_price = 0.12;
   static constexpr double k_trade_materials_price = 0.15;
+  static constexpr double k_default_relation = 0.0;
+  static constexpr double k_default_stance = 0.0;
+  static constexpr double k_relation_stance_step = 0.002;
+  static constexpr double k_relation_decay_step = 0.0005;
+  /// Relation at or below this blocks international trade between the pair.
+  static constexpr double k_relation_hostile_threshold = -0.5;
+  /// Report lists partners at or above this as friendly.
+  static constexpr double k_relation_friendly_threshold = 0.5;
 };
 
 /// Live country entity.
@@ -621,13 +644,35 @@ public:
   bool set_energy_spending(std::string_view country_id, double level) noexcept;
   bool set_materials_spending(std::string_view country_id, double level) noexcept;
   bool set_debt_repayment(std::string_view country_id, double level) noexcept;
+  /// Directed stance from one country toward another in [-1, 1].
+  bool set_stance(std::string_view from_id, std::string_view toward_id,
+                  double stance) noexcept;
+  /// Unordered bilateral relation score in [-1, 1] (tests / load helpers).
+  bool set_relation(std::string_view a_id, std::string_view b_id, double score) noexcept;
+
+  [[nodiscard]] double relation_between(std::string_view a_id,
+                                        std::string_view b_id) const noexcept;
+  [[nodiscard]] double stance_toward(std::string_view from_id,
+                                     std::string_view toward_id) const noexcept;
+
+  /// Flat unordered pair scores, index order i<j over country vector indices.
+  [[nodiscard]] const std::vector<double>& relations() const noexcept { return relations_; }
+  [[nodiscard]] std::vector<double>& relations() noexcept { return relations_; }
+  /// Directed stances, index from * n + toward (diagonal unused).
+  [[nodiscard]] const std::vector<double>& stances() const noexcept { return stances_; }
+  [[nodiscard]] std::vector<double>& stances() noexcept { return stances_; }
 
   void clear() noexcept {
     countries_.clear();
     regions_.clear();
+    relations_.clear();
+    stances_.clear();
   }
 
-  void set_countries(std::vector<CountryState> countries) { countries_ = std::move(countries); }
+  void set_countries(std::vector<CountryState> countries) {
+    countries_ = std::move(countries);
+    rebuild_relations();
+  }
   void set_regions(std::vector<RegionState> regions) { regions_ = std::move(regions); }
 
   void apply_economy_day() noexcept;
@@ -643,18 +688,27 @@ public:
   void apply_gdp_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
+  void apply_relations_day() noexcept;
   void apply_resources_day() noexcept;
   void apply_international_trade_day() noexcept;
   void apply_resource_gdp_penalties_day() noexcept;
   void advance_day(DeterministicRng& rng) noexcept;
 
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
-    return a.countries_ == b.countries_ && a.regions_ == b.regions_;
+    return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
+           a.relations_ == b.relations_ && a.stances_ == b.stances_;
   }
 
 private:
+  void rebuild_relations() noexcept;
+  [[nodiscard]] std::size_t find_country_index(std::string_view id) const noexcept;
+  [[nodiscard]] static std::size_t pair_index(std::size_t i, std::size_t j,
+                                             std::size_t n) noexcept;
+
   std::vector<CountryState> countries_;
   std::vector<RegionState> regions_;
+  std::vector<double> relations_;
+  std::vector<double> stances_;
 };
 
 } // namespace gsg

@@ -61,6 +61,19 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.energy_imported = country->last_energy_imported;
   report.materials_exported = country->last_materials_exported;
   report.materials_imported = country->last_materials_imported;
+  for (const auto& other : world.countries()) {
+    if (other.id == country->id) {
+      continue;
+    }
+    const double rel = world.relation_between(country->id, other.id);
+    if (rel <= EconomyParams::k_relation_hostile_threshold) {
+      report.hostile_partners.push_back(
+          RelationReportEntry{other.id, other.iso2, rel});
+    } else if (rel >= EconomyParams::k_relation_friendly_threshold) {
+      report.friendly_partners.push_back(
+          RelationReportEntry{other.id, other.iso2, rel});
+    }
+  }
   report.approval = country->approval;
   report.corruption = country->corruption;
   report.military = country->military_spending;
@@ -128,6 +141,21 @@ std::string format_country_report(const CountryReport& report) {
       << "  energy_imported=" << report.energy_imported << '\n'
       << "  materials_exported=" << report.materials_exported << '\n'
       << "  materials_imported=" << report.materials_imported << '\n'
+      << "  hostile_partners=";
+  for (std::size_t i = 0; i < report.hostile_partners.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << report.hostile_partners[i].id << ':' << report.hostile_partners[i].relation;
+  }
+  out << '\n' << "  friendly_partners=";
+  for (std::size_t i = 0; i < report.friendly_partners.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << report.friendly_partners[i].id << ':' << report.friendly_partners[i].relation;
+  }
+  out << '\n'
       << "  gdp=" << report.gdp << '\n'
       << "  population=" << report.population << '\n'
       << "  food=" << report.food << '\n'

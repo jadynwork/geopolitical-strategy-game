@@ -29,6 +29,28 @@ namespace {
   return value;
 }
 
+[[nodiscard]] double clamp11(double value) noexcept {
+  if (value < -1.0) {
+    return -1.0;
+  }
+  if (value > 1.0) {
+    return 1.0;
+  }
+  return value;
+}
+
+[[nodiscard]] double move_toward(double value, double target, double step) noexcept {
+  if (value < target) {
+    const double next = value + step;
+    return next < target ? next : target;
+  }
+  if (value > target) {
+    const double next = value - step;
+    return next > target ? next : target;
+  }
+  return value;
+}
+
 } // namespace
 
 WorldState WorldState::from_world_data(const data::WorldData& data) {
@@ -103,7 +125,34 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.gdp = r.gdp.has_value() ? clamp_low_zero(*r.gdp) : EconomyParams::k_default_region_gdp;
     world.regions_.push_back(std::move(live));
   }
+  world.rebuild_relations();
   return world;
+}
+
+void WorldState::rebuild_relations() noexcept {
+  const std::size_t n = countries_.size();
+  const std::size_t pairs = n < 2 ? 0 : (n * (n - 1)) / 2;
+  relations_.assign(pairs, EconomyParams::k_default_relation);
+  stances_.assign(n * n, EconomyParams::k_default_stance);
+}
+
+std::size_t WorldState::pair_index(std::size_t i, std::size_t j, std::size_t n) noexcept {
+  if (i > j) {
+    const std::size_t tmp = i;
+    i = j;
+    j = tmp;
+  }
+  // pairs (0,1)..(0,n-1), (1,2)..(1,n-1), ...
+  return i * (2 * n - i - 1) / 2 + (j - i - 1);
+}
+
+std::size_t WorldState::find_country_index(std::string_view id) const noexcept {
+  for (std::size_t i = 0; i < countries_.size(); ++i) {
+    if (countries_[i].id == id) {
+      return i;
+    }
+  }
+  return countries_.size();
 }
 
 const CountryState* WorldState::find_country(std::string_view id) const noexcept {
@@ -268,6 +317,72 @@ bool WorldState::set_debt_repayment(std::string_view country_id, double level) n
   }
   country->debt_repayment = clamp01(level);
   return true;
+}
+
+bool WorldState::set_stance(std::string_view from_id, std::string_view toward_id,
+                            double stance) noexcept {
+  if (from_id == toward_id) {
+    return false;
+  }
+  const std::size_t from = find_country_index(from_id);
+  const std::size_t toward = find_country_index(toward_id);
+  const std::size_t n = countries_.size();
+  if (from >= n || toward >= n || stances_.size() != n * n) {
+    return false;
+  }
+  stances_[from * n + toward] = clamp11(stance);
+  return true;
+}
+
+bool WorldState::set_relation(std::string_view a_id, std::string_view b_id,
+                              double score) noexcept {
+  if (a_id == b_id) {
+    return false;
+  }
+  const std::size_t a = find_country_index(a_id);
+  const std::size_t b = find_country_index(b_id);
+  const std::size_t n = countries_.size();
+  if (a >= n || b >= n) {
+    return false;
+  }
+  const std::size_t idx = pair_index(a, b, n);
+  if (idx >= relations_.size()) {
+    return false;
+  }
+  relations_[idx] = clamp11(score);
+  return true;
+}
+
+double WorldState::relation_between(std::string_view a_id,
+                                    std::string_view b_id) const noexcept {
+  if (a_id == b_id) {
+    return EconomyParams::k_default_relation;
+  }
+  const std::size_t a = find_country_index(a_id);
+  const std::size_t b = find_country_index(b_id);
+  const std::size_t n = countries_.size();
+  if (a >= n || b >= n) {
+    return EconomyParams::k_default_relation;
+  }
+  const std::size_t idx = pair_index(a, b, n);
+  if (idx >= relations_.size()) {
+    return EconomyParams::k_default_relation;
+  }
+  return relations_[idx];
+}
+
+double WorldState::stance_toward(std::string_view from_id,
+                                 std::string_view toward_id) const noexcept {
+  if (from_id == toward_id) {
+    return EconomyParams::k_default_stance;
+  }
+  const std::size_t from = find_country_index(from_id);
+  const std::size_t toward = find_country_index(toward_id);
+  const std::size_t n = countries_.size();
+  if (from >= n || toward >= n || stances_.size() != n * n) {
+    return EconomyParams::k_default_stance;
+  }
+  return stances_[from * n + toward];
 }
 
 void WorldState::apply_economy_day() noexcept {
@@ -954,6 +1069,26 @@ void WorldState::apply_resources_day() noexcept {
   apply_resource_gdp_penalties_day();
 }
 
+void WorldState::apply_relations_day() noexcept {
+  const std::size_t n = countries_.size();
+  if (n < 2 || relations_.size() != (n * (n - 1)) / 2 || stances_.size() != n * n) {
+    rebuild_relations();
+  }
+  for (std::size_t i = 0; i < n; ++i) {
+    for (std::size_t j = i + 1; j < n; ++j) {
+      const double stance_ij = stances_[i * n + j];
+      const double stance_ji = stances_[j * n + i];
+      const bool pushed = stance_ij != 0.0 || stance_ji != 0.0;
+      const double target =
+          pushed ? 0.5 * (stance_ij + stance_ji) : EconomyParams::k_default_relation;
+      const double step = pushed ? EconomyParams::k_relation_stance_step
+                                 : EconomyParams::k_relation_decay_step;
+      const std::size_t idx = pair_index(i, j, n);
+      relations_[idx] = clamp11(move_toward(relations_[idx], target, step));
+    }
+  }
+}
+
 void WorldState::apply_international_trade_day() noexcept {
   for (auto& country : countries_) {
     country.last_trade_balance = 0.0;
@@ -997,6 +1132,10 @@ void WorldState::apply_international_trade_day() noexcept {
         }
         for (std::size_t si = 0; si < countries_.size(); ++si) {
           if (si == bi) {
+            continue;
+          }
+          if (relation_between(countries_[bi].id, countries_[si].id) <=
+              EconomyParams::k_relation_hostile_threshold) {
             continue;
           }
           for (std::size_t di = 0; di < regions_.size(); ++di) {
@@ -1106,6 +1245,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_gdp_day();
   apply_rebellion_day();
   apply_population_day();
+  apply_relations_day();
   apply_resources_day();
 }
 
