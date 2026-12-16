@@ -14,6 +14,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(gsg_borders
   src/load.cpp
   src/lookup.cpp
+  src/neighbors.cpp
 )
 add_library(gsg::borders ALIAS gsg_borders)
 
@@ -56,3 +57,14 @@ add_test(NAME gsg_borders_load COMMAND gsg_borders_tests)
 set_tests_properties(gsg_borders_load PROPERTIES
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 )
+
+add_executable(gsg_borders_build_neighbors
+  tools/build_neighbors_main.cpp
+)
+target_link_libraries(gsg_borders_build_neighbors PRIVATE gsg_borders)
+if(MSVC)
+  target_compile_options(gsg_borders_build_neighbors PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_borders_build_neighbors PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+

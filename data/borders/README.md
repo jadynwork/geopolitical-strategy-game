@@ -19,10 +19,12 @@ Raw GeoJSON is **not** committed (several GB). The repo keeps:
 
 - `manifest.gsgbm` / `manifest.json` — pack index and conversion metadata
 - `packs/borders_XXX.gsgb` — compact binary geometry packs (split for GitHub file limits)
+- `neighbors.txt` — ADM0/ADM1 land-neighbor graph (see `NEIGHBORS.md`)
 - `ATTRIBUTION.md` — per-source ISO, level, source name, license, download URL
 - `ENTITIES.md` — territories / extras beyond UN member states
 - `FORMAT.md` — binary layout
 - `tools/download_and_convert.py` — reproducible download + convert pipeline
+- `tools/build_neighbors.py` — wrapper to rebuild `neighbors.txt`
 
 ### Compact form details (kept)
 

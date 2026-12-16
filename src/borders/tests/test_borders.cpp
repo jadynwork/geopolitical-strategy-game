@@ -1,11 +1,14 @@
 #include "gsg/borders/borders.hpp"
 #include "gsg/borders/lookup.hpp"
+#include "gsg/borders/neighbors.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <exception>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #ifndef GSG_BORDERS_DATA_DIR
 #error "GSG_BORDERS_DATA_DIR must be defined"
@@ -179,6 +182,55 @@ int main() {
               << " mean_microseconds=" << us_per
               << " sink=" << sink << '\n';
     expect(us_per < 50'000.0, "mean lookup under 50ms");
+
+    // --- Neighbor graph ---
+    const auto neighbors =
+        gsg::borders::NeighborGraph::load(data_dir + "/neighbors.txt");
+    expect(neighbors.country_count() == 233, "neighbor graph ADM0 count");
+    expect(neighbors.region_count() == 3243, "neighbor graph ADM1 count");
+    expect(neighbors.country_edge_count() == 323, "ADM0 undirected edge count");
+    expect(neighbors.region_edge_count() == 7503, "ADM1 undirected edge count");
+    std::cout << "info: neighbor_edges adm0=" << neighbors.country_edge_count()
+              << " adm1=" << neighbors.region_edge_count()
+              << " cell_deg=" << neighbors.cell_degrees()
+              << " min_shared=" << neighbors.min_shared_cells() << '\n';
+
+    const auto usa_n = neighbors.country_neighbors("USA");
+    expect(std::find(usa_n.begin(), usa_n.end(), "CAN") != usa_n.end(),
+           "USA neighbors Canada");
+    expect(std::find(usa_n.begin(), usa_n.end(), "MEX") != usa_n.end(),
+           "USA neighbors Mexico");
+    expect(std::is_sorted(usa_n.begin(), usa_n.end()),
+           "USA neighbor list sorted");
+
+    const auto isl_n = neighbors.country_neighbors("ISL");
+    expect(isl_n.empty(), "Iceland has no land neighbors");
+
+    // Kansas–Nebraska (known contiguous US ADM1 pair).
+    constexpr const char* kKansasId = "70603926B64014601259366";
+    constexpr const char* kNebraskaId = "70603926B73402293045483";
+    const auto ks_n = neighbors.region_neighbors("USA", kKansasId);
+    bool ks_has_ne = false;
+    for (const auto& r : ks_n) {
+      if (r.iso == "USA" && r.region_id == kNebraskaId) {
+        ks_has_ne = true;
+        break;
+      }
+    }
+    expect(ks_has_ne, "Kansas neighbors Nebraska");
+
+    // Washington–British Columbia (cross-border ADM1).
+    constexpr const char* kWashingtonId = "70603926B98555229882405";
+    constexpr const char* kBcId = "82249235B24619009834807";
+    const auto wa_n = neighbors.region_neighbors("USA", kWashingtonId);
+    bool wa_has_bc = false;
+    for (const auto& r : wa_n) {
+      if (r.iso == "CAN" && r.region_id == kBcId) {
+        wa_has_bc = true;
+        break;
+      }
+    }
+    expect(wa_has_bc, "Washington neighbors British Columbia");
 
   } catch (const std::exception& ex) {
     std::cerr << "FAIL: exception while loading borders: " << ex.what() << '\n';

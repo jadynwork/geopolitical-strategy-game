@@ -54,6 +54,14 @@ vertex). The index keeps per-part bboxes and a sparse grid of ADM0 part ids;
 unwrapped longitudes are computed on demand during PIP (not cached) to limit
 index overhead.
 
+## Neighbor graph
+
+`gsg::borders::NeighborGraph::load("data/borders/neighbors.txt")` returns
+sorted land neighbors for an ADM0 ISO or an ADM1 `(iso, region_id)`.
+
+See `data/borders/NEIGHBORS.md` for the touch rule (0.001° cells, ≥2 shared)
+and file format. Rebuild with `gsg_borders_build_neighbors`.
+
 ## Data
 
 See `data/borders/README.md` and `data/borders/ATTRIBUTION.md`.
