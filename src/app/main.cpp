@@ -1,19 +1,30 @@
+#include "gsg/data/loader.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <string_view>
 
+namespace fs = std::filesystem;
+
 namespace {
+
+#ifndef GSG_DEFAULT_WORLD_DIR
+#define GSG_DEFAULT_WORLD_DIR "data/world/example"
+#endif
 
 void print_usage(const char* argv0) {
   std::cerr
       << "Usage: " << argv0
-      << " [--days N] [--speed S] [--seed SEED] [--save PATH] [--load PATH] [--pause]\n"
-      << "  Headless Phase 0 runner: advances discrete day ticks and prints status.\n";
+      << " [--days N] [--speed S] [--seed SEED] [--world DIR]\n"
+      << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
+      << "  Headless Phase 0 runner: loads placeholder world data, advances day ticks.\n"
+      << "  --world DIR   Directory with countries.gsd and regions.gsd\n"
+      << "                (default: placeholder pack at data/world/example)\n";
 }
 
 [[nodiscard]] bool parse_u64_arg(std::string_view text, std::uint64_t& out) {
@@ -30,6 +41,30 @@ void print_usage(const char* argv0) {
   }
 }
 
+[[nodiscard]] bool load_and_print_world(const fs::path& world_dir) {
+  const auto countries = world_dir / "countries.gsd";
+  const auto regions = world_dir / "regions.gsd";
+  if (!fs::exists(countries) || !fs::exists(regions)) {
+    std::cerr << "World data not found under " << world_dir
+              << " (need countries.gsd and regions.gsd)\n";
+    return false;
+  }
+
+  const auto result = gsg::data::load_world(countries.string(), regions.string());
+  if (!result.ok()) {
+    std::cerr << "Failed to load world data from " << world_dir << '\n';
+    for (const auto& err : result.errors) {
+      std::cerr << "  " << gsg::data::format_error(err) << '\n';
+    }
+    return false;
+  }
+
+  std::cout << "World (PLACEHOLDER data from " << world_dir << ")\n"
+            << "  countries=" << result.world->countries.size()
+            << "  regions=" << result.world->regions.size() << '\n';
+  return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -37,8 +72,10 @@ int main(int argc, char** argv) {
   std::uint32_t speed = 1;
   std::uint64_t seed = 0xC0FFEEULL;
   bool start_paused = false;
+  bool skip_world = false;
   std::string save_path;
   std::string load_path;
+  fs::path world_dir{GSG_DEFAULT_WORLD_DIR};
 
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
@@ -79,6 +116,14 @@ int main(int argc, char** argv) {
       }
       continue;
     }
+    if (arg == "--world") {
+      world_dir = fs::path{std::string{need_value("--world")}};
+      continue;
+    }
+    if (arg == "--skip-world") {
+      skip_world = true;
+      continue;
+    }
     if (arg == "--save") {
       save_path = std::string{need_value("--save")};
       continue;
@@ -96,6 +141,12 @@ int main(int argc, char** argv) {
     return 2;
   }
 
+  if (!skip_world) {
+    if (!load_and_print_world(world_dir)) {
+      return 1;
+    }
+  }
+
   gsg::SimulationConfig config{};
   config.rng_seed = seed;
   config.initial_speed = speed;
@@ -105,7 +156,7 @@ int main(int argc, char** argv) {
   if (!load_path.empty()) {
     try {
       gsg::load_simulation(sim, load_path);
-      std::cout << "Loaded " << load_path << '\n';
+      std::cout << "Loaded save " << load_path << '\n';
     } catch (const std::exception& ex) {
       std::cerr << "Load failed: " << ex.what() << '\n';
       return 1;

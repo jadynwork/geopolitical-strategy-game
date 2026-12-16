@@ -79,17 +79,12 @@ cmake --build build/data
 ctest --test-dir build/data --output-on-failure
 ```
 
-## Adding to the root CMake project later
+## Root CMake integration
 
-When the parallel build-system work lands, wire this in without rewriting the
-loader:
+The repo root `CMakeLists.txt` calls `add_subdirectory(src/data)` when
+`GSG_BUILD_DATA=ON` (default). That builds `gsg::data`, registers
+`gsg_data_loader` with the root CTest run, and lets `gsg_headless` link the
+loader. Standalone configure (`cmake -S src/data ...`) still works as above.
 
-1. From the root `CMakeLists.txt`: `add_subdirectory(src/data)`  
-   (or extract the `gsg_data` library target if root tests are organized differently).
-2. Link game/sim targets with `gsg::data` (or `gsg_data`).
-3. Ensure `data/world/` is available at runtime (copy/install next to the binary).
-4. Point the game at real content paths once datasets are licensed; keep
-   `example/` for loader tests.
-
-Do not fold real figures into `example/` — keep placeholders separate from
-production world packs.
+Keep `data/world/example/` as placeholder-only. Point the game at licensed
+content packs later; do not fold real figures into `example/`.

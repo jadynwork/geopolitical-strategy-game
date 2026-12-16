@@ -1,0 +1,2 @@
+/usr/bin/ar qc libgsg_data.a CMakeFiles/gsg_data.dir/src/loader.cpp.o
+/usr/bin/ranlib libgsg_data.a

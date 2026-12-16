@@ -1,0 +1,45 @@
+Start testing: Dec 16 03:47 UTC
+----------------------------------------------------------
+1/1 Testing: gsg_data_loader
+1/1 Test: gsg_data_loader
+Command: "/workspace/build-data-standalone/gsg_data_tests"
+Directory: /workspace/build-data-standalone
+"gsg_data_loader" start time: Dec 16 03:47 UTC
+Output:
+----------------------------------------------------------
+ok: example world loads without errors
+ok: four placeholder countries
+ok: eight placeholder regions
+ok: usa iso2
+ok: usa capital_region
+ok: usa present
+ok: usa_west unrest ~0.22
+ok: usa_west country
+ok: usa_west present
+ok: missing fields fail load
+ok: iso2 error has line
+ok: iso2 error has file
+ok: unrest error has line
+ok: reports missing iso2
+ok: reports missing unrest
+ok: bad values fail load
+ok: bad unrest has line
+ok: bad iso2 has line
+ok: bad unrest has line
+ok: reports bad iso2
+ok: reports unrest out of range
+ok: non-numeric unrest fails
+ok: non-numeric unrest has line
+ok: reports non-numeric unrest
+ok: unknown country ref fails
+ok: reports unknown country
+all data loader tests passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"gsg_data_loader" end time: Dec 16 03:47 UTC
+"gsg_data_loader" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 16 03:47 UTC

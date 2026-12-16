@@ -1,0 +1,5 @@
+/workspace/build-data-standalone/CMakeFiles/gsg_data.dir
+/workspace/build-data-standalone/CMakeFiles/gsg_data_tests.dir
+/workspace/build-data-standalone/CMakeFiles/test.dir
+/workspace/build-data-standalone/CMakeFiles/edit_cache.dir
+/workspace/build-data-standalone/CMakeFiles/rebuild_cache.dir
