@@ -23,6 +23,7 @@ struct CountryReport {
   double energy{0.0};       // sum of owned regional energy
   double materials{0.0};    // sum of owned regional materials
   double unrest{0.0};       // mean unrest over owned regions (0 if none)
+  std::size_t rebelling_regions{0};
   double unemployment{0.0}; // mean unemployment over owned regions (0 if none)
   double education{0.0};    // mean education over owned regions (0 if none)
   double healthcare{0.0};   // mean healthcare over owned regions (0 if none)

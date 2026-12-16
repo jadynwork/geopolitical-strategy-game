@@ -739,13 +739,17 @@ void WorldState::apply_gdp_day() noexcept {
 
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
-    if (clamp01(region.unrest) >= EconomyParams::k_rebellion_unrest_threshold) {
+    const double unrest = clamp01(region.unrest);
+    if (unrest >= EconomyParams::k_rebellion_unrest_threshold) {
       ++region.high_unrest_days;
     } else {
       region.high_unrest_days = 0;
     }
     if (region.high_unrest_days >= EconomyParams::k_rebellion_days_required) {
       region.rebelling = true;
+    }
+    if (unrest < EconomyParams::k_rebellion_end_unrest) {
+      region.rebelling = false;
     }
   }
 }

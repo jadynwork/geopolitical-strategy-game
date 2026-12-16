@@ -78,7 +78,7 @@ See `src/data/README.md` for the `.gsd` format and field notes.
 ## Simulation notes
 
 - **Time:** continuous calendar dates are advanced as discrete **day ticks**. Default start is **2026-01-01** (saves keep their stored date). `pause` and `speed` are inputs to how many ticks run per step (`GameClock::advance_step`).
-- **Headless report:** `--report ISO` prints date, treasury, debt, GDP, population, food, energy, materials, unrest, unemployment, education, healthcare, approval, corruption, military, stability, and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
+- **Headless report:** `--report ISO` prints date, treasury, debt, GDP, population, food, energy, materials, unrest, rebelling_regions, unemployment, education, healthcare, approval, corruption, military, stability (`stability_spending`, default 0), and current spending levels for a country (`id` or `iso2`) after the run; unknown ISO exits non-zero.
 - **RNG:** `DeterministicRng` (xorshift64*) with an explicit seed and serializable 64-bit state. Same seed + same inputs ⇒ same results.
 - **Live world state:** after loading a `.gsd` pack, `Simulation::load_world_data` copies country/region ids, ownership, and placeholder unrest into runtime state. Each day tick advances that state deterministically (tiny placeholder unrest churn, then economy).
 - **Placeholder economy (not real statistics):**
@@ -140,10 +140,10 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - if `treasury == 0`: owned regions `unrest += 0.01`
   - if `treasury > 0`: unrest drifts toward `baseline_unrest` by at most `0.0005`
   - unrest always clamped to **`[0, 1]`**
-- **Placeholder rebellion (no battles / ownership change):** after stability, using final unrest:
-  - if `unrest >= 0.8`: `high_unrest_days += 1`; else `high_unrest_days = 0`
+- **Placeholder rebellion (no battles / ownership change):** after GDP, using final unrest:
+  - if `unrest >= 0.75`: `high_unrest_days += 1`; else `high_unrest_days = 0`
   - if `high_unrest_days >= 30`: `rebelling = true`
-  - once rebelling, stays rebelling (no end path yet)
+  - if `unrest < 0.40`: `rebelling = false`
 - **Placeholder population (not real statistics):** after rebellion, using final unrest:
   - default start `1_000_000` when `.gsd` omits `population`
   - `population += population * 0.00005 * (1 - unrest)`; clamp at **`≥ 0`**

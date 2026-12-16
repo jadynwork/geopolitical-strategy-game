@@ -243,10 +243,10 @@ namespace gsg {
 ///   (tax income uses national_gdp derived from current gdp; see Tax above)
 ///
 /// Rebellion (after gdp; placeholder — no battles / ownership change):
-///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
+///   if unrest >= k_rebellion_unrest_threshold (0.75): high_unrest_days += 1
 ///   else: high_unrest_days = 0
-///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
-///   once rebelling, stays rebelling (no end path yet)
+///   if high_unrest_days >= k_rebellion_days_required (30): rebelling = true
+///   if unrest < k_rebellion_end_unrest (0.40): rebelling = false
 ///
 /// Population (after rebellion; PLACEHOLDER — not real statistics):
 ///   default starting population when .gsd omits it: k_default_region_population
@@ -287,7 +287,8 @@ struct EconomyParams {
   static constexpr double k_placeholder_military_cost_per_region = 4.0;
   static constexpr double k_placeholder_army_growth_per_region = 0.5;
   static constexpr double k_placeholder_initial_army_strength = 10.0;
-  static constexpr double k_rebellion_unrest_threshold = 0.8;
+  static constexpr double k_rebellion_unrest_threshold = 0.75;
+  static constexpr double k_rebellion_end_unrest = 0.40;
   static constexpr std::uint32_t k_rebellion_days_required = 30;
   static constexpr double k_default_region_population = 1000000.0;
   static constexpr double k_population_growth_rate = 0.00005;

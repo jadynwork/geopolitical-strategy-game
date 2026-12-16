@@ -88,6 +88,9 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
     report.energy += region.energy;
     report.materials += region.materials;
     unrest_sum += region.unrest;
+    if (region.rebelling) {
+      ++report.rebelling_regions;
+    }
     unemployment_sum += region.unemployment;
     education_sum += region.education;
     healthcare_sum += region.healthcare;
@@ -114,6 +117,7 @@ std::string format_country_report(const CountryReport& report) {
       << "  energy=" << report.energy << '\n'
       << "  materials=" << report.materials << '\n'
       << "  unrest=" << report.unrest << '\n'
+      << "  rebelling_regions=" << report.rebelling_regions << '\n'
       << "  unemployment=" << report.unemployment << '\n'
       << "  education=" << report.education << '\n'
       << "  healthcare=" << report.healthcare << '\n'
