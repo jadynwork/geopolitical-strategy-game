@@ -18,8 +18,10 @@
 # constitutional_monarchy, absolute_monarchy, one_party_state.
 # leader is the head of state or government as of the 2026-12-16 Wikipedia list.
 # active_personnel is active armed-forces personnel (0 where none are published).
+# It seeds army strength at 10,000 people per point.
 # military_gdp_share is military spending / GDP as a fraction.
-# None of these four fields is copied into the simulation or the save.
+# It seeds the military slider: 0.02 of GDP is slider 0.25.
+# government and leader are display-only and are not saved.
 
 [country]
 id = AFG

@@ -80,6 +80,11 @@ struct CountryReport {
   double military{0.0};  // military_spending
   double army_strength{0.0};
   double army_tied_down{0.0}; // army reduced by rebelling regions on the last rebellion day
+  double readiness{0.0};
+  /// Upkeep the current army would charge today (GDP scale included).
+  double army_upkeep{0.0};
+  double deterrence{0.0};
+  double power_projection{0.0};
   double stability_spending{0.0};
 
   // Current spending / decision levels

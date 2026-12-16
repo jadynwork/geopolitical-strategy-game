@@ -121,7 +121,7 @@ GSG_TEST(world_state_save_load_round_trip_continues_identically) {
   }
 
   const auto text = gsg::serialize_simulation(checkpointed);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=41") != std::string::npos);
   GSG_EXPECT(text.find("country_count=4") != std::string::npos);
   GSG_EXPECT(text.find("region_count=8") != std::string::npos);
 
@@ -159,14 +159,47 @@ GSG_TEST(roster_world_ticks_and_saves_deterministically) {
   b.load_world_data(data);
 
   bool saw_usa = false;
+  const gsg::data::Country* usa_data = nullptr;
+  const gsg::data::Country* isl_data = nullptr;
+  for (const auto& country : data.countries) {
+    if (country.id == "USA") {
+      usa_data = &country;
+    } else if (country.id == "ISL") {
+      isl_data = &country;
+    }
+  }
   for (const auto& country : a.world().countries()) {
-    GSG_EXPECT(country.army_strength == gsg::EconomyParams::k_placeholder_initial_army_strength);
+    GSG_EXPECT(country.army_strength >= 0.0);
+    GSG_EXPECT(country.military_spending >= 0.0 && country.military_spending <= 1.0);
+    GSG_EXPECT(country.readiness >= 0.0 && country.readiness <= 1.0);
     GSG_EXPECT(std::isfinite(country.treasury));
     if (country.id == "USA") {
       saw_usa = true;
     }
   }
   GSG_EXPECT(saw_usa);
+  GSG_EXPECT(usa_data && usa_data->active_personnel && usa_data->military_gdp_share);
+  const auto* usa = a.world().find_country("USA");
+  GSG_EXPECT(usa != nullptr);
+  GSG_EXPECT(usa->army_strength ==
+             *usa_data->active_personnel / gsg::EconomyParams::k_personnel_per_strength);
+  double expected_military =
+      *usa_data->military_gdp_share / gsg::EconomyParams::k_military_gdp_share_at_default *
+      gsg::EconomyParams::k_default_military_spending;
+  if (expected_military < 0.0) {
+    expected_military = 0.0;
+  }
+  if (expected_military > 1.0) {
+    expected_military = 1.0;
+  }
+  GSG_EXPECT(usa->military_spending == expected_military);
+  GSG_EXPECT(usa->readiness == usa->military_spending);
+  GSG_EXPECT(isl_data && isl_data->active_personnel && *isl_data->active_personnel == 0.0);
+  const auto* isl = a.world().find_country("ISL");
+  GSG_EXPECT(isl != nullptr);
+  GSG_EXPECT(isl->army_strength == 0.0);
+  GSG_EXPECT(isl->military_spending == 0.0);
+  GSG_EXPECT(isl->readiness == 0.0);
 
   for (int i = 0; i < 5; ++i) {
     a.tick_one_day();
@@ -183,7 +216,7 @@ GSG_TEST(roster_world_ticks_and_saves_deterministically) {
   }
 
   const auto text = gsg::serialize_simulation(a);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=41") != std::string::npos);
   GSG_EXPECT(text.find("country_count=195") != std::string::npos);
   GSG_EXPECT(text.find("region_count=1121") != std::string::npos);
 

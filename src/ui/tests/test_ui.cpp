@@ -373,7 +373,8 @@ void test_left_panels_and_legend_at_1280() {
   (void)hud.ui.set_label_text(hud.overview_approval_value, "0.500");
   (void)hud.ui.set_label_text(hud.overview_stability_value, "0.00");
   (void)hud.ui.set_label_text(hud.overview_debt_value, "0.0");
-  (void)hud.ui.set_label_text(hud.overview_army_value, "10.0");
+  (void)hud.ui.set_label_text(hud.overview_army_value, "10.0 rdy 0.25");
+  (void)hud.ui.set_label_text(hud.overview_upkeep_value, "1.0");
   (void)hud.ui.set_label_text(hud.overview_unrest_value, "0.100");
   (void)hud.ui.set_label_text(hud.overview_resources_value,
                               "F 100.0  E 100.0  M 100.0");
@@ -440,10 +441,12 @@ void test_left_panels_and_legend_at_1280() {
       hud.overview_unrest_value,   hud.overview_resources_value};
   const gsg::ui::WidgetId right_labels[] = {
       hud.overview_gdp_label, hud.overview_treasury_label,
-      hud.overview_stability_label, hud.overview_army_label};
+      hud.overview_stability_label, hud.overview_army_label,
+      hud.overview_upkeep_label};
   const gsg::ui::WidgetId right_values[] = {
       hud.overview_gdp_value, hud.overview_treasury_value,
-      hud.overview_stability_value, hud.overview_army_value};
+      hud.overview_stability_value, hud.overview_army_value,
+      hud.overview_upkeep_value};
   expect(ov_name && hud.ui.find(left_labels[0]) &&
              hud.ui.find(left_labels[0])->bounds.y ==
                  ov_name->bounds.y + 14,

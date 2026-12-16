@@ -70,6 +70,8 @@ struct PlayHud {
   WidgetId overview_debt_value = k_invalid_id;
   WidgetId overview_army_label = k_invalid_id;
   WidgetId overview_army_value = k_invalid_id;
+  WidgetId overview_upkeep_label = k_invalid_id;
+  WidgetId overview_upkeep_value = k_invalid_id;
   WidgetId overview_unrest_label = k_invalid_id;
   WidgetId overview_unrest_value = k_invalid_id;
   WidgetId overview_resources_label = k_invalid_id;

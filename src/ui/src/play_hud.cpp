@@ -184,8 +184,8 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
        hud.overview_stability_label, hud.overview_stability_value},
       {hud.overview_debt_label, hud.overview_debt_value, hud.overview_army_label,
        hud.overview_army_value},
-      {hud.overview_unrest_label, hud.overview_unrest_value, k_invalid_id,
-       k_invalid_id},
+      {hud.overview_unrest_label, hud.overview_unrest_value,
+       hud.overview_upkeep_label, hud.overview_upkeep_value},
   };
   for (const StatPair& row : stats) {
     (void)hud.ui.set_bounds(row.label, {label_x, oy, 0, 0});
@@ -334,6 +334,8 @@ PlayHud build_play_hud(int width, int height) {
   hud.overview_debt_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_army_label = ui.add_label(0, 0, "Army", k_z_label);
   hud.overview_army_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_upkeep_label = ui.add_label(0, 0, "Upkeep", k_z_label);
+  hud.overview_upkeep_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_unrest_label = ui.add_label(0, 0, "Unrest", k_z_label);
   hud.overview_unrest_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_resources_label = ui.add_label(0, 0, "Resources", k_z_label);

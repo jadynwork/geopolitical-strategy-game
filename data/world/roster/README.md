@@ -28,10 +28,11 @@ inflation value that is clamped.
 Not imported, because no usable open license or no open global series exists:
 interest rate, approval, infrastructure, education, crime, and food / energy /
 materials stocks. Those keys are absent and the simulation defaults apply.
-The live army still starts at 10 and the military-spending slider still
-starts at 0.25. `active_personnel` and `military_gdp_share` are data only,
-as is `tax_revenue_share` (the tax-rate slider stays 0.5). Do not invent a
-number for the omitted fields.
+`active_personnel` seeds army strength at 10,000 people per point.
+`military_gdp_share` seeds the military slider (0.02 of GDP is 0.25).
+A country file that omits either field keeps army 10 and slider 0.25.
+`tax_revenue_share` does not change the tax-rate slider (it stays 0.5).
+Do not invent a number for the omitted fields.
 
 ## Grouping
 
@@ -43,5 +44,6 @@ Membership is
 
 ## Saves
 
-Save files stay `GSGSAVE` v40. A save stores the world it started from, so
-this roster does not require a version bump and older saves still load.
+Save files are `GSGSAVE` v41 (`readiness`). v2–v40 still load; a v40 save
+has no readiness and comes back at 0.25. A save stores the world it started
+from.

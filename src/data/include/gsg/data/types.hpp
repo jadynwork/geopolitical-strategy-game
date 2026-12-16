@@ -22,10 +22,12 @@ enum class GovernmentType {
 /// When absent the simulation uses its placeholder: debt → 0; corruption → 0.3;
 /// approval → 0.5; inflation → 0.02; interest_rate → 0.04.
 /// The roster sets corruption, debt, and inflation where a source exists.
-/// `tax_revenue_share`, `government`, `leader`, `active_personnel`, and
-/// `military_gdp_share` are loaded for the roster and are not live sim fields.
-/// Approval and interest rate stay absent there. The live army still starts at
-/// 10, and the military-spending slider still starts at 0.25.
+/// `tax_revenue_share`, `government`, and `leader` are loaded for the roster
+/// and are not live sim fields. `active_personnel` seeds army strength
+/// (10,000 people per point). `military_gdp_share` seeds the military slider
+/// (0.02 of GDP is the default 0.25). Absent either field, the live army
+/// still starts at 10 and the slider at 0.25. Approval and interest rate
+/// stay absent on the roster.
 struct Country {
   std::string id;              ///< Stable modder id, e.g. "usa"
   std::string name;            ///< Display name
@@ -45,7 +47,7 @@ struct Country {
   /// Active armed-forces personnel. Zero is a published or documented figure.
   std::optional<double> active_personnel;
   /// Military spending divided by GDP, as a fraction in [0, 1].
-  /// Not the live military_spending slider.
+  /// Seeds the live military_spending slider when present.
   std::optional<double> military_gdp_share;
 };
 

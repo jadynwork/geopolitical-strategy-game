@@ -256,7 +256,84 @@ void write_sector_output(RegionState& region, const CountryState* owner) noexcep
   return value;
 }
 
+[[nodiscard]] double readiness_target(double military, double research_level) noexcept {
+  const double research = clamp_low_zero(research_level);
+  double target = clamp01(military) *
+                  (1.0 + EconomyParams::k_research_readiness_factor * research);
+  if (target < 0.0) {
+    return 0.0;
+  }
+  if (target > 1.0) {
+    return 1.0;
+  }
+  return target;
+}
+
+/// Positive manpower changes stop at the population cap and at what today's
+/// cash can upkeep. Shrinking is not limited by cash.
+void adjust_army(CountryState& country, double military, double owned_d,
+                 double population, double income, double other_costs,
+                 double budget_scale, bool ai) noexcept {
+  const double army = clamp_low_zero(country.army_strength);
+  const double cap =
+      population > 0.0 ? population * EconomyParams::k_max_mobilization /
+                             EconomyParams::k_personnel_per_strength
+                       : 0.0;
+  double delta = 0.0;
+  if (ai) {
+    double target = EconomyParams::k_army_supported_per_region * clamp01(military) * owned_d;
+    if (target > cap) {
+      target = cap;
+    }
+    if (target < 0.0) {
+      target = 0.0;
+    }
+    const double step = EconomyParams::k_placeholder_army_growth_per_region * owned_d;
+    delta = move_toward(army, target, step) - army;
+  } else {
+    delta = EconomyParams::k_placeholder_army_growth_per_region *
+            (clamp01(military) - EconomyParams::k_default_military_spending) * owned_d;
+    if (delta > 0.0) {
+      const double room = cap - army;
+      if (room <= 0.0) {
+        delta = 0.0;
+      } else if (delta > room) {
+        delta = room;
+      }
+    }
+  }
+  if (delta > 0.0) {
+    const double rate = EconomyParams::k_army_upkeep_per_strength * budget_scale;
+    if (rate > 0.0) {
+      const double cash_room = (country.treasury + income - other_costs) / rate - army;
+      if (cash_room <= 0.0) {
+        delta = 0.0;
+      } else if (delta > cash_room) {
+        delta = cash_room;
+      }
+    }
+  }
+  country.army_strength = clamp_low_zero(army + delta);
+}
+
 } // namespace
+
+double military_deterrence(const CountryState& country) noexcept {
+  const double army = country.army_strength < 0.0 ? 0.0 : country.army_strength;
+  double ready = country.readiness;
+  if (ready < 0.0) {
+    ready = 0.0;
+  } else if (ready > 1.0) {
+    ready = 1.0;
+  }
+  return army * ready;
+}
+
+double military_power_projection(const CountryState& country) noexcept {
+  const double research = country.research_level < 0.0 ? 0.0 : country.research_level;
+  return military_deterrence(country) *
+         (EconomyParams::k_projection_research_base + research);
+}
 
 GoodsTrade region_goods_trade(const RegionState& region,
                              const CountryState* owner) noexcept {
@@ -278,7 +355,19 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.spending_level = EconomyParams::k_default_spending_level;
     live.tax_rate = EconomyParams::k_default_tax_rate;
     live.military_spending = EconomyParams::k_default_military_spending;
+    if (c.military_gdp_share.has_value() &&
+        EconomyParams::k_military_gdp_share_at_default > 0.0) {
+      live.military_spending = clamp01(
+          *c.military_gdp_share / EconomyParams::k_military_gdp_share_at_default *
+          EconomyParams::k_default_military_spending);
+    }
     live.army_strength = EconomyParams::k_placeholder_initial_army_strength;
+    if (c.active_personnel.has_value()) {
+      live.army_strength =
+          clamp_low_zero(*c.active_personnel / EconomyParams::k_personnel_per_strength);
+    }
+    // Research starts at 0, so readiness begins on its spending target.
+    live.readiness = live.military_spending;
     live.infrastructure_investment = EconomyParams::k_default_infrastructure_investment;
     live.education_investment = EconomyParams::k_default_education_investment;
     live.healthcare_investment = EconomyParams::k_default_healthcare_investment;
@@ -385,6 +474,26 @@ CountryState* WorldState::find_country(std::string_view id) noexcept {
     }
   }
   return nullptr;
+}
+
+double WorldState::army_upkeep_of(const CountryState& country) const noexcept {
+  double gdp = 0.0;
+  std::size_t owned = 0;
+  for (const auto& region : regions_) {
+    if (region.country != country.id) {
+      continue;
+    }
+    ++owned;
+    if (!region.rebelling) {
+      gdp += clamp_low_zero(region.gdp);
+    }
+  }
+  double budget_scale = 1.0;
+  if (owned > 0) {
+    budget_scale = gdp / (EconomyParams::k_default_region_gdp * static_cast<double>(owned));
+  }
+  return clamp_low_zero(country.army_strength) * EconomyParams::k_army_upkeep_per_strength *
+         budget_scale;
 }
 
 bool WorldState::set_player_country(std::string_view id_or_iso2) noexcept {
@@ -814,12 +923,14 @@ void WorldState::apply_economy_day() noexcept {
     double base = 0.0;
     double national_gdp = 0.0;
     double unemployment_sum = 0.0;
+    double population = 0.0;
     std::size_t owned = 0;
     for (const auto& region : regions_) {
       if (region.country != country.id) {
         continue;
       }
       ++owned;
+      population += clamp_low_zero(region.population);
       // Rebelling regions contribute no GDP to the country that day.
       if (!region.rebelling) {
         national_gdp += clamp_low_zero(region.gdp);
@@ -940,11 +1051,6 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_military_cost_per_region * military * owned_d *
         budget_scale;
 
-    country.army_strength = clamp_low_zero(
-        country.army_strength +
-        EconomyParams::k_placeholder_army_growth_per_region *
-            (military - EconomyParams::k_default_military_spending) * owned_d);
-
     const double invest = clamp01(country.infrastructure_investment);
     const double invest_cost =
         EconomyParams::k_placeholder_infra_invest_cost_per_region * invest * owned_d *
@@ -1004,16 +1110,24 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_materials_cost_per_region * materials_spend *
         owned_d * budget_scale;
 
+    const double other_costs = upkeep + public_spend + military_cost + invest_cost +
+                               educate_cost + health_invest_cost + anti_cost + police_cost +
+                               welfare_cost + research_cost + stability_cost +
+                               agriculture_cost + energy_cost + materials_cost;
+    const bool ai = !player_country_id_.empty() && country.id != player_country_id_;
+    adjust_army(country, military, owned_d, population, income, other_costs, budget_scale,
+                ai);
+    country.readiness = move_toward(clamp01(country.readiness),
+                                    readiness_target(military, country.research_level),
+                                    EconomyParams::k_readiness_step);
+
     // Army upkeep scales with strength (paid with other costs; unpaid → debt).
     const double army_upkeep =
         clamp_low_zero(country.army_strength) *
         EconomyParams::k_army_upkeep_per_strength * budget_scale;
 
     // Treasury never goes below 0; unpaid daily costs become debt.
-    const double costs = upkeep + public_spend + military_cost + invest_cost +
-                         educate_cost + health_invest_cost + anti_cost + police_cost +
-                         welfare_cost + research_cost + stability_cost +
-                         agriculture_cost + energy_cost + materials_cost + army_upkeep;
+    const double costs = other_costs + army_upkeep;
     country.period.tax_income = income + purchasing_power_loss + tax_base_loss;
     country.period.income_tax = income_part;
     country.period.production_tax = production_part;
@@ -1139,12 +1253,32 @@ void WorldState::apply_economy_day() noexcept {
     const double stability_reduction =
         EconomyParams::k_placeholder_stability_unrest_reduction * stability_spend;
     const double research_for_output = clamp_low_zero(country.research_level);
+    const double deterrence = military_deterrence(country);
+    const double projection = military_power_projection(country);
+    const double base_deterrence = EconomyParams::k_placeholder_initial_army_strength *
+                                   EconomyParams::k_default_readiness;
+    const double base_projection =
+        base_deterrence *
+        (EconomyParams::k_projection_research_base + research_for_output);
+    double military_relief = 0.0;
+    if (deterrence > base_deterrence) {
+      military_relief +=
+          EconomyParams::k_deterrence_unrest * (deterrence - base_deterrence);
+    }
+    if (projection > base_projection) {
+      military_relief +=
+          EconomyParams::k_projection_unrest * (projection - base_projection);
+    }
+    if (military_relief > EconomyParams::k_military_unrest_cap) {
+      military_relief = EconomyParams::k_military_unrest_cap;
+    }
     for (auto& region : regions_) {
       if (region.country != country.id) {
         continue;
       }
       region.unrest = clamp01(region.unrest + tax_pressure - spend_relief -
-                              stability_reduction - police_unrest_reduction);
+                              stability_reduction - police_unrest_reduction -
+                              military_relief);
       // Stock bonus uses infrastructure before today's wear so reference
       // infrastructure 0.5 still yields the old unit gain exactly.
       const double infra_for_output = region.infrastructure;
@@ -1866,6 +2000,7 @@ void WorldState::secede_region_at(std::size_t region_index) {
   brk.debt = move_debt;
   // Army is only the GDP share — do not also grant the default starting army.
   brk.army_strength = move_army;
+  brk.readiness = parent->readiness;
   brk.seceded_from = parent_id;
   // Spending / tax use CountryState defaults (placeholder).
   append_country_preserving_relations(std::move(brk));

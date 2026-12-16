@@ -157,7 +157,7 @@ GSG_TEST(rebellion_save_load_preserves_flag) {
   region.rebelling = false;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=41") != std::string::npos);
   GSG_EXPECT(text.find("high_unrest_days") != std::string::npos);
   GSG_EXPECT(text.find("rebelling") != std::string::npos);
 

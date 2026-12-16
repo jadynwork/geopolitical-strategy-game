@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 40;
+constexpr int k_format_version = 41;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -135,6 +135,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "tax_rate") << '=' << c.tax_rate << '\n';
     out << key_for("country", i, "military_spending") << '=' << c.military_spending << '\n';
     out << key_for("country", i, "army_strength") << '=' << c.army_strength << '\n';
+    out << key_for("country", i, "readiness") << '=' << c.readiness << '\n';
     out << key_for("country", i, "infrastructure_investment") << '='
         << c.infrastructure_investment << '\n';
     out << key_for("country", i, "education_investment") << '='
@@ -372,6 +373,15 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       c.military_spending = EconomyParams::k_default_military_spending;
       c.army_strength = EconomyParams::k_placeholder_initial_army_strength;
+    }
+    if (version >= 41) {
+      const auto ready_key = key_for("country", idx, "readiness");
+      c.readiness = parse_f64(require_key(map, ready_key), ready_key.c_str());
+      if (c.readiness < 0.0 || c.readiness > 1.0) {
+        throw SaveError("country readiness out of range");
+      }
+    } else {
+      c.readiness = EconomyParams::k_default_readiness;
     }
     if (version >= 11) {
       const auto invest_key = key_for("country", idx, "infrastructure_investment");

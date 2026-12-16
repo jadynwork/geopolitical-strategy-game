@@ -3,19 +3,20 @@
 Retrieved **2026-12-16**. The roster is 193 UN member states plus the Holy See
 and the State of Palestine (195). Identifiers are ISO 3166-1 alpha-2 / alpha-3.
 Numeric fields below are copied from the named dataset or produced by the
-stated conversion. Interest rate, approval, the simulation's army strength,
-infrastructure, education, and crime are still not filled in. Government type,
-the head of state or government, active personnel, and military spending as a
-share of GDP are stored on the country record only. They are not copied into
-the simulation, and the save format stays GSGSAVE v40.
+stated conversion. Interest rate, approval, infrastructure, education, and
+crime are still not filled in. Government type and the head of state or
+government are display-only. Active personnel seeds army strength (10,000
+people per point). Military spending as a share of GDP seeds the military
+slider (0.02 of GDP is slider 0.25). The save format is GSGSAVE v41.
 
 `tools/build_roster.py` is the conversion. It reads a local cache and the
 border packs already in `data/borders/`. It does not download. The cache is
 not committed. Observed inputs that the game does not need at runtime are in
 `observed/`.
 
-The save format stays **GSGSAVE v40**. A save embeds the world it was started
-from, so a roster change does not bump the version and older saves still load.
+The save format is **GSGSAVE v41** (readiness). Older saves still load.
+v40 has no readiness and loads at 0.25. A save embeds the world it was
+started from.
 Two runs that load this roster with the same seed follow the same ticks.
 
 ## Fields that are real
@@ -33,7 +34,7 @@ Two runs that load this roster with the same seed follow the same ticks.
 | `government` | One of `presidential_republic`, `parliamentary_republic`, `constitutional_monarchy`, `absolute_monarchy`, `one_party_state`. | Wikipedia, “List of countries by system of government”, de jure sections, retrieved 2026-12-16. Mapping is below. |
 | `leader` | Head of state or government, `Name (office)`, as of that retrieval. | Wikipedia, “List of current heads of state and government”, retrieved 2026-12-16. |
 | `active_personnel` | Active armed-forces personnel, including a published zero. | World Bank `MS.MIL.TOTL.P1` (IISS), latest year in 2018–2020. The series has no later year in this vintage. Fallbacks are below. |
-| `military_gdp_share` | Military spending / GDP, as a fraction in `[0, 1]`. This does not change the live `military_spending` slider (still 0.25) or army strength (still 10). | World Bank `MS.MIL.XPND.GD.ZS` (SIPRI), latest year in 2018–2025, divided by 100. Fallbacks are below. |
+| `military_gdp_share` | Military spending / GDP, as a fraction in `[0, 1]`. Seeds the live slider: 0.02 maps to 0.25. | World Bank `MS.MIL.XPND.GD.ZS` (SIPRI), latest year in 2018–2025, divided by 100. Fallbacks are below. |
 
 Raw national figures, years, and the game conversion are in
 `observed/national_statistics.csv`. The reference GDP per capita
@@ -54,13 +55,14 @@ region is **0.10**. That is a uniform stand-in, not a measurement.
 ## Fields that stay at the simulation default
 
 These were checked and not imported. Omitted keys keep the defaults in
-`src/sim` (army 10, approval 0.5, interest 0.04, infrastructure 0.5,
-education 0.4, crime 0.3). Debt and inflation are now seeded from the table
-above. `tax_revenue_share` is stored on the country record only.
+`src/sim` (approval 0.5, interest 0.04, infrastructure 0.5, education 0.4,
+crime 0.3). Army strength and the military slider are seeded from
+`active_personnel` and `military_gdp_share`; a file that omits them keeps
+army 10 and slider 0.25. Debt and inflation are seeded from the table above.
+`tax_revenue_share` is stored on the country record only.
 
 | Field | Why it is not filled |
 |-------|----------------------|
-| Army strength (the live sim field) | The roster now stores `active_personnel` and `military_gdp_share` as data. Those are not copied onto the live army, which still starts at 10, or onto the military-spending slider, which still starts at 0.25. |
 | Interest rate | World Bank `FR.INR.LEND` is an IMF IFS lending rate and is a poor stand-in for the policy rate. Not imported. The simulation default 0.04 remains. |
 | Approval | No open global series of government approval. |
 | Infrastructure | No current open global 0–1 capital stock. The World Bank Logistics Performance Index is a 1–5 score for a subset of countries and was not rescaled into this field. |

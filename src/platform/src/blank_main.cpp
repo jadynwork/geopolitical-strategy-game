@@ -852,7 +852,8 @@ void clear_overview(gsg::ui::PlayHud& hud) {
       hud.overview_per_value,        hud.overview_treasury_value,
       hud.overview_approval_value,   hud.overview_stability_value,
       hud.overview_debt_value,       hud.overview_army_value,
-      hud.overview_unrest_value,     hud.overview_resources_value};
+      hud.overview_upkeep_value,     hud.overview_unrest_value,
+      hud.overview_resources_value};
   for (const gsg::ui::WidgetId id : values) {
     set_overview_value(hud, id, k_unavailable);
   }
@@ -908,7 +909,8 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
         hud.overview_per_value,      hud.overview_treasury_value,
         hud.overview_approval_value, hud.overview_stability_value,
         hud.overview_debt_value,     hud.overview_army_value,
-        hud.overview_unrest_value,   hud.overview_resources_value};
+        hud.overview_upkeep_value,   hud.overview_unrest_value,
+        hud.overview_resources_value};
     for (const gsg::ui::WidgetId id : values) {
       set_overview_value(hud, id, k_unavailable);
     }
@@ -952,7 +954,10 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                      format_fixed(report->stability_spending, 2));
   set_overview_value(hud, hud.overview_debt_value, format_fixed(report->debt, 1));
   set_overview_value(hud, hud.overview_army_value,
-                     format_fixed(report->army_strength, 1));
+                     format_fixed(report->army_strength, 1) + " rdy " +
+                         format_fixed(report->readiness, 2));
+  set_overview_value(hud, hud.overview_upkeep_value,
+                     format_fixed(report->army_upkeep, 1));
   set_overview_value(hud, hud.overview_unrest_value,
                      format_fixed(report->unrest, 3));
   const std::string resources = "F " + format_fixed(report->food, 1) + "  E " +

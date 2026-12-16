@@ -102,8 +102,22 @@ namespace gsg {
 ///
 /// Military (military_spending M in [0, 1], default 0.25; no combat):
 ///   military_cost(C) = k_military_cost_per_region * M * owned * budget_scale
-///   army_strength += k_army_growth_per_region * (M - k_default_military_spending) * owned
-///   army_strength = max(0, army_strength)  (initial k_placeholder_initial_army_strength)
+///   Roster `military_gdp_share` maps onto M: 0.02 of GDP is the default 0.25.
+///   Roster `active_personnel` maps onto army_strength at 10,000 people per point.
+///   Missing either field keeps the placeholder (M 0.25, army 10).
+///   Player (and every country when no player is set):
+///     army += k_army_growth_per_region * (M - 0.25) * owned
+///   AI (other countries, only once a player is set) moves toward the strength
+///     whose upkeep matches military_cost: 40 * M * owned, same daily step.
+///   Recruitment (a positive change) stops at 20% of population and at the
+///     strength today's treasury can upkeep. Demobilization is not cash-limited.
+///   army_strength = max(0, army_strength)
+///   readiness in [0, 1] moves toward clamp(M * (1 + 0.5 * research_level), 0, 1)
+///     by 0.01 per day. It starts at M (research is 0 on day 0).
+///   deterrence = army_strength * readiness
+///   power_projection = deterrence * (0.25 + research_level)
+///   Unrest falls by the part of either score above the placeholder army at
+///     readiness 0.25 (capped at 0.01). At that placeholder the cut is 0.
 ///   army_upkeep(C) = army_strength * k_army_upkeep_per_strength * budget_scale
 ///     (paid with other costs; unpaid becomes debt; default army does not deficit day 1)
 ///
@@ -601,6 +615,29 @@ struct EconomyParams {
   static constexpr double k_placeholder_army_growth_per_region = 0.5;
   static constexpr double k_placeholder_initial_army_strength = 10.0;
   static constexpr double k_army_upkeep_per_strength = 0.1;
+  /// Active personnel represented by one army point. Exact in binary.
+  static constexpr double k_personnel_per_strength = 10000.0;
+  /// Military spending / GDP that seeds the default slider. 2% of GDP → 0.25.
+  static constexpr double k_military_gdp_share_at_default = 0.02;
+  /// Strength whose daily upkeep equals military_cost at spending 1, per region.
+  /// 0.25 * this is the placeholder army of 10 for one region.
+  static constexpr double k_army_supported_per_region = 40.0;
+  /// Share of population that can be under arms. Above this, recruitment stops.
+  static constexpr double k_max_mobilization = 0.20;
+  /// Neutral readiness. Matches the default military slider. Saved.
+  static constexpr double k_default_readiness = 0.25;
+  /// Daily step of readiness toward its spending-and-research target.
+  static constexpr double k_readiness_step = 0.01;
+  /// Readiness target is military_spending * (1 + this * research_level).
+  static constexpr double k_research_readiness_factor = 0.5;
+  /// Power projection = deterrence * (this + research_level).
+  static constexpr double k_projection_research_base = 0.25;
+  /// Unrest removed per point of deterrence above the placeholder score.
+  static constexpr double k_deterrence_unrest = 0.0004;
+  /// Unrest removed per point of power projection above the placeholder score.
+  static constexpr double k_projection_unrest = 0.0004;
+  /// Cap on military unrest relief so one day cannot clear a rebellion.
+  static constexpr double k_military_unrest_cap = 0.01;
   static constexpr double k_rebellion_unrest_threshold = 0.75;
   static constexpr double k_rebellion_end_unrest = 0.40;
   static constexpr std::uint32_t k_rebellion_days_required = 30;
@@ -968,6 +1005,8 @@ struct CountryState {
   double tax_rate{EconomyParams::k_default_tax_rate};
   double military_spending{EconomyParams::k_default_military_spending};
   double army_strength{EconomyParams::k_placeholder_initial_army_strength};
+  /// Training and equipment quality in [0, 1]. Rises with spending and research.
+  double readiness{EconomyParams::k_default_readiness};
   double infrastructure_investment{EconomyParams::k_default_infrastructure_investment};
   double education_investment{EconomyParams::k_default_education_investment};
   double healthcare_investment{EconomyParams::k_default_healthcare_investment};
@@ -994,7 +1033,7 @@ struct CountryState {
            a.capital_region == b.capital_region && a.treasury == b.treasury && a.debt == b.debt &&
            a.debt_repayment == b.debt_repayment && a.spending_level == b.spending_level &&
            a.tax_rate == b.tax_rate && a.military_spending == b.military_spending &&
-           a.army_strength == b.army_strength &&
+           a.army_strength == b.army_strength && a.readiness == b.readiness &&
            a.infrastructure_investment == b.infrastructure_investment &&
            a.education_investment == b.education_investment &&
            a.healthcare_investment == b.healthcare_investment &&
@@ -1012,6 +1051,12 @@ struct CountryState {
            a.seceded_from == b.seceded_from;
   }
 };
+
+/// Homeland score: strength times readiness. Diplomacy can read this later.
+[[nodiscard]] double military_deterrence(const CountryState& country) noexcept;
+
+/// Abroad score: deterrence times (0.25 + research_level).
+[[nodiscard]] double military_power_projection(const CountryState& country) noexcept;
 
 struct RegionState {
   std::string id;
@@ -1099,6 +1144,9 @@ public:
 
   [[nodiscard]] const CountryState* find_country(std::string_view id) const noexcept;
   [[nodiscard]] CountryState* find_country(std::string_view id) noexcept;
+
+  /// Daily army upkeep at the current strength and GDP scale.
+  [[nodiscard]] double army_upkeep_of(const CountryState& country) const noexcept;
 
   /// Country the player controls (`id`); empty means none. Accepts `id` or `iso2`.
   /// Pass empty to clear. Returns false if a non-empty id/iso2 is unknown.
