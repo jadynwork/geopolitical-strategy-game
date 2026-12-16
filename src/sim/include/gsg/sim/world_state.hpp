@@ -172,9 +172,12 @@ namespace gsg {
 ///     gdp -= gdp * k_gdp_inflation_penalty_rate * (inflation - k_default_inflation)
 ///   if owner corruption > k_default_corruption:
 ///     gdp -= gdp * k_gdp_corruption_penalty_rate * (corruption - k_default_corruption)
+///   if healthcare < k_gdp_healthcare_threshold:
+///     gdp -= gdp * k_gdp_healthcare_penalty_rate
+///            * (k_gdp_healthcare_threshold - healthcare)
 ///   gdp = max(0, gdp)
-///   does not change corruption, inflation, treasury, debt, crime, unemployment,
-///   or population
+///   does not change healthcare, corruption, inflation, treasury, debt, crime,
+///   unemployment, or population
 ///   (tax income uses national_gdp derived from current gdp; see Tax above)
 ///
 /// Rebellion (after gdp; placeholder — no battles / ownership change):
@@ -277,6 +280,8 @@ struct EconomyParams {
   static constexpr double k_gdp_unrest_rate = 0.0001;
   static constexpr double k_gdp_inflation_penalty_rate = 0.0005;
   static constexpr double k_gdp_corruption_penalty_rate = 0.0002;
+  static constexpr double k_gdp_healthcare_threshold = 0.5;
+  static constexpr double k_gdp_healthcare_penalty_rate = 0.0002;
 };
 
 /// Live country entity.

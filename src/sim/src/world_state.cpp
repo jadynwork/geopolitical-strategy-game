@@ -524,6 +524,11 @@ void WorldState::apply_gdp_day() noexcept {
       gdp -= region.gdp * EconomyParams::k_gdp_corruption_penalty_rate *
              (corruption - EconomyParams::k_default_corruption);
     }
+    const double healthcare = clamp01(region.healthcare);
+    if (healthcare < EconomyParams::k_gdp_healthcare_threshold) {
+      gdp -= region.gdp * EconomyParams::k_gdp_healthcare_penalty_rate *
+             (EconomyParams::k_gdp_healthcare_threshold - healthcare);
+    }
     region.gdp = clamp_low_zero(gdp);
   }
 }
