@@ -83,13 +83,41 @@ GSG_TEST(resources_loaded_save_keeps_stored_stocks) {
   GSG_EXPECT(nearly_equal(restored.world().regions()[0].materials, 33.0));
 }
 
-GSG_TEST(resources_spending_only_no_production_growth) {
-  // production no longer adds to stocks; population=0 → no food use.
-  auto world = make_resource_region(10.0, 0.0, 100.0, 100.0, 100.0);
+GSG_TEST(resources_production_raises_stocks) {
+  // pop=0 → no consumption; production 10 * (0.5+0.5) * 0 = 0 with pop 0.
+  // Use default pop scale via population=default, then subtract consumption.
+  auto world = make_resource_region(
+      10.0, gsg::EconomyParams::k_default_region_population, 1000.0, 1000.0, 1000.0);
+  world.regions()[0].infrastructure = gsg::EconomyParams::k_default_infrastructure;
   world.apply_resources_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].food, 100.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 100.0));
-  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 100.0));
+  // produced = 10 * 1.0 * 1.0 = 10; consumed = 100 → net -90
+  GSG_EXPECT(nearly_equal(world.regions()[0].food, 910.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].energy, 910.0));
+  GSG_EXPECT(nearly_equal(world.regions()[0].materials, 910.0));
+
+  // Higher production raises stocks vs lower production (same pop/infra).
+  auto low = make_resource_region(
+      0.0, gsg::EconomyParams::k_default_region_population, 1000.0, 1000.0, 1000.0);
+  auto high = make_resource_region(
+      20.0, gsg::EconomyParams::k_default_region_population, 1000.0, 1000.0, 1000.0);
+  low.apply_resources_day();
+  high.apply_resources_day();
+  GSG_EXPECT(high.regions()[0].food > low.regions()[0].food);
+  GSG_EXPECT(high.regions()[0].energy > low.regions()[0].energy);
+  GSG_EXPECT(high.regions()[0].materials > low.regions()[0].materials);
+}
+
+GSG_TEST(resources_rebelling_skips_production) {
+  const double pop = gsg::EconomyParams::k_default_region_population;
+  auto calm = make_resource_region(10.0, pop, 1000.0, 1000.0, 1000.0);
+  auto rebel = make_resource_region(10.0, pop, 1000.0, 1000.0, 1000.0);
+  rebel.regions()[0].rebelling = true;
+  calm.apply_resources_day();
+  rebel.apply_resources_day();
+  // Both consume 100; calm produces +10 → 910; rebel produces 0 → 900
+  GSG_EXPECT(nearly_equal(calm.regions()[0].food, 910.0));
+  GSG_EXPECT(nearly_equal(rebel.regions()[0].food, 900.0));
+  GSG_EXPECT(calm.regions()[0].food > rebel.regions()[0].food);
 }
 
 GSG_TEST(resources_food_consumption_scales_with_population) {

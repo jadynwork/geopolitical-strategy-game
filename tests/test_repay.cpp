@@ -26,6 +26,7 @@ gsg::WorldState make_repay_world(double treasury, double debt, double repay) {
   country.spending_level = 0.0;
   country.tax_rate = 0.0;
   country.military_spending = 0.0;
+  country.army_strength = 0.0;
   country.infrastructure_investment = 0.0;
 
   gsg::RegionState region;
@@ -64,7 +65,7 @@ GSG_TEST(repay_reduces_debt_and_treasury) {
   auto world = make_repay_world(100.0, 50.0, 0.5);
   world.apply_economy_day();
 
-  const double interest = 50.0 * gsg::EconomyParams::k_debt_daily_interest_rate;
+  const double interest = 50.0 * (gsg::EconomyParams::k_default_interest_rate / gsg::EconomyParams::k_interest_rate_days_per_year);
   GSG_EXPECT(nearly_equal(world.countries()[0].debt, 45.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 98.0 - interest - 5.0));
 }
@@ -76,7 +77,7 @@ GSG_TEST(repay_stops_at_zero_debt) {
   // costs=2 → treasury=98; debt=3; interest=0.0003; treasury≈97.9997
   // payment = min(3, treasury, 10) = 3
   GSG_EXPECT(nearly_equal(world.countries()[0].debt, 0.0));
-  const double interest = 3.0 * gsg::EconomyParams::k_debt_daily_interest_rate;
+  const double interest = 3.0 * (gsg::EconomyParams::k_default_interest_rate / gsg::EconomyParams::k_interest_rate_days_per_year);
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 98.0 - interest - 3.0));
 }
 
@@ -84,14 +85,14 @@ GSG_TEST(repay_limited_by_treasury) {
   // Small treasury after costs, large debt and high R.
   auto world = make_repay_world(3.0, 100.0, 1.0);
   world.apply_economy_day();
-  // costs=2 → treasury=1; debt=100; interest=0.01
-  // interest unpaid partially: treasury=0, debt=100.01? 
-  // treasury=1 < 0.01? No 1 >= 0.01 → treasury=0.99, debt=100
-  // Wait interest = 100 * 0.0001 = 0.01; treasury after costs = 1; pay interest → 0.99
-  // payment = min(100, 0.99, 10) = 0.99
-  // treasury=0; debt=99.01
+  // costs=2 → treasury=1; debt=100; interest = 100 * rate/365
+  // pay interest from treasury, then payment = remaining treasury
+  const double interest =
+      100.0 * (gsg::EconomyParams::k_default_interest_rate /
+               gsg::EconomyParams::k_interest_rate_days_per_year);
+  const double after_interest = 1.0 - interest;
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 0.0));
-  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 99.01));
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 100.0 - after_interest));
 }
 
 GSG_TEST(repay_older_save_loads_with_zero_repayment) {

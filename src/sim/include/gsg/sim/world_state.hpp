@@ -67,6 +67,8 @@ namespace gsg {
 ///   military_cost(C) = k_military_cost_per_region * M * owned
 ///   army_strength += k_army_growth_per_region * (M - k_default_military_spending) * owned
 ///   army_strength = max(0, army_strength)  (initial k_placeholder_initial_army_strength)
+///   army_upkeep(C) = army_strength * k_army_upkeep_per_strength
+///     (paid with other costs; unpaid becomes debt; default army does not deficit day 1)
 ///
 /// Infrastructure investment (I in [0, 1], default 0):
 ///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned
@@ -120,11 +122,12 @@ namespace gsg {
 ///   costs = upkeep + public_spend + military_cost + invest_cost + educate_cost
 ///           + healthcare_invest_cost + anti_corruption_cost + policing_cost
 ///           + welfare_cost + research_cost + stability_cost + agriculture_cost
-///           + energy_cost + materials_cost
+///           + energy_cost + materials_cost + army_upkeep
 ///   available = treasury + income
 ///   if costs <= available: treasury = available - costs
 ///   else: unpaid = costs - available; treasury = 0; debt += unpaid
-///   interest = debt * k_debt_daily_interest_rate
+///   interest = debt * interest_rate / k_interest_rate_days_per_year
+///     (single daily charge; last_debt_interest stores it for --report)
 ///   if treasury >= interest: treasury -= interest
 ///   else: unpaid_interest = interest - treasury; treasury = 0; debt += unpaid_interest
 ///
@@ -217,8 +220,8 @@ namespace gsg {
 ///   optional .gsd field interest_rate
 ///   target = clamp(k_interest_rate_base + inflation, 0, 1)
 ///   interest_rate moves toward target by ≤ k_interest_rate_adjust_step
-///   if debt > 0: debt += debt * interest_rate / k_interest_rate_days_per_year
-///   does not change inflation, income, treasury, approval, corruption, or population
+///   does not accrue debt interest here (charged once in economy; see National debt)
+///   does not change inflation, income, treasury, debt, approval, corruption, or population
 ///
 /// Crime (after interest rate; PLACEHOLDER — not real statistics):
 ///   each region stores crime in [0, 1] (default k_default_crime)
@@ -254,8 +257,15 @@ namespace gsg {
 ///            * (unrest - k_gdp_unrest_threshold)
 ///   if energy == 0:
 ///     gdp -= gdp * k_gdp_energy_empty_penalty_rate
+///   else if energy < daily_energy_use * k_resource_shortage_coverage_days:
+///     gdp -= gdp * k_gdp_energy_shortage_penalty_rate
+///            * (1 - energy / (daily_energy_use * coverage))
+///     (shortage rate < empty rate; empty stays at least as strong)
 ///   if materials == 0:
 ///     gdp -= gdp * k_gdp_materials_empty_penalty_rate
+///   else if materials < daily_materials_use * k_resource_shortage_coverage_days:
+///     gdp -= gdp * k_gdp_materials_shortage_penalty_rate
+///            * (1 - materials / (daily_materials_use * coverage))
 ///   gdp = max(0, gdp)
 ///   does not change unrest, crime, education, healthcare, corruption,
 ///   inflation, treasury, debt, unemployment, energy, or materials
@@ -285,19 +295,26 @@ namespace gsg {
 ///   optional .gsd fields food / energy / materials
 ///   when .gsd omits a stock (new game): starting_resource_stock(population)
 ///     = population * k_food_consumption_per_population * k_starting_resource_days
-///     (~90 days of daily use at population * 0.0001 / day if spending stays 0)
+///     (~90 days of daily use; day-1 default game does not empty stocks)
 ///   k_default_resource_stock remains the fallback for older saves missing stock fields
-///   stocks grow only from spending (agriculture / energy / materials; applied in economy)
+///   spending gains (agriculture / energy / materials) applied in economy
+///   each non-rebelling region also produces:
+///     produced = production * (0.5 + infrastructure)
+///                * (population / k_default_region_population)
+///     food/energy/materials += produced  (rebelling regions produce 0)
 ///   each day: food -= population * k_food_consumption_per_population
 ///             food = max(0, food)
 ///   if food == 0 after consumption: unrest += k_food_empty_unrest
+///   else if food < daily_food_use * k_resource_shortage_coverage_days:
+///     unrest += k_food_shortage_unrest * (1 - food / (daily_food_use * coverage))
+///     (shortage < empty; empty stays at least as strong)
 ///   unrest clamped to [0, 1]
 ///   each day: energy -= population * k_energy_consumption_per_population
 ///             energy = max(0, energy)
-///   (empty energy slows GDP in apply_gdp_day; no unrest link)
+///   (empty/shortage energy slows GDP in apply_gdp_day; no unrest link)
 ///   each day: materials -= population * k_materials_consumption_per_population
 ///             materials = max(0, materials)
-///   (empty materials slows GDP in apply_gdp_day; no unrest link)
+///   (empty/shortage materials slows GDP in apply_gdp_day; no unrest link)
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
   static constexpr double k_placeholder_region_production = 10.0;
@@ -313,6 +330,7 @@ struct EconomyParams {
   static constexpr double k_placeholder_military_cost_per_region = 4.0;
   static constexpr double k_placeholder_army_growth_per_region = 0.5;
   static constexpr double k_placeholder_initial_army_strength = 10.0;
+  static constexpr double k_army_upkeep_per_strength = 0.1;
   static constexpr double k_rebellion_unrest_threshold = 0.75;
   static constexpr double k_rebellion_end_unrest = 0.40;
   static constexpr std::uint32_t k_rebellion_days_required = 30;
@@ -361,14 +379,16 @@ struct EconomyParams {
   static constexpr double k_unemployment_adjust_step = 0.002;
   static constexpr double k_unemployment_unrest_pressure = 0.002;
   static constexpr double k_default_debt = 0.0;
-  static constexpr double k_debt_daily_interest_rate = 0.0001;
   static constexpr double k_default_debt_repayment = 0.0;
   static constexpr double k_debt_repayment_scale = 10.0;
   static constexpr double k_default_resource_stock = 100.0;
   static constexpr double k_food_consumption_per_population = 0.0001;
   static constexpr double k_food_empty_unrest = 0.001;
+  static constexpr double k_food_shortage_unrest = 0.0005;
   static constexpr double k_energy_consumption_per_population = 0.0001;
   static constexpr double k_materials_consumption_per_population = 0.0001;
+  /// Shortage band: stock below this many days of local daily use.
+  static constexpr double k_resource_shortage_coverage_days = 1.0;
   /// Days of self-consumption covered by default starting stocks in new games.
   static constexpr double k_starting_resource_days = 90.0;
 
@@ -433,6 +453,8 @@ struct EconomyParams {
   static constexpr double k_gdp_unrest_penalty_rate = 0.0003;
   static constexpr double k_gdp_energy_empty_penalty_rate = 0.0002;
   static constexpr double k_gdp_materials_empty_penalty_rate = 0.0002;
+  static constexpr double k_gdp_energy_shortage_penalty_rate = 0.0001;
+  static constexpr double k_gdp_materials_shortage_penalty_rate = 0.0001;
 };
 
 /// Live country entity.
@@ -444,7 +466,8 @@ struct CountryState {
   double treasury{EconomyParams::k_placeholder_initial_treasury};
   double debt{EconomyParams::k_default_debt};
   double debt_repayment{EconomyParams::k_default_debt_repayment};
-  /// Interest charged in the most recent economy day (`debt * k_debt_daily_interest_rate`).
+  /// Interest charged in the most recent economy day
+  /// (`debt * interest_rate / k_interest_rate_days_per_year`).
   /// Ephemeral for `--report` (not saved; omitted from equality).
   double last_debt_interest{0.0};
   double spending_level{EconomyParams::k_default_spending_level};

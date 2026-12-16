@@ -71,7 +71,7 @@ GSG_TEST(economy_one_day_matches_documented_formula) {
   // treasury = 100 + 17 - 4 - 3 - 2 = 108
   world.apply_economy_day();
 
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 108.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 107.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].army_strength, 10.0));
 }
 

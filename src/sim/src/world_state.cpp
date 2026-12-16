@@ -369,11 +369,16 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_placeholder_materials_cost_per_region * materials_spend *
         owned_d;
 
+    // Army upkeep scales with strength (paid with other costs; unpaid → debt).
+    const double army_upkeep =
+        clamp_low_zero(country.army_strength) *
+        EconomyParams::k_army_upkeep_per_strength;
+
     // Treasury never goes below 0; unpaid daily costs become debt.
     const double costs = upkeep + public_spend + military_cost + invest_cost +
                          educate_cost + health_invest_cost + anti_cost + police_cost +
                          welfare_cost + research_cost + stability_cost +
-                         agriculture_cost + energy_cost + materials_cost;
+                         agriculture_cost + energy_cost + materials_cost + army_upkeep;
     const double available = country.treasury + income;
     if (costs <= available) {
       country.treasury = available - costs;
@@ -382,10 +387,12 @@ void WorldState::apply_economy_day() noexcept {
       country.treasury = 0.0;
     }
 
-    // Daily interest on outstanding debt (PLACEHOLDER rate), before repayment.
-    // interest = debt * k_debt_daily_interest_rate; paid from treasury when possible,
-    // else unpaid interest is added to debt. (Separate later accrual uses interest_rate/365.)
-    const double interest = country.debt * EconomyParams::k_debt_daily_interest_rate;
+    // Single daily interest charge: debt * interest_rate / days_per_year.
+    // Paid from treasury when possible; else unpaid interest is added to debt.
+    // (apply_interest_rate_day only drifts the rate — it does not accrue again.)
+    const double interest =
+        country.debt * clamp01(country.interest_rate) /
+        EconomyParams::k_interest_rate_days_per_year;
     country.last_debt_interest = interest;
     if (interest > 0.0) {
       if (country.treasury >= interest) {
@@ -672,11 +679,7 @@ void WorldState::apply_interest_rate_day() noexcept {
       rate = clamp01(rate - (down < step ? down : step));
     }
     country.interest_rate = rate;
-
-    if (country.debt > 0.0) {
-      country.debt +=
-          country.debt * country.interest_rate / EconomyParams::k_interest_rate_days_per_year;
-    }
+    // Debt interest is charged once in apply_economy_day (paid from treasury).
   }
 }
 
@@ -748,11 +751,28 @@ void WorldState::apply_gdp_day() noexcept {
       gdp -= region.gdp * EconomyParams::k_gdp_unrest_penalty_rate *
              (unrest - EconomyParams::k_gdp_unrest_threshold);
     }
+    const double energy_consumed =
+        region.population * EconomyParams::k_energy_consumption_per_population;
+    const double energy_shortage_stock =
+        energy_consumed * EconomyParams::k_resource_shortage_coverage_days;
     if (region.energy == 0.0) {
       gdp -= region.gdp * EconomyParams::k_gdp_energy_empty_penalty_rate;
+    } else if (energy_shortage_stock > 0.0 && region.energy < energy_shortage_stock) {
+      const double severity =
+          1.0 - (region.energy / energy_shortage_stock);
+      gdp -= region.gdp * EconomyParams::k_gdp_energy_shortage_penalty_rate * severity;
     }
+    const double materials_consumed =
+        region.population * EconomyParams::k_materials_consumption_per_population;
+    const double materials_shortage_stock =
+        materials_consumed * EconomyParams::k_resource_shortage_coverage_days;
     if (region.materials == 0.0) {
       gdp -= region.gdp * EconomyParams::k_gdp_materials_empty_penalty_rate;
+    } else if (materials_shortage_stock > 0.0 &&
+               region.materials < materials_shortage_stock) {
+      const double severity =
+          1.0 - (region.materials / materials_shortage_stock);
+      gdp -= region.gdp * EconomyParams::k_gdp_materials_shortage_penalty_rate * severity;
     }
     region.gdp = clamp_low_zero(gdp);
   }
@@ -820,12 +840,34 @@ void WorldState::apply_population_day() noexcept {
 
 void WorldState::apply_resources_day() noexcept {
   for (auto& region : regions_) {
-    // Stocks grow only from spending; food/energy/materials have daily use.
+    // Regional production (non-rebelling) adds stocks; spending gains are applied
+    // earlier in economy. Then daily consumption and scarcity checks.
+    if (!region.rebelling) {
+      const double infra = clamp01(region.infrastructure);
+      const double pop_scale =
+          clamp_low_zero(region.population) /
+          EconomyParams::k_default_region_population;
+      const double produced =
+          region.production * (0.5 + infra) * pop_scale;
+      region.food = clamp_low_zero(region.food + produced);
+      region.energy = clamp_low_zero(region.energy + produced);
+      region.materials = clamp_low_zero(region.materials + produced);
+    }
+
     const double food_consumed =
         region.population * EconomyParams::k_food_consumption_per_population;
     region.food = clamp_low_zero(region.food - food_consumed);
     if (region.food == 0.0) {
       region.unrest = clamp01(region.unrest + EconomyParams::k_food_empty_unrest);
+    } else {
+      const double food_shortage_stock =
+          food_consumed * EconomyParams::k_resource_shortage_coverage_days;
+      if (food_shortage_stock > 0.0 && region.food < food_shortage_stock) {
+        const double severity = 1.0 - (region.food / food_shortage_stock);
+        region.unrest = clamp01(
+            region.unrest +
+            EconomyParams::k_food_shortage_unrest * severity);
+      }
     }
 
     const double energy_consumed =

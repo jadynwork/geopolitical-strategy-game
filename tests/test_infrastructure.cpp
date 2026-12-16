@@ -113,10 +113,10 @@ GSG_TEST(infrastructure_multiplies_production_for_income) {
   GSG_EXPECT(low.countries()[0].treasury < mid.countries()[0].treasury);
   GSG_EXPECT(high.countries()[0].treasury > mid.countries()[0].treasury);
 
-  // mid: income 10, upkeep 2, public 1.5, military 1 → treasury 100+10-2-1.5-1 = 105.5
-  GSG_EXPECT(nearly_equal(mid.countries()[0].treasury, 105.5));
-  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, 100.5));
-  GSG_EXPECT(nearly_equal(high.countries()[0].treasury, 110.5));
+  // mid: income 10, costs 2+1.5+1+army_upkeep1 = 5.5 → treasury 104.5
+  GSG_EXPECT(nearly_equal(mid.countries()[0].treasury, 104.5));
+  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, 99.5));
+  GSG_EXPECT(nearly_equal(high.countries()[0].treasury, 109.5));
 }
 
 GSG_TEST(infrastructure_clamped_from_world_data) {

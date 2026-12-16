@@ -168,7 +168,7 @@ GSG_TEST(police_unpaid_cost_raises_debt) {
   without.apply_economy_day();
   GSG_EXPECT(nearly_equal(with_police.countries()[0].treasury, 0.0));
   const double expected_extra =
-      6.0 * (1.0 + gsg::EconomyParams::k_debt_daily_interest_rate);
+      6.0 * (1.0 + (gsg::EconomyParams::k_default_interest_rate / gsg::EconomyParams::k_interest_rate_days_per_year));
   GSG_EXPECT(nearly_equal(
       with_police.countries()[0].debt - without.countries()[0].debt, expected_extra));
 }

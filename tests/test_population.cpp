@@ -159,12 +159,12 @@ GSG_TEST(population_scales_regional_income_contribution) {
   GSG_EXPECT(low.countries()[0].treasury < mid.countries()[0].treasury);
   GSG_EXPECT(high.countries()[0].treasury > mid.countries()[0].treasury);
 
-  // mid: income 10, upkeep 2, public 1.5, military 1 → treasury 105.5
-  GSG_EXPECT(nearly_equal(mid.countries()[0].treasury, 105.5));
+  // mid: income 10, costs 5.5 incl army upkeep → treasury 104.5
+  GSG_EXPECT(nearly_equal(mid.countries()[0].treasury, 104.5));
   // low: income 5 → treasury 100.5
-  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, 100.5));
+  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, 99.5));
   // high: income 20 → treasury 115.5
-  GSG_EXPECT(nearly_equal(high.countries()[0].treasury, 115.5));
+  GSG_EXPECT(nearly_equal(high.countries()[0].treasury, 114.5));
 }
 
 GSG_TEST(population_default_first_day_matches_prior_income) {
@@ -172,5 +172,5 @@ GSG_TEST(population_default_first_day_matches_prior_income) {
       gsg::EconomyParams::k_default_region_population);
   world.apply_economy_day();
   // Same first-day treasury as before population scaling (infra 0.5, pop default).
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 105.5));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 104.5));
 }

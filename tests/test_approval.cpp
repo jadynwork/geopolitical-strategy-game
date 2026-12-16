@@ -149,10 +149,10 @@ GSG_TEST(approval_below_default_lowers_tax_income) {
   baseline.apply_economy_day();
   low.apply_economy_day();
 
-  // Default approval: income 10 → treasury 105.5
-  GSG_EXPECT(nearly_equal(baseline.countries()[0].treasury, 105.5));
-  // approval 0: income -= 10 * 0.10 * 0.5 = 0.5 → income 9.5 → treasury 105.0
-  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, 105.0));
+  // Default approval: income 10, costs 5.5 → treasury 104.5
+  GSG_EXPECT(nearly_equal(baseline.countries()[0].treasury, 104.5));
+  // approval 0: income 9.5, costs 5.5 → treasury 104.0
+  GSG_EXPECT(nearly_equal(low.countries()[0].treasury, 104.0));
   GSG_EXPECT(low.countries()[0].treasury < baseline.countries()[0].treasury);
   // Spending levels / costs unchanged by the penalty path.
   GSG_EXPECT(nearly_equal(low.countries()[0].spending_level,
@@ -161,10 +161,9 @@ GSG_TEST(approval_below_default_lowers_tax_income) {
 
 GSG_TEST(approval_default_leaves_tax_income_unchanged) {
   auto world = make_approval_world(gsg::EconomyParams::k_default_approval, 0.5, 0.0);
-  // Two regions, unrest 0, default production/infra/pop/gdp → income 20
-  // costs: upkeep 4 + public 3 + military 2 = 9 → treasury 111
+  // Two regions, unrest 0 → income 20; costs 9 + army upkeep 1 = 10 → treasury 110
   world.apply_economy_day();
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 111.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 110.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].approval,
                           gsg::EconomyParams::k_default_approval));
 }

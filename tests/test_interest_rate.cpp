@@ -96,16 +96,41 @@ GSG_TEST(interest_rate_clamped_to_unit_interval) {
   GSG_EXPECT(from_zero.countries()[0].interest_rate >= 0.0);
 }
 
-GSG_TEST(interest_rate_adds_daily_interest_to_debt) {
-  // inflation=0.02 → rate stays 0.04; debt=365 → interest = 365*0.04/365 = 0.04
+GSG_TEST(interest_rate_day_does_not_accrue_debt) {
+  // Interest is charged once in economy; this step only drifts the rate.
   auto world = make_ir_world(0.04, 0.02, 365.0, 50.0);
   const double treasury_before = world.countries()[0].treasury;
   const double inflation_before = world.countries()[0].inflation;
   world.apply_interest_rate_day();
   GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.04));
-  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 365.0 + 0.04));
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 365.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, treasury_before));
   GSG_EXPECT(nearly_equal(world.countries()[0].inflation, inflation_before));
+}
+
+GSG_TEST(interest_charged_once_via_economy_not_rate_day) {
+  // Isolate: no regions → no other costs. debt=365, rate=0.04 → interest=0.04 once.
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "debtor";
+  country.name = "Debtor";
+  country.iso2 = "DB";
+  country.capital_region = "none";
+  country.treasury = 0.0;
+  country.debt = 365.0;
+  country.interest_rate = 0.04;
+  country.inflation = 0.02;
+  country.army_strength = 0.0;
+  world.set_countries({country});
+  world.set_regions({});
+
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].last_debt_interest, 0.04));
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 365.04));
+
+  world.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].debt, 365.04));
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.04));
 }
 
 GSG_TEST(interest_rate_no_interest_when_debt_is_zero) {
