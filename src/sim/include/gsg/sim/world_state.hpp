@@ -21,8 +21,10 @@ namespace gsg {
 ///   5) education gain from spending × infrastructure + low-education unrest
 ///   6) healthcare gain from spending × infrastructure + low-healthcare unrest
 ///   7) national corruption drift from spending + high-corruption unrest
-///   8) national approval drift from unrest + spending + low-approval unrest
-///   9) national inflation drift from debt + spending + high-inflation unrest
+///   8) national approval drift from unrest + spending + unemployment
+///      + living standard + low-approval unrest
+///   9) national inflation drift from debt + spending + domestic prices
+///      + high-inflation unrest
 ///  10) national interest rate drift from inflation + debt accrual
 ///  11) regional crime drift from unemployment + high-crime unrest
 ///  12) regional GDP drift from infrastructure / education / unemployment / unrest
@@ -35,21 +37,18 @@ namespace gsg {
 ///
 /// Gross regional output:
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
-///                             * (R.population / k_default_region_population)
 ///                             * (1 + k_research_production_factor
 ///                                  * owner.research_level)
-///     so default infrastructure 0.5, default population, and research_level 0
-///     leave prior income unchanged. Population scale uses a fixed reference
-///     (k_default_region_population) equal to the new-game start when .gsd omits
-///     population — not a stored per-region start population (avoids a save bump
-///     for that field). Regions with a non-default loaded population already
-///     scale on day 1.
+///     so default infrastructure 0.5 and research_level 0 leave prior income
+///     unchanged. Population is not a second multiplier on tax income: national
+///     GDP already measures economic size. Population scales resource use and
+///     the agriculture / energy / materials spending bonus instead.
 ///   base(C) = Σ_{owned R} effective_production(R) * (1.0 - R.unrest)
 ///   national_gdp(C) = Σ_{owned R, not rebelling} R.gdp  (derived; not stored)
 ///     rebelling regions contribute 0 GDP to the country that day
-///   (resource stocks, education, healthcare, crime, corruption,
-///    inflation, and interest_rate do not change income; gdp and low approval
-///    scale tax income)
+///   (resource stocks, education, healthcare, crime, corruption, and
+///    interest_rate do not change income; gdp, low approval, and inflation
+///    above the baseline scale tax income)
 ///
 /// Tax (tax_rate T in [0, 1], default 0.5):
 ///   income(C) = base(C) * (T / k_default_tax_rate)
@@ -61,50 +60,82 @@ namespace gsg {
 ///     income -= income * k_approval_low_income_penalty
 ///               * (k_default_approval - approval)
 ///     (does not change spending; default approval leaves income unchanged)
+///   if inflation > k_default_inflation:
+///     income -= income * k_inflation_purchasing_power
+///               * (inflation - k_default_inflation)
+///     (real purchasing power of tax receipts; baseline inflation leaves
+///      income unchanged; the loss is a treasury contribution)
+///   Revenue split (ephemeral; not saved; save version stays v40), after the
+///   approval haircut and before the inflation haircut. Statutory income
+///   splits into income tax (0.50), consumption tax (0.25), and production
+///   tax (the residual 0.25). At yield 1 the three parts sum to that income.
+///     income yield = 1 - k_revenue_unemployment_yield
+///                    * max(0, mean owned unemployment - k_default_unemployment)
+///       clamped to >= 0. Unemployment at or below the default leaves yield 1.
+///       The mean is the start of the economy day, before welfare.
+///     consumption yield = 1 - k_revenue_price_yield
+///                         * max(0, domestic price index - 1)
+///       clamped to >= 0. The index is the mean of the three domestic prices
+///       from the previous resource day (1 before any resource day). An index
+///       at or below 1 leaves yield 1.
+///     production yield stays 1, so the residual keeps the parts exact.
+///     The uncollected gap is a treasury contribution ("tax_base").
+///   budget_balance = cash revenue - costs - interest charged
+///     Cash revenue is statutory income after the tax-base gap and the
+///     inflation haircut. Debt repayment, borrowing, trade, and goods
+///     exports are financing or a later step, not part of this balance.
+///     The balance does not add a second inflation or unrest rule.
 ///   tax_pressure = k_tax_unrest_pressure * (T - k_default_tax_rate)
 ///     applied to each owned region (higher tax → more unrest; lower → less).
 ///
 /// Public spending (spending_level S in [0, 1], default 0.5):
-///   upkeep(C)       = k_upkeep_per_region * owned
-///   public_spend(C) = k_public_spend_per_region * S * owned
+///   budget_scale(C) = gdp_scale
+///     gdp_scale = national_gdp / (k_default_region_gdp * owned)   (1 at reference GDP)
+///     owned == 0 → scale 1 (costs are already 0).
+///     One scale only. GDP already grows with population, so multiplying by
+///     population again would make spending dwarf income once real figures load.
+///     The reference GDP anchors the placeholder new-game so those saves keep
+///     the same day-1 budget. Income uses the same gdp_scale.
+///   upkeep(C)       = k_upkeep_per_region * owned * budget_scale
+///   public_spend(C) = k_public_spend_per_region * S * owned * budget_scale
 ///   unrest_relief   = k_spend_unrest_relief * max(0, S - k_default_spending)
 ///
 /// Military (military_spending M in [0, 1], default 0.25; no combat):
-///   military_cost(C) = k_military_cost_per_region * M * owned
+///   military_cost(C) = k_military_cost_per_region * M * owned * budget_scale
 ///   army_strength += k_army_growth_per_region * (M - k_default_military_spending) * owned
 ///   army_strength = max(0, army_strength)  (initial k_placeholder_initial_army_strength)
-///   army_upkeep(C) = army_strength * k_army_upkeep_per_strength
+///   army_upkeep(C) = army_strength * k_army_upkeep_per_strength * budget_scale
 ///     (paid with other costs; unpaid becomes debt; default army does not deficit day 1)
 ///
 /// Infrastructure investment (I in [0, 1], default 0):
-///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned
+///   invest_cost(C) = k_infra_invest_cost_per_region * I * owned * budget_scale
 ///   each owned region: infrastructure -= k_infra_decay  (wear; clamped to [0, 1])
 ///   each owned region: infrastructure += k_infra_invest_gain * I  (clamped to [0, 1])
 ///     so investment can offset decay (gain 0.002*I vs decay 0.0001)
 ///
 /// Education investment (E in [0, 1], default 0):
-///   educate_cost(C) = k_edu_invest_cost_per_region * E * owned
+///   educate_cost(C) = k_edu_invest_cost_per_region * E * owned * budget_scale
 ///   each owned region: education += k_edu_invest_gain * E  (clamped to [0, 1])
 ///
 /// Healthcare investment (H in [0, 1], default 0):
-///   healthcare_invest_cost(C) = k_health_invest_cost_per_region * H * owned
+///   healthcare_invest_cost(C) = k_health_invest_cost_per_region * H * owned * budget_scale
 ///   each owned region: healthcare += k_health_invest_gain * H  (clamped to [0, 1])
 ///
 /// Anti-corruption spending (A in [0, 1], default 0):
-///   anti_corruption_cost(C) = k_anti_corruption_cost_per_region * A * owned
+///   anti_corruption_cost(C) = k_anti_corruption_cost_per_region * A * owned * budget_scale
 ///   corruption -= k_anti_corruption_reduction * A  (clamped to [0, 1])
 ///
 /// Policing spending (P in [0, 1], default 0):
-///   policing_cost(C) = k_policing_cost_per_region * P * owned
+///   policing_cost(C) = k_policing_cost_per_region * P * owned * budget_scale
 ///   each owned region: crime -= k_policing_crime_reduction * P  (clamped to [0, 1])
 ///   each owned region: unrest -= k_policing_unrest_reduction * P  (clamped to [0, 1])
 ///
 /// Welfare spending (W in [0, 1], default 0):
-///   welfare_cost(C) = k_welfare_cost_per_region * W * owned
+///   welfare_cost(C) = k_welfare_cost_per_region * W * owned * budget_scale
 ///   each owned region: unemployment -= k_welfare_unemployment_reduction * W  (clamped to [0, 1])
 ///
 /// Research spending (R in [0, 1], default 0; distinct from education investment):
-///   research_cost(C) = k_research_cost_per_region * R * owned
+///   research_cost(C) = k_research_cost_per_region * R * owned * budget_scale
 ///   each owned region: education += k_research_education_gain * R  (clamped to [0, 1])
 ///   (k_research_education_gain < k_edu_invest_gain)
 ///   country stores research_level >= 0 (default 0; saved)
@@ -114,20 +145,28 @@ namespace gsg {
 ///     research_level) for income and regional resource output
 ///
 /// Stability spending (St in [0, 1], default 0; distinct from post-economy stability):
-///   stability_cost(C) = k_stability_cost_per_region * St * owned
+///   stability_cost(C) = k_stability_cost_per_region * St * owned * budget_scale
 ///   each owned region: unrest -= k_stability_unrest_reduction * St  (clamped to [0, 1])
 ///
 /// Agriculture spending (Ag in [0, 1], default 0):
-///   agriculture_cost(C) = k_agriculture_cost_per_region * Ag * owned
-///   each owned region: food += k_agriculture_food_gain * Ag  (clamped to >= 0; no upper cap)
+///   agriculture_cost(C) = k_agriculture_cost_per_region * Ag * owned * budget_scale
+///   each owned region: food += k_agriculture_food_gain * Ag * stock_scale
+///     stock_scale = (population / k_default_region_population)
+///                   * (production / k_placeholder_region_production)
+///                   * (0.5 + infrastructure)
+///                   * (1 + k_research_production_factor * research_level)
+///     so reference population, production, and infrastructure keep the old +Ag
+///     gain. Larger population or stronger production yields more food.
 ///
 /// Energy spending (En in [0, 1], default 0):
-///   energy_cost(C) = k_energy_cost_per_region * En * owned
-///   each owned region: energy += k_energy_stock_gain * En  (clamped to >= 0; no upper cap)
+///   energy_cost(C) = k_energy_cost_per_region * En * owned * budget_scale
+///   each owned region: energy += k_energy_stock_gain * En * stock_scale
+///     (same stock_scale as agriculture; reference inputs keep the old +En gain)
 ///
 /// Materials spending (Mt in [0, 1], default 0):
-///   materials_cost(C) = k_materials_cost_per_region * Mt * owned
-///   each owned region: materials += k_materials_stock_gain * Mt  (clamped to >= 0; no upper cap)
+///   materials_cost(C) = k_materials_cost_per_region * Mt * owned * budget_scale
+///   each owned region: materials += k_materials_stock_gain * Mt * stock_scale
+///     (same stock_scale as agriculture; reference inputs keep the old +Mt gain)
 ///
 /// National debt (PLACEHOLDER; debt >= 0, default 0; optional .gsd `debt`):
 ///   costs = upkeep + public_spend + military_cost + invest_cost + educate_cost
@@ -141,25 +180,43 @@ namespace gsg {
 ///     (single daily charge; last_debt_interest stores it for --report)
 ///   if treasury >= interest: treasury -= interest
 ///   else: unpaid_interest = interest - treasury; treasury = 0; debt += unpaid_interest
+///   surplus = max(0, income - costs - interest paid in cash)
+///     pays debt, limited by remaining treasury (the prior cash buffer stays;
+///     included in the debt_repayment contribution)
 ///
 /// Debt repayment (debt_repayment R in [0, 1], default 0; after interest):
-///   payment = min(debt, treasury, k_debt_repayment_scale * R)
+///   payment = min(debt, treasury, k_debt_repayment_scale * R * budget_scale)
 ///   treasury -= payment; debt -= payment
 ///
 /// Stability (after economy):
 ///   (stability spending unrest reduction is applied earlier in economy; see above)
 ///   if treasury == 0: unrest += k_broke_unrest_raise
 ///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
+///   debt_ratio = debt / national_gdp (or debt / k_inflation_debt_scale if GDP is 0)
+///   unrest += min(k_debt_unrest_cap, k_debt_unrest_rate * debt_ratio)
+///     (0 when debt is 0, so a solvent new game is unchanged)
 ///     rebelling regions do not drift unrest downward (recovery toward baseline)
 ///   unrest always clamped to [0, 1]
 ///
-/// Unemployment (after stability; PLACEHOLDER):
-///   default when .gsd omits it: k_default_unemployment
+/// Unemployment (after stability; PLACEHOLDER — not a measured jobless rate):
+///   one regional value; default when .gsd omits it: k_default_unemployment
 ///   (welfare spending reduction is applied earlier in economy; see above)
-///   target = clamp(k_default_unemployment + k_unemployment_unrest_weight * unrest, 0, 1)
-///   unemployment moves toward target by ≤ k_unemployment_adjust_step
+///   target starts at k_default_unemployment + k_unemployment_unrest_weight * unrest
+///   then, still inside [0, 1]:
+///     + min(k_unemployment_gdp_drop_cap, k_unemployment_gdp_drop_weight * gdp_drop)
+///       gdp_drop is the previous day's fractional GDP fall (0 when GDP rose or held;
+///       ephemeral, not saved)
+///     + k_unemployment_shortage_weight * (1 - input coverage)
+///       coverage is the mean of food/energy/materials stock vs a one-day reserve
+///     + k_unemployment_war_pressure when the owner is at war with anyone
+///     + k_unemployment_rebellion_pressure when the owner has a rebelling region
+///     - k_unemployment_education_relief * max(0, education - k_default_education)
+///     - k_unemployment_investment_relief * infrastructure_investment
+///     - k_unemployment_spending_relief * max(0, spending_level - k_default_spending_level)
+///   unemployment moves toward that target by ≤ k_unemployment_adjust_step
 ///   if unemployment > k_default_unemployment:
 ///     unrest += k_unemployment_unrest_pressure * (unemployment - k_default_unemployment)
+///   unrest still feeds the existing rebellion timer; this step does not start one
 ///   unemployment and unrest clamped to [0, 1]
 ///
 /// Education (after unemployment; PLACEHOLDER — not real statistics):
@@ -203,9 +260,25 @@ namespace gsg {
 ///   if country owns no regions: approval unchanged
 ///   else:
 ///     avg_unrest = mean unrest of owned regions
+///     fiscal = (treasury == 0 ? k_approval_broke_penalty : 0)
+///              + min(k_approval_debt_penalty_cap, k_approval_debt_weight * debt_ratio)
+///     unemployment_penalty = min(k_approval_unemployment_cap,
+///         k_approval_unemployment_weight * mean of max(0, unemployment - default))
+///     inflation_penalty = min(k_approval_inflation_cap,
+///         k_approval_inflation_weight * max(0, inflation - k_default_inflation))
+///     living standard uses owned non-rebelling regions only:
+///       reference = k_default_region_gdp / k_default_region_population
+///       ratio = (national_gdp / population) / reference
+///       living = clamp(k_approval_living_weight * (ratio - 1),
+///                      -k_approval_living_cap, k_approval_living_cap)
+///       population 0 → living 0 (no division). Reference GDP per person
+///       leaves the target unchanged. Derived; not saved.
 ///     target = clamp(k_default_approval
 ///                    - k_approval_unrest_weight * avg_unrest
-///                    + k_approval_spend_weight * (S - k_default_spending_level), 0, 1)
+///                    + k_approval_spend_weight * (S - k_default_spending_level)
+///                    - fiscal - unemployment_penalty - inflation_penalty
+///                    + living, 0, 1)
+///     (fiscal is 0 when treasury > 0 and debt is 0)
 ///     approval moves toward target by ≤ k_approval_adjust_step
 ///   if approval < k_approval_low_threshold:
 ///     each owned region: unrest += k_approval_low_unrest
@@ -217,19 +290,32 @@ namespace gsg {
 ///   each country stores inflation in [k_inflation_min, k_inflation_max]
 ///     (default k_default_inflation)
 ///   optional .gsd field inflation
+///   debt_ratio = debt / national_gdp when national_gdp > 0, else debt / k_inflation_debt_scale
+///   price_index = mean of the owner's domestic food, energy, and materials
+///     prices (the index already computed after trade; 1 is neutral; not saved)
+///   price_term = k_inflation_price_weight * max(0, price_index - 1)
+///     (prices at or below 1 add nothing, so easing drops the target back
+///      toward the low baseline plus any debt or spending pressure)
 ///   target = clamp(k_default_inflation
-///                  + k_inflation_debt_weight * max(0, debt / k_inflation_debt_scale)
-///                  + k_inflation_spend_weight * max(0, S - k_default_spending_level),
+///                  + k_inflation_debt_weight * max(0, debt_ratio)
+///                  + k_inflation_spend_weight * max(0, S - k_default_spending_level)
+///                  + price_term,
 ///                  k_inflation_min, k_inflation_max)
 ///   inflation moves toward target by ≤ k_inflation_adjust_step
 ///   if inflation > k_inflation_high_threshold:
 ///     each owned region: unrest += k_inflation_high_unrest
-///   does not change income, treasury, debt, approval, corruption, or population
+///     (same unrest field and rebellion timer; no separate price unrest)
+///   high inflation also lowers the approval target and cuts real tax income
+///     (see Approval and Tax). It does not change debt, corruption, or population
 ///
 /// Interest rate (after inflation; PLACEHOLDER — yearly rate, not real statistics):
 ///   each country stores interest_rate in [0, 1] (default k_default_interest_rate)
 ///   optional .gsd field interest_rate
-///   target = clamp(k_interest_rate_base + inflation, 0, 1)
+///   debt_ratio as in Stability (0 when debt is 0)
+///   target = clamp(k_interest_rate_base + inflation
+///                  + k_interest_debt_weight * debt_ratio, 0, 1)
+///     (debt 0 and inflation at its default leave the target at the stored
+///      default rate; easing both drops the extra terms back toward the base)
 ///   interest_rate moves toward target by ≤ k_interest_rate_adjust_step
 ///   does not accrue debt interest here (charged once in economy; see National debt)
 ///   does not change inflation, income, treasury, debt, approval, corruption, or population
@@ -269,6 +355,43 @@ namespace gsg {
 ///   energy/materials empty+shortage GDP penalties are applied later in the
 ///     resources step (after produce/consume/share/trade) so they use same-day
 ///     stocks; rates unchanged (see Regional resources)
+///   fiscal feedback (0 at default tax 0.5, spending 0.5, debt 0, program levels 0):
+///     if tax > k_default_tax_rate:
+///       gdp -= gdp * k_gdp_tax_burden_rate * (tax - k_default_tax_rate)
+///     gdp += gdp * k_gdp_budget_spend_rate * (S - k_default_spending_level)
+///     if national_gdp > 0 and debt > 0:
+///       gdp -= gdp * k_gdp_debt_ratio_rate * (debt / national_gdp)
+///     program = mean(infrastructure, education, healthcare, research, agriculture investment)
+///     gdp += gdp * k_gdp_program_rate * program
+///   sector output (ephemeral; not saved; sums to regional gdp):
+///     anchor shares agriculture 0.20, industry 0.30, services 0.50
+///     agriculture weight rises with agriculture spending and falls when food
+///       is below a one-day reserve (coverage 1 at or above that reserve)
+///     industry weight rises with the mean of energy and materials spending
+///       and with the mean coverage of those two stocks
+///     services weight rises with the mean of education, healthcare, and
+///       research investment (each default 0, so the anchor is unchanged)
+///     the three weights are normalized to shares of gdp
+///     real GDP also moves by k_gdp_sector_rate * (spend_index - 1) * gdp
+///       spend_index uses the same spending multipliers without the stock
+///       coverage, so it is 1 when those sliders are 0. A shortage still
+///       changes the mix, and the existing energy/materials penalties still
+///       change the level. Agriculture spending also remains inside `program`.
+///   trend real GDP growth (ephemeral; not saved; save version stays v40):
+///     investment = mean(research, education, infrastructure investment)
+///       (each default 0)
+///     fiscal = fiscal_gap / national_gdp (0 when national GDP is 0)
+///       fiscal_gap is this day's budget balance minus the balance the same
+///       base would post at default tax, public spending, military spending,
+///       and zero program sliders. Interest is omitted from the gap, so a
+///       default-slider day with no debt adds 0. The gap is 0 before an
+///       economy day, which leaves apply_gdp_day on its own unchanged.
+///     debt_load = debt / national_gdp when both are positive, else 0
+///     trend = clamp(k_gdp_trend_investment * investment
+///                   + k_gdp_trend_fiscal * fiscal
+///                   - k_gdp_trend_debt * debt_load,
+///                   -k_gdp_trend_cap, k_gdp_trend_cap)
+///     gdp += gdp * trend
 ///   gdp = max(0, gdp)
 ///   does not change unrest, crime, education, healthcare, corruption,
 ///   inflation, treasury, debt, unemployment, energy, or materials
@@ -327,7 +450,11 @@ namespace gsg {
 ///     food_out = base_food * (1 + k_resource_primary_boost * Ag
 ///                              + k_resource_secondary_boost * En
 ///                              + k_resource_secondary_boost * Mt)
+///              * (1 - k_shortage_output_cut * (1 - input_coverage))
 ///     energy_out / materials_out: same form with En / Mt as the primary spend
+///     input_coverage is 1 at or above a one-day reserve of each good, so a
+///     stocked region keeps the old output; an empty basket cuts output by
+///     k_shortage_output_cut
 ///     rebelling regions produce 0
 ///   each day: food -= daily_use_food; food = max(0, food); same for energy/materials
 ///   domestic sharing (same country, non-rebelling only; deterministic order):
@@ -384,11 +511,23 @@ namespace gsg {
 ///     default new game has no wars
 ///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
 ///
-///   international trade (after domestic sharing; PLACEHOLDER prices):
+///   international trade (after domestic sharing):
 ///     a country whose non-rebelling regions are still short may buy from
 ///       another country's non-rebelling surplus above reserve
-///     transfer conserves the resource; payment = qty * k_trade_X_price
+///     unit price = base_price * buyer_factor * seller_factor * relation_factor,
+///       clamped to [base * k_trade_price_min_factor, base * k_trade_price_max_factor]
+///     base_price is the anchor (food 0.10, energy 0.12, materials 0.15), not a
+///       real-world quote
+///     buyer_factor rises with how empty the buyer is versus its reserve, and
+///       rises further when the buyer's production cannot cover that use
+///     seller_factor falls as surplus / reserve grows, and falls further when
+///       the seller's production is high (the stock is easy to replace)
+///     relation_factor = 1 - k_trade_relation_discount * relation
+///       (neutral 0 leaves the price unchanged; friendlier is cheaper; a cold
+///       but still-legal relation is dearer)
+///     payment = qty * unit price
 ///     buyer pays from treasury, else unpaid amount → debt; seller treasury += pay
+///     the cash and any unpaid import are period contributions ("trade")
 ///     no trade when relation(buyer, seller) <= k_relation_hostile_threshold
 ///       or when either country sanctions the other
 ///       or when the pair is at war
@@ -407,6 +546,33 @@ namespace gsg {
 ///       gdp -= gdp * k_gdp_energy_shortage_penalty_rate * severity
 ///     same empty/shortage form for materials; gdp = max(0, gdp)
 ///     (shortage rate < empty rate; empty stays at least as strong)
+///     domestic prices (separate from trade_unit_price; not saved):
+///       coverage = stock / one-day reserve
+///       coverage < 1: price = 1 + k_domestic_shortage_price * (1 - coverage)
+///       coverage > 1: price = 1 - k_domestic_surplus_ease * glut
+///         glut = (coverage - 1) / coverage, so a deep surplus eases toward
+///         1 - k_domestic_surplus_ease and exact reserve stays at 1
+///       real GDP then moves by k_gdp_domestic_price_rate * (1 - price) * gdp
+///         (a high price cuts real growth; a low price eases it)
+///       measured on post-trade stocks, so an import that refills the reserve
+///       removes that good's domestic price pressure the same day
+///   country goods trade (ephemeral; not saved; save version stays v40),
+///     after those prices, on the same post-trade stocks:
+///       position is 0 on a one-day reserve, approaches +1 in a deep surplus,
+///       and is -(1 - coverage) in a shortage
+///       exports scale the producing sector: agriculture output times a food
+///       surplus, and half of industry output for an energy or materials surplus
+///       imports scale the anchor share of GDP (agriculture 0.20; industry
+///       split in half across energy and materials) times the shortage, so a
+///       collapsed sector still buys what it is short
+///       services are not traded
+///       default sector sliders and stocks on the reserve export and import
+///       nothing, so GDP and the treasury stay put; a surplus or shortage in
+///       the data is what moves them
+///       net = exports − imports
+///       gdp += k_net_export_rate * net (then floored at 0)
+///       treasury += k_net_export_rate * net the same day; an unpaid import
+///       bill becomes debt. Both are the "net_exports" contribution
 ///   unrest clamped to [0, 1]
 struct EconomyParams {
   static constexpr double k_placeholder_initial_treasury = 100.0;
@@ -414,11 +580,22 @@ struct EconomyParams {
   static constexpr double k_placeholder_upkeep_per_region = 2.0;
   static constexpr double k_placeholder_broke_unrest_raise = 0.01;
   static constexpr double k_placeholder_stable_unrest_recover = 0.0005;
+  /// Unrest per unit of debt/GDP, capped so one day cannot skip the rebellion timer.
+  static constexpr double k_debt_unrest_rate = 0.01;
+  static constexpr double k_debt_unrest_cap = 0.02;
   static constexpr double k_default_spending_level = 0.5;
   static constexpr double k_placeholder_public_spend_per_region = 3.0;
   static constexpr double k_placeholder_spend_unrest_relief = 0.004;
   static constexpr double k_default_tax_rate = 0.5;
   static constexpr double k_placeholder_tax_unrest_pressure = 0.004;
+  /// Share of statutory tax that is income tax. Exact in binary.
+  static constexpr double k_revenue_income_share = 0.5;
+  /// Share of statutory tax that is consumption tax. Production tax is the rest.
+  static constexpr double k_revenue_consumption_share = 0.25;
+  /// Income-tax yield lost per unit of unemployment above the default rate.
+  static constexpr double k_revenue_unemployment_yield = 0.5;
+  /// Consumption-tax yield lost per unit the domestic price index sits above 1.
+  static constexpr double k_revenue_price_yield = 0.5;
   static constexpr double k_default_military_spending = 0.25;
   static constexpr double k_placeholder_military_cost_per_region = 4.0;
   static constexpr double k_placeholder_army_growth_per_region = 0.5;
@@ -484,6 +661,27 @@ struct EconomyParams {
   static constexpr double k_unemployment_unrest_weight = 0.25;
   static constexpr double k_unemployment_adjust_step = 0.002;
   static constexpr double k_unemployment_unrest_pressure = 0.002;
+  /// Extra unemployment target per unit of the previous day's fractional GDP fall.
+  static constexpr double k_unemployment_gdp_drop_weight = 1.0;
+  /// Cap on that GDP-fall term so one crash cannot jump the target to 1.
+  static constexpr double k_unemployment_gdp_drop_cap = 0.25;
+  /// Extra target when food, energy, and materials are all below a one-day reserve.
+  static constexpr double k_unemployment_shortage_weight = 0.15;
+  /// Extra target while the owner is at war with any country.
+  static constexpr double k_unemployment_war_pressure = 0.05;
+  /// Extra target while the owner has at least one rebelling region.
+  static constexpr double k_unemployment_rebellion_pressure = 0.05;
+  /// Target relief per unit of education above the default level.
+  static constexpr double k_unemployment_education_relief = 0.10;
+  /// Target relief at full infrastructure investment.
+  static constexpr double k_unemployment_investment_relief = 0.05;
+  /// Target relief per unit of public spending above the neutral level.
+  static constexpr double k_unemployment_spending_relief = 0.10;
+  /// Share of regional output lost when every input stock is empty.
+  static constexpr double k_shortage_output_cut = 0.5;
+  /// Approval target drop per unit of unemployment above the default rate.
+  static constexpr double k_approval_unemployment_weight = 0.25;
+  static constexpr double k_approval_unemployment_cap = 0.20;
   static constexpr double k_default_debt = 0.0;
   static constexpr double k_default_debt_repayment = 0.0;
   static constexpr double k_debt_repayment_scale = 10.0;
@@ -524,6 +722,16 @@ struct EconomyParams {
   static constexpr double k_approval_low_threshold = 0.3;
   static constexpr double k_approval_low_unrest = 0.001;
   static constexpr double k_approval_low_income_penalty = 0.10;
+  /// Approval-target drop when the treasury is empty (0 when treasury > 0).
+  static constexpr double k_approval_broke_penalty = 0.25;
+  /// Approval-target drop per unit of debt/GDP, capped.
+  static constexpr double k_approval_debt_weight = 0.20;
+  static constexpr double k_approval_debt_penalty_cap = 0.30;
+  /// Approval-target shift per unit GDP per person sits away from the reference
+  /// (default regional GDP / default population). Positive when people are
+  /// richer than that reference. Capped; not a saved field.
+  static constexpr double k_approval_living_weight = 0.20;
+  static constexpr double k_approval_living_cap = 0.15;
   static constexpr double k_default_inflation = 0.02;
   static constexpr double k_inflation_min = -0.05;
   static constexpr double k_inflation_max = 1.0;
@@ -531,11 +739,20 @@ struct EconomyParams {
   static constexpr double k_inflation_debt_scale = 1000.0;
   static constexpr double k_inflation_spend_weight = 0.02;
   static constexpr double k_inflation_adjust_step = 0.0002;
+  /// Extra inflation target per unit the domestic price index sits above 1.
+  static constexpr double k_inflation_price_weight = 0.04;
+  /// Share of tax income lost per unit of inflation above the baseline.
+  static constexpr double k_inflation_purchasing_power = 0.5;
+  /// Approval target drop per unit of inflation above the baseline.
+  static constexpr double k_approval_inflation_weight = 0.5;
+  static constexpr double k_approval_inflation_cap = 0.20;
   static constexpr double k_inflation_high_threshold = 0.10;
   static constexpr double k_inflation_high_unrest = 0.001;
   static constexpr double k_default_interest_rate = 0.04;
   static constexpr double k_interest_rate_base = 0.02;
   static constexpr double k_interest_rate_adjust_step = 0.0002;
+  /// Extra yearly rate per unit of debt / national GDP.
+  static constexpr double k_interest_debt_weight = 0.02;
   static constexpr double k_interest_rate_days_per_year = 365.0;
   static constexpr double k_default_crime = 0.3;
   static constexpr double k_crime_base = 0.2;
@@ -558,13 +775,62 @@ struct EconomyParams {
   static constexpr double k_gdp_unrest_threshold = 0.5;
   static constexpr double k_gdp_unrest_penalty_rate = 0.0003;
   static constexpr double k_gdp_energy_empty_penalty_rate = 0.0002;
+  /// Domestic price above 1 when a stock is empty (1 + this). Not a market quote.
+  static constexpr double k_domestic_shortage_price = 1.0;
+  /// How far a deep surplus can pull the domestic price below 1.
+  static constexpr double k_domestic_surplus_ease = 0.5;
+  /// Real GDP change per unit the domestic price sits away from 1.
+  static constexpr double k_gdp_domestic_price_rate = 0.0001;
   static constexpr double k_gdp_materials_empty_penalty_rate = 0.0002;
   static constexpr double k_gdp_energy_shortage_penalty_rate = 0.0001;
   static constexpr double k_gdp_materials_shortage_penalty_rate = 0.0001;
-  /// PLACEHOLDER unit prices for international resource trade (treasury per unit).
+  /// Extra GDP drag per unit of tax above the neutral rate. Neutral tax is unchanged.
+  static constexpr double k_gdp_tax_burden_rate = 0.0004;
+  /// GDP change per unit of public spending_level away from the neutral level.
+  static constexpr double k_gdp_budget_spend_rate = 0.0002;
+  /// GDP drag from debt / national GDP (0 when debt or GDP is 0).
+  static constexpr double k_gdp_debt_ratio_rate = 0.0003;
+  /// GDP support from the mean of the productive program levels (default 0).
+  static constexpr double k_gdp_program_rate = 0.0002;
+  /// Anchor shares of regional GDP. They sum to 1. Not saved.
+  static constexpr double k_sector_agriculture_share = 0.20;
+  static constexpr double k_sector_industry_share = 0.30;
+  static constexpr double k_sector_services_share = 0.50;
+  /// Extra weight on a sector per unit of its spending above the default 0.
+  static constexpr double k_sector_spend_weight = 1.0;
+  /// Real GDP change per unit the spend-weighted sector index sits away from 1.
+  static constexpr double k_gdp_sector_rate = 0.0002;
+  /// Trend growth per unit of mean(research, education, infrastructure investment).
+  static constexpr double k_gdp_trend_investment = 0.00012;
+  /// Trend growth per unit of fiscal_gap / national GDP. A surplus above the
+  /// default-slider balance raises the trend; a deficit lowers it.
+  static constexpr double k_gdp_trend_fiscal = 0.02;
+  /// Trend drag per unit of debt / national GDP.
+  static constexpr double k_gdp_trend_debt = 0.00005;
+  /// Daily cap on the trend rate (about ±7% a year). Investment, fiscal stance,
+  /// and debt load cannot push a single day past this.
+  static constexpr double k_gdp_trend_cap = 0.0002;
+  /// GDP and treasury change per unit of net goods exports (exports − imports).
+  /// The same small rate on both, so a reserve-neutral country does not move.
+  static constexpr double k_net_export_rate = 0.0002;
+  /// Anchor unit prices for international resource trade (treasury per unit).
+  /// Not real-world quotes. trade_unit_price scales them per deal.
   static constexpr double k_trade_food_price = 0.10;
   static constexpr double k_trade_energy_price = 0.12;
   static constexpr double k_trade_materials_price = 0.15;
+  /// Extra price when the buyer is fully short of a one-day reserve.
+  static constexpr double k_trade_shortage_premium = 1.0;
+  /// Further premium when the buyer also cannot produce the good.
+  static constexpr double k_trade_import_dependence = 1.0;
+  /// How far a large surplus pulls the seller's unit revenue down.
+  static constexpr double k_trade_surplus_discount = 1.0;
+  /// Extra discount when the seller's production can replace the stock.
+  static constexpr double k_trade_export_ease = 1.0;
+  /// Price change per unit of bilateral relation. Positive relation is cheaper.
+  static constexpr double k_trade_relation_discount = 0.25;
+  /// Clamp on the combined price factor so a deal stays on the anchor's order.
+  static constexpr double k_trade_price_min_factor = 0.25;
+  static constexpr double k_trade_price_max_factor = 4.0;
   static constexpr double k_default_relation = 0.0;
   static constexpr double k_default_stance = 0.0;
   static constexpr double k_relation_stance_step = 0.002;
@@ -583,6 +849,77 @@ struct EconomyParams {
   static constexpr double k_aid_relation_per_treasury_unit = 0.001;
   /// PLACEHOLDER daily relation worsening while either side sanctions the other.
   static constexpr double k_sanction_relation_step = 0.001;
+};
+
+/// Signed flows for the current simulation period. Ephemeral (not saved, not
+/// part of equality). Treasury and debt lines are cash; GDP lines are the
+/// change in the sum of owned regional GDP from each driver.
+struct EconomyPeriod {
+  double tax_income{0.0};
+  /// Collected income tax (labor). Ephemeral. Yield is 1 at default unemployment.
+  double income_tax{0.0};
+  /// Collected production tax. Ephemeral. The residual share, yield 1.
+  double production_tax{0.0};
+  /// Collected consumption tax. Ephemeral. Yield is 1 when domestic prices are <= 1.
+  double consumption_tax{0.0};
+  /// Statutory tax not collected because an income or consumption yield was below 1.
+  double tax_base_loss{0.0};
+  /// Cash revenue minus costs minus interest charged. Ephemeral. Not a second cash flow.
+  double budget_balance{0.0};
+  /// Budget balance minus the default-slider balance on the same base.
+  /// Ephemeral. Interest is not part of the gap. 0 before an economy day.
+  double fiscal_gap{0.0};
+  /// Tax income removed because inflation is above the baseline. Ephemeral.
+  double purchasing_power{0.0};
+  double upkeep{0.0};
+  double public_spending{0.0};
+  double military_spending{0.0};
+  double infrastructure{0.0};
+  double education{0.0};
+  double healthcare{0.0};
+  double anti_corruption{0.0};
+  double policing{0.0};
+  double welfare{0.0};
+  double research{0.0};
+  double stability{0.0};
+  double agriculture{0.0};
+  double energy{0.0};
+  double materials{0.0};
+  double army_upkeep{0.0};
+  double interest_paid{0.0};
+  double interest_unpaid{0.0};
+  double debt_repayment{0.0};
+  double borrowing{0.0};
+  double trade{0.0};
+  double trade_borrowing{0.0};
+
+  double gdp_infrastructure{0.0};
+  double gdp_education{0.0};
+  double gdp_unemployment{0.0};
+  double gdp_unrest{0.0};
+  double gdp_inflation{0.0};
+  double gdp_corruption{0.0};
+  double gdp_healthcare{0.0};
+  double gdp_crime{0.0};
+  double gdp_tax{0.0};
+  double gdp_public_spending{0.0};
+  double gdp_debt{0.0};
+  double gdp_programs{0.0};
+  double gdp_sectors{0.0};
+  /// Real GDP change from the bounded trend rate. Ephemeral.
+  double gdp_trend{0.0};
+  /// Real GDP change from net goods exports. Ephemeral.
+  double gdp_net_exports{0.0};
+  /// Treasury cash from net goods exports (negative when imports are paid).
+  double net_exports{0.0};
+  /// Import bill that could not be paid and was added to debt.
+  double net_exports_borrowing{0.0};
+  double gdp_energy{0.0};
+  double gdp_materials{0.0};
+  double gdp_food_price{0.0};
+  double gdp_energy_price{0.0};
+  double gdp_materials_price{0.0};
+  double gdp_floor{0.0};
 };
 
 /// Live country entity.
@@ -607,6 +944,15 @@ struct CountryState {
   double last_energy_imported{0.0};
   double last_materials_exported{0.0};
   double last_materials_imported{0.0};
+  /// Goods exports and imports from sector output and stock gaps, in output
+  /// units (not the bilateral resource deals above). Ephemeral; not saved.
+  double goods_exports{0.0};
+  double goods_imports{0.0};
+  /// Population-weighted domestic prices after the latest resource day.
+  /// 1 is neutral (stock at a one-day reserve). Ephemeral; not saved.
+  double domestic_food_price{1.0};
+  double domestic_energy_price{1.0};
+  double domestic_materials_price{1.0};
   /// Army strength reduced by rebelling regions on the most recent rebellion day.
   /// Ephemeral for `--report` (not saved; omitted from equality).
   double last_army_tied_down{0.0};
@@ -635,6 +981,8 @@ struct CountryState {
   double interest_rate{EconomyParams::k_default_interest_rate};
   /// Parent country id if this country was created by secession; else empty.
   std::string seceded_from;
+  /// Why treasury, debt, and GDP moved in the current period. Not saved.
+  EconomyPeriod period{};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -681,6 +1029,16 @@ struct RegionState {
   double healthcare{EconomyParams::k_default_healthcare};
   double crime{EconomyParams::k_default_crime};
   double gdp{EconomyParams::k_default_region_gdp};
+  /// GDP at the start of the latest GDP day. Ephemeral; not saved.
+  double gdp_at_day_start{0.0};
+  /// Fractional GDP fall over the latest GDP-and-shortage pass. 0 if GDP rose
+  /// or held. Ephemeral; not saved. Unemployment reads it the next morning.
+  double gdp_drop{0.0};
+  /// Sector split of `gdp` after the latest GDP or resource-penalty pass.
+  /// Sum to `gdp`. Ephemeral; not saved; omitted from equality.
+  double agriculture_output{0.0};
+  double industry_output{0.0};
+  double services_output{0.0};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
@@ -693,6 +1051,32 @@ struct RegionState {
            a.healthcare == b.healthcare && a.crime == b.crime && a.gdp == b.gdp;
   }
 };
+
+/// Domestic price level for one good. 1 when `stock` equals `reserve`.
+/// Above 1 in a shortage, below 1 in a surplus. Not the international trade price.
+[[nodiscard]] double domestic_price_factor(double stock, double reserve) noexcept;
+
+/// One region's goods trade in output units. Exports and imports are both >= 0.
+/// `net` is exports − imports. Zero when food, energy, and materials sit on a
+/// one-day reserve. Rebelling regions trade nothing. Services are not traded.
+struct GoodsTrade {
+  double exports{0.0};
+  double imports{0.0};
+
+  [[nodiscard]] double net() const noexcept { return exports - imports; }
+};
+
+[[nodiscard]] GoodsTrade region_goods_trade(const RegionState& region,
+                                           const CountryState* owner) noexcept;
+
+/// Unit price for one international trade deal. `buyer_stock` and `seller_stock`
+/// are the resource being traded. Neutral relation and reference production
+/// still move the price when stocks are short or in surplus.
+[[nodiscard]] double trade_unit_price(double base_price, double consumption_per_population,
+                                      const RegionState& buyer, double buyer_stock,
+                                      double buyer_research, const RegionState& seller,
+                                      double seller_stock, double seller_research,
+                                      double relation) noexcept;
 
 class WorldState {
 public:

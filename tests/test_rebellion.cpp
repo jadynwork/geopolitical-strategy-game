@@ -269,10 +269,10 @@ gsg::WorldState make_two_gdp_regions(double gdp_a, double gdp_b, bool a_rebellin
 }
 
 GSG_TEST(rebellion_excludes_region_gdp_from_national_income) {
-  // Both calm at gdp 2000: national_gdp=4000, scale=2 → income=34 → treasury=125
+  // Both calm at gdp 2000: national_gdp=4000, scale=2 → income=34, costs=20 → treasury=114
   auto calm = make_two_gdp_regions(2000.0, 2000.0, false);
   calm.apply_economy_day();
-  GSG_EXPECT(nearly_equal(calm.countries()[0].treasury, 124.0));
+  GSG_EXPECT(nearly_equal(calm.countries()[0].treasury, 114.0));
   GSG_EXPECT(nearly_equal(calm.regions()[0].gdp, 2000.0));
   GSG_EXPECT(nearly_equal(calm.regions()[1].gdp, 2000.0));
 
@@ -286,11 +286,11 @@ GSG_TEST(rebellion_excludes_region_gdp_from_national_income) {
 }
 
 GSG_TEST(rebellion_calm_region_gdp_contribution_unchanged) {
-  // Only calm region B at default gdp; A rebelling with same gdp → same as one default.
-  // base=17, national_gdp=1000, owned=2 → scale=0.5 → income=8.5 → treasury=99.5
+  // Only calm region B at default gdp; A rebelling with same gdp.
+  // base=17, national_gdp=1000, owned=2 → scale=0.5 → income=8.5, costs=5 → treasury=103.5
   auto world = make_two_gdp_regions(1000.0, 1000.0, true);
   world.apply_economy_day();
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 98.5));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 103.5));
   GSG_EXPECT(nearly_equal(world.regions()[1].gdp, 1000.0));
   GSG_EXPECT(!world.regions()[1].rebelling);
 

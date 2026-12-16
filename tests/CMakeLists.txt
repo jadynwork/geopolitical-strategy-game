@@ -7,9 +7,11 @@ add_executable(gsg_tests
   test_world_state.cpp
   test_economy.cpp
   test_economy_pass.cpp
+  test_economy_contributions.cpp
   test_stability.cpp
   test_spending.cpp
   test_tax.cpp
+  test_revenue.cpp
   test_rebellion.cpp
   test_military.cpp
   test_population.cpp
@@ -45,6 +47,9 @@ add_executable(gsg_tests
   test_interest_rate.cpp
   test_crime.cpp
   test_gdp.cpp
+  test_trend_growth.cpp
+  test_sectors.cpp
+  test_goods_trade.cpp
   test_report.cpp
 )
 

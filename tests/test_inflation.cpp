@@ -1,4 +1,5 @@
 #include "gsg/data/loader.hpp"
+#include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -75,7 +76,8 @@ GSG_TEST(inflation_moves_toward_target_by_at_most_step) {
   at_target.apply_inflation_day();
   GSG_EXPECT(nearly_equal(at_target.countries()[0].inflation, 0.02));
 
-  // debt=1000, S=0.5 → target = 0.02 + 0.04*1 = 0.06
+  // debt=1000, national GDP=2000 → ratio 0.5, target = 0.02 + 0.02 = 0.04
+  // one day moves by at most 0.0002 → 0.0202
   // start 0.02 → +0.0002 → 0.0202
   auto debt_up = make_inflation_world(0.02, 0.5, 1000.0);
   debt_up.apply_inflation_day();
@@ -224,4 +226,84 @@ GSG_TEST(inflation_save_load_preserves_value) {
   gsg::deserialize_simulation(restored, text);
   GSG_EXPECT(restored == original);
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].inflation, 0.08));
+}
+
+GSG_TEST(inflation_rises_with_domestic_prices_and_eases_toward_baseline) {
+  auto hot = make_inflation_world(0.02, 0.5, 0.0);
+  auto cool = make_inflation_world(0.02, 0.5, 0.0);
+  auto eased = make_inflation_world(0.05, 0.5, 0.0);
+  auto still_hot = make_inflation_world(0.05, 0.5, 0.0);
+  hot.countries()[0].domestic_food_price = 2.0;
+  hot.countries()[0].domestic_energy_price = 2.0;
+  hot.countries()[0].domestic_materials_price = 2.0;
+  eased.countries()[0].domestic_food_price = 0.6;
+  eased.countries()[0].domestic_energy_price = 0.6;
+  eased.countries()[0].domestic_materials_price = 0.6;
+  still_hot.countries()[0].domestic_food_price = 2.0;
+  still_hot.countries()[0].domestic_energy_price = 2.0;
+  still_hot.countries()[0].domestic_materials_price = 2.0;
+
+  hot.apply_inflation_day();
+  cool.apply_inflation_day();
+  eased.apply_inflation_day();
+  still_hot.apply_inflation_day();
+
+  GSG_EXPECT(nearly_equal(cool.countries()[0].inflation, 0.02));
+  GSG_EXPECT(nearly_equal(hot.countries()[0].inflation,
+                          0.02 + gsg::EconomyParams::k_inflation_adjust_step));
+  GSG_EXPECT(nearly_equal(eased.countries()[0].inflation,
+                          0.05 - gsg::EconomyParams::k_inflation_adjust_step));
+  GSG_EXPECT(still_hot.countries()[0].inflation > 0.05);
+  GSG_EXPECT(eased.countries()[0].inflation < cool.countries()[0].inflation + 0.04);
+}
+
+GSG_TEST(inflation_follows_prices_computed_on_the_resource_day) {
+  auto world = make_inflation_world(0.02, 0.5, 0.0);
+  for (auto& region : world.regions()) {
+    region.production = 0.0;
+    region.food = 0.0;
+    region.energy = 0.0;
+    region.materials = 0.0;
+  }
+  world.apply_inflation_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].inflation, 0.02));
+
+  world.apply_resources_day();
+  GSG_EXPECT(world.countries()[0].domestic_food_price > 1.0);
+  GSG_EXPECT(world.countries()[0].domestic_energy_price > 1.0);
+  GSG_EXPECT(world.countries()[0].domestic_materials_price > 1.0);
+  world.apply_inflation_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].inflation,
+                          0.02 + gsg::EconomyParams::k_inflation_adjust_step));
+}
+
+GSG_TEST(high_inflation_cuts_purchasing_power_and_approval) {
+  auto calm = make_inflation_world(gsg::EconomyParams::k_default_inflation, 0.5, 0.0);
+  auto high = make_inflation_world(0.22, 0.5, 0.0);
+  calm.countries()[0].approval = 0.5;
+  high.countries()[0].approval = 0.5;
+  calm.apply_economy_day();
+  high.apply_economy_day();
+  GSG_EXPECT(high.countries()[0].treasury < calm.countries()[0].treasury);
+  GSG_EXPECT(nearly_equal(calm.countries()[0].treasury - high.countries()[0].treasury,
+                          high.countries()[0].period.purchasing_power));
+  const auto lines = gsg::make_period_contributions(high, "AA");
+  GSG_EXPECT(lines.has_value());
+  const gsg::ContributionLine* loss = nullptr;
+  for (const auto& line : lines->treasury) {
+    if (line.key == "purchasing_power") {
+      loss = &line;
+    }
+  }
+  GSG_EXPECT(loss != nullptr && loss->amount < 0.0);
+  GSG_EXPECT(nearly_equal(loss->amount, -high.countries()[0].period.purchasing_power));
+
+  calm.apply_approval_day();
+  high.apply_approval_day();
+  GSG_EXPECT(nearly_equal(calm.countries()[0].approval, 0.5));
+  GSG_EXPECT(nearly_equal(high.countries()[0].approval,
+                          0.5 - gsg::EconomyParams::k_approval_adjust_step));
+  // Economy and approval do not add a second unrest path. The existing
+  // inflation-day rule is what raises unrest once the rate is above 0.10.
+  GSG_EXPECT(nearly_equal(high.regions()[0].unrest, 0.0));
 }

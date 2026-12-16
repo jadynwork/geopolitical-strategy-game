@@ -26,6 +26,12 @@ struct CountryReport {
   double treasury{0.0};
   double debt{0.0};
   double debt_interest{0.0}; // interest charged on the last economy day (0 if debt was 0)
+  /// Collected tax by base for the last economy day (before the inflation haircut).
+  double income_tax{0.0};
+  double production_tax{0.0};
+  double consumption_tax{0.0};
+  /// Cash revenue − costs − interest charged on the last economy day.
+  double budget_balance{0.0};
   double trade_balance{0.0}; // net cash from last international trade day (exports − imports)
   double food_exported{0.0};
   double food_imported{0.0};
@@ -33,6 +39,10 @@ struct CountryReport {
   double energy_imported{0.0};
   double materials_exported{0.0};
   double materials_imported{0.0};
+  /// Sector-and-stock goods trade in output units (not the bilateral cash above).
+  double goods_exports{0.0};
+  double goods_imports{0.0};
+  double net_exports{0.0}; // goods_exports − goods_imports
   double aid_sent{0.0};
   double aid_received{0.0};
   /// Partners with relation <= hostile threshold (deterministic country order).
@@ -48,6 +58,9 @@ struct CountryReport {
   /// Countries this country is at war with (deterministic country order).
   std::vector<std::string> wars;
   double gdp{0.0};          // sum of owned regional gdp
+  double agriculture_output{0.0}; // sum of owned regional agriculture output
+  double industry_output{0.0};    // sum of owned regional industry output
+  double services_output{0.0};    // sum of owned regional services output
   double population{0.0};   // sum of owned regional population
   double food{0.0};         // sum of owned regional food
   double energy{0.0};       // sum of owned regional energy
@@ -119,5 +132,24 @@ make_country_summary(const WorldState& world, CalendarDate date, std::string_vie
 
 /// Format a country summary for stdout / UI binding.
 [[nodiscard]] std::string format_country_summary(const CountrySummary& summary);
+
+/// One signed contribution for the current period. Positive increases the stock.
+struct ContributionLine {
+  std::string key;
+  double amount{0.0};
+};
+
+/// Why treasury, debt, or GDP changed in the current period. Empty line lists
+/// mean that stock had no recorded flow. Not saved.
+struct PeriodContributions {
+  std::string id;
+  std::vector<ContributionLine> treasury;
+  std::vector<ContributionLine> debt;
+  std::vector<ContributionLine> gdp;
+};
+
+/// Read-only period contributions for `iso` (`id` or `iso2`). nullopt if unknown.
+[[nodiscard]] std::optional<PeriodContributions>
+make_period_contributions(const WorldState& world, std::string_view iso);
 
 } // namespace gsg

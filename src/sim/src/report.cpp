@@ -54,6 +54,10 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.treasury = country->treasury;
   report.debt = country->debt;
   report.debt_interest = country->last_debt_interest;
+  report.income_tax = country->period.income_tax;
+  report.production_tax = country->period.production_tax;
+  report.consumption_tax = country->period.consumption_tax;
+  report.budget_balance = country->period.budget_balance;
   report.trade_balance = country->last_trade_balance;
   report.food_exported = country->last_food_exported;
   report.food_imported = country->last_food_imported;
@@ -61,6 +65,9 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.energy_imported = country->last_energy_imported;
   report.materials_exported = country->last_materials_exported;
   report.materials_imported = country->last_materials_imported;
+  report.goods_exports = country->goods_exports;
+  report.goods_imports = country->goods_imports;
+  report.net_exports = country->goods_exports - country->goods_imports;
   report.aid_sent = country->last_aid_sent;
   report.aid_received = country->last_aid_received;
   report.seceded_from = country->seceded_from;
@@ -125,6 +132,9 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
     }
     ++owned;
     report.gdp += region.gdp;
+    report.agriculture_output += region.agriculture_output;
+    report.industry_output += region.industry_output;
+    report.services_output += region.services_output;
     report.population += region.population;
     report.food += region.food;
     report.energy += region.energy;
@@ -155,6 +165,10 @@ std::string format_country_report(const CountryReport& report) {
       << "  treasury=" << report.treasury << '\n'
       << "  debt=" << report.debt << '\n'
       << "  debt_interest=" << report.debt_interest << '\n'
+      << "  income_tax=" << report.income_tax << '\n'
+      << "  production_tax=" << report.production_tax << '\n'
+      << "  consumption_tax=" << report.consumption_tax << '\n'
+      << "  budget_balance=" << report.budget_balance << '\n'
       << "  trade_balance=" << report.trade_balance << '\n'
       << "  food_exported=" << report.food_exported << '\n'
       << "  food_imported=" << report.food_imported << '\n'
@@ -162,6 +176,9 @@ std::string format_country_report(const CountryReport& report) {
       << "  energy_imported=" << report.energy_imported << '\n'
       << "  materials_exported=" << report.materials_exported << '\n'
       << "  materials_imported=" << report.materials_imported << '\n'
+      << "  goods_exports=" << report.goods_exports << '\n'
+      << "  goods_imports=" << report.goods_imports << '\n'
+      << "  net_exports=" << report.net_exports << '\n'
       << "  aid_sent=" << report.aid_sent << '\n'
       << "  aid_received=" << report.aid_received << '\n'
       << "  hostile_partners=";
@@ -208,6 +225,9 @@ std::string format_country_report(const CountryReport& report) {
   }
   out << '\n'
       << "  gdp=" << report.gdp << '\n'
+      << "  agriculture_output=" << report.agriculture_output << '\n'
+      << "  industry_output=" << report.industry_output << '\n'
+      << "  services_output=" << report.services_output << '\n'
       << "  population=" << report.population << '\n'
       << "  food=" << report.food << '\n'
       << "  energy=" << report.energy << '\n'
@@ -312,6 +332,79 @@ std::string format_country_summary(const CountrySummary& summary) {
   }
   out << '\n';
   return out.str();
+}
+
+namespace {
+
+void push_if(std::vector<ContributionLine>& lines, const char* key, double amount) {
+  if (amount != 0.0) {
+    lines.push_back(ContributionLine{key, amount});
+  }
+}
+
+} // namespace
+
+std::optional<PeriodContributions> make_period_contributions(const WorldState& world,
+                                                             std::string_view iso) {
+  const auto* country = find_country_iso(world, iso);
+  if (country == nullptr) {
+    return std::nullopt;
+  }
+  const EconomyPeriod& period = country->period;
+  PeriodContributions out;
+  out.id = country->id;
+  push_if(out.treasury, "tax", period.tax_income);
+  push_if(out.treasury, "tax_base", -period.tax_base_loss);
+  push_if(out.treasury, "purchasing_power", -period.purchasing_power);
+  push_if(out.treasury, "upkeep", -period.upkeep);
+  push_if(out.treasury, "public_spending", -period.public_spending);
+  push_if(out.treasury, "military", -period.military_spending);
+  push_if(out.treasury, "infrastructure", -period.infrastructure);
+  push_if(out.treasury, "education", -period.education);
+  push_if(out.treasury, "healthcare", -period.healthcare);
+  push_if(out.treasury, "anti_corruption", -period.anti_corruption);
+  push_if(out.treasury, "policing", -period.policing);
+  push_if(out.treasury, "welfare", -period.welfare);
+  push_if(out.treasury, "research", -period.research);
+  push_if(out.treasury, "stability", -period.stability);
+  push_if(out.treasury, "agriculture", -period.agriculture);
+  push_if(out.treasury, "energy", -period.energy);
+  push_if(out.treasury, "materials", -period.materials);
+  push_if(out.treasury, "army_upkeep", -period.army_upkeep);
+  push_if(out.treasury, "interest", -period.interest_paid);
+  push_if(out.treasury, "debt_repayment", -period.debt_repayment);
+  push_if(out.treasury, "borrowing", period.borrowing);
+  push_if(out.treasury, "trade", period.trade);
+  push_if(out.treasury, "net_exports", period.net_exports);
+
+  push_if(out.debt, "borrowing", period.borrowing);
+  push_if(out.debt, "interest", period.interest_unpaid);
+  push_if(out.debt, "debt_repayment", -period.debt_repayment);
+  push_if(out.debt, "trade", period.trade_borrowing);
+  push_if(out.debt, "net_exports", period.net_exports_borrowing);
+
+  push_if(out.gdp, "infrastructure", period.gdp_infrastructure);
+  push_if(out.gdp, "education", period.gdp_education);
+  push_if(out.gdp, "unemployment", period.gdp_unemployment);
+  push_if(out.gdp, "unrest", period.gdp_unrest);
+  push_if(out.gdp, "inflation", period.gdp_inflation);
+  push_if(out.gdp, "corruption", period.gdp_corruption);
+  push_if(out.gdp, "healthcare", period.gdp_healthcare);
+  push_if(out.gdp, "crime", period.gdp_crime);
+  push_if(out.gdp, "tax", period.gdp_tax);
+  push_if(out.gdp, "public_spending", period.gdp_public_spending);
+  push_if(out.gdp, "debt", period.gdp_debt);
+  push_if(out.gdp, "programs", period.gdp_programs);
+  push_if(out.gdp, "sectors", period.gdp_sectors);
+  push_if(out.gdp, "trend", period.gdp_trend);
+  push_if(out.gdp, "net_exports", period.gdp_net_exports);
+  push_if(out.gdp, "energy", period.gdp_energy);
+  push_if(out.gdp, "materials", period.gdp_materials);
+  push_if(out.gdp, "food_price", period.gdp_food_price);
+  push_if(out.gdp, "energy_price", period.gdp_energy_price);
+  push_if(out.gdp, "materials_price", period.gdp_materials_price);
+  push_if(out.gdp, "floor", period.gdp_floor);
+  return out;
 }
 
 } // namespace gsg
