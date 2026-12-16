@@ -48,6 +48,9 @@ struct CountryReport {
   /// Countries this country is at war with (deterministic country order).
   std::vector<std::string> wars;
   double gdp{0.0};          // sum of owned regional gdp
+  double agriculture_output{0.0}; // sum of owned regional agriculture output
+  double industry_output{0.0};    // sum of owned regional industry output
+  double services_output{0.0};    // sum of owned regional services output
   double population{0.0};   // sum of owned regional population
   double food{0.0};         // sum of owned regional food
   double energy{0.0};       // sum of owned regional energy

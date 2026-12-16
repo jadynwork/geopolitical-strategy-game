@@ -106,6 +106,77 @@ void note_gdp_drop(RegionState& region) noexcept {
   return unit_gain * spending * (daily / reference) * prod_factor;
 }
 
+struct SectorMix {
+  double agriculture{EconomyParams::k_sector_agriculture_share};
+  double industry{EconomyParams::k_sector_industry_share};
+  double services{EconomyParams::k_sector_services_share};
+  double spend_index{1.0};
+};
+
+[[nodiscard]] double stock_coverage(double stock, double reserve) noexcept {
+  if (reserve <= 0.0) {
+    return 1.0;
+  }
+  const double ratio = clamp_low_zero(stock) / reserve;
+  return ratio > 1.0 ? 1.0 : ratio;
+}
+
+[[nodiscard]] SectorMix sector_mix(const RegionState& region,
+                                   const CountryState* owner) noexcept {
+  const double agriculture = owner != nullptr ? clamp01(owner->agriculture_spending) : 0.0;
+  const double energy = owner != nullptr ? clamp01(owner->energy_spending) : 0.0;
+  const double materials = owner != nullptr ? clamp01(owner->materials_spending) : 0.0;
+  const double education = owner != nullptr ? clamp01(owner->education_investment) : 0.0;
+  const double healthcare = owner != nullptr ? clamp01(owner->healthcare_investment) : 0.0;
+  const double research = owner != nullptr ? clamp01(owner->research_spending) : 0.0;
+
+  const double agriculture_mult =
+      1.0 + EconomyParams::k_sector_spend_weight * agriculture;
+  const double industry_mult =
+      1.0 + EconomyParams::k_sector_spend_weight * 0.5 * (energy + materials);
+  const double services_mult =
+      1.0 + EconomyParams::k_sector_spend_weight * ((education + healthcare + research) / 3.0);
+
+  const double days = EconomyParams::k_resource_shortage_coverage_days;
+  const double food_reserve =
+      region.population * EconomyParams::k_food_consumption_per_population * days;
+  const double energy_reserve =
+      region.population * EconomyParams::k_energy_consumption_per_population * days;
+  const double materials_reserve =
+      region.population * EconomyParams::k_materials_consumption_per_population * days;
+  const double industry_coverage =
+      0.5 * (stock_coverage(region.energy, energy_reserve) +
+             stock_coverage(region.materials, materials_reserve));
+
+  const double agriculture_weight = EconomyParams::k_sector_agriculture_share *
+                                    agriculture_mult *
+                                    stock_coverage(region.food, food_reserve);
+  const double industry_weight =
+      EconomyParams::k_sector_industry_share * industry_mult * industry_coverage;
+  const double services_weight =
+      EconomyParams::k_sector_services_share * services_mult;
+  const double weight = agriculture_weight + industry_weight + services_weight;
+
+  SectorMix mix;
+  mix.spend_index = EconomyParams::k_sector_agriculture_share * agriculture_mult +
+                    EconomyParams::k_sector_industry_share * industry_mult +
+                    EconomyParams::k_sector_services_share * services_mult;
+  if (weight > 0.0) {
+    mix.agriculture = agriculture_weight / weight;
+    mix.industry = industry_weight / weight;
+    mix.services = services_weight / weight;
+  }
+  return mix;
+}
+
+void write_sector_output(RegionState& region, const CountryState* owner) noexcept {
+  const SectorMix mix = sector_mix(region, owner);
+  const double gdp = clamp_low_zero(region.gdp);
+  region.agriculture_output = gdp * mix.agriculture;
+  region.industry_output = gdp * mix.industry;
+  region.services_output = gdp * mix.services;
+}
+
 [[nodiscard]] double national_gdp_of(const std::vector<RegionState>& regions,
                                      std::string_view country_id) noexcept {
   double gdp = 0.0;
@@ -1326,6 +1397,7 @@ void WorldState::apply_gdp_day() noexcept {
     country.period.gdp_public_spending = 0.0;
     country.period.gdp_debt = 0.0;
     country.period.gdp_programs = 0.0;
+    country.period.gdp_sectors = 0.0;
     country.period.gdp_floor = 0.0;
   }
 
@@ -1418,10 +1490,13 @@ void WorldState::apply_gdp_day() noexcept {
             ? -base * EconomyParams::k_gdp_debt_ratio_rate * (debt / national)
             : 0.0;
     const double d_program = base * EconomyParams::k_gdp_program_rate * program;
+    const SectorMix mix = sector_mix(region, owner);
+    const double d_sector =
+        base * EconomyParams::k_gdp_sector_rate * (mix.spend_index - 1.0);
 
     double next = base + d_infra + d_edu + d_edu_gap + d_unemp + d_unrest + d_unrest_gap +
                   d_infl + d_corrupt + d_health + d_crime + d_tax + d_spend + d_debt +
-                  d_program;
+                  d_program + d_sector;
     double floor = 0.0;
     if (next < 0.0) {
       floor = -next;
@@ -1430,6 +1505,7 @@ void WorldState::apply_gdp_day() noexcept {
     // Energy/materials empty+shortage GDP penalties run after produce/consume/
     // share/trade so they use same-day stocks (apply_resource_gdp_penalties_day).
     region.gdp = next;
+    write_sector_output(region, owner);
     note_gdp_drop(region);
     if (owner != nullptr) {
       owner->period.gdp_infrastructure += d_infra;
@@ -1444,6 +1520,7 @@ void WorldState::apply_gdp_day() noexcept {
       owner->period.gdp_public_spending += d_spend;
       owner->period.gdp_debt += d_debt;
       owner->period.gdp_programs += d_program;
+      owner->period.gdp_sectors += d_sector;
       owner->period.gdp_floor += floor;
     }
   }
@@ -2162,6 +2239,7 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
       note_gdp_drop(region);
     }
     if (auto* owner = find_country(region.country)) {
+      write_sector_output(region, owner);
       owner->period.gdp_food_price += food_delta;
       owner->period.gdp_energy_price += energy_delta;
       owner->period.gdp_materials_price += materials_delta;
@@ -2169,6 +2247,8 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
       owner->domestic_food_price += food_price * weight;
       owner->domestic_energy_price += energy_price * weight;
       owner->domestic_materials_price += materials_price * weight;
+    } else {
+      write_sector_output(region, nullptr);
     }
   }
   for (auto& country : countries_) {

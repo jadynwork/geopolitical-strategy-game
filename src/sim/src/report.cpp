@@ -125,6 +125,9 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
     }
     ++owned;
     report.gdp += region.gdp;
+    report.agriculture_output += region.agriculture_output;
+    report.industry_output += region.industry_output;
+    report.services_output += region.services_output;
     report.population += region.population;
     report.food += region.food;
     report.energy += region.energy;
@@ -208,6 +211,9 @@ std::string format_country_report(const CountryReport& report) {
   }
   out << '\n'
       << "  gdp=" << report.gdp << '\n'
+      << "  agriculture_output=" << report.agriculture_output << '\n'
+      << "  industry_output=" << report.industry_output << '\n'
+      << "  services_output=" << report.services_output << '\n'
       << "  population=" << report.population << '\n'
       << "  food=" << report.food << '\n'
       << "  energy=" << report.energy << '\n'
@@ -372,6 +378,7 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.gdp, "public_spending", period.gdp_public_spending);
   push_if(out.gdp, "debt", period.gdp_debt);
   push_if(out.gdp, "programs", period.gdp_programs);
+  push_if(out.gdp, "sectors", period.gdp_sectors);
   push_if(out.gdp, "energy", period.gdp_energy);
   push_if(out.gdp, "materials", period.gdp_materials);
   push_if(out.gdp, "food_price", period.gdp_food_price);

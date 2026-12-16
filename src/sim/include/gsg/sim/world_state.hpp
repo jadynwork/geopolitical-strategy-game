@@ -334,6 +334,20 @@ namespace gsg {
 ///       gdp -= gdp * k_gdp_debt_ratio_rate * (debt / national_gdp)
 ///     program = mean(infrastructure, education, healthcare, research, agriculture investment)
 ///     gdp += gdp * k_gdp_program_rate * program
+///   sector output (ephemeral; not saved; sums to regional gdp):
+///     anchor shares agriculture 0.20, industry 0.30, services 0.50
+///     agriculture weight rises with agriculture spending and falls when food
+///       is below a one-day reserve (coverage 1 at or above that reserve)
+///     industry weight rises with the mean of energy and materials spending
+///       and with the mean coverage of those two stocks
+///     services weight rises with the mean of education, healthcare, and
+///       research investment (each default 0, so the anchor is unchanged)
+///     the three weights are normalized to shares of gdp
+///     real GDP also moves by k_gdp_sector_rate * (spend_index - 1) * gdp
+///       spend_index uses the same spending multipliers without the stock
+///       coverage, so it is 1 when those sliders are 0. A shortage still
+///       changes the mix, and the existing energy/materials penalties still
+///       change the level. Agriculture spending also remains inside `program`.
 ///   gdp = max(0, gdp)
 ///   does not change unrest, crime, education, healthcare, corruption,
 ///   inflation, treasury, debt, unemployment, energy, or materials
@@ -704,6 +718,14 @@ struct EconomyParams {
   static constexpr double k_gdp_debt_ratio_rate = 0.0003;
   /// GDP support from the mean of the productive program levels (default 0).
   static constexpr double k_gdp_program_rate = 0.0002;
+  /// Anchor shares of regional GDP. They sum to 1. Not saved.
+  static constexpr double k_sector_agriculture_share = 0.20;
+  static constexpr double k_sector_industry_share = 0.30;
+  static constexpr double k_sector_services_share = 0.50;
+  /// Extra weight on a sector per unit of its spending above the default 0.
+  static constexpr double k_sector_spend_weight = 1.0;
+  /// Real GDP change per unit the spend-weighted sector index sits away from 1.
+  static constexpr double k_gdp_sector_rate = 0.0002;
   /// Anchor unit prices for international resource trade (treasury per unit).
   /// Not real-world quotes. trade_unit_price scales them per deal.
   static constexpr double k_trade_food_price = 0.10;
@@ -783,6 +805,7 @@ struct EconomyPeriod {
   double gdp_public_spending{0.0};
   double gdp_debt{0.0};
   double gdp_programs{0.0};
+  double gdp_sectors{0.0};
   double gdp_energy{0.0};
   double gdp_materials{0.0};
   double gdp_food_price{0.0};
@@ -899,6 +922,11 @@ struct RegionState {
   /// Fractional GDP fall over the latest GDP-and-shortage pass. 0 if GDP rose
   /// or held. Ephemeral; not saved. Unemployment reads it the next morning.
   double gdp_drop{0.0};
+  /// Sector split of `gdp` after the latest GDP or resource-penalty pass.
+  /// Sum to `gdp`. Ephemeral; not saved; omitted from equality.
+  double agriculture_output{0.0};
+  double industry_output{0.0};
+  double services_output{0.0};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
