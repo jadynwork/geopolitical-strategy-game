@@ -17,8 +17,9 @@ namespace gsg {
 ///   1) tiny RNG unrest churn
 ///   2) economy + tax + public spending + military (see below)
 ///   3) stability link from treasury → unrest
-///   4) rebellion tracking from final unrest
-///   5) population growth from final unrest
+///   4) unemployment drift + unrest feedback
+///   5) rebellion tracking from final unrest
+///   6) population growth from final unrest
 ///
 /// Gross regional output (population not in income yet):
 ///   effective_production(R) = R.production * (0.5 + R.infrastructure)
@@ -52,7 +53,15 @@ namespace gsg {
 ///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
 ///   unrest always clamped to [0, 1]
 ///
-/// Rebellion (after stability; placeholder — no battles / ownership change):
+/// Unemployment (after stability; PLACEHOLDER):
+///   default when .gsd omits it: k_default_unemployment
+///   target = clamp(k_default_unemployment + k_unemployment_unrest_weight * unrest, 0, 1)
+///   unemployment moves toward target by ≤ k_unemployment_adjust_step
+///   if unemployment > k_default_unemployment:
+///     unrest += k_unemployment_unrest_pressure * (unemployment - k_default_unemployment)
+///   unemployment and unrest clamped to [0, 1]
+///
+/// Rebellion (after unemployment; placeholder — no battles / ownership change):
 ///   if unrest >= k_rebellion_unrest_threshold: high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required: rebelling = true
@@ -85,6 +94,10 @@ struct EconomyParams {
   static constexpr double k_default_infrastructure_investment = 0.0;
   static constexpr double k_placeholder_infra_invest_cost_per_region = 3.0;
   static constexpr double k_placeholder_infra_invest_gain = 0.002;
+  static constexpr double k_default_unemployment = 0.05;
+  static constexpr double k_unemployment_unrest_weight = 0.25;
+  static constexpr double k_unemployment_adjust_step = 0.002;
+  static constexpr double k_unemployment_unrest_pressure = 0.002;
 };
 
 /// Live country entity.
@@ -120,12 +133,14 @@ struct RegionState {
   bool rebelling{false};
   double population{EconomyParams::k_default_region_population};
   double infrastructure{EconomyParams::k_default_infrastructure};
+  double unemployment{EconomyParams::k_default_unemployment};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
            a.baseline_unrest == b.baseline_unrest && a.production == b.production &&
            a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling &&
-           a.population == b.population && a.infrastructure == b.infrastructure;
+           a.population == b.population && a.infrastructure == b.infrastructure &&
+           a.unemployment == b.unemployment;
   }
 };
 
@@ -161,6 +176,7 @@ public:
 
   void apply_economy_day() noexcept;
   void apply_stability_day() noexcept;
+  void apply_unemployment_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void advance_day(DeterministicRng& rng) noexcept;

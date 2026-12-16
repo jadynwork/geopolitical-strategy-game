@@ -54,6 +54,8 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.infrastructure = r.infrastructure.has_value()
                               ? clamp01(*r.infrastructure)
                               : EconomyParams::k_default_infrastructure;
+    live.unemployment = r.unemployment.has_value() ? clamp01(*r.unemployment)
+                                                   : EconomyParams::k_default_unemployment;
     world.regions_.push_back(std::move(live));
   }
   return world;
@@ -202,6 +204,32 @@ void WorldState::apply_stability_day() noexcept {
   }
 }
 
+void WorldState::apply_unemployment_day() noexcept {
+  for (auto& region : regions_) {
+    const double unrest = clamp01(region.unrest);
+    double target = EconomyParams::k_default_unemployment +
+                    EconomyParams::k_unemployment_unrest_weight * unrest;
+    target = clamp01(target);
+
+    double unemployment = clamp01(region.unemployment);
+    const double step = EconomyParams::k_unemployment_adjust_step;
+    const double delta = target - unemployment;
+    if (delta > 0.0) {
+      unemployment = clamp01(unemployment + (delta < step ? delta : step));
+    } else if (delta < 0.0) {
+      const double down = -delta;
+      unemployment = clamp01(unemployment - (down < step ? down : step));
+    }
+    region.unemployment = unemployment;
+
+    const double above = unemployment - EconomyParams::k_default_unemployment;
+    if (above > 0.0) {
+      region.unrest =
+          clamp01(unrest + EconomyParams::k_unemployment_unrest_pressure * above);
+    }
+  }
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     if (clamp01(region.unrest) >= EconomyParams::k_rebellion_unrest_threshold) {
@@ -233,6 +261,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   }
   apply_economy_day();
   apply_stability_day();
+  apply_unemployment_day();
   apply_rebellion_day();
   apply_population_day();
 }

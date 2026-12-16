@@ -84,6 +84,8 @@ void test_successful_load() {
       expect(!r.population.has_value(), "example regions omit optional population");
       expect(!r.infrastructure.has_value(),
              "example regions omit optional infrastructure");
+      expect(!r.unemployment.has_value(),
+             "example regions omit optional unemployment");
     }
   }
   expect(found_unrest, "usa_west present");
@@ -142,6 +144,33 @@ infrastructure = 0.8
   expect(result.world->regions[0].infrastructure &&
              *result.world->regions[0].infrastructure == 0.8,
          "infrastructure value 0.8");
+}
+
+void test_optional_unemployment(const fs::path& tmp) {
+  const auto countries = write_temp(tmp, "unemp_country.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+)");
+  const auto regions = write_temp(tmp, "unemp_region.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = 0.1
+unemployment = 0.09
+)");
+  const auto result = load_world(countries.string(), regions.string());
+  expect(result.ok(), "optional unemployment loads");
+  if (!result.world || result.world->regions.empty()) {
+    return;
+  }
+  expect(result.world->regions[0].unemployment.has_value(), "unemployment present");
+  expect(result.world->regions[0].unemployment &&
+             *result.world->regions[0].unemployment == 0.09,
+         "unemployment value 0.09");
 }
 
 void test_missing_fields(const fs::path& tmp) {
@@ -287,6 +316,7 @@ int main() {
   test_successful_load();
   test_optional_population(tmp);
   test_optional_infrastructure(tmp);
+  test_optional_unemployment(tmp);
   test_missing_fields(tmp);
   test_bad_values(tmp);
 

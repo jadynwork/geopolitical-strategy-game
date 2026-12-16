@@ -112,7 +112,11 @@ See `src/data/README.md` for the `.gsd` format and field notes.
   - player **invest** `I` in `[0, 1]`, default `0` (`--invest COUNTRY LEVEL`)
   - each day after other costs: `invest_cost = 3 * I * owned`; `treasury = max(0, treasury - invest_cost)`
   - each owned region: `infrastructure += 0.002 * I` (clamped to `[0, 1]`)
-- **Save format:** `GSGSAVE` **v11** (adds `infrastructure_investment`). **v2–v10 still load** with defaults for missing fields. **v1 is not supported.**
+- **Placeholder unemployment:** after stability (before rebellion):
+  - default `0.05` when `.gsd` omits `unemployment`
+  - target = `clamp(0.05 + 0.25 * unrest, 0, 1)`; unemployment moves toward it by ≤ `0.002`
+  - if `unemployment > 0.05`: unrest `+= 0.002 * (unemployment - 0.05)` (clamped to `[0, 1]`)
+- **Save format:** `GSGSAVE` **v12** (adds region `unemployment`). **v2–v11 still load** with defaults for missing fields. **v1 is not supported.**
 - **World data:** `gsg::data::load_world` reads placeholder `.gsd` packs under `data/world/example/`. Those files are **not** real statistics — identifiers and fake unrest seeds only until licensed datasets are chosen.
 
 ## CI
