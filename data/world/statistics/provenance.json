@@ -1,0 +1,938 @@
+{
+  "format": 1,
+  "indicators": {
+    "agriculture_va_pct_gdp": {
+      "category": "gdp",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 9,
+        "sourced": 186
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Agriculture, forestry, and fishing corresponds to ISIC (Rev. 4) divisions 01-03 and includes the exploitation of vegetal and animal natural resources, comprising the activities of growing of crops, raising and breeding of animals, harvesting of timber and other plants, animals or animal products from a farm or their natural habitats.Value added is the contribution to the economy by a producer or an industry or an institutional sector, which is estimated by the total value of output produced and deducting the total value of intermediate consumption of goods and services used to produce that output. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period. Note: For VAB countries, gross value added at factor cost is used as the denominator.",
+        "name": "Agriculture, forestry, and fishing, value added (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Organizations and/or Central Banks;\nNational Accounts data files, Organisation for Economic Co-operation and Development (OECD);\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:53:36Z",
+      "sha256": "d9a3e02a6ac6939d1fdc31696b11cbee621b2e904abadd6d40593a4d39eb6c33",
+      "source_code": "NV.AGR.TOTL.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NV.AGR.TOTL.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "arable_land_pct": {
+      "category": "natural_resources",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 4,
+        "sourced": 191
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Arable land includes land defined by the FAO as land under temporary crops (double-cropped areas are counted once), temporary meadows for mowing or for pasture, land under market or kitchen gardens, and land temporarily fallow. Land abandoned as a result of shifting cultivation is excluded.",
+        "name": "Arable land (% of land area)",
+        "source": "World Development Indicators",
+        "source_organization": "FAO electronic files and website, Food and Agriculture Organization of the United Nations (FAO), publisher: Food and Agriculture Organization of the United Nations (FAO)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:40:37Z",
+      "sha256": "0e4eb101094146996c24b1281c8c4f9f51ee8bbe4db7c30e83f91ef35b475345",
+      "source_code": "AG.LND.ARBL.ZS",
+      "unit": "percent of land area",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/AG.LND.ARBL.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "central_gov_debt_pct_gdp": {
+      "category": "debt",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 134,
+        "sourced": 61
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Debt is the entire stock of direct government fixed-term contractual obligations to others outstanding on a particular date. It includes domestic and foreign liabilities such as currency and money deposits, securities other than shares, and loans. It is the gross amount of government liabilities reduced by the amount of equity and financial derivatives held by the government. Because debt is a stock rather than a flow, it is measured as of a given date, usually the last day of the fiscal year. Central government is the part of general government that includes all administrative departments of the national executive, legislative, and judicial functions, other central agencies and those non-market producers controlled by the central government, whose competence extends normally over the whole economic territory. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period.",
+        "name": "Central government debt, total (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Government Finance Statistics Yearbook and data files, International Monetary Fund (IMF)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:37:47Z",
+      "sha256": "417a94d1a6d9ac2f0f2e4c101cef8391a850600c050e00025b824d482116eb3e",
+      "source_code": "GC.DOD.TOTL.GD.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/GC.DOD.TOTL.GD.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "coal_rents_pct_gdp": {
+      "category": "natural_resources",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 15,
+        "sourced": 180
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Coal rents are the difference between the value of both hard and soft coal production at world prices and their total costs of production.",
+        "name": "Coal rents (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "The Changing Wealth of Nations, World Bank (WB), uri: https://www.worldbank.org/en/publication/changing-wealth-of-nations/data, note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations., publisher: World Bank (WB);\nStaff estimates, World Bank (WB), note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations."
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:38:55Z",
+      "sha256": "90458f71a3e38146197fc39e0584f088166a62f7982a3aa95ae59748072d6ad2",
+      "source_code": "NY.GDP.COAL.RT.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.COAL.RT.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "current_account_pct_gdp": {
+      "category": "trade",
+      "citation": "International Monetary Fund, World Economic Outlook database",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T01:41:24Z",
+      "sha256": "dc00ba1e77238d02b3ed2cf4d2a49fa305ab65ced41907f49efc77fb3e54e405",
+      "source_code": "BCA_NGDPD",
+      "unit": "percent of GDP",
+      "url": "https://www.imf.org/external/datamapper/api/v1/BCA_NGDPD"
+    },
+    "employment_to_population_pct": {
+      "category": "employment",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 16,
+        "sourced": 179
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Employment to population ratio is the proportion of a country's population that is employed.",
+        "name": "Employment to population ratio, 15+, total (%) (modeled ILO estimate)",
+        "source": "World Development Indicators",
+        "source_organization": "ILO Modelled Estimates database (ILOEST), International Labour Organization (ILO), uri: https://ilostat.ilo.org/data/bulk/, publisher: ILOSTAT, type: external database, date accessed: January 17, 2026"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T02:01:50Z",
+      "sha256": "5dcd0428065da7dcf8ae5e740ae844875d17858d07602d742431a250851746ab",
+      "source_code": "SL.EMP.TOTL.SP.ZS",
+      "unit": "percent of population 15+",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/SL.EMP.TOTL.SP.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "exports_pct_gdp": {
+      "category": "trade",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 25,
+        "sourced": 170
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Exports of goods includes changes in the economic ownership of goods from residents of the compiling economy to non-residents, irrespective of physical movement of goods across national borders. Exports of services includes services provided by residents to non-residents. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period.",
+        "name": "Exports of goods and services (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Offices (NSOs);\nNational Accounts data files, Central Banks;\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:41:23Z",
+      "sha256": "d334d83386edd5010675e8a8bde82605e7df714356733e3357695e4cd215b152",
+      "source_code": "NE.EXP.GNFS.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NE.EXP.GNFS.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "forest_rents_pct_gdp": {
+      "category": "natural_resources",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Forest rents are roundwood harvest times the product of regional prices and a regional rental rate.",
+        "name": "Forest rents (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "The Changing Wealth of Nations, World Bank (WB), uri: https://www.worldbank.org/en/publication/changing-wealth-of-nations/data, note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations., publisher: World Bank (WB);\nStaff estimates, World Bank (WB), note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations."
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:39:25Z",
+      "sha256": "0a663e45aedc38b73b73a685c8651ab03df25d71b53c55540327d9065474473d",
+      "source_code": "NY.GDP.FRST.RT.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.FRST.RT.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "fx_lcu_per_usd": {
+      "category": "trade",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 7,
+        "sourced": 188
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Official exchange rate refers to the exchange rate determined by national authorities or to the rate determined in the legally sanctioned exchange market. This indicator represents the ratio of Local Currency Units relative to United States dollars.This indicator is derived as an average over the reference period.",
+        "name": "Official exchange rate (LCU per US$, period average)",
+        "source": "World Development Indicators",
+        "source_organization": "International Financial Statistics database, International Monetary Fund (IMF)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:41:25Z",
+      "sha256": "3b6d4421b371ad245439cf94ce06ea8b0945a5d7f8a1cb54288f69c01201d259",
+      "source_code": "PA.NUS.FCRF",
+      "unit": "local currency units per US$, period average",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/PA.NUS.FCRF?format=json&date=2010:2026&per_page=20000"
+    },
+    "gas_rents_pct_gdp": {
+      "category": "natural_resources",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 14,
+        "sourced": 181
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Natural gas rents are the difference between the value of natural gas production at regional prices and total costs of production.",
+        "name": "Natural gas rents (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "The Changing Wealth of Nations, World Bank (WB), uri: https://www.worldbank.org/en/publication/changing-wealth-of-nations/data, note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations., publisher: World Bank (WB);\nStaff estimates, World Bank (WB), note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations."
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:38:54Z",
+      "sha256": "e79b7a2a0be175e7a986a2b15f06a615a4f8b046032be329c9741c8dfa0818f9",
+      "source_code": "NY.GDP.NGAS.RT.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.NGAS.RT.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "gdp_growth_pct": {
+      "category": "gdp",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Gross domestic product is the total income earned through the production of goods and services in an economic territory during an accounting period. It can be measured in three different ways: using either the expenditure approach, the income approach, or the production approach. This indicator denotes the percentage change over each previous year of the constant price (base year 2015) series in United States dollars.",
+        "name": "GDP growth (annual %)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Organizations and/or Central Banks;\nNational Accounts data files, Organisation for Economic Co-operation and Development (OECD);\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:53:33Z",
+      "sha256": "f5efe384a901c8a095c5adcc1120d5baf681b5708aa362e4278ccabdfd0c55fd",
+      "source_code": "NY.GDP.MKTP.KD.ZG",
+      "unit": "percent",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.MKTP.KD.ZG?format=json&date=2010:2026&per_page=20000"
+    },
+    "gdp_growth_pct_imf": {
+      "category": "gdp",
+      "citation": "International Monetary Fund, World Economic Outlook database",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T01:34:34Z",
+      "sha256": "5200170b0f19f025e4e0a4e7685d8d5182e11068bff6ef4c92aea400739f0148",
+      "source_code": "NGDP_RPCH",
+      "unit": "percent",
+      "url": "https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH"
+    },
+    "gdp_per_capita_usd": {
+      "category": "gdp",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 4,
+        "sourced": 191
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Gross domestic product is the total income earned through the production of goods and services in an economic territory during an accounting period. It can be measured in three different ways: using either the expenditure approach, the income approach, or the production approach. The core indicator has been divided by the general population to achieve a per capita estimate.This indicator is expressed in current prices, meaning no adjustment has been made to account for price changes over time. This indicator is expressed in United States dollars.",
+        "name": "GDP per capita (current US$)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Organizations and/or Central Banks;\nNational Accounts data files, Organisation for Economic Co-operation and Development (OECD);\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:34:13Z",
+      "sha256": "0ccbe39d9d7ea11dfc7930d2d92197ea78b1f8b1a7bc26c2d7a628d620f1e870",
+      "source_code": "NY.GDP.PCAP.CD",
+      "unit": "current US$",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.PCAP.CD?format=json&date=2010:2026&per_page=20000"
+    },
+    "gdp_ppp_usd": {
+      "category": "gdp",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 9,
+        "sourced": 186
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "This indicator provides values for gross domestic product (GDP) expressed in current international dollars, converted by purchasing power parities (PPPs). PPPs account for the different price levels across countries and thus PPP-based comparisons of economic output are more appropriate for comparing the output of economies and the average material well-being of their inhabitants than exchange-rate based comparisons.  \n\nGross domestic product is the total income earned through the production of goods and services in an economic territory during an accounting period. It can be measured in three different ways: using either the expenditure approach, the income approach, or the production approach. This series has been linked to produce a consistent time series to counteract breaks in series over time due to changes in base years, source data and methodologies. Thus, it may not be comparable with other national accounts series in the database for historical years. This indicator is expressed in current prices, meaning no adjustment has been made to account for price changes over time. The PPP conversion factor is a currency conversion factor and a spatial price deflator. PPPs convert different currencies to a common currency and, in the process of conversion, equalize their purchasing power by eliminating the differences in price levels between countries, thereby allowing volume or output comparisons of GDP and its expenditure components.",
+        "name": "GDP, PPP (current international $)",
+        "source": "World Development Indicators",
+        "source_organization": "International Comparison Program (ICP), World Bank (WB), uri: https://www.worldbank.org/en/programs/icp/data, note: This information is for ICP’s PPPs utilized in WDI, publisher: International Comparison Program (ICP), date accessed: May 30, 2024, date published: May 30, 2024;\nThe Eurostat PPP Programme, Eurostat (ESTAT), uri: https://ec.europa.eu/eurostat/databrowser/explore/all/all_themes, publisher: Eurostat, date accessed: Periodical update;\nThe OECD PPP Programme, Organisation for Economic Co-operation and Development (OECD), uri: https://data-https://data-explorer.oecd.org/, publisher: OECD, date accessed: Periodical update;\nStaff estimates, World Bank (WB);\nNational Accounts data files, Organisation for Economic Co-operation and Development (OECD);\nWorld Economic Outlook database, International Monetary Fund (IMF)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:53:31Z",
+      "sha256": "424906557345d50f18b1ce147841a5060306270f6759c6bcdd5b9ff19d72702e",
+      "source_code": "NY.GDP.MKTP.PP.CD",
+      "unit": "current international $ (PPP)",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.MKTP.PP.CD?format=json&date=2010:2026&per_page=20000"
+    },
+    "gdp_usd": {
+      "category": "gdp",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 4,
+        "sourced": 191
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Gross domestic product is the total income earned through the production of goods and services in an economic territory during an accounting period. It can be measured in three different ways: using either the expenditure approach, the income approach, or the production approach. This indicator is expressed in current prices, meaning no adjustment has been made to account for price changes over time. This indicator is expressed in United States dollars.",
+        "name": "GDP (current US$)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Organizations and/or Central Banks;\nNational Accounts data files, Organisation for Economic Co-operation and Development (OECD);\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:53:30Z",
+      "sha256": "3bab3a0ab8a447e1a84f631ae5f307c408fac50b91e8dae574c477f21bd0814e",
+      "source_code": "NY.GDP.MKTP.CD",
+      "unit": "current US$",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.MKTP.CD?format=json&date=2010:2026&per_page=20000"
+    },
+    "gdp_usd_imf": {
+      "category": "gdp",
+      "citation": "International Monetary Fund, World Economic Outlook database",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T01:33:51Z",
+      "sha256": "7294ac0b3013e39b131f50f3aeb23eb31bfa30a3b77199538b1e05518ecb491c",
+      "source_code": "NGDPD",
+      "unit": "billion current US$",
+      "url": "https://www.imf.org/external/datamapper/api/v1/NGDPD"
+    },
+    "gov_expenditure_pct_gdp": {
+      "category": "government_finance",
+      "citation": "International Monetary Fund, World Economic Outlook database; upstream IMF Fiscal Monitor, general government expenditure",
+      "counts": {
+        "estimated": 0,
+        "missing": 8,
+        "sourced": 187
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T02:07:48Z",
+      "sha256": "a132615a21b360fa7b4704fdb165770c4cb1cea52c0d61a19a486f1fbdb78fd0",
+      "source_code": "G_X_G01_GDP_PT",
+      "unit": "percent of GDP",
+      "url": "https://www.imf.org/external/datamapper/api/v1/G_X_G01_GDP_PT"
+    },
+    "gov_gross_debt_pct_gdp": {
+      "category": "debt",
+      "citation": "International Monetary Fund, World Economic Outlook database",
+      "counts": {
+        "estimated": 0,
+        "missing": 8,
+        "sourced": 187
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T01:37:46Z",
+      "sha256": "bacd0d83be00b655c74c0953f1e72c4cbd7fcd24a9625d03993786b660bdf6a0",
+      "source_code": "GGXWDG_NGDP",
+      "unit": "percent of GDP",
+      "url": "https://www.imf.org/external/datamapper/api/v1/GGXWDG_NGDP"
+    },
+    "gov_net_lending_pct_gdp": {
+      "category": "government_finance",
+      "citation": "International Monetary Fund, World Economic Outlook database",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T01:37:24Z",
+      "sha256": "3998423e86939c0537536abb1705e2a5407624b8d8e1f963b5d75f31f45543e2",
+      "source_code": "GGXCNL_NGDP",
+      "unit": "percent of GDP",
+      "url": "https://www.imf.org/external/datamapper/api/v1/GGXCNL_NGDP"
+    },
+    "gov_revenue_pct_gdp": {
+      "category": "government_finance",
+      "citation": "International Monetary Fund, World Economic Outlook database; upstream IMF Fiscal Monitor, general government revenue",
+      "counts": {
+        "estimated": 0,
+        "missing": 7,
+        "sourced": 188
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T02:07:47Z",
+      "sha256": "dd32c18ee259ca87a7b776b76a9496418eccfd183ba620c8acf0493b737988bd",
+      "source_code": "GGR_G01_GDP_PT",
+      "unit": "percent of GDP",
+      "url": "https://www.imf.org/external/datamapper/api/v1/GGR_G01_GDP_PT"
+    },
+    "gross_capital_formation_pct_gdp": {
+      "category": "gdp",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 29,
+        "sourced": 166
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Gross capital formation includes acquisitions less disposals of produced assets for purposes of fixed capital formation, inventories or valuables. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period.",
+        "name": "Gross capital formation (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Organizations and/or Central Banks;\nNational Accounts data files, Organisation for Economic Co-operation and Development (OECD);\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:53:34Z",
+      "sha256": "e076a148465efc74ca9cfdda00e0b5ded699dcf360066682626b0e20bf4fd11f",
+      "source_code": "NE.GDI.TOTL.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NE.GDI.TOTL.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "imports_pct_gdp": {
+      "category": "trade",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 25,
+        "sourced": 170
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Imports of goods includes change in the economic ownership of goods from non-residents to\n\n\n\n\nresidents of the compiling economy, irrespective of physical movement of goods across national borders. Imports of services includes services provided by non-residents to residents. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period.",
+        "name": "Imports of goods and services (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Offices (NSOs);\nNational Accounts data files, Central Banks;\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:41:23Z",
+      "sha256": "482aeee00042df898599cf20ef99b1600a443281886fcee5b8482d4b112208e1",
+      "source_code": "NE.IMP.GNFS.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NE.IMP.GNFS.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "industry_va_pct_gdp": {
+      "category": "gdp",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 8,
+        "sourced": 187
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Industry (including construction) corresponds to ISIC (Rev.4) divisions 05-43. It is comprised of mining, manufacturing, construction, electricity, water, and gas industries. Value added is the contribution to the economy by a producer or an industry or an institutional sector, which is estimated by the total value of output produced and deducting the total value of intermediate consumption of goods and services used to produce that output. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period.",
+        "name": "Industry (including construction), value added (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Offices (NSOs);\nNational Accounts data files, Central Banks;\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:53:38Z",
+      "sha256": "b8f8787524dcad204c0b0c62d7b77225926b297a66495dc380efa2367cdc294b",
+      "source_code": "NV.IND.TOTL.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NV.IND.TOTL.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "inflation_cpi_pct": {
+      "category": "inflation",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 15,
+        "sourced": 180
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Inflation as measured by the consumer price index reflects the annual percentage change in the cost to the average consumer of acquiring a basket of goods and services that may be fixed or changed at specified intervals, such as yearly.",
+        "name": "Inflation, consumer prices (annual %)",
+        "source": "World Development Indicators",
+        "source_organization": "International Financial Statistics database, International Monetary Fund (IMF)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:38:00Z",
+      "sha256": "396be5cf3dece9c306bea5d054e4b1487623527ab9183a799d2bba09cef91a25",
+      "source_code": "FP.CPI.TOTL.ZG",
+      "unit": "percent",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/FP.CPI.TOTL.ZG?format=json&date=2010:2026&per_page=20000"
+    },
+    "inflation_cpi_pct_imf": {
+      "category": "inflation",
+      "citation": "International Monetary Fund, World Economic Outlook database",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T01:38:00Z",
+      "sha256": "e36fb78dc58c5b50df615add2656469d316fe0c11416559b473de78d56b9aa1d",
+      "source_code": "PCPIPCH",
+      "unit": "percent",
+      "url": "https://www.imf.org/external/datamapper/api/v1/PCPIPCH"
+    },
+    "labor_force": {
+      "category": "employment",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 16,
+        "sourced": 179
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Labor force comprises people ages 15 and older who supply labor for the production of goods and services during a specified period. It includes people who are currently employed and people who are unemployed but seeking work as well as first-time job-seekers. Not everyone who works is included, however. Unpaid workers, family workers, and students are often omitted, and some countries do not count members of the armed forces. Labor force size tends to vary during the year as seasonal workers enter and leave.",
+        "name": "Labor force, total",
+        "source": "World Development Indicators",
+        "source_organization": "International Labour Organization (ILO), type: estimates based on external database;\nUnited Nations (UN), publisher: UN Population Division;\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T02:05:12Z",
+      "sha256": "55de7808ad333b3470d0834c09853e3c6927f3b304c8c2a8b691fb66e969daf1",
+      "source_code": "SL.TLF.TOTL.IN",
+      "unit": "people",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/SL.TLF.TOTL.IN?format=json&date=2010:2026&per_page=20000"
+    },
+    "land_area_km2": {
+      "category": "natural_resources",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 1,
+        "sourced": 194
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Land area is a country's total area, excluding area under inland water bodies, national claims to continental shelf, and exclusive economic zones. In most cases the definition of inland water bodies includes major rivers and lakes.",
+        "name": "Land area (sq. km)",
+        "source": "World Development Indicators",
+        "source_organization": "FAOSTAT, Food and Agriculture Organization of the United Nations (FAO), uri: https://www.fao.org/faostat/en/#data/RL, publisher: Food and Agriculture Organization of the United Nations (FAO)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:41:22Z",
+      "sha256": "3af3f93c5b2d90db9dabe46f665f7bab09cd7c889bd74015b006b9e85f7c8507",
+      "source_code": "AG.LND.TOTL.K2",
+      "unit": "km2",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/AG.LND.TOTL.K2?format=json&date=2010:2026&per_page=20000"
+    },
+    "lending_rate_pct": {
+      "category": "monetary",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 77,
+        "sourced": 118
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Lending rate is the bank rate that usually meets the short- and medium-term financing needs of the private sector. This rate is normally differentiated according to creditworthiness of borrowers and objectives of financing. The terms and conditions attached to these rates differ by country, however, limiting their comparability.",
+        "name": "Lending interest rate (%)",
+        "source": "World Development Indicators",
+        "source_organization": "International Financial Statistics database, International Monetary Fund (IMF)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:42:09Z",
+      "sha256": "c6dd51554aedd4185f087d6c1ccc62b3620113a91a9e896c309397a06ae3547e",
+      "source_code": "FR.INR.LEND",
+      "unit": "percent",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/FR.INR.LEND?format=json&date=2010:2026&per_page=20000"
+    },
+    "manufacturing_va_pct_gdp": {
+      "category": "gdp",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 17,
+        "sourced": 178
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Manufacturing includes industries classified in ISIC (Rev. 3) major division C and is defined as the physical or chemical transformation of materials or components into new products. Value added is the contribution to the economy by a producer or an industry or an institutional sector, which is estimated by the total value of output produced and deducting the total value of intermediate consumption of goods and services used to produce that output. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period.",
+        "name": "Manufacturing, value added (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Offices (NSOs);\nNational Accounts data files, Central Banks;\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:57:41Z",
+      "sha256": "d07c17b47a2d9b5b8bcd29445d581df49cc41b8ce2f526d2f44718207738ae76",
+      "source_code": "NV.IND.MANF.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NV.IND.MANF.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "military_expenditure_pct_gdp": {
+      "category": "military",
+      "citation": "World Bank, World Development Indicators; upstream SIPRI Military Expenditure Database",
+      "counts": {
+        "estimated": 0,
+        "missing": 38,
+        "sourced": 157
+      },
+      "license": "SIPRI-via-WB",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Military expenditure by country as percentage of gross domestic product",
+        "name": "Military expenditure (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "SIPRI Military Expenditure Database, Stockholm International Peace Research Institute (SIPRI), uri: https://www.sipri.org/databases"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:38:52Z",
+      "sha256": "49e8886d0b433d0724a0622cd3b05f9d510db96f15189bfe535bc9b3e4753ac9",
+      "source_code": "MS.MIL.XPND.GD.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/MS.MIL.XPND.GD.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "military_personnel": {
+      "category": "military",
+      "citation": "World Bank, World Development Indicators; upstream IISS, The Military Balance",
+      "counts": {
+        "estimated": 0,
+        "missing": 25,
+        "sourced": 170
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Armed forces personnel are active duty military personnel, including paramilitary forces if the training, organization, equipment, and control suggest they may be used to support or replace regular military forces.",
+        "name": "Armed forces personnel, total",
+        "source": "World Development Indicators",
+        "source_organization": "The Military Balance, International Institute for Strategic Studies"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:38:52Z",
+      "sha256": "bcc398819b38474d899375d4775c4efac0d9b16f2c5aeac58cf7f15061abf293",
+      "source_code": "MS.MIL.TOTL.P1",
+      "unit": "people",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/MS.MIL.TOTL.P1?format=json&date=2010:2026&per_page=20000"
+    },
+    "mineral_rents_pct_gdp": {
+      "category": "natural_resources",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Mineral rents are the difference between the value of production for a stock of minerals at world prices and their total costs of production. Minerals included in the calculation are tin, gold, lead, zinc, iron, copper, nickel, silver, bauxite, and phosphate.",
+        "name": "Mineral rents (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "The Changing Wealth of Nations, World Bank (WB), uri: https://www.worldbank.org/en/publication/changing-wealth-of-nations/data, note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations., publisher: World Bank (WB);\nStaff estimates, World Bank (WB), note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations."
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:39:12Z",
+      "sha256": "ba9a2cb78494f7bc73c1a2ef04915bb942c8cc6a2798b87b4a32db8d1f69657f",
+      "source_code": "NY.GDP.MINR.RT.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.MINR.RT.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "natural_resource_rents_pct_gdp": {
+      "category": "natural_resources",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Total natural resources rents are the sum of oil rents, natural gas rents, coal rents (hard and soft), mineral rents, and forest rents.",
+        "name": "Total natural resources rents (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "The Changing Wealth of Nations, World Bank (WB), uri: https://www.worldbank.org/en/publication/changing-wealth-of-nations/data, note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations., publisher: World Bank (WB);\nStaff estimates, World Bank (WB), note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations."
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:38:53Z",
+      "sha256": "bf2c3971e9dc95462704d01056e1cb39c4a97155e8c57f7ac7e6f8043f842fcf",
+      "source_code": "NY.GDP.TOTL.RT.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.TOTL.RT.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "oil_rents_pct_gdp": {
+      "category": "natural_resources",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 13,
+        "sourced": 182
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Oil rents are the difference between the value of crude oil production at regional prices and total costs of production.",
+        "name": "Oil rents (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "The Changing Wealth of Nations, World Bank (WB), uri: https://www.worldbank.org/en/publication/changing-wealth-of-nations/data, note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations., publisher: World Bank (WB);\nStaff estimates, World Bank (WB), note: World Bank staff estimates based on sources and methods described in the World Bank's The Changing Wealth of Nations."
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:38:53Z",
+      "sha256": "c5c5b44ba7bd0f902420c360a80e004d6230d9e41c9223edf45b0af135436bb7",
+      "source_code": "NY.GDP.PETR.RT.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.PETR.RT.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "population": {
+      "category": "population",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 1,
+        "sourced": 194
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Total population is based on the de facto definition of population, which counts all residents regardless of legal status or citizenship. The values shown are midyear estimates.",
+        "name": "Population, total",
+        "source": "World Development Indicators",
+        "source_organization": "World Population Prospects, United Nations (UN), uri: https://population.un.org/wpp/, publisher: UN Population Division;\nStatistical databases and publications from national statistical offices, National Statistical Offices (NSOs), uri: https://unstats.un.org/home/nso_sites/, publisher: National Statistical Offices;\nEurostat: Demographic Statistics, Eurostat (ESTAT), uri: https://ec.europa.eu/eurostat/data/database?node_code=earn_ses_monthly, publisher: Eurostat;\nPopulation and Vital Statistics Report (various years), United Nations (UN), uri: https://unstats.un.org, publisher: UN Statistics Division"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:33:29Z",
+      "sha256": "c25f8a20c89c9a98747d491c785b39c0a5bf22e05dfe262bffee2fda060b1b0a",
+      "source_code": "SP.POP.TOTL",
+      "unit": "people",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/SP.POP.TOTL?format=json&date=2010:2026&per_page=20000"
+    },
+    "population_imf": {
+      "category": "population",
+      "citation": "International Monetary Fund, World Economic Outlook database",
+      "counts": {
+        "estimated": 0,
+        "missing": 5,
+        "sourced": 190
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T01:33:30Z",
+      "sha256": "9ddc36efbd0d0e8166afa9d00e99526425b3c484daf83f5c230af38213410dd0",
+      "source_code": "LP",
+      "unit": "million people",
+      "url": "https://www.imf.org/external/datamapper/api/v1/LP"
+    },
+    "real_interest_rate_pct": {
+      "category": "monetary",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 78,
+        "sourced": 117
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "An interest rate is the amount charged, expressed as a percentage of the principal over a period of time, by the owners of certain kinds of financial assets for putting the financial assets at the disposal of another institutional unit. The real interest rate is the lending interest rate adjusted for inflation as measured by the GDP deflator. The terms and conditions attached to lending rates differ by country, however, limiting their comparability. This indicator is expressed as a percentage (a÷b)*100.",
+        "name": "Real interest rate (%)",
+        "source": "World Development Indicators",
+        "source_organization": "International Financial Statistics database, International Monetary Fund (IMF);\nWorld Development Indicators, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:42:08Z",
+      "sha256": "0621be78a75779bac5abd991a4822b7a7a37be89af3fb8b3e6d4c9071250e82e",
+      "source_code": "FR.INR.RINR",
+      "unit": "percent",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/FR.INR.RINR?format=json&date=2010:2026&per_page=20000"
+    },
+    "reserves_usd": {
+      "category": "trade",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 25,
+        "sourced": 170
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Reserve assets are external assets, including monetary gold, that are readily available to and controlled by monetary authorities for meeting balance of payments financing needs, for intervention in exchange markets to affect the currency exchange rate, and for other related purposes (such as maintaining confidence in the currency and the economy, and serving as a basis for foreign borrowing). Reserve assets must be denominated and settled in foreign currency. This indicator is expressed in current prices, meaning no adjustment has been made to account for price changes over time. This indicator is expressed in United States dollars.",
+        "name": "Total reserves (includes gold, current US$)",
+        "source": "World Development Indicators",
+        "source_organization": "International Financial Statistics database, International Monetary Fund (IMF)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:42:08Z",
+      "sha256": "7e649e19cf32757757fb09c7de9e3704f9d3749fbf87be4e4f4ed71c0d1a1189",
+      "source_code": "FI.RES.TOTL.CD",
+      "unit": "current US$",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/FI.RES.TOTL.CD?format=json&date=2010:2026&per_page=20000"
+    },
+    "rnd_expenditure_pct_gdp": {
+      "category": "technology",
+      "citation": "World Bank, World Development Indicators; upstream UNESCO Institute for Statistics",
+      "counts": {
+        "estimated": 0,
+        "missing": 79,
+        "sourced": 116
+      },
+      "license": "CC-BY-SA-3.0-IGO",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Gross domestic expenditures on research and development (R&D), expressed as a percent of GDP. They include both capital and current expenditures in the four main sectors: Business enterprise, Government, Higher education and Private non-profit. R&D covers basic research, applied research, and experimental development.",
+        "name": "Research and development expenditure (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Stat Bulk Data Download Service, UN Educational, Scientific and Cultural Organization (UNESCO), uri: https://databrowser.uis.unesco.org/resources/bulk, publisher: UNESCO Institute for Statistics (UIS), date accessed: 2025-03-26, date published: 2025-02"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T01:42:45Z",
+      "sha256": "ec4667713bb5ca935f8b942f6b5470a33c403f1716c5b81bdf51ad08cf997f79",
+      "source_code": "GB.XPD.RSDV.GD.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/GB.XPD.RSDV.GD.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "services_va_pct_gdp": {
+      "category": "gdp",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 8,
+        "sourced": 187
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Services industries correspond to ISIC (Rev. 4) divisions 45-99 and includes wholesale and retail trade, repair of motor vehicles, hotels and restaurants, transport, storage and communication, financial intermediation, real estate, renting and business activities, public administration and defence, compulsory social security, education, health and social work, other community, social and personal service activities, private households with employed persons, and extra-territorial organizations and bodies. Value added is the contribution to the economy by a producer or an industry or an institutional sector, which is estimated by the total value of output produced and deducting the total value of intermediate consumption of goods and services used to produce that output. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period.",
+        "name": "Services, value added (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Country official statistics, National Statistical Offices (NSOs);\nNational Accounts data files, Central Banks;\nStaff estimates, World Bank (WB)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T02:05:11Z",
+      "sha256": "1d8e525d6a0b7c3f60738bd8635e0b8c52dbee1a140fef14450cabc7e51c9ff0",
+      "source_code": "NV.SRV.TOTL.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/NV.SRV.TOTL.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "tax_revenue_pct_gdp": {
+      "category": "government_finance",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 54,
+        "sourced": 141
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Taxes are compulsory, unrequited payments, in cash or in kind, made by institutional\n\n\n\n\nunits to government units. This indicator is expressed as a percentage of Gross Domestic Product (GDP) which is the total income earned through the production of goods and services in an economic territory during an accounting period.",
+        "name": "Tax revenue (% of GDP)",
+        "source": "World Development Indicators",
+        "source_organization": "Government Finance Statistics Yearbook and data files, International Monetary Fund (IMF)"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T02:03:48Z",
+      "sha256": "abb3137a021faec21c515e8c302a5cdc2077574306d510fd0e3c197a5ab32a94",
+      "source_code": "GC.TAX.TOTL.GD.ZS",
+      "unit": "percent of GDP",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/GC.TAX.TOTL.GD.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "unemployment_pct": {
+      "category": "employment",
+      "citation": "World Bank, World Development Indicators",
+      "counts": {
+        "estimated": 0,
+        "missing": 16,
+        "sourced": 179
+      },
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "metadata": {
+        "definition": "Unemployment refers to the share of the labor force that is without work but available for and seeking employment.",
+        "name": "Unemployment, total (% of total labor force) (modeled ILO estimate)",
+        "source": "World Development Indicators",
+        "source_organization": "ILO Modelled Estimates database (ILOEST), International Labour Organization (ILO), uri: https://ilostat.ilo.org/data/bulk/, publisher: ILOSTAT, type: external database, date accessed: January 17, 2026"
+      },
+      "provider": "World Bank, World Development Indicators",
+      "retrieved_utc": "2026-12-17T02:01:52Z",
+      "sha256": "743a7fdf3ac4e55c203098583225265a8f61f5c9beae1b7a4db20fc32f2c694a",
+      "source_code": "SL.UEM.TOTL.ZS",
+      "unit": "percent of labor force",
+      "url": "https://api.worldbank.org/v2/country/all/indicator/SL.UEM.TOTL.ZS?format=json&date=2010:2026&per_page=20000"
+    },
+    "unemployment_pct_imf": {
+      "category": "employment",
+      "citation": "International Monetary Fund, World Economic Outlook database",
+      "counts": {
+        "estimated": 0,
+        "missing": 86,
+        "sourced": 109
+      },
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "provider": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "retrieved_utc": "2026-12-17T01:37:23Z",
+      "sha256": "26869cca52f939f48313edcb16218b77e226ac3580f3cec12740290a5a901001",
+      "source_code": "LUR",
+      "unit": "percent of labor force",
+      "url": "https://www.imf.org/external/datamapper/api/v1/LUR"
+    }
+  },
+  "window": {
+    "max_year": 2026,
+    "min_year": 2018
+  }
+}
