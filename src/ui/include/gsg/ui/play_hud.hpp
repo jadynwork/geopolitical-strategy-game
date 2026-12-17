@@ -84,6 +84,11 @@ struct PlayHud {
   WidgetId insp_iso = k_invalid_id;
   WidgetId insp_region = k_invalid_id;
   WidgetId insp_coords = k_invalid_id;
+  // Values sit in a column to the right of their keys (insp_name etc.).
+  WidgetId insp_name_val = k_invalid_id;
+  WidgetId insp_iso_val = k_invalid_id;
+  WidgetId insp_region_val = k_invalid_id;
+  WidgetId insp_coords_val = k_invalid_id;
 
   /// Selected-country block. Government and leader stay hidden unless the
   /// caller shows them: world state has no government or leader fields.

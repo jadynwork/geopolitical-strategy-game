@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <utility>
 #include <iterator>
 
 namespace gsg::ui {
@@ -17,6 +18,7 @@ constexpr int k_top_h = 40;
 constexpr int k_btn_h = 24;
 /// Gap between cards in a column, and between a card's heading band and rows.
 constexpr int k_card_gap = 6;
+constexpr int k_insp_key_w = 60;  ///< key column width in the inspector
 constexpr int k_body_gap = 6;
 /// Body row pitch for the inspector and info cards.
 constexpr int k_line = 17;
@@ -87,17 +89,21 @@ void place_panel(Ui& ui, WidgetId panel, Rect bounds, int divider) {
 
 int place_inspector(PlayHud& hud, int x, int y, int w) {
   const int band = heading_band();
-  const WidgetId lines[] = {hud.insp_name, hud.insp_iso, hud.insp_region,
-                            hud.insp_coords};
+  const std::pair<WidgetId, WidgetId> rows[] = {
+      {hud.insp_name, hud.insp_name_val},
+      {hud.insp_iso, hud.insp_iso_val},
+      {hud.insp_region, hud.insp_region_val},
+      {hud.insp_coords, hud.insp_coords_val}};
   const int h = band + k_body_gap + 3 * k_line + gsg::text::cell_height() +
                 k_pad;
   place_panel(hud.ui, hud.inspector_panel, {x, y, w, h}, band);
   (void)hud.ui.set_bounds(hud.insp_title, {x + k_pad, y + k_pad, 0, 0});
   const int body = y + band + k_body_gap;
-  for (std::size_t i = 0; i < std::size(lines); ++i) {
-    (void)hud.ui.set_bounds(lines[i],
-                            {x + k_pad, body + static_cast<int>(i) * k_line, 0,
-                             0});
+  for (std::size_t i = 0; i < std::size(rows); ++i) {
+    const int ry = body + static_cast<int>(i) * k_line;
+    (void)hud.ui.set_bounds(rows[i].first, {x + k_pad, ry, 0, 0});
+    (void)hud.ui.set_bounds(rows[i].second,
+                            {x + k_pad + k_insp_key_w, ry, 0, 0});
   }
   return y + h + k_card_gap;
 }
@@ -518,13 +524,19 @@ PlayHud build_play_hud(int width, int height) {
     hud.tab_buttons[i] = ui.add_button({0, 0, 10, 10}, k_tab_names[i], k_z_button);
   }
 
+  // Navy card, cyan title, muted keys with values in a column beside them.
   hud.inspector_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
+  (void)ui.set_fill(hud.inspector_panel, 14, 28, 44, 255);
   hud.insp_title = ui.add_label(0, 0, "Geospatial inspector", k_z_label,
-                                TextStyle::Heading);
-  hud.insp_name = ui.add_label(0, 0, "Name  unavailable", k_z_label);
-  hud.insp_iso = ui.add_label(0, 0, "ISO  unavailable", k_z_label);
-  hud.insp_region = ui.add_label(0, 0, "Region  unavailable", k_z_label);
-  hud.insp_coords = ui.add_label(0, 0, "Coords  unavailable", k_z_label);
+                                TextStyle::Accent);
+  hud.insp_name = ui.add_label(0, 0, "Name", k_z_label, TextStyle::Muted);
+  hud.insp_iso = ui.add_label(0, 0, "ISO", k_z_label, TextStyle::Muted);
+  hud.insp_region = ui.add_label(0, 0, "Region", k_z_label, TextStyle::Muted);
+  hud.insp_coords = ui.add_label(0, 0, "Coords", k_z_label, TextStyle::Muted);
+  hud.insp_name_val = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.insp_iso_val = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.insp_region_val = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.insp_coords_val = ui.add_label(0, 0, "unavailable", k_z_label);
 
   hud.overview_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
   hud.overview_swatch = ui.add_panel({0, 0, k_swatch_w, k_swatch_h}, k_z_label);
@@ -641,8 +653,9 @@ PlayHud build_play_hud(int width, int height) {
   add_members(PlayTab::Globe,
               {hud.overview_banner, hud.overview_banner_label,
                hud.back_to_player_btn, hud.inspector_panel, hud.insp_title,
-               hud.insp_name, hud.insp_iso,
-               hud.insp_region, hud.insp_coords, hud.overview_panel,
+               hud.insp_name, hud.insp_iso, hud.insp_region, hud.insp_coords,
+               hud.insp_name_val, hud.insp_iso_val, hud.insp_region_val,
+               hud.insp_coords_val, hud.overview_panel,
                hud.overview_swatch, hud.overview_name, hud.overview_gov_label,
                hud.overview_gov_value, hud.overview_leader_label,
                hud.overview_leader_value, hud.overview_pop_label,

@@ -21,6 +21,8 @@ struct UiTheme {
   Rgba label_good{120, 210, 150, 255};
   Rgba label_warning{238, 186, 80, 255};
   Rgba label_bad{236, 110, 110, 255};
+  /// Cyan accent for card titles (TextStyle::Accent).
+  Rgba label_accent{120, 210, 240, 255};
   Rgba button_normal{30, 40, 52, 255};
   Rgba button_hover{44, 72, 104, 255};
   Rgba button_pressed{18, 24, 32, 255};
