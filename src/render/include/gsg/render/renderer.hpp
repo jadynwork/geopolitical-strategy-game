@@ -92,6 +92,16 @@ public:
   void clear_globe_player_hl();
   void clear_globe_player_fill();
 
+  /// Terrain textures (world colour/elevation, active theater), the close-zoom
+  /// patch grid and sector borders. See GlobeGpu.
+  bool upload_globe_texture(GlobeTextureSlot slot, DXGI_FORMAT format,
+                            int width, int height,
+                            std::span<const GlobeGpuTextureMip> mips);
+  void upload_globe_patch_grid(int cells);
+  void upload_globe_sector_lines(std::span<const GlobeGpuColorVertex> vertices,
+                                 std::span<const std::uint32_t> indices);
+  void clear_globe_sector_lines();
+
   /// Upload a full-frame space backdrop (legacy screen-space underlay).
   /// Prefer upload_space_backdrop_* world meshes so the camera can orbit.
   void upload_globe_background(const std::uint8_t* rgba, int width, int height);

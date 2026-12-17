@@ -623,6 +623,43 @@ void Renderer::upload_globe_player_fill(
   end_upload_list();
 }
 
+bool Renderer::upload_globe_texture(GlobeTextureSlot slot, DXGI_FORMAT format,
+                                    int width, int height,
+                                    std::span<const GlobeGpuTextureMip> mips) {
+  if (!globe_gpu_.ready()) {
+    return false;
+  }
+  begin_upload_list();
+  const bool ok = globe_gpu_.set_texture(device_.Get(), command_list_.Get(),
+                                         slot, format, width, height, mips);
+  end_upload_list();
+  return ok;
+}
+
+void Renderer::upload_globe_patch_grid(int cells) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_patch_grid(device_.Get(), command_list_.Get(),
+                            command_queue_.Get(), cells);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_sector_lines(
+    std::span<const GlobeGpuColorVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_sector_lines(device_.Get(), command_list_.Get(),
+                              command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::clear_globe_sector_lines() { globe_gpu_.clear_sector_lines(); }
+
 void Renderer::clear_globe_player_hl() { globe_gpu_.clear_player_hl(); }
 void Renderer::clear_globe_player_fill() { globe_gpu_.clear_player_fill(); }
 

@@ -1747,12 +1747,19 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   write_slot(1, adm1c);
   write_slot(2, country);
   write_slot(3, region);
-  write_slot(4, country_fill);
-  write_slot(5, region_fill);
+  // Up close the tints would wash over the imagery: keep outlines, fade fills.
+  const float fd = std::clamp((constants.detail - 0.5f) / 0.4f, 0.f, 1.f);
+  const float fill_keep = 1.f - 0.8f * fd * fd * (3.f - 2.f * fd);
+  float country_fill_k[4] = {country_fill[0], country_fill[1], country_fill[2],
+                             country_fill[3] * fill_keep};
+  float region_fill_k[4] = {region_fill[0], region_fill[1], region_fill[2],
+                            region_fill[3] * fill_keep};
+  write_slot(4, country_fill_k);
+  write_slot(5, region_fill_k);
   // The player's country keeps its own teal tint, so it stays marked while a
   // target is selected in the amber click tint.
   const float player_fill[4] = {64.f / 255.f, 240.f / 255.f, 180.f / 255.f,
-                                130.f / 255.f};
+                                130.f / 255.f * fill_keep};
   const float player_line[4] = {120.f / 255.f, 255.f / 255.f, 200.f / 255.f,
                                 1.f};
   write_slot(6, player_fill);
