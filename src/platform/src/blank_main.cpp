@@ -422,6 +422,8 @@ struct GroupedRegions {
     auto& stored = out.outlines[*work[i].first];
     stored = std::move(dissolved[i]);
     out.all.insert(out.all.end(), stored.begin(), stored.end());
+    // This bucket's raw copy is no longer used; free it now, not at return.
+    *work[i].second = {};
   }
   return out;
 }
