@@ -65,10 +65,16 @@ def download(url: str, attempts: int = 4) -> bytes:
                                                        "Accept": "application/json"})
             with urllib.request.urlopen(req, timeout=60) as resp:
                 body = resp.read()
-            json.loads(body)  # refuse HTML error pages and truncated bodies
+            doc = json.loads(body)  # refuse HTML error pages and truncated bodies
+            if isinstance(doc, dict) and "api" in doc and not doc.get("values"):
+                # The IMF DataMapper answers an unknown code with an empty
+                # document. Treat that as a failure, not as data.
+                raise RuntimeError("IMF response has no values (unknown or retired code?)")
             return body
         except Exception as exc:  # noqa: BLE001 - retried, then reported
             last = exc
+            if "no values" in str(exc):
+                break
             time.sleep(2 * (i + 1))
     raise RuntimeError(f"{url}: {last}")
 

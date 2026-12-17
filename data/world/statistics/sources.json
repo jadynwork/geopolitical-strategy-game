@@ -46,8 +46,8 @@
     {"id": "unemployment_pct", "category": "employment", "provider": "worldbank_wdi", "code": "SL.UEM.TOTL.ZS", "unit": "percent of labor force", "min": 0, "max": 100},
     {"id": "unemployment_pct_imf", "category": "employment", "provider": "imf_weo", "code": "LUR", "unit": "percent of labor force", "min": 0, "max": 100},
 
-    {"id": "gov_revenue_pct_gdp", "category": "government_finance", "provider": "imf_weo", "code": "GGR_NGDP", "unit": "percent of GDP", "min": 0, "max": 200},
-    {"id": "gov_expenditure_pct_gdp", "category": "government_finance", "provider": "imf_weo", "code": "GGX_NGDP", "unit": "percent of GDP", "min": 0, "max": 200},
+    {"id": "gov_revenue_pct_gdp", "category": "government_finance", "provider": "imf_weo", "code": "GGR_G01_GDP_PT", "upstream": "IMF Fiscal Monitor, general government revenue", "unit": "percent of GDP", "min": 0, "max": 200},
+    {"id": "gov_expenditure_pct_gdp", "category": "government_finance", "provider": "imf_weo", "code": "G_X_G01_GDP_PT", "upstream": "IMF Fiscal Monitor, general government expenditure", "unit": "percent of GDP", "min": 0, "max": 200},
     {"id": "gov_net_lending_pct_gdp", "category": "government_finance", "provider": "imf_weo", "code": "GGXCNL_NGDP", "unit": "percent of GDP", "min": -150, "max": 150},
     {"id": "tax_revenue_pct_gdp", "category": "government_finance", "provider": "worldbank_wdi", "code": "GC.TAX.TOTL.GD.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
 

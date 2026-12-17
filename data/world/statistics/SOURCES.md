@@ -35,7 +35,7 @@ without recording its terms there.
 | Population | `population` (WB), `population_imf` |
 | GDP and output | `gdp_usd`, `gdp_usd_imf`, `gdp_ppp_usd`, `gdp_per_capita_usd`, `gdp_growth_pct`, `gdp_growth_pct_imf`, `gross_capital_formation_pct_gdp`, sector value added (`agriculture_`, `industry_`, `manufacturing_`, `services_va_pct_gdp`) |
 | Employment | `labor_force`, `employment_to_population_pct`, `unemployment_pct` (ILO modelled, via WB), `unemployment_pct_imf` |
-| Government finances | `gov_revenue_pct_gdp`, `gov_expenditure_pct_gdp`, `gov_net_lending_pct_gdp` (IMF, general government), `tax_revenue_pct_gdp` (WB, central government) |
+| Government finances | `gov_revenue_pct_gdp`, `gov_expenditure_pct_gdp` (IMF Fiscal Monitor, general government), `gov_net_lending_pct_gdp` (IMF WEO, general government), `tax_revenue_pct_gdp` (WB, central government) |
 | Debt | `gov_gross_debt_pct_gdp` (IMF, general government), `central_gov_debt_pct_gdp` (WB) |
 | Inflation | `inflation_cpi_pct` (WB), `inflation_cpi_pct_imf` |
 | Military expenditure | `military_expenditure_pct_gdp` |
