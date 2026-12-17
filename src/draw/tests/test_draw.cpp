@@ -190,8 +190,10 @@ void test_play_hud_paints_readable_panels() {
   }
   expect(image.get(panel->bounds.x, panel->bounds.y) == theme.panel_edge,
          "panel edge is the softer outline");
-  expect(image.get(panel->bounds.x + 4, panel->bounds.y + 4) == theme.panel,
-         "panel interior is the navy fill");
+  // The inspector card has its own navy fill (see play_hud.cpp).
+  expect(image.get(panel->bounds.x + 4, panel->bounds.y + 4) ==
+             (gsg::draw::Rgba{14, 28, 44, 255}),
+         "inspector interior is the navy card fill");
 
   bool found_ink = false;
   const int x1 = title->bounds.x + title->bounds.width;
@@ -199,12 +201,13 @@ void test_play_hud_paints_readable_panels() {
   for (int y = title->bounds.y; y < y1 && !found_ink; ++y) {
     for (int x = title->bounds.x; x < x1; ++x) {
       const auto px = image.get(x, y);
-      if (px.r >= 180 && px.g >= 180 && px.b >= 180) {
+      // The title is cyan (TextStyle::Accent): green and blue are bright.
+      if (px.g >= 180 && px.b >= 180) {
         found_ink = true;
       }
     }
   }
-  expect(found_ink, "inspector title paints light text on the panel");
+  expect(found_ink, "inspector title paints bright text on the panel");
 }
 
 void test_ppm_roundtrip() {
