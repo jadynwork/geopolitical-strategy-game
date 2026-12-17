@@ -84,6 +84,13 @@ public:
   void clear_globe_region_hl();
   void clear_globe_country_fill();
   void clear_globe_region_fill();
+  /// The player's own country: outline and fill, in their own tint.
+  void upload_globe_player_hl(std::span<const GlobeGpuVertex> vertices,
+                              std::span<const std::uint32_t> indices);
+  void upload_globe_player_fill(std::span<const GlobeGpuVertex> vertices,
+                                std::span<const std::uint32_t> indices);
+  void clear_globe_player_hl();
+  void clear_globe_player_fill();
 
   /// Upload a full-frame space backdrop (legacy screen-space underlay).
   /// Prefer upload_space_backdrop_* world meshes so the camera can orbit.

@@ -275,6 +275,26 @@ void upload_selection_highlight(gsg::render::Renderer& renderer,
   upload_part(hl.outline, false);
 }
 
+// The player's own country has its own layer, so picking another country never
+// removes the player's highlight.
+void upload_player_highlight(gsg::render::Renderer& renderer,
+                             const gsg::globe::SelectionHighlight& hl) {
+  std::vector<gsg::render::GlobeGpuVertex> verts;
+  std::vector<std::uint32_t> indices;
+  if (hl.fill.indices.empty() || hl.fill.positions.empty()) {
+    renderer.clear_globe_player_fill();
+  } else {
+    highlight_mesh_to_gpu(hl.fill, verts, indices);
+    renderer.upload_globe_player_fill(verts, indices);
+  }
+  if (hl.outline.indices.empty() || hl.outline.positions.empty()) {
+    renderer.clear_globe_player_hl();
+  } else {
+    highlight_mesh_to_gpu(hl.outline, verts, indices);
+    renderer.upload_globe_player_hl(verts, indices);
+  }
+}
+
 void mesh_to_gpu_sphere(const gsg::globe::Mesh& mesh,
                         std::vector<gsg::render::GlobeGpuVertex>& out_verts,
                         std::vector<std::uint32_t>& out_indices) {
@@ -523,18 +543,13 @@ void sync_sim_from_sim_time(gsg::Simulation& sim,
 
 void apply_player_country_highlight(
     const gsg::borders::Dataset& dataset, const std::string& player_id,
-    std::string& highlight_iso, gsg::globe::BorderGeometry& country_hl_geom,
-    gsg::globe::SelectionHighlight& country_hl_mesh,
-    gsg::globe::BorderOverlayCache& country_hl_cache, bool use_gpu,
+    gsg::globe::SelectionHighlight& player_hl_mesh, bool use_gpu,
     gsg::render::Renderer& renderer) {
-  highlight_iso = player_id;
-  const auto rings = adm0_rings_for_iso(dataset, highlight_iso);
-  country_hl_geom = gsg::globe::build_border_geometry(rings, 1.f);
-  country_hl_mesh = gsg::globe::build_selection_highlight(
+  const auto rings = adm0_rings_for_iso(dataset, player_id);
+  player_hl_mesh = gsg::globe::build_selection_highlight(
       rings, gsg::globe::country_highlight_style());
-  country_hl_cache = {};
   if (use_gpu) {
-    upload_selection_highlight(renderer, country_hl_mesh, true);
+    upload_player_highlight(renderer, player_hl_mesh);
   }
 }
 
@@ -1520,6 +1535,7 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   const gsg::globe::BorderGeometry* country_hl,
                   gsg::globe::BorderOverlayCache& country_hl_cache,
                   const gsg::globe::SelectionHighlight* country_hl_mesh,
+                  const gsg::globe::SelectionHighlight* player_hl_mesh,
                   const gsg::globe::BorderGeometry* region_hl,
                   gsg::globe::BorderOverlayCache& region_hl_cache,
                   const gsg::globe::SelectionHighlight* region_hl_mesh,
@@ -1537,6 +1553,11 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f,
                                 interactive ? 2 : 1);
 
+  // The player's country first, then the target, so a target shows on top.
+  if (player_hl_mesh && !player_hl_mesh->fill.indices.empty()) {
+    gsg::globe::paint_highlight_mesh(image, camera, player_hl_mesh->fill,
+                                     gsg::draw::Rgba{120, 230, 150, 90});
+  }
   // Warm fill under the strokes so the CPU fallback matches the GPU shell.
   if (country_hl_mesh && !country_hl_mesh->fill.indices.empty()) {
     gsg::globe::paint_highlight_mesh(image, camera, country_hl_mesh->fill,
@@ -1771,6 +1792,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::globe::BorderGeometry country_hl_geom;
     gsg::globe::BorderGeometry region_hl_geom;
     gsg::globe::SelectionHighlight country_hl_mesh;
+    gsg::globe::SelectionHighlight player_hl_mesh;
     gsg::globe::SelectionHighlight region_hl_mesh;
     std::string highlight_iso;
     std::string highlight_region_id;
@@ -1942,9 +1964,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       clear_highlights();
       const auto& player_id = sim.world().player_country();
       if (!player_id.empty()) {
-        apply_player_country_highlight(dataset, player_id, highlight_iso,
-                                       country_hl_geom, country_hl_mesh,
-                                       country_hl_cache, use_gpu, renderer);
+        apply_player_country_highlight(dataset, player_id, player_hl_mesh,
+                                       use_gpu, renderer);
         if (const auto center = country_center_direction(dataset, player_id)) {
           point_camera_at(camera, *center);
           selection = player_selection(*center, player_id, sim.world());
@@ -2512,7 +2533,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           double border_ms = 0.0;
           redraw_scene(framebuffer, camera, space_backdrop, adm0_geom, adm0_lod,
                        adm0_cache, adm1_geom, adm1_lod, adm1_cache, chl,
-                       country_hl_cache, &country_hl_mesh, rhl, region_hl_cache,
+                       country_hl_cache, &country_hl_mesh, &player_hl_mesh, rhl,
+                       region_hl_cache,
                        &region_hl_mesh, show_adm1, update_borders, interactive,
                        &border_ms, selection);
           const double frame_ms =
