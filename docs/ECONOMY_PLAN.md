@@ -32,7 +32,7 @@ keeps the daily loop and the saves, and it adds deterministic simulation tests.
 |---|---|---|---|
 | 1 | **National macro core**: Cobb-Douglas potential, capital accumulation, output gap, Okun, Phillips with anchored expectations, Taylor rule, sovereign risk premium, debt-law decomposition. Settles every 30 days. | Ad-hoc inflation and interest targets, debt-stock drags on GDP, unrest and approval, and the 5% unemployment anchor | PR 15 |
 | 2 | **Supply side and calibrated levels**: regional GDP grows with potential per person, and the output gap closes at 1.2 a year. Structural conditions shift the output *level* once instead of acting as permanent daily drags. Each region's real starting unemployment and chronic conditions count as its normal. Inflation erodes real debt, and starting rates come from the Taylor rule. | Daily GDP penalty drifts, level-based unemployment reliefs, chronic threshold unrest | PR (stage 2) |
-| 3 | **Fiscal accounts in GDP units**: revenue = effective tax rate × tax base, seeded from the real `tax_revenue_share`. Spending lines become shares of GDP, and the starting treasury is a share of GDP. The primary balance feeds the debt law exactly, and a fiscal multiplier feeds the gap. | Per-region placeholder costs and income (`k_placeholder_*_per_region`, fixed treasury 100) | Planned |
+| 3 | **Fiscal accounts in GDP units**: the starting budget is calibrated to the real `tax_revenue_share` and military share of GDP, spending is set so starting debt is stable, trade is settled privately, deficits hurt only under fiscal stress, and disinflation is gradual. | Per-region placeholder costs and income (`k_placeholder_*_per_region`, fixed treasury 100) | This PR (see below) |
 | 4 | **Labor and wages**: participation, wage = marginal product `(1−α)Y/L`, real wages feed consumption and approval, and a wage-price spiral enters through expectations | Unemployment-only labor market | Planned |
 | 5 | **Trade and exchange rates**: gravity trade flows and a real exchange rate. Import prices become the Phillips supply term, and the current account and reserves are tracked. | Relation-gated goods trade and fixed trade prices | Planned (after the trade benchmark on `audit/trade-benchmark`) |
 | 6 | **Sectors and supply chains**: sector production functions, input-output coefficients, industrial capacity and capacity utilisation, and supply/demand prices for food, energy, metals, consumer goods and arms | Anchor sector shares and stock reserves | Planned |
@@ -134,3 +134,40 @@ own start: Qatar's unemployment under 1%, Venezuela's inflation above 90%,
 Japan's debt at about 2x GDP. The test still fails on Afghanistan's treasury
 running away to more than 10x GDP. The remaining failures are fiscal, and stage 3
 targets them.
+
+## Stage 3 in detail
+
+Calibrated once, on the first economy day with GDP (`fiscal_calibrated()`):
+
+```
+tax revenue/day     = tax_revenue_share · GDP / 365          (real roster figure)
+military/day        = (military slider / 0.25) · 2% · GDP / 365   (real military share)
+stabilising/day     = d0 · (rate − π − g) · GDP / 365        (debt-stable primary balance)
+other spending/day  = tax revenue − military − stabilising    (at least 25% of revenue)
+revenue_scale       = tax revenue/day ÷ neutral income
+cost_scale          = other spending ÷ raw non-military costs
+military_scale      = military/day ÷ (2 × raw military line) (line + supported army upkeep)
+starting treasury   = 5% of GDP
+```
+
+Later rules:
+- Resource trade settles privately (`pay`, `net_exports` skip the treasury); it
+  still moves GDP.
+- Broke-treasury unrest scales with the risk premium, not the empty treasury.
+- Low approval from a deficit only costs approval under fiscal stress.
+- Premium above `max(0.9, starting debt/GDP)`: lenders priced the starting debt.
+- Revenue is measured against the calibrated natural unemployment and expected inflation.
+- Approval's living standard is measured against each country's own start.
+- The policy rate targets expected inflation when that is above 2%, so disinflation is gradual.
+- Interest service in approval is `rate − expected inflation`.
+- The starting interest rate is `Taylor + premium`.
+- Save format v44: revenue, cost and military scales, start output and start debt.
+
+### Five-year roster result after stage 3
+
+Year 1 has 5 bound violations (211 on base), year 2 has 4, and year 5 has 5 (from a much larger base of 195 countries: 379 at year 5 with breakaways). The test still fails: **Sudan (SDN)**, which starts at 41% inflation and debt at 3.3× GDP, drifts into rebellion and collapse around day 700. Its unrest and approval channel needs its own stage (see "Next" below).
+
+Left open:
+- **Sudan and similar outliers**: under extreme starting inflation and debt, approval and unrest run away and the rebellion channel empties the country. This is a unrest/approval-channel problem, not a budget one.
+- **Venezuela**: starting inflation is 100% (the clamp), and the rate hits its cap.
+- **Education, healthcare and crime** are still outside the level channel (stage 7).

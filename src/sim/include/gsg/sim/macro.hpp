@@ -85,6 +85,12 @@ struct MacroParams {
   /// Per point of tax rate above the default rate.
   static constexpr double k_level_tax = -0.2;
 
+  // --- Stage 3: fiscal accounts in GDP units -----------------------------
+  /// Tax revenue / GDP when the data has none (test worlds). Model default.
+  static constexpr double k_default_tax_revenue_share = 0.20;
+  /// Starting treasury as a share of yearly GDP (no cash data exists).
+  static constexpr double k_starting_cash_share = 0.05;
+
   /// Days between settlements (the design map settles the economy monthly).
   static constexpr std::uint32_t k_settle_days = 30;
   static constexpr double k_days_per_year = 365.0;
@@ -167,7 +173,21 @@ struct MacroState {
   double output_gap{0.0};
   /// Yearly growth of potential output per person at the last settle (stage 2).
   double potential_growth{0.0};
+  /// Stage 3: multipliers that turn placeholder budget units into GDP units,
+  /// set on the first calibrated economy day so that default-slider revenue
+  /// is tax_revenue_share · GDP and default-slider spending matches it.
+  double revenue_scale{0.0};
+  double cost_scale{0.0};
+  /// Military lines (military spending + army upkeep) get their own scale so
+  /// that at the supported army they cost the real military share of GDP.
+  double military_scale{0.0};
+  /// Output per person at calibration (stage 3): approval's living-standard
+  /// term compares today's figure with the country's own start.
+  double start_output_per_person{0.0};
+  /// Debt / GDP at calibration (stage 3): the premium starts above it.
+  double start_debt_ratio{0.0};
   std::uint32_t days_since_settle{0};
+  [[nodiscard]] bool fiscal_calibrated() const noexcept { return revenue_scale > 0.0; }
 
   [[nodiscard]] bool calibrated() const noexcept { return capital > 0.0; }
 

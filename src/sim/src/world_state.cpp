@@ -397,6 +397,9 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                                              : EconomyParams::k_default_inflation;
     live.interest_rate = c.interest_rate.has_value() ? clamp01(*c.interest_rate)
                                                      : EconomyParams::k_default_interest_rate;
+    live.tax_revenue_share = c.tax_revenue_share.has_value()
+                                 ? clamp01(*c.tax_revenue_share)
+                                 : MacroParams::k_default_tax_revenue_share;
     world.countries_.push_back(std::move(live));
   }
 
@@ -527,6 +530,9 @@ double WorldState::army_upkeep_of(const CountryState& country) const noexcept {
   double budget_scale = 1.0;
   if (owned > 0) {
     budget_scale = gdp / (EconomyParams::k_default_region_gdp * static_cast<double>(owned));
+  }
+  if (country.macro.fiscal_calibrated()) {
+    budget_scale *= country.macro.military_scale;
   }
   return clamp_low_zero(country.army_strength) * EconomyParams::k_army_upkeep_per_strength *
          budget_scale;
@@ -1003,6 +1009,18 @@ struct MacroTotals {
   return p;
 }
 
+/// Sovereign risk premium for a country. Lenders already priced the debt a
+/// country starts with, so the premium starts above max(safe ratio, its
+/// calibrated starting ratio) (stage 3).
+[[nodiscard]] double country_premium(const CountryState& country, double debt_ratio) noexcept {
+  double safe = MacroParams::k_safe_debt_ratio;
+  if (country.macro.calibrated() && country.macro.start_debt_ratio > safe) {
+    safe = country.macro.start_debt_ratio;
+  }
+  return risk_premium(debt_ratio, safe, MacroParams::k_risk_premium_slope,
+                      MacroParams::k_risk_premium_cap);
+}
+
 [[nodiscard]] double potential_of(const MacroState& m, double population) noexcept {
   const double labor = population * (1.0 - clamp01(m.natural_unemployment));
   return cobb_douglas(m.tfp, m.capital, labor, MacroParams::k_capital_share);
@@ -1012,9 +1030,16 @@ struct MacroTotals {
 
 double macro_policy_rate(const CountryState& country) noexcept {
   const double gap = country.macro.calibrated() ? country.macro.output_gap : 0.0;
+  // A country with chronic high inflation disinflates gradually: its central
+  // bank leans against inflation above the expected path, while anchoring
+  // pulls expectations toward π* (stage 3). Otherwise a 30% inflation would
+  // demand a 16% real rate and crash output.
+  double target = MacroParams::k_inflation_target;
+  if (country.macro.calibrated() && country.macro.expected_inflation > target) {
+    target = country.macro.expected_inflation;
+  }
   return taylor_rate(MacroParams::k_neutral_real_rate, clamp_inflation(country.inflation),
-                     MacroParams::k_inflation_target, gap, MacroParams::k_taylor_inflation,
-                     MacroParams::k_taylor_gap);
+                     target, gap, MacroParams::k_taylor_inflation, MacroParams::k_taylor_gap);
 }
 
 void WorldState::apply_macro_day() noexcept {
@@ -1030,6 +1055,9 @@ void WorldState::apply_macro_day() noexcept {
       }
       m.natural_unemployment = totals.unemployed / totals.population;
       m.capital = MacroParams::k_capital_output_ratio * totals.output;
+      m.start_output_per_person = totals.output / totals.population;
+      m.start_debt_ratio =
+          debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
       const double labor = totals.population * (1.0 - m.natural_unemployment);
       m.tfp = calibrate_tfp(totals.output, m.capital, labor, MacroParams::k_capital_share);
       if (m.tfp <= 0.0) {
@@ -1053,9 +1081,7 @@ void WorldState::apply_macro_day() noexcept {
         const double ratio =
             debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
         country.interest_rate = clamp01(
-            m.policy_rate + risk_premium(ratio, MacroParams::k_safe_debt_ratio,
-                                         MacroParams::k_risk_premium_slope,
-                                         MacroParams::k_risk_premium_cap));
+            m.policy_rate + country_premium(country, ratio));
       }
       for (auto& region : regions_) {
         if (region.country == country.id) {
@@ -1114,9 +1140,7 @@ void WorldState::apply_macro_day() noexcept {
     e.taylor_gap = MacroParams::k_taylor_gap * m.output_gap;
     const double national = national_gdp_of(regions_, country.id);
     e.debt_ratio = debt_ratio_of(country.debt, national);
-    e.risk_premium = risk_premium(e.debt_ratio, MacroParams::k_safe_debt_ratio,
-                                  MacroParams::k_risk_premium_slope,
-                                  MacroParams::k_risk_premium_cap);
+    e.risk_premium = country_premium(country, e.debt_ratio);
     const double primary_ratio =
         national > 0.0 ? (country.period.budget_balance + country.last_debt_interest) *
                              MacroParams::k_days_per_year / national
@@ -1176,6 +1200,59 @@ void WorldState::apply_economy_day() noexcept {
           national_gdp / (EconomyParams::k_default_region_gdp * owned_d);
       income *= budget_scale;
     }
+    // Stage 3: fiscal accounts in GDP units. On the first calibrated economy
+    // day, find the multipliers that make default-tax revenue equal the real
+    // tax_revenue_share of yearly GDP (per day), and today's spending (at the
+    // starting sliders) equal that revenue: a balanced primary budget is the
+    // calibration assumption, since the roster has no spending data. Both
+    // still move with GDP, unrest, sliders and the yields below afterwards.
+    if (country.macro.calibrated() && owned > 0 && national_gdp > 0.0) {
+      MacroState& m = country.macro;
+      if (!m.fiscal_calibrated()) {
+        const double target = clamp01(country.tax_revenue_share) * national_gdp /
+                              MacroParams::k_days_per_year;
+        const double raw_neutral_income = base * budget_scale;
+        const double raw_costs =
+            (EconomyParams::k_placeholder_upkeep_per_region +
+             EconomyParams::k_placeholder_public_spend_per_region *
+                 clamp01(country.spending_level)) *
+            owned_d * budget_scale;
+        // Military spending line; the supported army's upkeep equals it, so
+        // the military total at that army is twice the line.
+        const double raw_military = EconomyParams::k_placeholder_military_cost_per_region *
+                                    clamp01(country.military_spending) * owned_d *
+                                    budget_scale;
+        // Real military share of GDP (the slider maps 2% of GDP to 0.25).
+        const double military_share =
+            clamp01(country.military_spending) *
+            EconomyParams::k_military_gdp_share_at_default /
+            EconomyParams::k_default_military_spending;
+        const double military_target =
+            military_share * national_gdp / MacroParams::k_days_per_year;
+        // Spending is set so the starting debt ratio is stable without any
+        // policy change: primary balance pb* = d0 · (r − π − g) per year, the
+        // debt law in real terms (debt erodes with π; g is potential growth).
+        const double d0 = debt_ratio_of(country.debt, national_gdp);
+        const double stabilising =
+            d0 * (clamp01(country.interest_rate) - clamp_inflation(country.inflation) -
+                  m.potential_growth);
+        double cost_target = target - stabilising * national_gdp / MacroParams::k_days_per_year -
+                             military_target;
+        if (cost_target < 0.25 * target) {
+          cost_target = 0.25 * target;
+        }
+        if (target > 0.0 && raw_neutral_income > 0.0 && raw_costs > 0.0) {
+          m.revenue_scale = target / raw_neutral_income;
+          m.cost_scale = cost_target / raw_costs;
+          m.military_scale =
+              raw_military > 0.0 ? military_target / (2.0 * raw_military) : m.cost_scale;
+          country.treasury = MacroParams::k_starting_cash_share * national_gdp;
+        }
+      }
+      if (m.fiscal_calibrated()) {
+        income *= m.revenue_scale;
+      }
+    }
     // Low approval reduces tax income only (spending costs unchanged).
     const double approval = clamp01(country.approval);
     if (approval < EconomyParams::k_default_approval) {
@@ -1186,7 +1263,10 @@ void WorldState::apply_economy_day() noexcept {
     // so the collected total stays equal to statutory income.
     const double unemployment =
         owned > 0 ? unemployment_sum / owned_d : EconomyParams::k_default_unemployment;
-    double unemployment_gap = unemployment - EconomyParams::k_default_unemployment;
+    // Calibrated countries measure lost yield against their own natural rate.
+    double unemployment_gap =
+        unemployment - (country.macro.calibrated() ? country.macro.natural_unemployment
+                                                   : EconomyParams::k_default_unemployment);
     if (unemployment_gap < 0.0) {
       unemployment_gap = 0.0;
     }
@@ -1216,8 +1296,14 @@ void WorldState::apply_economy_day() noexcept {
         (income_gross - income_part) + (consumption_gross - consumption_part);
     income = income_part + production_part + consumption_part;
 
-    const double inflation_gap =
-        clamp_inflation(country.inflation) - EconomyParams::k_default_inflation;
+    // Real receipts lose value to inflation the tax system did not expect
+    // (collection lags). Calibrated countries compare with expected inflation.
+    double inflation_reference = EconomyParams::k_default_inflation;
+    if (country.macro.calibrated() &&
+        country.macro.expected_inflation > inflation_reference) {
+      inflation_reference = country.macro.expected_inflation;
+    }
+    const double inflation_gap = clamp_inflation(country.inflation) - inflation_reference;
     double purchasing_power_loss = 0.0;
     if (inflation_gap > 0.0 && income > 0.0) {
       purchasing_power_loss =
@@ -1233,6 +1319,11 @@ void WorldState::apply_economy_day() noexcept {
     double neutral_income = base;
     if (owned > 0) {
       neutral_income *= budget_scale;
+    }
+    if (country.macro.fiscal_calibrated()) {
+      neutral_income *= country.macro.revenue_scale;
+      // From here on budget_scale prices every cost line in GDP units.
+      budget_scale *= country.macro.cost_scale;
     }
     if (approval < EconomyParams::k_default_approval) {
       neutral_income -= neutral_income * EconomyParams::k_approval_low_income_penalty *
@@ -1263,9 +1354,15 @@ void WorldState::apply_economy_day() noexcept {
         budget_scale;
 
     const double military = clamp01(country.military_spending);
+    // Stage 3: military lines are priced with their own scale (see macro.hpp).
+    double military_budget_scale = budget_scale;
+    if (country.macro.fiscal_calibrated() && country.macro.cost_scale > 0.0) {
+      military_budget_scale =
+          budget_scale / country.macro.cost_scale * country.macro.military_scale;
+    }
     const double military_cost =
         EconomyParams::k_placeholder_military_cost_per_region * military * owned_d *
-        budget_scale;
+        military_budget_scale;
 
     const double invest = clamp01(country.infrastructure_investment);
     const double invest_cost =
@@ -1331,8 +1428,8 @@ void WorldState::apply_economy_day() noexcept {
                                welfare_cost + research_cost + stability_cost +
                                agriculture_cost + energy_cost + materials_cost;
     const bool ai = !player_country_id_.empty() && country.id != player_country_id_;
-    adjust_army(country, military, owned_d, population, income, other_costs, budget_scale,
-                ai);
+    adjust_army(country, military, owned_d, population, income, other_costs,
+                military_budget_scale, ai);
     country.readiness = move_toward(clamp01(country.readiness),
                                     readiness_target(military, country.research_level),
                                     EconomyParams::k_readiness_step);
@@ -1340,7 +1437,7 @@ void WorldState::apply_economy_day() noexcept {
     // Army upkeep scales with strength (paid with other costs; unpaid → debt).
     const double army_upkeep =
         clamp_low_zero(country.army_strength) *
-        EconomyParams::k_army_upkeep_per_strength * budget_scale;
+        EconomyParams::k_army_upkeep_per_strength * military_budget_scale;
 
     // Treasury never goes below 0; unpaid daily costs become debt.
     const double costs = other_costs + army_upkeep;
@@ -1392,7 +1489,7 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_default_spending_level * owned_d * budget_scale;
     const double neutral_military =
         EconomyParams::k_placeholder_military_cost_per_region *
-        EconomyParams::k_default_military_spending * owned_d * budget_scale;
+        EconomyParams::k_default_military_spending * owned_d * military_budget_scale;
     const double neutral_costs =
         upkeep + neutral_public + neutral_military + army_upkeep;
     // Interest sits in the cash balance only. Debt load is a separate trend term.
@@ -1547,19 +1644,24 @@ void WorldState::apply_stability_day() noexcept {
     // stress), not by its size alone: unrest scales with the risk premium,
     // which is 0 below the safe debt ratio (macro.hpp).
     const double premium =
-        risk_premium(debt_ratio, MacroParams::k_safe_debt_ratio,
-                     MacroParams::k_risk_premium_slope, MacroParams::k_risk_premium_cap);
+        country_premium(country, debt_ratio);
     double debt_unrest = EconomyParams::k_debt_unrest_rate * premium;
     if (debt_unrest > EconomyParams::k_debt_unrest_cap) {
       debt_unrest = EconomyParams::k_debt_unrest_cap;
+    }
+    // Stage 3: with the budget in GDP units an empty treasury just means the
+    // deficit is borrowed, which is normal. It unsettles people in
+    // proportion to fiscal stress: the risk premium over its cap.
+    double broke_raise = EconomyParams::k_placeholder_broke_unrest_raise;
+    if (country.macro.fiscal_calibrated()) {
+      broke_raise *= premium / MacroParams::k_risk_premium_cap;
     }
     for (auto& region : regions_) {
       if (region.country != country.id) {
         continue;
       }
       if (broke) {
-        region.unrest =
-            clamp01(region.unrest + EconomyParams::k_placeholder_broke_unrest_raise);
+        region.unrest = clamp01(region.unrest + broke_raise);
       } else {
         const double baseline = clamp01(region.baseline_unrest);
         const double step = EconomyParams::k_placeholder_stable_unrest_recover;
@@ -1786,11 +1888,24 @@ void WorldState::apply_approval_day() noexcept {
     const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
     double fiscal = country.treasury == 0.0 ? EconomyParams::k_approval_broke_penalty : 0.0;
+    if (fiscal > 0.0 && country.macro.fiscal_calibrated()) {
+      // Stage 3: borrowing a deficit only costs approval under fiscal stress.
+      fiscal *= country_premium(country, debt_ratio) /
+                MacroParams::k_risk_premium_cap;
+    }
     // Voters feel the debt through its service cost (interest / GDP), not
     // the stock itself: a large debt at a low rate costs little approval,
     // and a risk premium makes the same debt hurt more.
-    double debt_penalty =
-        EconomyParams::k_approval_debt_weight * debt_ratio * clamp01(country.interest_rate);
+    // Calibrated countries: the real service cost (rate − expected inflation),
+    // since inflation erodes the debt (stage 3).
+    double service_rate = clamp01(country.interest_rate);
+    if (country.macro.calibrated()) {
+      service_rate -= country.macro.expected_inflation;
+      if (service_rate < 0.0) {
+        service_rate = 0.0;
+      }
+    }
+    double debt_penalty = EconomyParams::k_approval_debt_weight * debt_ratio * service_rate;
     if (debt_penalty > EconomyParams::k_approval_debt_penalty_cap) {
       debt_penalty = EconomyParams::k_approval_debt_penalty_cap;
     }
@@ -1814,8 +1929,14 @@ void WorldState::apply_approval_day() noexcept {
     if (unemployment_penalty > EconomyParams::k_approval_unemployment_cap) {
       unemployment_penalty = EconomyParams::k_approval_unemployment_cap;
     }
+    // Stage 3: calibrated countries feel inflation above what they expected.
+    double approval_inflation_reference = EconomyParams::k_default_inflation;
+    if (country.macro.calibrated() &&
+        country.macro.expected_inflation > approval_inflation_reference) {
+      approval_inflation_reference = country.macro.expected_inflation;
+    }
     const double inflation_gap =
-        clamp_inflation(country.inflation) - EconomyParams::k_default_inflation;
+        clamp_inflation(country.inflation) - approval_inflation_reference;
     double inflation_penalty = 0.0;
     if (inflation_gap > 0.0) {
       inflation_penalty = EconomyParams::k_approval_inflation_weight * inflation_gap;
@@ -1840,8 +1961,14 @@ void WorldState::apply_approval_day() noexcept {
       living_output += clamp_low_zero(region.gdp) * people;
     }
     if (living_population > 0.0) {
-      const double ratio =
-          (living_output / living_population) / EconomyParams::k_default_region_gdp;
+      // Stage 3: calibrated countries judge living standards against their
+      // own start (growth pleases, decline hurts), not the world average,
+      // which would fix poorer countries' approval low forever.
+      const double reference =
+          country.macro.calibrated() && country.macro.start_output_per_person > 0.0
+              ? country.macro.start_output_per_person * EconomyParams::k_default_region_gdp
+              : EconomyParams::k_default_region_gdp;
+      const double ratio = (living_output / living_population) / reference;
       living = EconomyParams::k_approval_living_weight * (ratio - 1.0);
       const double cap = EconomyParams::k_approval_living_cap;
       if (living > cap) {
@@ -1938,8 +2065,7 @@ void WorldState::apply_interest_rate_day() noexcept {
     const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
     const double premium =
-        risk_premium(debt_ratio, MacroParams::k_safe_debt_ratio,
-                     MacroParams::k_risk_premium_slope, MacroParams::k_risk_premium_cap);
+        country_premium(country, debt_ratio);
     const double policy = macro_policy_rate(country);
     const double target = clamp01(policy + premium);
     country.macro_explain.risk_premium = premium;
@@ -2746,6 +2872,18 @@ void WorldState::apply_international_trade_day() noexcept {
     if (payment <= 0.0) {
       return;
     }
+    // Stage 3: once a country keeps its budget in GDP units, resource trade
+    // is settled by its private sector, not its treasury. The trade still
+    // shows in the external balance and in GDP (net exports, prices).
+    buyer.last_trade_balance -= payment;
+    seller.last_trade_balance += payment;
+    if (!seller.macro.fiscal_calibrated()) {
+      seller.treasury = clamp_low_zero(seller.treasury + payment);
+      seller.period.trade += payment;
+    }
+    if (buyer.macro.fiscal_calibrated()) {
+      return;
+    }
     if (buyer.treasury >= payment) {
       buyer.treasury -= payment;
       buyer.period.trade -= payment;
@@ -2756,10 +2894,6 @@ void WorldState::apply_international_trade_day() noexcept {
       buyer.debt = clamp_low_zero(buyer.debt + unpaid);
       buyer.treasury = 0.0;
     }
-    seller.treasury = clamp_low_zero(seller.treasury + payment);
-    seller.period.trade += payment;
-    buyer.last_trade_balance -= payment;
-    seller.last_trade_balance += payment;
   };
 
   auto trade_one = [this, &pay](double RegionState::*stock_member, double consumption,
@@ -2952,6 +3086,11 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
     write_sector_output(region, owner);
   }
   for (auto& country : countries_) {
+    // Stage 3: goods trade is private once the budget is in GDP units; it
+    // still moves GDP through the net_exports line above.
+    if (country.macro.fiscal_calibrated()) {
+      continue;
+    }
     const double cash =
         EconomyParams::k_net_export_rate * (country.goods_exports - country.goods_imports);
     if (cash > 0.0) {
