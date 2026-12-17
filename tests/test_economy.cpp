@@ -134,7 +134,7 @@ GSG_TEST(economy_save_load_preserves_treasury) {
   }
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=44") != std::string::npos);
+  GSG_EXPECT(text.find("version=45") != std::string::npos);
   GSG_EXPECT(text.find("treasury") != std::string::npos);
   GSG_EXPECT(text.find("production") != std::string::npos);
 

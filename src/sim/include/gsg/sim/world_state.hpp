@@ -1,6 +1,8 @@
 #pragma once
 
+#include "gsg/data/statistics.hpp"
 #include "gsg/data/types.hpp"
+#include "gsg/sim/external.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/rng.hpp"
 
@@ -1067,6 +1069,8 @@ struct EconomyPeriod {
   double gdp_potential{0.0};
   double gdp_gap_closing{0.0};
   double gdp_employment{0.0};
+  /// Stage 5: GDP moved by the change in net exports (external.hpp).
+  double gdp_external{0.0};
 };
 
 /// Live country entity.
@@ -1138,6 +1142,10 @@ struct CountryState {
   MacroState macro{};
   /// Cause chain of the last macro settle (ephemeral; not saved).
   MacroExplain macro_explain{};
+  /// External sector state (stage 5; saved from v45; see external.hpp).
+  ExternalState external{};
+  /// Cause chain of the last external day (ephemeral; not saved).
+  ExternalExplain external_explain{};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -1160,7 +1168,8 @@ struct CountryState {
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate &&
            a.tax_revenue_share == b.tax_revenue_share &&
-           a.seceded_from == b.seceded_from && a.macro == b.macro;
+           a.seceded_from == b.seceded_from && a.macro == b.macro &&
+           a.external == b.external;
   }
 };
 
@@ -1299,6 +1308,16 @@ public:
 
   static WorldState from_world_data(const data::WorldData& data);
 
+  /// Seeds each country's external sector (stage 5) from the sourced
+  /// statistics pack (data/world/statistics/indicators.csv): exports, imports
+  /// and current account / GDP, reserves / GDP, the official exchange rate,
+  /// and GDP in US dollars as the world-demand weight. Rows with status
+  /// `missing` are skipped; `sourced` and `estimated` values are used. A
+  /// country without both exports and imports keeps its external sector off.
+  /// Returns the number of countries whose sector is now active. Call after
+  /// from_world_data and before the first day.
+  std::size_t seed_external_sector(const std::vector<data::StatRow>& rows);
+
   [[nodiscard]] const std::vector<CountryState>& countries() const noexcept { return countries_; }
   [[nodiscard]] const std::vector<RegionState>& regions() const noexcept { return regions_; }
   [[nodiscard]] std::vector<CountryState>& countries() noexcept { return countries_; }
@@ -1408,6 +1427,10 @@ public:
   void apply_interest_rate_day() noexcept;
   void apply_crime_day() noexcept;
   void apply_gdp_day() noexcept;
+  /// Stage 5: trade volumes, real exchange rate, current account, reserves
+  /// (external.hpp). Runs before inflation so import prices reach today's
+  /// Phillips target.
+  void apply_external_day() noexcept;
   void apply_rebellion_day() noexcept;
   void apply_population_day() noexcept;
   void apply_relations_day() noexcept;

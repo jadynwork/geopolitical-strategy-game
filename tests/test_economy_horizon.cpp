@@ -1,4 +1,5 @@
 #include "gsg/data/loader.hpp"
+#include "gsg/data/statistics.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "test_harness.hpp"
 
@@ -71,6 +72,15 @@ GSG_TEST(default_sliders_five_year_economy_stays_in_bounds) {
 
   gsg::Simulation sim{};
   sim.load_world_data(*loaded.world);
+  // The external sector (trade, exchange rate, reserves; stage 5) runs from
+  // the sourced statistics pack, as it does in the game.
+  {
+    std::string error;
+    const auto rows = gsg::data::load_statistics_file(
+        (root.parent_path() / "statistics" / "indicators.csv").string(), error);
+    GSG_EXPECT(error.empty());
+    GSG_EXPECT(sim.world().seed_external_sector(rows) >= 150);
+  }
 
   const auto& countries = sim.world().countries();
   GSG_EXPECT(countries.size() > 8);

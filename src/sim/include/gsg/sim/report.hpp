@@ -92,6 +92,15 @@ struct CountryReport {
   double potential_output{0.0};
   double natural_unemployment{0.0};
   double capital{0.0};
+  // External sector (economy stage 5; see external.hpp). All 0 and
+  // trade_active false when the statistics pack has no trade data.
+  bool trade_active{false};
+  double real_exchange_rate{0.0};  ///< 1 at start; above 1 is a depreciation
+  double exchange_rate{0.0};       ///< local currency per US dollar; 0 if unknown
+  double exports_share{0.0};       ///< of potential output
+  double imports_share{0.0};
+  double current_account_share{0.0};
+  double reserve_months{0.0};      ///< months of imports; 0 if unknown
   double military{0.0};  // military_spending
   double army_strength{0.0};
   double army_tied_down{0.0}; // army reduced by rebelling regions on the last rebellion day

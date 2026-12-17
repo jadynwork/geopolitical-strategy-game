@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 44;
+constexpr int k_format_version = 45;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -157,6 +157,24 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "macro_start_debt_ratio") << '=' << c.macro.start_debt_ratio
         << '\n';
     out << key_for("country", i, "tax_revenue_share") << '=' << c.tax_revenue_share << '\n';
+    // External sector (stage 5, v45).
+    {
+      const ExternalState& x = c.external;
+      out << key_for("country", i, "ext_export_share0") << '=' << x.export_share0 << '\n';
+      out << key_for("country", i, "ext_import_share0") << '=' << x.import_share0 << '\n';
+      out << key_for("country", i, "ext_income_share0") << '=' << x.income_share0 << '\n';
+      out << key_for("country", i, "ext_current_account0") << '=' << x.current_account0
+          << '\n';
+      out << key_for("country", i, "ext_reserves0") << '=' << x.reserves0 << '\n';
+      out << key_for("country", i, "ext_reserves") << '=' << x.reserves << '\n';
+      out << key_for("country", i, "ext_real_rate0") << '=' << x.real_rate0 << '\n';
+      out << key_for("country", i, "ext_premium0") << '=' << x.premium0 << '\n';
+      out << key_for("country", i, "ext_rates_set") << '=' << (x.rates_set ? 1 : 0) << '\n';
+      out << key_for("country", i, "ext_real_fx") << '=' << x.real_fx << '\n';
+      out << key_for("country", i, "ext_nominal_fx") << '=' << x.nominal_fx << '\n';
+      out << key_for("country", i, "ext_trade_demand") << '=' << x.net_exports << '\n';
+      out << key_for("country", i, "ext_world_weight") << '=' << x.world_weight << '\n';
+    }
     out << key_for("country", i, "infrastructure_investment") << '='
         << c.infrastructure_investment << '\n';
     out << key_for("country", i, "education_investment") << '='
@@ -442,6 +460,30 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
         if (c.macro.revenue_scale < 0.0 || c.macro.cost_scale < 0.0 ||
             c.tax_revenue_share < 0.0 || c.tax_revenue_share > 1.0) {
           throw SaveError("country fiscal scale out of range");
+        }
+      }
+      if (version >= 45) {
+        // External sector (stage 5). Older saves load with it off.
+        ExternalState& x = c.external;
+        x.export_share0 = f64("ext_export_share0");
+        x.import_share0 = f64("ext_import_share0");
+        x.income_share0 = f64("ext_income_share0");
+        x.current_account0 = f64("ext_current_account0");
+        x.reserves0 = f64("ext_reserves0");
+        x.reserves = f64("ext_reserves");
+        x.real_rate0 = f64("ext_real_rate0");
+        x.premium0 = f64("ext_premium0");
+        {
+          const auto key = key_for("country", idx, "ext_rates_set");
+          x.rates_set = parse_u64(require_key(map, key), key.c_str()) != 0;
+        }
+        x.real_fx = f64("ext_real_fx");
+        x.nominal_fx = f64("ext_nominal_fx");
+        x.net_exports = f64("ext_trade_demand");
+        x.world_weight = f64("ext_world_weight");
+        if (x.export_share0 < 0.0 || x.import_share0 < 0.0 || x.real_fx <= 0.0 ||
+            x.nominal_fx < 0.0 || x.world_weight < 0.0) {
+          throw SaveError("country external state out of range");
         }
       }
       if (c.macro.capital < 0.0 || c.macro.tfp < 0.0 ||

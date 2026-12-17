@@ -1,3 +1,4 @@
+#include "gsg/data/statistics.hpp"
 #include "gsg/data/loader.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
@@ -457,6 +458,24 @@ int main(int argc, char** argv) {
     std::cout << "World (data from " << world_dir << ")\n"
               << "  countries=" << sim.world().country_count()
               << "  regions=" << sim.world().region_count() << '\n';
+    // Sourced national statistics sit next to the roster
+    // (data/world/statistics). They seed the external sector (stage 5).
+    fs::path roster_dir = world_dir;
+    if (!roster_dir.has_filename()) {
+      roster_dir = roster_dir.parent_path();
+    }
+    const fs::path stats = roster_dir.parent_path() / "statistics" / "indicators.csv";
+    if (fs::exists(stats)) {
+      std::string error;
+      const auto rows = gsg::data::load_statistics_file(stats.string(), error);
+      if (!error.empty()) {
+        std::cerr << "Statistics not loaded from " << stats << ": " << error << '\n';
+      } else {
+        const std::size_t active = sim.world().seed_external_sector(rows);
+        std::cout << "  external sector from " << stats << ": " << active
+                  << " countries trade\n";
+      }
+    }
   }
 
   if (!load_path.empty()) {
