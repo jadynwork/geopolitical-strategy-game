@@ -13,12 +13,7 @@
     "population": [
       "VAT"
     ],
-    "gdp": [
-      "ERI",
-      "PRK",
-      "SSD",
-      "VAT"
-    ],
+    "gdp": [],
     "unemployment": [
       "AND",
       "ATG",
@@ -183,5 +178,11 @@
     "KGZ",
     "NER",
     "OMN"
+  ],
+  "gdp_model_default": [
+    "ERI",
+    "PRK",
+    "SSD",
+    "VAT"
   ]
 }

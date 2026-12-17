@@ -90,15 +90,21 @@ GSG_TEST(world_state_advance_is_deterministic_for_seed) {
   GSG_EXPECT(a.clock().day_index() == 45);
   GSG_EXPECT(a == b);
 
-  // Placeholder unrest must have moved for at least one region (proves live tick).
-  bool unrest_moved = false;
+  // Some region must have moved (proves live tick). Unrest alone is no longer
+  // guaranteed to move: an empty treasury only raises it through the risk
+  // premium (economy stage 4), and the example world has none, so GDP or
+  // unemployment must show the tick instead.
+  bool moved = false;
   for (std::size_t i = 0; i < a.world().regions().size(); ++i) {
-    if (a.world().regions()[i].unrest != data.regions[i].unrest) {
-      unrest_moved = true;
+    const auto& now = a.world().regions()[i];
+    const auto& start = data.regions[i];
+    if (now.unrest != start.unrest || now.gdp != start.gdp ||
+        now.unemployment != start.unemployment) {
+      moved = true;
       break;
     }
   }
-  GSG_EXPECT(unrest_moved);
+  GSG_EXPECT(moved);
 }
 
 GSG_TEST(world_state_save_load_round_trip_continues_identically) {

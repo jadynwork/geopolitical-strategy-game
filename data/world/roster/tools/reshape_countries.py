@@ -176,7 +176,8 @@ def main() -> int:
         if cap is None:
             sys.exit(f"{iso}: capital point is in no new unit")
         capital_of[iso] = cap
-        gdp_sum = sum(float(rec.get("gdp", 1000.0)) for _, rec in built)
+        # One national value per country (every built region carries the same copy).
+        gdp_sum = float(built[0][1].get("gdp", 1000.0)) if built else 0.0
         pct = float(stats[iso]["debt_to_gdp_percent"]) if stats[iso].get("debt_to_gdp_percent") else None
         if pct is not None:
             debt_of[iso] = pct / 100.0 * gdp_sum

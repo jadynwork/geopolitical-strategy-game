@@ -986,6 +986,16 @@ struct MacroTotals {
 }
 
 /// Daily unrest the threshold rules add for one region today.
+// Daily unrest from corruption above the high threshold, ramped (D-011).
+[[nodiscard]] double corruption_unrest(double corruption) noexcept {
+  const double above = corruption - EconomyParams::k_corruption_high_threshold;
+  if (!(above > 0.0)) {
+    return 0.0;
+  }
+  const double share = above / EconomyParams::k_corruption_unrest_ramp;
+  return EconomyParams::k_corruption_high_unrest * (share < 1.0 ? share : 1.0);
+}
+
 [[nodiscard]] double chronic_pressure(const RegionState& region,
                                       const CountryState& owner) noexcept {
   double p = 0.0;
@@ -998,9 +1008,7 @@ struct MacroTotals {
   if (region.crime > EconomyParams::k_crime_high_threshold) {
     p += EconomyParams::k_crime_high_unrest;
   }
-  if (owner.corruption > EconomyParams::k_corruption_high_threshold) {
-    p += EconomyParams::k_corruption_high_unrest;
-  }
+  p += corruption_unrest(owner.corruption);
   if (owner.approval < EconomyParams::k_approval_low_threshold) {
     p += EconomyParams::k_approval_low_unrest;
   }
@@ -1663,10 +1671,25 @@ void WorldState::apply_stability_day() noexcept {
       }
       if (broke) {
         region.unrest = clamp01(region.unrest + broke_raise);
-      } else {
+      }
+      // Calibrated countries recover toward baseline even with an empty
+      // treasury: the empty treasury is only unsettling through the premium
+      // (raised above). Without this, a country stuck at zero cash could
+      // never calm down, and its unrest would feed back into output and
+      // unemployment with no way out. Uncalibrated countries keep the
+      // original rule: no recovery while broke.
+      if (!broke || country.macro.fiscal_calibrated()) {
         const double baseline = clamp01(region.baseline_unrest);
-        const double step = EconomyParams::k_placeholder_stable_unrest_recover;
         const double delta = baseline - region.unrest;
+        // Flat step near the baseline, proportional pull far from it, so a
+        // chronic pressure settles at baseline + pressure / rate instead of
+        // climbing until the region rebels (balance D-008).
+        const double proportional =
+            EconomyParams::k_unrest_recover_rate * (delta < 0.0 ? -delta : delta);
+        const double step =
+            proportional > EconomyParams::k_placeholder_stable_unrest_recover
+                ? proportional
+                : EconomyParams::k_placeholder_stable_unrest_recover;
         if (delta > 0.0) {
           region.unrest = clamp01(region.unrest + (delta < step ? delta : step));
         } else if (delta < 0.0 && !region.rebelling) {
@@ -1857,13 +1880,13 @@ void WorldState::apply_corruption_day() noexcept {
           EconomyParams::k_corruption_spend_rate * (baseline - spend));
     }
 
-    if (country.corruption > EconomyParams::k_corruption_high_threshold) {
+    const double push = corruption_unrest(country.corruption);
+    if (push > 0.0) {
       for (auto& region : regions_) {
         if (region.country != country.id) {
           continue;
         }
-        region.unrest =
-            clamp01(region.unrest + EconomyParams::k_corruption_high_unrest);
+        region.unrest = clamp01(region.unrest + push);
       }
     }
   }
@@ -2605,6 +2628,38 @@ void WorldState::apply_rebellion_day() noexcept {
       if (regions_[idx].country == parent_id) {
         group.push_back(idx);
       }
+    }
+    // A country cannot secede from itself (D-012): when every region it still
+    // owns is ready to secede, there is no parent left to break away from.
+    // Before this, the last regions of a collapsed country formed a new
+    // country, which then did the same, over and over (Venezuela's 25 regions
+    // became 85 countries in three years). Such a country in full rebellion
+    // gets a change of government instead of dissolving (gameplay call): the
+    // new government takes a default approval mandate and the revolt ends.
+    // Approval and the rebellion flags are the only state this touches, so
+    // save format and daily work are unchanged.
+    std::size_t owned = 0;
+    for (const auto& r : regions_) {
+      if (r.country == parent_id) {
+        ++owned;
+      }
+    }
+    if (group.size() >= owned) {
+      if (CountryState* ruler = find_country(parent_id)) {
+        ruler->approval = EconomyParams::k_default_approval;
+      }
+      for (auto& r : regions_) {
+        if (r.country != parent_id) {
+          continue;
+        }
+        r.rebelling = false;
+        r.rebelling_days = 0;
+        r.high_unrest_days = 0;
+        if (r.unrest > EconomyParams::k_rebellion_end_unrest) {
+          r.unrest = EconomyParams::k_rebellion_end_unrest;
+        }
+      }
+      continue;
     }
     std::stable_sort(group.begin(), group.end(), [&](std::size_t a, std::size_t b) {
       return regions_[a].population > regions_[b].population;

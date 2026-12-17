@@ -282,7 +282,8 @@ def main() -> int:
         country["capital_region"] = capital_of[iso]
         if "debt" in country and new_count[iso] != old_n:
             pct = float(stats[iso]["debt_to_gdp_percent"])
-            gdp_sum = sum(float(r.get("gdp", "1000")) for r in new_regions if r["country"] == iso)
+            # One national value per country (every region carries the same copy).
+            gdp_sum = next((float(r.get("gdp", "1000")) for r in new_regions if r["country"] == iso), 1000.0)
             country["debt"] = br.fmt(pct / 100.0 * gdp_sum, 4)
         row = stats[iso]
         row["capital_region"] = capital_of[iso]

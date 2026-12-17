@@ -90,6 +90,29 @@ GSG_TEST(secession_default_new_game_unchanged) {
   }
 }
 
+GSG_TEST(a_country_does_not_secede_from_itself) {
+  // D-012: both regions ready to secede on the same day → no breakaway.
+  auto world = make_two_region_parent();
+  const auto ready = gsg::EconomyParams::k_secession_rebelling_days_required;
+  force_rebelling(world.regions()[0], ready);
+  force_rebelling(world.regions()[1], ready);
+  world.apply_rebellion_day();
+  GSG_EXPECT(world.country_count() == 1);
+  GSG_EXPECT(world.regions()[0].country == "parent");
+  GSG_EXPECT(world.regions()[1].country == "parent");
+
+  // A breakaway that rebels in turn does not spawn another country from its
+  // only region.
+  auto split = make_two_region_parent();
+  force_rebelling(split.regions()[1], ready);
+  split.apply_rebellion_day();
+  GSG_EXPECT(split.country_count() == 2);
+  force_rebelling(split.regions()[1], ready);
+  split.apply_rebellion_day();
+  GSG_EXPECT(split.country_count() == 2);
+  GSG_EXPECT(split.regions()[1].country == "s_leave");
+}
+
 GSG_TEST(secession_on_documented_day_not_before) {
   // Start two days before the threshold: first day must not secede.
   auto world = make_two_region_parent();
@@ -416,4 +439,64 @@ GSG_TEST(secession_report_fields) {
   GSG_EXPECT(text.find("seceded_from=") != std::string::npos);
   GSG_EXPECT(text.find("breakaway_countries=s_leave") != std::string::npos);
   GSG_EXPECT(text.find("army_tied_down=") != std::string::npos);
+}
+
+GSG_TEST(secession_keeps_a_countrys_last_region) {
+  // A country's only region cannot secede from its own country. That would
+  // found a new state, leave the old one empty, and the new state, still in
+  // revolt, would secede again 90 days later: the roster grew without end.
+  gsg::WorldState world;
+  gsg::CountryState solo;
+  solo.id = "solo";
+  solo.name = "Solo";
+  solo.iso2 = "SO";
+  solo.capital_region = "only";
+  solo.treasury = 100.0;
+  solo.debt = 40.0;
+  solo.army_strength = 10.0;
+
+  gsg::RegionState only;
+  only.id = "only";
+  only.country = "solo";
+  only.name = "Only";
+  only.unrest = 0.80;
+  only.baseline_unrest = 0.80;
+  only.gdp = 1000.0;
+  only.population = gsg::EconomyParams::k_default_region_population;
+  only.food = 9000.0;
+  only.energy = 9000.0;
+  only.materials = 9000.0;
+
+  world.set_countries({solo});
+  world.set_regions({only});
+  force_rebelling(world.regions()[0], 0);
+
+  // Well past the secession day: the region keeps its country. Its revolt
+  // ends in a change of government (flags reset, approval back to default)
+  // and may restart, but it never founds a state of its own.
+  for (std::uint32_t day = 0;
+       day < 3 * gsg::EconomyParams::k_secession_rebelling_days_required; ++day) {
+    world.regions()[0].unrest = 0.80;
+    world.apply_rebellion_day();
+  }
+  GSG_EXPECT(world.country_count() == 1);
+  GSG_EXPECT(world.regions()[0].country == "solo");
+}
+
+GSG_TEST(full_rebellion_changes_government_instead_of_dissolving) {
+  // Every region of the country is ready to secede: there is no parent left to
+  // break away from, so the country keeps its regions and changes government
+  // (gameplay call, stage 3.1). Approval resets and the revolt ends.
+  auto world = make_two_region_parent();
+  world.countries()[0].approval = 0.10;
+  for (auto& region : world.regions()) {
+    force_rebelling(region, gsg::EconomyParams::k_secession_rebelling_days_required - 1);
+  }
+  world.apply_rebellion_day();
+  GSG_EXPECT(world.country_count() == 1);
+  GSG_EXPECT(world.regions()[0].country == "parent");
+  GSG_EXPECT(world.regions()[1].country == "parent");
+  GSG_EXPECT(!world.regions()[0].rebelling);
+  GSG_EXPECT(!world.regions()[1].rebelling);
+  GSG_EXPECT(nearly_equal(world.countries()[0].approval, gsg::EconomyParams::k_default_approval));
 }
