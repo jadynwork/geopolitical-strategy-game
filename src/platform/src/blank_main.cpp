@@ -17,6 +17,7 @@
 #include "gsg/platform/window.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/sim/forces.hpp"
 #include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
 #include "map_render.hpp"
@@ -36,6 +37,7 @@
 #include "gsg/ui/sample_history.hpp"
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
+#include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -120,6 +122,60 @@ constexpr const char* k_empty_place = "-";
 /// past radius^2 * 1.0002, which discarded the old 1.003/1.004 outlines.
 /// Highlights are triangle meshes from build_selection_highlight.
 constexpr float k_gpu_border_radius = 1.0f;
+
+// Strategic engagement -> tactical battle setup (the manual fight).
+gsg::tactical::ForceDesc to_force_desc(const gsg::ForceSide& side) {
+  gsg::tactical::ForceDesc f;
+  f.company_id = side.company != 0 ? std::to_string(side.company) : std::string{};
+  f.country_id = side.country;
+  f.display_name = side.name;
+  f.troops = std::max(1, side.troops);
+  f.vehicles = std::max(0, side.vehicles);
+  f.quality01 = static_cast<float>(std::clamp(side.quality01, 0.0, 1.0));
+  f.morale01 = static_cast<float>(std::clamp(side.morale01, 0.0, 1.0));
+  return f;
+}
+
+gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in) {
+  gsg::tactical::EngagementSetup s;
+  s.engagement_id = std::to_string(in.id);
+  s.region_id = in.region;
+  std::string sector = in.region_name.empty() ? in.region : in.region_name;
+  std::transform(sector.begin(), sector.end(), sector.begin(), [](unsigned char ch) {
+    return static_cast<char>(std::toupper(ch));
+  });
+  s.sector_name = sector + " // SECTOR " + std::to_string(in.id % 9 + 1);
+  switch (in.terrain) {
+  case gsg::Terrain::Urban: s.terrain = gsg::tactical::Terrain::Urban; break;
+  case gsg::Terrain::Desert: s.terrain = gsg::tactical::Terrain::Desert; break;
+  case gsg::Terrain::Forest: s.terrain = gsg::tactical::Terrain::Forest; break;
+  case gsg::Terrain::Mountain: s.terrain = gsg::tactical::Terrain::Mountain; break;
+  default: s.terrain = gsg::tactical::Terrain::Plains; break;
+  }
+  s.seed = in.seed != 0 ? in.seed : 1;
+  s.attacker = to_force_desc(in.attacker);
+  s.defender = to_force_desc(in.defender);
+  s.player_is_attacker = in.player_is_attacker;
+  return s;
+}
+
+gsg::EngagementOutcome to_outcome(const gsg::tactical::EngagementResult& r) {
+  gsg::EngagementOutcome o;
+  switch (r.outcome) {
+  case gsg::tactical::Outcome::AttackerWon: o.winner = gsg::EngagementWinner::Attacker; break;
+  case gsg::tactical::Outcome::DefenderWon: o.winner = gsg::EngagementWinner::Defender; break;
+  default: o.winner = gsg::EngagementWinner::Inconclusive; break;
+  }
+  o.attacker_killed = r.attacker_killed;
+  o.attacker_wounded = r.attacker_wounded;
+  o.defender_killed = r.defender_killed;
+  o.defender_wounded = r.defender_wounded;
+  o.attacker_vehicles_lost = r.attacker_vehicles_lost;
+  o.defender_vehicles_lost = r.defender_vehicles_lost;
+  o.territory_secured01 = static_cast<double>(r.territory_secured01);
+  o.played_manually = true;
+  return o;
+}
 
 void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
   // Match the globe build: large Earth from +X (Africa / lon 0), sun upper-left.
@@ -1966,6 +2022,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     (void)gsg::tactical::load_battle_fonts(GSG_BATTLE_FONT_PATH,
                                            GSG_BATTLE_FONT_BOLD_PATH);
     (void)gsg::text::load_icon_font_file(GSG_ICON_FONT_PATH);
+    // Monospace faces for the war-room map labels and cards.
+    (void)gsg::text::load_face_file(gsg::text::Face::Mono, GSG_MONO_FONT_PATH);
+    (void)gsg::text::load_face_file(gsg::text::Face::MonoBold,
+                                    GSG_MONO_BOLD_FONT_PATH);
 
     gsg::globe::OrbitCamera camera;
     reset_default_camera(camera);
@@ -2068,6 +2128,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     sim_config.start_paused = true;
     gsg::Simulation sim{sim_config};
     gsg::ui::SimTimeController sim_time(sim_config.start_date);
+
+    // Region graph for companies (neighbours, terrain, deposits). Shared by
+    // every game started in this window; a missing file leaves companies
+    // without movement or income, which the war room reports.
+    std::shared_ptr<const gsg::RegionMap> region_map;
+    try {
+      region_map = gsg::load_region_map(
+          (std::filesystem::path{GSG_DEFAULT_WORLD_DIR} / "region_geo.csv")
+              .string());
+    } catch (const std::exception& ex) {
+      std::cerr << "Companies: " << ex.what() << '\n';
+    }
+    gsg::warroom::WarRoom warroom;
+    std::string hover_region;
+    const auto app_start = std::chrono::steady_clock::now();
+    auto attach_forces = [&] {
+      if (region_map) {
+        sim.world().forces().set_map(region_map);
+      }
+      // The player chooses Fight / Auto-resolve on the engagement card.
+      sim.world().forces().set_auto_resolve_player(false);
+    };
 
     AppScreen screen = AppScreen::MainMenu;
     MainMenuUi main_menu = build_main_menu(window.width(), window.height());
@@ -2210,6 +2292,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       was_primary_down = false;
       gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Globe);
       reset_player_graphs(player_graphs, sim.world());
+      warroom.reset();
+      // Fight manually opens the tactical battle layer.
+      warroom.set_manual_available(true);
+      hover_region.clear();
       // Start on the player's country, with sun + planets visible.
       reset_default_camera(camera);
       clear_highlights();
@@ -2282,6 +2368,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         dirty = true;
         return;
       }
+      attach_forces();
+      gsg::seed_starting_forces(sim.world());
       sim_time = gsg::ui::SimTimeController(cfg.start_date);
       enter_playing();
     };
@@ -2298,6 +2386,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         cfg.start_paused = true;
         sim = gsg::Simulation{cfg};
         gsg::load_simulation(sim, k_save_path);
+        attach_forces();
         if (sim.world().player_country().empty()) {
           menu_status = "Save has no player country.";
           (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
@@ -2332,6 +2421,86 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     // on UiTheme so the menu and the in-game column match.
     gsg::draw::UiTheme theme{};
 
+    // Sim region under a screen pixel ("" off the globe or over sea).
+    auto region_at = [&](int x, int y) -> std::string {
+      const auto hit = gsg::globe::pick_globe(camera, x, y, window.width(),
+                                              window.height(), 1.f);
+      if (!hit) {
+        return {};
+      }
+      const auto place =
+          border_index.query(static_cast<double>(hit->latitude_deg),
+                             static_cast<double>(hit->longitude_deg));
+      if (!place.has_region) {
+        return {};
+      }
+      if (const auto it = grouped.adm1_to_sim.find(place.region_id);
+          it != grouped.adm1_to_sim.end()) {
+        return it->second;
+      }
+      return place.region_id;
+    };
+
+    // Latitude / longitude to screen for the war-room overlay: the camera's
+    // view-projection plus a front-face test on the unit globe.
+    auto make_projector = [&] {
+      gsg::warroom::MapProjector proj;
+      const int w = framebuffer.width();
+      const int h = framebuffer.height();
+      // Markers sit on the displaced terrain, as the map draws it.
+      gsg::globe::SurfaceHeightFn height_fn;
+      if (startup->terrain.loaded()) {
+        const auto* terrain = &startup->terrain;
+        height_fn = [terrain](double lat, double lon, float exaggeration) {
+          return terrain->displacement_units(lat, lon, exaggeration);
+        };
+      }
+      const auto cam = camera;
+      proj.project = [cam, w, h, height_fn](double lat, double lon, float& x,
+                                            float& y) {
+        return gsg::globe::project_lat_lon(cam, w, h, lat, lon, x, y,
+                                           height_fn);
+      };
+      proj.region_outline = [cam, w, h, height_fn, &grouped](
+                                const std::string& region) {
+        std::vector<std::vector<gsg::tacmap::Pt>> rings;
+        const auto it = grouped.outlines.find(region);
+        if (it == grouped.outlines.end()) {
+          return rings;
+        }
+        for (const auto& ring : it->second) {
+          const std::size_t n = ring.points.size();
+          if (n < 3) {
+            continue;
+          }
+          // At most ~240 points per ring: enough for a highlight.
+          const std::size_t step = std::max<std::size_t>(1, n / 240);
+          std::vector<gsg::tacmap::Pt> pts;
+          bool ok = true;
+          for (std::size_t i = 0; i < n && ok; i += step) {
+            float px = 0.f;
+            float py = 0.f;
+            ok = gsg::globe::project_lat_lon(
+                cam, w, h, ring.points[i].latitude_deg,
+                ring.points[i].longitude_deg, px, py, height_fn);
+            pts.push_back({px, py});
+          }
+          if (ok && pts.size() >= 3) {
+            rings.push_back(std::move(pts));
+          }
+        }
+        return rings;
+      };
+      // 0 at the whole-globe view, 1 at the closest regional zoom.
+      proj.detail = gsg::globe::map_detail(camera);
+      return proj;
+    };
+    auto war_time = [&] {
+      return std::chrono::duration<float>(std::chrono::steady_clock::now() -
+                                          app_start)
+          .count();
+    };
+
     using clock = std::chrono::steady_clock;
     auto last_tick = clock::now();
 
@@ -2340,6 +2509,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::unique_ptr<gsg::tactical::BattleScreen> battle;
     std::optional<gsg::tactical::EngagementResult> last_battle_result;
     std::uint64_t battle_counter = 0;
+    // Engagement the open battle was started for (0 = sample battle).
+    std::uint32_t battle_engagement = 0;
+    auto battle_options = [&] {
+      gsg::tactical::BattleScreenOptions bopt;
+      const auto* pc = sim.world().find_country(sim.world().player_country());
+      std::string label = pc ? (pc->name.empty() ? pc->id : pc->name) : "PLAYER";
+      std::transform(label.begin(), label.end(), label.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::toupper(ch));
+      });
+      if (pc) {
+        label += " [" + pc->id + "]";
+      }
+      bopt.player_label = label;
+      bopt.build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
+      return bopt;
+    };
 
     while (window.pump_events()) {
       const auto now = clock::now();
@@ -2396,6 +2581,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                     << " KIA / " << r.defender_wounded << " WIA, territory "
                     << r.territory_secured01 << '\n';
           battle.reset();
+          // A company engagement: the result goes back to the strategic map.
+          if (battle_engagement != 0 &&
+              r.engagement_id == std::to_string(battle_engagement)) {
+            (void)gsg::resolve_engagement(sim.world(), battle_engagement,
+                                          to_outcome(r));
+          }
+          battle_engagement = 0;
           dirty = true;
           borders_need_refresh = true;
           last_tick = clock::now();
@@ -2518,27 +2710,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             sim.world().apply_ai_governments();
           }
         }
+        // A player engagement waits for Fight / Auto-resolve: hold time.
+        if (warroom.wants_pause(sim.world()) && !sim_time.clock().paused()) {
+          sim_time.pause();
+          gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Globe);
+          gsg::ui::layout_play_hud(hud, window.width(), window.height());
+          dirty = true;
+        }
         sim.clock().set_paused(sim_time.clock().paused());
         sim.clock().set_speed(sim_time.clock().speed());
 
         // B starts a sample engagement (debug entry until the companies
         // layer raises real ones).
         if (keys.had_input && keys.pressed.find('B') != std::string::npos) {
-          gsg::tactical::BattleScreenOptions bopt;
-          const auto* pc = sim.world().find_country(sim.world().player_country());
-          std::string label = pc ? (pc->name.empty() ? pc->id : pc->name) : "PLAYER";
-          std::transform(label.begin(), label.end(), label.begin(), [](unsigned char ch) {
-            return static_cast<char>(std::toupper(ch));
-          });
-          if (pc) {
-            label += " [" + pc->id + "]";
-          }
-          bopt.player_label = label;
-          bopt.build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
+          const auto bopt = battle_options();
           ++battle_counter;
           auto setup = gsg::tactical::make_sample_setup(
               static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
           battle = std::make_unique<gsg::tactical::BattleScreen>(setup, bopt);
+          battle_engagement = 0;
           continue;
         }
 
@@ -2593,8 +2783,46 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (keys.save_game) {
             try_save_game();
           }
+          if (keys.command != 0 && hud.tab == gsg::ui::PlayTab::Globe &&
+              warroom.on_key(sim.world(), keys.command)) {
+            dirty = true;
+          }
+          // Escape first closes war-room cards and orders, then the menu.
           if (keys.menu_back) {
-            return_to_menu();
+            if (warroom.on_key(sim.world(), 27)) {
+              dirty = true;
+            } else {
+              return_to_menu();
+            }
+          }
+        }
+        if (screen != AppScreen::Playing) {
+          continue;
+        }
+        const bool war_map = hud.tab == gsg::ui::PlayTab::Globe;
+        if (war_map && pointer.had_input && !pointer.dragging) {
+          hover_region = region_at(pointer.x, pointer.y);
+          warroom.on_pointer_move(pointer.x, pointer.y, hover_region);
+          dirty = true;
+        }
+        if (war_map && pointer.right_click) {
+          const auto r = warroom.on_right_click(
+              sim.world(),
+              region_at(pointer.right_click_x, pointer.right_click_y));
+          (void)r;  // the war room shows its own status line
+          dirty = true;
+        }
+        // Fight manually: open the tactical layer on this engagement. The
+        // result is applied when the battle screen closes.
+        if (const auto manual = warroom.take_manual_battle()) {
+          if (const auto* e = sim.world().forces().find_engagement(*manual)) {
+            const auto setup =
+                to_battle_setup(gsg::engagement_input(sim.world(), *e));
+            battle = std::make_unique<gsg::tactical::BattleScreen>(
+                setup, battle_options());
+            battle_engagement = *manual;
+            last_tick = clock::now();
+            continue;
           }
         }
 
@@ -2603,7 +2831,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         refresh_policy_rows(hud, sim.world());
         refresh_diplomacy(hud, sim.world(), selection);
         bool clicked_ui = false;
-        if (pointer.click) {
+        // War-room cards and badges sit over the map and the HUD column.
+        if (war_map && pointer.click) {
+          const auto r = warroom.on_click(
+              sim.world(), pointer.click_x, pointer.click_y,
+              region_at(pointer.click_x, pointer.click_y));
+          if (r.consumed) {
+            clicked_ui = true;
+            dirty = true;
+          }
+        }
+        if (pointer.click && !clicked_ui) {
           const auto hit =
               hud.ui.hit_test(pointer.click_x, pointer.click_y);
           if (hit) {
@@ -2924,8 +3162,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           refresh_playing_labels(frame_buf);
           show_page_charts(hud, player_graphs, cause_panel, unrest_panel,
                            framebuffer.width());
+          const bool war_layer = hud.tab == gsg::ui::PlayTab::Globe;
+          if (war_layer) {
+            warroom.paint_map(framebuffer, sim.world(), make_projector(),
+                              war_time());
+          }
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
           draw_player_graphs(framebuffer, hud.ui, player_graphs);
+          if (war_layer) {
+            warroom.paint_panels(framebuffer, sim.world());
+          }
 
           renderer.present_globe(constants, show_adm1 && gpu_adm1_uploaded,
                                  framebuffer.bytes().data(),
@@ -2963,8 +3209,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           refresh_playing_labels(frame_buf);
           show_page_charts(hud, player_graphs, cause_panel, unrest_panel,
                            framebuffer.width());
+          const bool war_layer = hud.tab == gsg::ui::PlayTab::Globe;
+          if (war_layer) {
+            warroom.paint_map(framebuffer, sim.world(), make_projector(),
+                              war_time());
+          }
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
           draw_player_graphs(framebuffer, hud.ui, player_graphs);
+          if (war_layer) {
+            warroom.paint_panels(framebuffer, sim.world());
+          }
           if (update_borders) {
             borders_need_refresh = false;
           }
@@ -2972,6 +3226,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                 framebuffer.height());
         }
         dirty = false;
+        // Pulsing selection, marching dashes and the contact marker animate
+        // while something is selected or contested (GPU path only: the CPU
+        // fallback redraws the whole globe per frame).
+        if (use_gpu && hud.tab == gsg::ui::PlayTab::Globe &&
+            (warroom.selected_company() != 0 ||
+             warroom.wants_pause(sim.world()) ||
+             !sim.world().forces().engagements().empty())) {
+          dirty = true;
+        }
       }
     }
     return 0;

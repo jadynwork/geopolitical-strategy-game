@@ -1,0 +1,456 @@
+#pragma once
+
+// Companies, unit purchasing, regional resources and company engagements.
+//
+// The gameplay loop on the strategic map:
+//   earn  - tax and trade (economy), plus resource sites the player builds on
+//           regional deposits (oil, gas, minerals, farmland, timber);
+//   spend - buy units (rifle, mechanized, tank, recon, artillery, anti-tank)
+//           grouped into companies, placed in a region of the buyer's country;
+//   move  - order a company to a region; it walks the region graph along the
+//           shortest path at the speed of its slowest unit;
+//   fight - when hostile forces share a region an engagement starts. It is
+//           either auto-resolved (shared rules, see `auto_resolve_engagement`)
+//           or, for the player, held until the tactical layer returns a result.
+//           The winner can take the region; losses feed back into national
+//           army strength, and captured resource sites pay their new owner.
+//
+// Money: every price is in millions of US dollars and is converted to the
+// owner's treasury units with `money_per_musd` (treasury is a per-capita
+// index in this simulation, so the same dollar price is a larger share of a
+// small country's budget). This file does not change the macro economy.
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace gsg {
+
+class WorldState;
+struct CountryState;
+
+// ---------------------------------------------------------------- region map
+
+enum class Terrain : std::uint8_t { Plains = 0, Urban, Desert, Forest, Mountain, Count };
+
+[[nodiscard]] std::string_view terrain_name(Terrain terrain) noexcept;
+/// Parses "plains", "urban", "desert", "forest", "mountain". Unknown -> Plains.
+[[nodiscard]] Terrain terrain_from_name(std::string_view name) noexcept;
+/// Defender multiplier in an engagement (urban and mountains favour defence).
+[[nodiscard]] double terrain_defense_factor(Terrain terrain) noexcept;
+
+enum class ResourceKind : std::uint8_t { Oil = 0, Gas, Minerals, Farmland, Timber, Count };
+inline constexpr std::size_t k_resource_kind_count = static_cast<std::size_t>(ResourceKind::Count);
+
+[[nodiscard]] std::string_view resource_name(ResourceKind kind) noexcept;
+
+/// Static geography of one sim region (data/world/roster/region_geo.csv).
+struct RegionGeo {
+  std::string id;
+  double lat{0.0};
+  double lon{0.0};
+  double area_km2{0.0};
+  Terrain terrain{Terrain::Plains};
+  /// Indices into RegionMap::regions.
+  std::vector<std::uint32_t> neighbors;
+  /// Deposit size in [0, 1] per ResourceKind.
+  std::array<double, k_resource_kind_count> deposits{};
+};
+
+/// Region graph and centroids. Not saved: loaded from data at startup.
+struct RegionMap {
+  std::vector<RegionGeo> regions;
+  std::unordered_map<std::string, std::uint32_t> index_of;
+
+  [[nodiscard]] const RegionGeo* find(std::string_view id) const noexcept;
+  [[nodiscard]] std::uint32_t index(std::string_view id) const noexcept; // npos -> UINT32_MAX
+};
+
+inline constexpr std::uint32_t k_no_region = 0xFFFFFFFFu;
+
+/// Parses region_geo.csv text. Lines starting with '#' are comments.
+/// Throws std::runtime_error on a malformed row.
+[[nodiscard]] std::shared_ptr<RegionMap> parse_region_map(std::string_view csv_text);
+[[nodiscard]] std::shared_ptr<RegionMap> load_region_map(const std::string& path);
+
+/// Great-circle distance in km between two regions' centroids.
+[[nodiscard]] double region_distance_km(const RegionGeo& a, const RegionGeo& b) noexcept;
+
+// ---------------------------------------------------------------- units
+
+enum class UnitKind : std::uint8_t {
+  Rifle = 0,   // rifle platoon
+  Mechanized,  // mechanized infantry platoon with IFVs
+  Tank,        // tank platoon
+  Recon,       // recon section
+  Artillery,   // artillery battery
+  AntiTank,    // anti-tank team
+  Count
+};
+inline constexpr std::size_t k_unit_kind_count = static_cast<std::size_t>(UnitKind::Count);
+
+struct UnitSpec {
+  std::string_view name;       // "Rifle platoon"
+  std::string_view short_name; // "Rifle"
+  int troops;
+  int vehicles;
+  double cost_musd;            // purchase price, $M
+  double upkeep_musd_year;     // running cost, $M per year
+  double attack;               // per unit at full strength
+  double defense;
+  double speed_km_day;         // road march speed
+  int build_days;              // days before a new unit is ready
+};
+
+[[nodiscard]] const UnitSpec& unit_spec(UnitKind kind) noexcept;
+
+using UnitCounts = std::array<std::uint16_t, k_unit_kind_count>;
+
+/// Largest number of units in one company.
+inline constexpr int k_max_units_per_company = 8;
+
+/// What a company is drawn as, from its strongest unit type.
+enum class CompanyRole : std::uint8_t { Infantry = 0, Mechanized, Armored, Recon, Artillery, AntiTank };
+[[nodiscard]] std::string_view company_role_name(CompanyRole role) noexcept;
+[[nodiscard]] CompanyRole company_role(const UnitCounts& units) noexcept;
+
+enum class CompanyOrder : std::uint8_t { Hold = 0, Move, Defend, Retreat };
+[[nodiscard]] std::string_view company_order_name(CompanyOrder order) noexcept;
+
+struct Company {
+  std::uint32_t id{0};
+  std::string owner;     // country id
+  std::string name;      // "3rd Infantry Company"
+  std::string region;    // current region id
+  UnitCounts units{};    // units bought (full establishment)
+  int troops{0};         // men in the line now
+  int vehicles{0};       // vehicles in the line now
+  double experience{0.0}; // [0, 1]
+  double morale{0.7};     // [0, 1]
+  CompanyOrder order{CompanyOrder::Hold};
+  /// Remaining regions to walk through, next first. Empty when holding.
+  std::vector<std::string> path;
+  /// Km already marched toward path.front().
+  double progress_km{0.0};
+  /// Days until newly bought units are ready (cannot move while > 0).
+  std::uint32_t training_days{0};
+  /// Engagement this company is held in (0 = none).
+  std::uint32_t engagement{0};
+
+  [[nodiscard]] int full_troops() const noexcept;
+  [[nodiscard]] int full_vehicles() const noexcept;
+  [[nodiscard]] int unit_count() const noexcept;
+  [[nodiscard]] double strength01() const noexcept; // troops / full_troops
+
+  [[nodiscard]] friend bool operator==(const Company&, const Company&) = default;
+};
+
+// ---------------------------------------------------------------- engagements
+
+/// One side of an engagement as the resolver sees it.
+struct ForceSide {
+  std::uint32_t company{0}; // 0 = regional garrison (no company)
+  std::string country;
+  std::string name;
+  int troops{0};
+  int vehicles{0};
+  double attack{0.0};       // summed unit attack scaled by strength
+  double defense{0.0};      // summed unit defense scaled by strength
+  double quality01{0.5};    // readiness x experience
+  double morale01{0.7};
+  UnitCounts units{};
+};
+
+struct EngagementInput {
+  std::uint32_t id{0};
+  std::string region;
+  std::string region_name;
+  Terrain terrain{Terrain::Plains};
+  std::uint64_t seed{0};
+  ForceSide attacker;
+  ForceSide defender;
+  bool player_is_attacker{false};
+  bool player_involved{false};
+};
+
+enum class EngagementWinner : std::uint8_t { Attacker = 0, Defender, Inconclusive };
+
+struct EngagementOutcome {
+  EngagementWinner winner{EngagementWinner::Inconclusive};
+  int attacker_killed{0};
+  int attacker_wounded{0};
+  int defender_killed{0};
+  int defender_wounded{0};
+  int attacker_vehicles_lost{0};
+  int defender_vehicles_lost{0};
+  double territory_secured01{0.0};
+  bool played_manually{false};
+};
+
+/// Built-in auto-resolve: force ratio with terrain, quality, morale and a
+/// seeded +-15% swing. Deterministic from input.seed.
+[[nodiscard]] EngagementOutcome auto_resolve_engagement(const EngagementInput& input) noexcept;
+
+/// Pluggable resolver (the tactical layer's headless auto-resolve).
+using EngagementResolver = std::function<EngagementOutcome(const EngagementInput&)>;
+
+struct Engagement {
+  std::uint32_t id{0};
+  std::string region;
+  std::uint32_t attacker{0};       // company id
+  std::uint32_t defender{0};       // company id, 0 = garrison
+  std::string attacker_country;
+  std::string defender_country;
+  int garrison_troops{0};          // when defender == 0
+  std::uint64_t seed{0};
+  std::uint64_t day_started{0};
+  /// The player is in it and must choose fight or auto-resolve.
+  bool awaiting_player{false};
+
+  [[nodiscard]] friend bool operator==(const Engagement&, const Engagement&) = default;
+};
+
+/// A finished engagement, for the news feed and the map (not saved).
+struct EngagementReport {
+  std::uint32_t id{0};
+  std::string region;
+  std::string attacker_name;
+  std::string defender_name;
+  std::string attacker_country;
+  std::string defender_country;
+  EngagementOutcome outcome;
+  bool region_captured{false};
+  std::uint64_t day{0};
+};
+
+// ---------------------------------------------------------------- resources
+
+/// Resource sites built in one region, levels 0..k_max_site_level per kind.
+using SiteLevels = std::array<std::uint8_t, k_resource_kind_count>;
+inline constexpr int k_max_site_level = 3;
+
+/// Price of the next site level, $M. Rises with each level.
+[[nodiscard]] double site_cost_musd(ResourceKind kind, int current_level) noexcept;
+/// Yearly revenue of a site, $M, for a deposit size and level.
+[[nodiscard]] double site_revenue_musd_year(ResourceKind kind, double deposit, int level,
+                                            double infrastructure) noexcept;
+
+// ---------------------------------------------------------------- state
+
+struct ForcesParams {
+  /// People per treasury unit scale: treasury units per $M =
+  /// 1e6 * 1000 / (k_usd_per_capita_neutral * population).
+  static constexpr double k_usd_per_capita_neutral = 14356.303230;
+  /// Days between AI procurement / resource / war decisions.
+  static constexpr std::uint32_t k_ai_period_days = 30;
+  /// Below this share of full troops a company disbands.
+  static constexpr double k_disband_strength = 0.15;
+  /// Unrest added to a region captured in war.
+  static constexpr double k_capture_unrest = 0.25;
+  /// Army strength removed per soldier killed (strategic feedback).
+  static constexpr double k_strength_per_soldier = 0.001;
+  /// Daily morale recovery toward k_rest_morale out of combat.
+  static constexpr double k_morale_recovery = 0.01;
+  static constexpr double k_rest_morale = 0.7;
+  /// Soldiers per regional garrison at readiness 1.
+  static constexpr double k_garrison_troops = 120.0;
+  /// Most companies an AI country keeps.
+  static constexpr int k_ai_max_companies = 6;
+};
+
+/// Per-country running totals for the HUD (not saved; rebuilt each day).
+struct CountryForcesSummary {
+  int companies{0};
+  int troops{0};
+  int vehicles{0};
+  double upkeep_musd_year{0.0};
+  double resource_revenue_musd_year{0.0};
+  double last_resource_income{0.0}; // treasury units, latest day
+  double last_upkeep{0.0};          // treasury units, latest day
+};
+
+class ForcesState {
+public:
+  [[nodiscard]] const std::vector<Company>& companies() const noexcept { return companies_; }
+  [[nodiscard]] std::vector<Company>& companies() noexcept { return companies_; }
+  [[nodiscard]] const std::vector<Engagement>& engagements() const noexcept { return engagements_; }
+  [[nodiscard]] std::vector<Engagement>& engagements() noexcept { return engagements_; }
+  [[nodiscard]] const std::unordered_map<std::string, SiteLevels>& sites() const noexcept {
+    return sites_;
+  }
+  [[nodiscard]] std::unordered_map<std::string, SiteLevels>& sites() noexcept { return sites_; }
+  /// Engagements finished recently, newest last (kept to k_report_keep; not saved).
+  [[nodiscard]] const std::vector<EngagementReport>& recent_reports() const noexcept {
+    return reports_;
+  }
+  [[nodiscard]] std::vector<EngagementReport>& recent_reports() noexcept { return reports_; }
+  static constexpr std::size_t k_report_keep = 32;
+
+  [[nodiscard]] const Company* find_company(std::uint32_t id) const noexcept;
+  [[nodiscard]] Company* find_company(std::uint32_t id) noexcept;
+  [[nodiscard]] const Engagement* find_engagement(std::uint32_t id) const noexcept;
+
+  [[nodiscard]] std::uint32_t next_company_id() const noexcept { return next_company_id_; }
+  [[nodiscard]] std::uint32_t next_engagement_id() const noexcept { return next_engagement_id_; }
+  [[nodiscard]] std::uint64_t day() const noexcept { return day_; }
+  void set_counters(std::uint32_t next_company, std::uint32_t next_engagement,
+                    std::uint64_t day) noexcept {
+    next_company_id_ = next_company;
+    next_engagement_id_ = next_engagement;
+    day_ = day;
+  }
+  /// Ordinal counters for company names, per country and role (saved).
+  [[nodiscard]] const std::unordered_map<std::string, std::uint32_t>& name_counters() const noexcept {
+    return name_counters_;
+  }
+  [[nodiscard]] std::unordered_map<std::string, std::uint32_t>& name_counters() noexcept {
+    return name_counters_;
+  }
+
+  [[nodiscard]] const std::shared_ptr<const RegionMap>& map() const noexcept { return map_; }
+  void set_map(std::shared_ptr<const RegionMap> map) noexcept { map_ = std::move(map); }
+
+  void set_resolver(EngagementResolver resolver) { resolver_ = std::move(resolver); }
+  [[nodiscard]] bool has_resolver() const noexcept { return static_cast<bool>(resolver_); }
+  [[nodiscard]] EngagementResolver resolver() const { return resolver_; }
+  /// Copies the not-saved runtime parts (map, resolver, auto-resolve flag) from `other`.
+  void adopt_runtime(const ForcesState& other) {
+    map_ = other.map_;
+    resolver_ = other.resolver_;
+    auto_resolve_player_ = other.auto_resolve_player_;
+  }
+  /// true (default): the player's engagements are auto-resolved at once (headless).
+  /// The game sets false and resolves them through the engagement panel.
+  void set_auto_resolve_player(bool on) noexcept { auto_resolve_player_ = on; }
+  [[nodiscard]] bool auto_resolve_player() const noexcept { return auto_resolve_player_; }
+
+  [[nodiscard]] const std::unordered_map<std::string, CountryForcesSummary>& summaries() const noexcept {
+    return summaries_;
+  }
+  [[nodiscard]] std::unordered_map<std::string, CountryForcesSummary>& summaries() noexcept {
+    return summaries_;
+  }
+  [[nodiscard]] CountryForcesSummary summary_of(std::string_view country) const;
+
+  void clear() noexcept;
+
+  [[nodiscard]] friend bool operator==(const ForcesState& a, const ForcesState& b) noexcept {
+    return a.companies_ == b.companies_ && a.engagements_ == b.engagements_ &&
+           a.sites_ == b.sites_ && a.next_company_id_ == b.next_company_id_ &&
+           a.next_engagement_id_ == b.next_engagement_id_ && a.day_ == b.day_ &&
+           a.name_counters_ == b.name_counters_;
+  }
+
+private:
+  std::vector<Company> companies_;
+  std::vector<Engagement> engagements_;
+  std::unordered_map<std::string, SiteLevels> sites_;
+  std::unordered_map<std::string, std::uint32_t> name_counters_;
+  std::uint32_t next_company_id_{1};
+  std::uint32_t next_engagement_id_{1};
+  std::uint64_t day_{0};
+  // Not saved / not compared:
+  std::shared_ptr<const RegionMap> map_;
+  EngagementResolver resolver_;
+  bool auto_resolve_player_{true};
+  std::vector<EngagementReport> reports_;
+  std::unordered_map<std::string, CountryForcesSummary> summaries_;
+};
+
+// ---------------------------------------------------------------- operations
+
+/// Why a purchase or order was refused.
+enum class ForcesError : std::uint8_t {
+  None = 0,
+  UnknownCountry,
+  UnknownRegion,
+  NotOwnRegion,
+  RegionRebelling,
+  NoUnits,
+  TooManyUnits,
+  NotEnoughMoney,
+  UnknownCompany,
+  NotOwner,
+  InCombat,
+  Training,
+  NoPath,
+  NoDeposit,
+  MaxLevel,
+  NoMap,
+};
+[[nodiscard]] std::string_view forces_error_text(ForcesError error) noexcept;
+
+struct PurchaseResult {
+  ForcesError error{ForcesError::None};
+  std::uint32_t company{0};
+  double cost_money{0.0};
+};
+
+/// Treasury units per $M for a country (see ForcesParams).
+[[nodiscard]] double money_per_musd(const WorldState& world, std::string_view country) noexcept;
+
+/// Price of a set of units in $M.
+[[nodiscard]] double units_cost_musd(const UnitCounts& units) noexcept;
+
+/// Buys a new company of `units` in `region` (must be the buyer's own,
+/// not rebelling). Pays from the treasury at once. Empty name = automatic.
+PurchaseResult purchase_company(WorldState& world, std::string_view country,
+                                std::string_view region, const UnitCounts& units,
+                                std::string name = {});
+
+/// Adds units to an existing company (same region rules; not in combat).
+PurchaseResult reinforce_company(WorldState& world, std::uint32_t company,
+                                 const UnitCounts& units);
+
+/// Orders a company to march to `target_region` along the shortest allowed
+/// path: own and allied regions, and regions of countries at war with the
+/// owner. Returns the path length in regions through `out_path` if not null.
+ForcesError order_move(WorldState& world, std::uint32_t company, std::string_view target_region,
+                       std::vector<std::string>* out_path = nullptr);
+ForcesError order_hold(WorldState& world, std::uint32_t company, bool defend);
+/// Falls back to the nearest region the owner holds (Retreat order).
+ForcesError order_retreat(WorldState& world, std::uint32_t company);
+/// Extends the current route from its last region to `target_region`.
+ForcesError order_waypoint(WorldState& world, std::uint32_t company,
+                           std::string_view target_region);
+/// Region the company will end up in (last path region, or where it is).
+[[nodiscard]] std::string company_destination(const Company& company);
+
+/// Shortest allowed path for `country` from one region to another
+/// (excludes `from`, includes `to`). Empty when unreachable.
+[[nodiscard]] std::vector<std::string> find_path(const WorldState& world, std::string_view country,
+                                                 std::string_view from, std::string_view to);
+
+/// Builds the next level of a resource site in a region the country owns.
+PurchaseResult develop_site(WorldState& world, std::string_view country, std::string_view region,
+                            ResourceKind kind);
+
+/// Days until a moving company reaches the end of its path (0 when holding).
+[[nodiscard]] double company_eta_days(const WorldState& world, const Company& company) noexcept;
+[[nodiscard]] double company_speed_km_day(const WorldState& world, const Company& company) noexcept;
+
+/// Input the resolver would get for a pending engagement.
+[[nodiscard]] EngagementInput engagement_input(const WorldState& world,
+                                               const Engagement& engagement);
+/// Applies an outcome to a pending engagement (casualties, retreat,
+/// capture) and removes it. Returns false for an unknown id.
+bool resolve_engagement(WorldState& world, std::uint32_t engagement,
+                        const EngagementOutcome& outcome);
+/// Resolves a pending engagement with the installed resolver (or built-in).
+bool auto_resolve_pending(WorldState& world, std::uint32_t engagement);
+
+/// Free starting companies for every country (new game only). Uses the
+/// country's population and GDP to size and equip them. Deterministic.
+void seed_starting_forces(WorldState& world);
+
+/// One day: training, upkeep, resource income, marches, contact, engagements,
+/// AI procurement and war moves, morale. Called from WorldState::advance_day.
+void apply_forces_day(WorldState& world) noexcept;
+
+} // namespace gsg

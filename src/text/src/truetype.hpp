@@ -17,7 +17,11 @@ struct TrueTypeMetrics {
 
 /// Two font faces: the UI text face and the icon face, each loaded from its
 /// own file. They never share state.
-enum class FaceSlot : int { Text = 0, Icon = 1 };
+enum class FaceSlot : int { Text = 0, Icon = 1, Mono = 2, MonoBold = 3 };
+
+/// Slot the text functions below read (Text unless a ScopedFace is active).
+[[nodiscard]] FaceSlot active_text_slot() noexcept;
+void set_active_text_slot(FaceSlot slot) noexcept;
 
 [[nodiscard]] bool tt_load(const char* path, FaceSlot slot = FaceSlot::Text) noexcept;
 [[nodiscard]] bool tt_loaded(FaceSlot slot = FaceSlot::Text) noexcept;

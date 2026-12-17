@@ -29,7 +29,7 @@ Col ground_color(Terrain t) {
     case Terrain::Mountain: return rgb(150, 136, 114);
     case Terrain::Desert: return rgb(206, 176, 130);
     case Terrain::Urban:
-    default: return rgb(204, 170, 122);
+    default: return rgb(188, 158, 120);
   }
 }
 
@@ -81,7 +81,7 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
   lo = {-static_cast<float>(B), 0.f, -static_cast<float>(B)};
   hi = {static_cast<float>(map.width + B), 3.5f, static_cast<float>(map.height + B)};
   const Col sand = ground_color(map.terrain);
-  const Col road = sand * Col{0.9f, 0.86f, 0.8f};
+  const Col road = sand * Col{0.86f, 0.84f, 0.82f};
 
   // --- ground grid (0.5 spacing) --------------------------------------------
   const float step = 0.5f;

@@ -38,6 +38,10 @@ struct PointerFrame {
   bool click = false;
   int click_x = 0;  ///< Client coords of the click
   int click_y = 0;
+  /// Right button released without a drag (move order on the map).
+  bool right_click = false;
+  int right_click_x = 0;
+  int right_click_y = 0;
 };
 
 /// Keyboard edges since the last consume.
@@ -64,6 +68,8 @@ struct KeyFrame {
   bool menu_back = false;
   /// X — request application exit.
   bool quit = false;
+  /// Military command letter pressed this frame (M F T E W C G), else 0.
+  char command = 0;
   /// Every key pressed since the last consume, in order: letters (upper
   /// case), digits, '\t' (Tab), '\r' (Enter) and 27 (Escape). Screens that
   /// need raw keys (the tactical battle) read this instead of the flags above.
@@ -139,6 +145,10 @@ private:
   float accum_wheel_ = 0.f;
   bool pointer_event_ = false;
   bool pending_click_ = false;
+  bool pending_right_click_ = false;
+  int pending_right_x_ = 0;
+  int pending_right_y_ = 0;
+  char pending_command_ = 0;
   int pending_click_x_ = 0;
   int pending_click_y_ = 0;
 

@@ -1043,6 +1043,8 @@ struct BattleScreen::Impl {
     Xf xf;
     xf.pos = {d.x, 0.f, d.z};
     xf.yaw = d.yaw;
+    // Infantry reads a touch larger than life, as in the reference art.
+    xf.scale = u.is_vehicle() ? 1.f : 1.15f;
     out.append(m, xf);
   }
 

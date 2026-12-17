@@ -10,6 +10,7 @@ add_library(gsg_sim
   src/macro.cpp
   src/external.cpp
   src/industry.cpp
+  src/forces.cpp
 )
 
 add_library(gsg::sim ALIAS gsg_sim)

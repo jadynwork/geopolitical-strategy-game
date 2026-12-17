@@ -569,7 +569,7 @@ GSG_TEST(imports_relieve_a_domestic_food_shortage) {
   gsg::Simulation saved;
   saved.world() = blocked;
   const auto text = gsg::serialize_simulation(saved);
-  GSG_EXPECT(text.find("version=46") != std::string::npos);
+  GSG_EXPECT(text.find("version=47") != std::string::npos);
   gsg::Simulation loaded;
   gsg::deserialize_simulation(loaded, text);
   GSG_EXPECT(nearly_equal(loaded.world().regions()[0].gdp, blocked.regions()[0].gdp));

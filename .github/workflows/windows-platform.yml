@@ -125,3 +125,10 @@ jobs:
           name: globe-snapshots
           path: snapshots/
           if-no-files-found: ignore
+
+      - name: Configure / build / test src/tacmap
+        shell: pwsh
+        run: |
+          cmake -S src/tacmap -B build/tacmap -G "Visual Studio 18 2026" -A x64
+          cmake --build build/tacmap --config Release --parallel
+          ctest --test-dir build/tacmap --output-on-failure -C Release

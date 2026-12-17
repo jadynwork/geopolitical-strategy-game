@@ -1,0 +1,222 @@
+// Visual check of the strategic military layer with the real world data:
+// loads the roster, gives every country its starting companies, starts a
+// war, runs the simulation until the player's company is in contact, then
+// renders the globe zoomed on the front with the war room overlay.
+//
+//   gsg_warroom_sample out.ppm [PLAYER_ISO3 ENEMY_ISO3 [width height]]
+//
+// The region fills here are a stand-in for the world-map renderer: a flat
+// colour per terrain class so the overlay can be judged on a map.
+
+#include "gsg/borders/borders.hpp"
+#include "gsg/data/loader.hpp"
+#include "gsg/draw/ppm.hpp"
+#include "gsg/globe/camera.hpp"
+#include "gsg/globe/polyline.hpp"
+#include "gsg/globe/shade.hpp"
+#include "gsg/sim/forces.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "gsg/text/raster.hpp"
+#include "gsg/warroom/warroom.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace {
+
+const std::string k_root = GSG_DATA_ROOT_DIR;
+
+std::unordered_map<std::string, std::string> adm1_to_sim() {
+  std::unordered_map<std::string, std::string> out;
+  std::ifstream in(k_root + "/world/roster/observed/region_members.csv");
+  std::string line;
+  std::getline(in, line);
+  while (std::getline(in, line)) {
+    const auto c1 = line.find(',');
+    const auto c2 = line.find(',', c1 + 1);
+    const auto c3 = line.find(',', c2 + 1);
+    if (c1 == std::string::npos || c2 == std::string::npos || c3 == std::string::npos) continue;
+    out[line.substr(c2 + 1, c3 - c2 - 1)] = line.substr(c1 + 1, c2 - c1 - 1);
+  }
+  return out;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  const std::string out_path = argc > 1 ? argv[1] : "warroom.ppm";
+  const std::string player = argc > 3 ? argv[2] : "AFG";
+  const std::string enemy = argc > 3 ? argv[3] : "PAK";
+  const int W = argc > 5 ? std::stoi(argv[4]) : 1920;
+  const int H = argc > 5 ? std::stoi(argv[5]) : 1080;
+
+  (void)gsg::text::load_font_file((k_root + "/fonts/Inter-Variable.ttf").c_str());
+  (void)gsg::text::load_face_file(gsg::text::Face::Mono, (k_root + "/fonts/JetBrainsMono-Regular.ttf").c_str());
+  (void)gsg::text::load_face_file(gsg::text::Face::MonoBold, (k_root + "/fonts/JetBrainsMono-Bold.ttf").c_str());
+
+  const auto loaded = gsg::data::load_world(k_root + "/world/roster/countries.gsd",
+                                            k_root + "/world/roster/regions.gsd");
+  if (!loaded.ok()) {
+    std::cerr << "world load failed\n";
+    return 1;
+  }
+  gsg::Simulation sim{};
+  sim.load_world_data(*loaded.world);
+  auto& world = sim.world();
+  world.forces().set_map(gsg::load_region_map(k_root + "/world/roster/region_geo.csv"));
+  world.forces().set_auto_resolve_player(false);
+  gsg::seed_starting_forces(world);
+  world.set_player_country(player);
+  world.set_war(player, enemy, true);
+
+  // Send the player's first ready company at the nearest enemy region.
+  const auto& map = *world.forces().map();
+  std::uint32_t lead = 0;
+  for (auto& c : world.forces().companies()) {
+    if (c.owner != player) continue;
+    std::string target;
+    double best = 1e18;
+    const auto* g0 = map.find(c.region);
+    for (const auto& r : world.regions()) {
+      if (r.country != enemy) continue;
+      const auto* g1 = map.find(r.id);
+      if (!g0 || !g1) continue;
+      const double d = gsg::region_distance_km(*g0, *g1);
+      if (d < best) {
+        best = d;
+        target = r.id;
+      }
+    }
+    if (!target.empty() && gsg::order_move(world, c.id, target) == gsg::ForcesError::None) {
+      lead = c.id;
+      break;
+    }
+  }
+  for (int day = 0; day < 120; ++day) {
+    bool waiting = false;
+    for (const auto& e : world.forces().engagements()) waiting = waiting || e.awaiting_player;
+    if (waiting) break;
+    sim.tick_one_day();
+  }
+  // A second company heading out, so a dashed order shows.
+  for (auto& c : world.forces().companies()) {
+    if (c.owner == player && c.id != lead && c.engagement == 0 && c.path.empty()) {
+      std::string best_id;
+      double best_d = 1e18;
+      const auto* g0 = map.find(c.region);
+      for (const auto& r : world.regions()) {
+        const auto* g1 = map.find(r.id);
+        if (r.country != enemy || !g0 || !g1) continue;
+        const double d = gsg::region_distance_km(*g0, *g1);
+        if (d < best_d) {
+          best_d = d;
+          best_id = r.id;
+        }
+      }
+      if (!best_id.empty()) (void)gsg::order_move(world, c.id, best_id);
+      if (!c.path.empty()) {
+        lead = c.id;
+        break;
+      }
+    }
+  }
+
+  // Camera over the lead company (or the player's capital).
+  const gsg::RegionGeo* focus = nullptr;
+  if (const auto* c = world.forces().find_company(lead)) focus = map.find(c->region);
+  if (!focus) focus = map.find(world.find_country(player)->capital_region);
+  gsg::globe::OrbitCamera camera;
+  const auto dir = gsg::globe::lat_lon_to_unit(static_cast<float>(focus->lat), static_cast<float>(focus->lon));
+  camera.pitch_radians = std::asin(std::clamp(dir.y, -1.f, 1.f)) - 0.02f;
+  camera.yaw_radians = std::atan2(dir.x, dir.z);
+  camera.distance = 1.22f;
+  camera.z_near = 0.01f;
+  const float aspect = static_cast<float>(W) / static_cast<float>(H);
+  const auto vp = camera.view_projection_matrix(aspect);
+  const auto eye = camera.eye_position();
+
+  auto project = [&](double lat, double lon, float& x, float& y) {
+    const auto p = gsg::globe::lat_lon_to_unit(static_cast<float>(lat), static_cast<float>(lon));
+    const gsg::globe::Vec3 to_eye{eye.x - p.x, eye.y - p.y, eye.z - p.z};
+    if (p.x * to_eye.x + p.y * to_eye.y + p.z * to_eye.z <= 0.f) return false;
+    return gsg::globe::project_to_pixel(vp, p, W, H, x, y);
+  };
+
+  gsg::draw::Image image(W, H, {8, 12, 18, 255});
+  gsg::globe::ShadeStyle shade{};
+  shade.ambient = 0.6f;
+  gsg::globe::draw_shaded_globe(image, camera, shade);
+
+  // Stand-in terrain: region fills by terrain class with white borders.
+  std::cerr << "loading borders...\n";
+  const auto dataset = gsg::borders::load_manifest(k_root + "/borders/manifest.gsgbm");
+  const auto to_sim = adm1_to_sim();
+  std::unordered_map<std::string, std::vector<std::vector<gsg::tacmap::Pt>>> outlines;
+  gsg::tacmap::Canvas cv(image);
+  for (const auto& country : dataset.countries) {
+    for (const auto& region : country.regions) {
+      const auto it = to_sim.find(region.id);
+      if (it == to_sim.end()) continue;
+      const auto* g = map.find(it->second);
+      if (!g) continue;
+      float cx = 0, cy = 0;
+      if (!project(g->lat, g->lon, cx, cy) || cx < -W || cx > 2 * W || cy < -H || cy > 2 * H) continue;
+      for (const auto& ring : region.rings) {
+        std::vector<gsg::tacmap::Pt> pts;
+        const std::size_t step = std::max<std::size_t>(1, ring.points.size() / 600);
+        bool ok = true;
+        for (std::size_t i = 0; i < ring.points.size(); i += step) {
+          float x = 0, y = 0;
+          if (!project(ring.points[i].lat, ring.points[i].lon, x, y)) {
+            ok = false;
+            break;
+          }
+          pts.push_back({x, y});
+        }
+        if (!ok || pts.size() < 3) continue;
+        gsg::draw::Rgba fill{176, 150, 108, 255};
+        switch (g->terrain) {
+        case gsg::Terrain::Desert: fill = {196, 168, 120, 255}; break;
+        case gsg::Terrain::Mountain: fill = {150, 128, 98, 255}; break;
+        case gsg::Terrain::Forest: fill = {112, 124, 84, 255}; break;
+        case gsg::Terrain::Urban: fill = {160, 150, 136, 255}; break;
+        default: break;
+        }
+        cv.fill(pts, fill);
+        outlines[it->second].push_back(pts);
+      }
+    }
+  }
+  for (const auto& [id, rings] : outlines) {
+    for (const auto& r : rings) cv.stroke(r, 1.4f, {236, 240, 244, 150}, true);
+  }
+
+  gsg::warroom::WarRoom room;
+  room.set_manual_available(true);
+  room.select_company(lead);
+  gsg::warroom::MapProjector proj;
+  proj.project = project;
+  proj.detail = 1.f;
+  proj.region_outline = [&](const std::string& id) {
+    const auto it = outlines.find(id);
+    return it == outlines.end() ? std::vector<std::vector<gsg::tacmap::Pt>>{} : it->second;
+  };
+  // Hover a region next to the lead company to show the cursor hint.
+  room.on_pointer_move(W / 2 + 120, H / 2 + 160, "");
+  {
+    gsg::draw::Image scratch = image; // first pass records hover targets
+    room.paint(scratch, world, proj, 0.3f);
+  }
+  room.paint(image, world, proj, 0.3f);
+  if (!gsg::draw::write_ppm(image, out_path)) return 1;
+  std::cout << "companies=" << world.forces().companies().size()
+            << " pending=" << world.forces().engagements().size()
+            << " day=" << world.forces().day() << '\n';
+  return 0;
+}
