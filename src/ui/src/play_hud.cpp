@@ -168,12 +168,29 @@ int place_overview(PlayHud& hud, int x, int y, int w) {
   return y + h + k_card_gap;
 }
 
+/// Page cards run the full width and split their rows into three columns.
+constexpr int k_page_cols = 3;
+constexpr int k_page_gap = 24;
+
+struct Column {
+  int x;
+  int w;
+};
+
+/// Column `col` of `cols` equal columns across `inner_w`, from `inner_x`.
+[[nodiscard]] Column page_column(int inner_x, int inner_w, int col, int cols,
+                                 int gap) noexcept {
+  const int w = (inner_w - (cols - 1) * gap) / cols;
+  return {inner_x + col * (w + gap), w};
+}
+
 int place_policy(PlayHud& hud, int x, int y, int w) {
   const int band = heading_band();
   const int cell = gsg::text::cell_height();
   const int adv = gsg::text::cell_advance();
   constexpr int k_rows = 9;
-  const int h = band + k_body_gap + k_rows * k_row_h + k_pad;
+  const int per_col = (k_rows + k_page_cols - 1) / k_page_cols;
+  const int h = band + k_body_gap + per_col * k_row_h + k_pad;
   place_panel(hud.ui, hud.policy_panel, {x, y, w, h}, band);
   (void)hud.ui.set_bounds(hud.policy_title, {x + k_pad, y + k_pad, 0, 0});
   // Treasury sits at the right of the heading, so the title keeps its room.
@@ -184,18 +201,19 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
   const int body = y + band + k_body_gap;
   const int text_dy = (k_row_h - cell) / 2;
   const int step_dy = (k_row_h - k_step_h) / 2;
-  const int plus_x = x + w - k_pad - k_step_w;
-  const int minus_x = plus_x - k_pad - k_step_w;
   for (int i = 0; i < k_rows; ++i) {
-    const int ry = body + i * k_row_h;
+    const int col = i / per_col;
+    const int ry = body + (i % per_col) * k_row_h;
+    const Column c = page_column(x + k_pad, w - k_pad * 2, col, k_page_cols,
+                                 k_page_gap);
     auto& row = hud.rows[static_cast<std::size_t>(i)];
+    // Name at the column's left, level just left of the steppers.
+    const int plus_x = c.x + c.w - k_step_w;
+    const int minus_x = plus_x - k_pad - k_step_w;
     const int value_w = text_width(hud.ui, row.value);
-    // Name on the left, level in the middle, steppers on the right.
-    int value_x = x + (w - value_w) / 2;
-    const int value_min = x + k_pad + 11 * adv + k_pad;
-    const int value_max = minus_x - 8 - value_w;
-    value_x = std::clamp(value_x, value_min, std::max(value_min, value_max));
-    (void)hud.ui.set_bounds(row.name, {x + k_pad, ry + text_dy, 0, 0});
+    const int value_min = c.x + 11 * adv + k_pad;
+    const int value_x = std::max(value_min, minus_x - 8 - value_w);
+    (void)hud.ui.set_bounds(row.name, {c.x, ry + text_dy, 0, 0});
     (void)hud.ui.set_bounds(row.value, {value_x, ry + text_dy, 0, 0});
     (void)hud.ui.set_bounds(row.minus,
                             {minus_x, ry + step_dy, k_step_w, k_step_h});
@@ -214,8 +232,7 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
       ++shown;
     }
   }
-  // Shown actions pair up in two columns: three actions take two rows.
-  const int action_rows = (shown + 1) / 2;
+  const int action_rows = (shown + k_page_cols - 1) / k_page_cols;
   const int h = band + k_body_gap + k_action_top + action_rows * k_action_pitch +
                 k_pad;
   place_panel(hud.ui, hud.diplo_panel, {x, y, w, h}, band);
@@ -224,23 +241,17 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
   (void)hud.ui.set_bounds(hud.diplo_target, {x + k_pad, body, 0, 0});
   (void)hud.ui.set_bounds(hud.diplo_status, {x + k_pad, body + k_line, 0, 0});
 
-  const int bx = x + k_pad;
-  const int bw = w - k_pad * 2;
-  const int half_w = (bw - k_action_gap) / 2;
   const int action_y = body + k_action_top;
   int slot = 0;
   for (const WidgetId id : actions) {
     if (!content_ok(hud, id)) {
       continue;
     }
-    // A lone action (the last of an odd count) takes the full row.
-    const bool lone = slot == shown - 1 && shown % 2 == 1;
-    const int col = slot % 2;
-    const int row = slot / 2;
-    const int bx_slot = lone ? bx : bx + col * (half_w + k_action_gap);
-    const int bw_slot = lone ? bw : half_w;
+    const Column c = page_column(x + k_pad, w - k_pad * 2, slot % k_page_cols,
+                                 k_page_cols, k_action_gap);
     (void)hud.ui.set_bounds(
-        id, {bx_slot, action_y + row * k_action_pitch, bw_slot, k_action_h});
+        id, {c.x, action_y + (slot / k_page_cols) * k_action_pitch, c.w,
+             k_action_h});
     ++slot;
   }
   return y + h + k_card_gap;
@@ -251,17 +262,20 @@ int place_info_card(PlayHud& hud, const PlayInfoCard& card, int x, int y,
   const int band = heading_band();
   const int cell = gsg::text::cell_height();
   const int n = static_cast<int>(card.rows.size());
-  const int h = band + k_body_gap + (n > 0 ? (n - 1) * k_line + cell : 0) +
-                k_pad;
+  const int per_col = (n + k_page_cols - 1) / k_page_cols;
+  const int h = band + k_body_gap +
+                (per_col > 0 ? (per_col - 1) * k_line + cell : 0) + k_pad;
   place_panel(hud.ui, card.panel, {x, y, w, h}, band);
   (void)hud.ui.set_bounds(card.title, {x + k_pad, y + k_pad, 0, 0});
   const int body = y + band + k_body_gap;
-  const int value_x = x + w / 2;
   for (int i = 0; i < n; ++i) {
-    const int ry = body + i * k_line;
+    const Column c = page_column(x + k_pad, w - k_pad * 2, i / per_col,
+                                 k_page_cols, k_page_gap);
+    const int ry = body + (i % per_col) * k_line;
     const auto& [label, value] = card.rows[static_cast<std::size_t>(i)];
-    (void)hud.ui.set_bounds(label, {x + k_pad, ry, 0, 0});
-    (void)hud.ui.set_bounds(value, {value_x, ry, 0, 0});
+    const int value_w = text_width(hud.ui, value);
+    (void)hud.ui.set_bounds(label, {c.x, ry, 0, 0});
+    (void)hud.ui.set_bounds(value, {c.x + c.w - value_w, ry, 0, 0});
   }
   return y + h + k_card_gap;
 }
@@ -349,10 +363,11 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
     tx += tw + k_tab_gap;
   }
 
-  // Left column holds only the current page's cards.
+  // The Globe page keeps its left column. The other pages run full width.
   const int col_x = k_margin;
   const int col_w =
       std::min(k_col_w, std::max(220, width - k_margin * 2 - 160));
+  const int page_w = std::max(320, width - k_margin * 2);
   const int top_y = tab_y + k_tab_h + 10;
   switch (hud.tab) {
     case PlayTab::Globe: {
@@ -361,16 +376,16 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       break;
     }
     case PlayTab::Policy:
-      (void)place_policy(hud, col_x, top_y, col_w);
+      (void)place_policy(hud, col_x, top_y, page_w);
       break;
     case PlayTab::Military:
-      (void)place_info_card(hud, hud.military, col_x, top_y, col_w);
+      (void)place_info_card(hud, hud.military, col_x, top_y, page_w);
       break;
     case PlayTab::Diplomacy:
-      (void)place_diplo(hud, col_x, top_y, col_w);
+      (void)place_diplo(hud, col_x, top_y, page_w);
       break;
     case PlayTab::Trade:
-      (void)place_info_card(hud, hud.trade, col_x, top_y, col_w);
+      (void)place_info_card(hud, hud.trade, col_x, top_y, page_w);
       break;
   }
   (void)height;

@@ -480,6 +480,15 @@ void test_policy_page() {
   expect(!shown_widget(hud, hud.inspector_panel) &&
              !shown_widget(hud, hud.diplo_panel),
          "policy page hides the globe and diplomacy cards");
+  // The page runs the full width, with its rows split into three columns.
+  expect(policy && policy->bounds.width >= 1280 - 2 * 12 - 2,
+         "policy card runs the full width of the page");
+  const auto* col0 = widget_of(hud, hud.rows[0].name);
+  const auto* col1 = widget_of(hud, hud.rows[3].name);
+  const auto* col2 = widget_of(hud, hud.rows[6].name);
+  expect(col0 && col1 && col2 && col0->bounds.x < col1->bounds.x &&
+             col1->bounds.x < col2->bounds.x,
+         "policy rows run in three columns");
 }
 
 void test_diplomacy_page() {
