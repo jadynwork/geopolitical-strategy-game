@@ -19,6 +19,10 @@ public:
   [[nodiscard]] WidgetId add_label(int x, int y, std::string text, int z = 0,
                                    TextStyle style = TextStyle::Body);
   [[nodiscard]] WidgetId add_button(Rect bounds, std::string text, int z = 0);
+  /// Icon of `size` pixels at (x, y), colored by `style`. Hidden-by-default
+  /// is the caller's choice; the bounds are set with set_bounds.
+  [[nodiscard]] WidgetId add_icon(int x, int y, gsg::text::Icon icon, int size,
+                                  int z = 0, TextStyle style = TextStyle::Body);
 
   /// Replace label text and remeasure bounds (origin preserved).
   bool set_label_text(WidgetId id, std::string text);

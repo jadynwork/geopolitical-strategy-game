@@ -63,6 +63,7 @@
 
 #ifndef GSG_UI_FONT_PATH
 #define GSG_UI_FONT_PATH "data/fonts/Inter-Variable.ttf"
+#define GSG_ICON_FONT_PATH "data/fonts/tabler-icons-subset.ttf"
 #endif
 #ifndef GSG_DEFAULT_WORLD_DIR
 #error "GSG_DEFAULT_WORLD_DIR must be set to the world roster directory"
@@ -1814,6 +1815,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                    window.height());
     // TrueType UI face; without it the 5x7 bitmap face stays in use.
     (void)gsg::text::load_font_file(GSG_UI_FONT_PATH);
+    (void)gsg::text::load_icon_font_file(GSG_ICON_FONT_PATH);
 
     gsg::globe::OrbitCamera camera;
     reset_default_camera(camera);
