@@ -49,6 +49,21 @@ See `manifest.json` for authoritative numbers. At conversion time:
 - Pack files: **9** under `packs/`
 - Total stored pack size: about **322 MiB** (under GitHub’s 100 MiB/file limit)
 
+## ADM1 overrides
+
+`packs/adm1_overrides.gsgb` (0.8 MB) replaces the ADM1 layer of Ethiopia,
+North Macedonia, Myanmar, and Nicaragua. In the snapshot above those countries'
+first-level units came through merged under one label (Ethiopia's "Oromia"
+covered Afar, SNNPR, Gambela, and more; North Macedonia had 2 of 8 regions;
+Myanmar was missing Chin and Kayah; Nicaragua had 12 of 17). The current gbOpen
+release of the same build (buildDate Dec 12, 2023) has one feature per unit.
+`tools/build_adm1_overrides.py` converts those files with the same encoder and
+registers the pack with an `override` line, so the large packs are not
+rewritten. Sources and licenses are under `adm1_overrides` in `manifest.json`
+and in `ATTRIBUTION.md`.
+
+ADM1 regions after the override: **3261**.
+
 ## Rebuild
 
 ```bash

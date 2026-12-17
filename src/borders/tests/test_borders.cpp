@@ -65,7 +65,7 @@ int main() {
     for (const auto& c : dataset.countries) {
       regions += c.regions.size();
     }
-    expect(regions == 3243, "ADM1 region count is 3243");
+    expect(regions == 3261, "ADM1 region count is 3261 (3243 + adm1_overrides)");
     std::cout << "info: countries=" << dataset.countries.size()
               << " regions=" << regions
               << " snapshot=" << dataset.snapshot << '\n';
@@ -129,6 +129,35 @@ int main() {
              "Seattle in Washington");
       std::cout << "info: Seattle region=" << hit.region_name << " ("
                 << hit.region_id << ")\n";
+    }
+
+    // ADM1 overrides: units the snapshot had merged under one label.
+    {
+      const struct {
+        double lat;
+        double lon;
+        const char* iso;
+        const char* region;
+      } fixed[] = {
+          {12.0, 41.0, "ETH", "Afar"},
+          {6.5, 37.5, "ETH", "SNNPR"},
+          {8.0, 34.5, "ETH", "Gambela"},
+          {42.0, 21.43, "MKD", "Skopje"},
+          {41.2, 21.4, "MKD", "Pelagonia"},
+          {22.0, 93.5, "MMR", "Chin"},
+          {19.3, 97.2, "MMR", "Kayah"},
+          {11.2, -84.6, "NIC", "Rio San Juan"},
+      };
+      for (const auto& f : fixed) {
+        const auto hit = index.query(f.lat, f.lon);
+        expect(hit.found && hit.iso == f.iso && hit.has_region &&
+                   hit.region_name == f.region,
+               std::string(f.iso) + " point is in " + f.region + " (got " +
+                   hit.region_name + ")");
+      }
+      const auto* eth = gsg::borders::find_country(dataset, "ETH");
+      expect(eth != nullptr && eth->regions.size() == 11 && !eth->rings.empty(),
+             "ETH has 11 ADM1 regions from the override and keeps ADM0 rings");
     }
 
     // Open ocean (mid-Pacific).

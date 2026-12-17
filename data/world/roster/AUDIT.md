@@ -56,6 +56,22 @@ and should get a replacement layer:
 | Palestine | 2 (West Bank, Gaza) | 16 governorates | Coarser level |
 | São Tomé and Príncipe | 2 | 6 districts + Príncipe | Coarser level |
 
+**Fixed (ADM1 overrides):** Ethiopia, North Macedonia, Myanmar, and Nicaragua.
+Their snapshot units were merged under one label, not a source problem: the
+gbOpen release of the same build has one feature per unit. `data/borders` now
+has a small override pack (see `data/borders/README.md`), and
+`tools/apply_adm1_overrides.py` put each new unit in the sim region whose old
+shape contains it, so regional populations are unchanged. Two sim regions were
+renamed because the old label was on the wrong shape: `ETH_somali` → `ETH_afar`,
+`NIC_south_atlantic_autonomous_region` → `NIC_rio_san_juan`. North Macedonia's
+old shapes covered only about a third of the country, so its national
+population still sits in 2 sim regions until GHS-POP weights are recomputed for
+the new units (their `pop_weight` is blank in `observed/region_members.csv`).
+
+Not fixable from gbOpen: Hungary has no Budapest unit and Turkmenistan has no
+Ashgabat unit in the source layer (the metadata counts one more unit than the
+file holds).
+
 Other spot findings: Afghanistan's "Ghanzi" is Ghazni (spelling in the source).
 geoBoundaries ADM1 for Russia covers about 64% of the ADM0 area by this
 equal-area estimate; that may be a dateline artifact of the estimate and needs a

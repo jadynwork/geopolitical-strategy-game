@@ -13,7 +13,7 @@
   "snapshot": "1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc",
   "build_note": "Converted from full-resolution gjDownloadURL GeoJSON; simplified files not used. Coordinates stored as int32 degrees*1e7 with delta+zigzag+varint ring encoding. No geometry simplification. A country may span multiple pack records; the loader merges by ISO.",
   "country_count": 233,
-  "region_count": 3243,
+  "region_count": 3261,
   "adm0_catalog_count": 233,
   "adm1_catalog_count": 198,
   "pack_count": 9,
@@ -327,5 +327,53 @@
       ]
     }
   ],
-  "invalid": []
+  "invalid": [],
+  "adm1_overrides": {
+    "path": "adm1_overrides.gsgb",
+    "bytes": 830654,
+    "retrieved": "2026-12-17",
+    "reason": "Snapshot features with repeated shapeIDs merged separate ADM1 units; replaced from the gbOpen release mirror.",
+    "countries": [
+      {
+        "iso": "ETH",
+        "units": 11,
+        "source": "Open Africa, Code for Ethiopia",
+        "license": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        "license_source": "https//africaopendata.org/dataset/ethiopia-shapefiles",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "ETH-ADM1-75662566",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/ETH/ADM1/geoBoundaries-ETH-ADM1.geojson"
+      },
+      {
+        "iso": "MKD",
+        "units": 8,
+        "source": "EuroGeographics and NTES (Nomenclature of Territorial Units for Statistics - Republic of Macedonia State Statistical Office), Regional IM Working Group - Europe",
+        "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+        "license_source": "https//data.humdata.org/dataset/fyrom-administrative-levels-1-4-from-eurogeographics-and-ntes",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "MKD-ADM1-19869673",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MKD/ADM1/geoBoundaries-MKD-ADM1.geojson"
+      },
+      {
+        "iso": "MMR",
+        "units": 14,
+        "source": "Myanmar Analytics Project, geoBoundaries",
+        "license": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        "license_source": "https//data.mmanalytics.org/dataset/border-shapefiles",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "MMR-ADM1-20573499",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson"
+      },
+      {
+        "iso": "NIC",
+        "units": 17,
+        "source": "OpenStreetMap, Wambacher",
+        "license": "Open Data Commons Open Database License 1.0",
+        "license_source": "https//osm-boundaries.com/",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "NIC-ADM1-94367503",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/NIC/ADM1/geoBoundaries-NIC-ADM1.geojson"
+      }
+    ]
+  }
 }

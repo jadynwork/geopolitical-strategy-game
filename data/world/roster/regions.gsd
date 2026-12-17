@@ -3247,9 +3247,9 @@ unemployment = 0.0332
 healthcare = 0.3300
 
 [region]
-id = ETH_somali
+id = ETH_afar
 country = ETH
-name = Somali
+name = Afar
 unrest = 0.10
 population = 2576144
 gdp = 64.970023
@@ -7325,9 +7325,9 @@ unemployment = 0.0504
 healthcare = 0.7000
 
 [region]
-id = NIC_south_atlantic_autonomous_region
+id = NIC_rio_san_juan
 country = NIC
-name = South Atlantic Autonomous Region
+name = Rio San Juan
 unrest = 0.10
 population = 340236
 gdp = 221.041392
