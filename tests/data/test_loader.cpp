@@ -112,7 +112,7 @@ void test_roster_load() {
     return;
   }
   expect(result.world->countries.size() == 195, "roster has 195 countries");
-  expect(result.world->regions.size() == 3329, "roster has one region per ADM1 unit (3329)");
+  expect(result.world->regions.size() == 3360, "roster has one region per ADM1 unit (3360)");
 
   std::unordered_set<std::string> ids;
   std::unordered_set<std::string> iso2s;
@@ -157,9 +157,17 @@ void test_roster_load() {
   expect(capital_of["CHN"] == "CHN_beijing_municipality", "China capital group contains Beijing");
   expect(capital_of["IND"] == "IND_delhi", "India capital group contains Delhi");
   expect(capital_of["ITA"] == "ITA_lazio", "Italy capital region is Lazio");
+  expect(capital_of["HUN"] == "HUN_budapest", "Hungary capital region is Budapest");
+  expect(capital_of["NER"] == "NER_niamey", "Niger capital region is Niamey");
+  expect(capital_of["OMN"] == "OMN_muscat", "Oman capital region is Muscat");
+  expect(capital_of["KGZ"] == "KGZ_bishkek", "Kyrgyzstan capital region is Bishkek");
   expect(regions_by_country["USA"] > 1, "USA has more than one region");
   expect(regions_by_country["MLT"] == 68, "Malta has one region per ADM1 unit (68)");
   expect(regions_by_country["NRU"] == 14, "Nauru has one region per ADM1 unit (14)");
+  expect(regions_by_country["HUN"] == 43, "Hungary has its 43 Natural Earth ADM1 units");
+  expect(regions_by_country["NER"] == 8, "Niger has its 8 Natural Earth ADM1 units");
+  expect(regions_by_country["OMN"] == 11, "Oman has its 11 Natural Earth ADM1 units");
+  expect(regions_by_country["KGZ"] == 8, "Kyrgyzstan has its 8 Natural Earth ADM1 units");
   expect(usa_has_population, "USA population is sourced");
   expect(usa_people > 300000000.0 && usa_people < 360000000.0, "USA population is a real national total");
   expect(!vat_has_population, "Holy See has no invented population");

@@ -493,3 +493,17 @@ Azerbaijan's ADM2 layer is CC BY-SA 3.0 (share-alike, like other CC BY-SA layers
 | NIC | ADM1 (override for ADM1) | OpenStreetMap, Wambacher | Open Data Commons Open Database License 1.0 | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/NIC/ADM1/geoBoundaries-NIC-ADM1.geojson |
 | PSE | ADM2 (override for ADM1) | Open Data Watch | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/PSE/ADM2/geoBoundaries-PSE-ADM2.geojson |
 | STP | ADM2 (override for ADM1) | geoBoundaries, OpenStreetMap | Open Data Commons Open Database License 1.0 | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/STP/ADM2/geoBoundaries-STP-ADM2.geojson |
+
+## Natural Earth admin-1 overrides (`packs/ne_adm1_overrides.gsgb`)
+
+Retrieved 2026-12-17 from the Natural Earth 10m admin-1 states and provinces layer
+(`nvkelso/natural-earth-vector`, `geojson/ne_10m_admin_1_states_provinces.geojson`).
+These replace the ADM1 rows above for the same ISO. Natural Earth data is in the public
+domain. Credit: "Made with Natural Earth." https://www.naturalearthdata.com/about/terms-of-use/
+
+| ISO | Level | Source | License | URL |
+| --- | --- | --- | --- | --- |
+| HUN | ADM1 (override for ADM1) | Natural Earth | Public domain | https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_10m_admin_1_states_provinces.geojson |
+| KGZ | ADM1 (override for ADM1) | Natural Earth | Public domain | same file |
+| NER | ADM1 (override for ADM1) | Natural Earth | Public domain | same file |
+| OMN | ADM1 (override for ADM1) | Natural Earth | Public domain | same file |

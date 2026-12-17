@@ -82,3 +82,9 @@ uvarint zigzag(delta_lat_e7)
 
 `uvarint` is unsigned LEB128. Zigzag is the protobuf-style mapping of signed
 integers to unsigned.
+
+Ring orientation matters to the loader (`src/borders/src/lookup.cpp`). A ring with
+non-negative shoelace area starts a new part (an outer ring, counter-clockwise in
+lon/lat). A ring with negative area that follows a part is a hole of that part. A
+hole must come after its outer ring and must be clockwise. `build_ne_adm1_overrides.py`
+normalizes its input to this order, because Natural Earth writes the opposite.

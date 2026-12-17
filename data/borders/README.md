@@ -70,7 +70,13 @@ registers the pack with an `override` line, so the large packs are not
 rewritten. Sources and licenses are under `adm1_overrides` in `manifest.json`
 and in `ATTRIBUTION.md`.
 
-ADM1 regions after the override: **3378**.
+Natural Earth 10m admin-1 (public domain) replaces the ADM1 layer of Hungary, Kyrgyzstan,
+Niger, and Oman in `packs/ne_adm1_overrides.gsgb`. These four had gbOpen layers that
+were missing real first-level units (Budapest, Bishkek, Niamey) or used an older level
+(Oman's governorates). Built by `tools/build_ne_adm1_overrides.py`. Sources and
+licenses are under `ne_adm1_overrides` in `manifest.json` and in `ATTRIBUTION.md`.
+
+ADM1 regions after both overrides: **3409**.
 
 ## Rebuild
 
