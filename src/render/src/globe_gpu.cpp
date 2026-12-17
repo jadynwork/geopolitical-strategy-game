@@ -1125,11 +1125,11 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   write_slot(3, region);
   write_slot(4, country_fill);
   write_slot(5, region_fill);
-  // The player's country keeps its own green tint, so it stays marked while
-  // a target is selected in a different tint.
-  const float player_fill[4] = {120.f / 255.f, 230.f / 255.f, 150.f / 255.f,
-                                90.f / 255.f};
-  const float player_line[4] = {150.f / 255.f, 245.f / 255.f, 175.f / 255.f,
+  // The player's country keeps its own teal tint, so it stays marked while a
+  // target is selected in the amber click tint.
+  const float player_fill[4] = {64.f / 255.f, 240.f / 255.f, 180.f / 255.f,
+                                130.f / 255.f};
+  const float player_line[4] = {120.f / 255.f, 255.f / 255.f, 200.f / 255.f,
                                 1.f};
   write_slot(6, player_fill);
   write_slot(7, player_line);

@@ -60,6 +60,9 @@ struct PlayInfoCard {
 struct PlayHud {
   Ui ui;
   PlayTab tab = PlayTab::Globe;
+  /// Y of the first free row under the current page's cards. Set by
+  /// `layout_play_hud`; the page's charts start here.
+  int page_bottom = 0;
 
   WidgetId top_panel = k_invalid_id;
   WidgetId date_label = k_invalid_id;
