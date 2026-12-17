@@ -2453,7 +2453,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const auto frame_t0 = clock::now();
         refresh_space_backdrop(camera, /*camera_moved=*/true);
 
-        if (use_gpu) {
+        if (hud.tab != gsg::ui::PlayTab::Globe) {
+          // The other pages cover the window, so the globe is not drawn
+          // behind them. The borders are redrawn when the Globe page returns.
+          framebuffer.clear(gsg::draw::Rgba{18, 22, 28, 255});
+          refresh_playing_labels("");
+          show_globe_side_panels(hud, player_graphs, cause_panel, unrest_panel);
+          gsg::draw::paint_ui(framebuffer, hud.ui, theme);
+          renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
+                                framebuffer.height());
+          borders_need_refresh = true;
+        } else if (use_gpu) {
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           if (selection) {
             const float aspect = static_cast<float>(framebuffer.width()) /

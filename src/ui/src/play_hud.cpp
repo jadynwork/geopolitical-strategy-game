@@ -210,9 +210,8 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
     // Name at the column's left, level just left of the steppers.
     const int plus_x = c.x + c.w - k_step_w;
     const int minus_x = plus_x - k_pad - k_step_w;
-    const int value_w = text_width(hud.ui, row.value);
-    const int value_min = c.x + 11 * adv + k_pad;
-    const int value_x = std::max(value_min, minus_x - 8 - value_w);
+    // Level sits close to its name; the steppers stay at the column's right.
+    const int value_x = c.x + 14 * adv;
     (void)hud.ui.set_bounds(row.name, {c.x, ry + text_dy, 0, 0});
     (void)hud.ui.set_bounds(row.value, {value_x, ry + text_dy, 0, 0});
     (void)hud.ui.set_bounds(row.minus,
@@ -261,6 +260,7 @@ int place_info_card(PlayHud& hud, const PlayInfoCard& card, int x, int y,
                     int w) {
   const int band = heading_band();
   const int cell = gsg::text::cell_height();
+  const int adv = gsg::text::cell_advance();
   const int n = static_cast<int>(card.rows.size());
   const int per_col = (n + k_page_cols - 1) / k_page_cols;
   const int h = band + k_body_gap +
@@ -273,9 +273,8 @@ int place_info_card(PlayHud& hud, const PlayInfoCard& card, int x, int y,
                                  k_page_cols, k_page_gap);
     const int ry = body + (i % per_col) * k_line;
     const auto& [label, value] = card.rows[static_cast<std::size_t>(i)];
-    const int value_w = text_width(hud.ui, value);
     (void)hud.ui.set_bounds(label, {c.x, ry, 0, 0});
-    (void)hud.ui.set_bounds(value, {c.x + c.w - value_w, ry, 0, 0});
+    (void)hud.ui.set_bounds(value, {c.x + 22 * adv, ry, 0, 0});
   }
   return y + h + k_card_gap;
 }
