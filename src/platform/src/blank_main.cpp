@@ -1383,6 +1383,17 @@ void clear_overview(gsg::ui::PlayHud& hud) {
   }
 }
 
+// Inspector values sit in their own label beside the key label.
+void set_insp_value(gsg::ui::Ui& ui, gsg::ui::WidgetId id,
+                    const std::string& value) {
+  constexpr std::size_t k_max_chars = 40;
+  std::string text = value;
+  if (text.size() > k_max_chars) {
+    text.resize(k_max_chars);
+  }
+  (void)ui.set_label_text(id, std::move(text));
+}
+
 void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const gsg::ui::SimTimeController& sim_time,
                        const std::optional<PlaceSelection>& selection,
@@ -1390,10 +1401,10 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const StatIndex& debt_index,
                        const StatIndex& gdp_pc_index) {
   if (!selection) {
-    set_hud_line(hud.ui, hud.insp_name, "Name", k_unavailable);
-    set_hud_line(hud.ui, hud.insp_iso, "ISO", k_unavailable);
-    set_hud_line(hud.ui, hud.insp_region, "Region", k_unavailable);
-    set_hud_line(hud.ui, hud.insp_coords, "Coords", k_unavailable);
+    set_insp_value(hud.ui, hud.insp_name_val, k_unavailable);
+    set_insp_value(hud.ui, hud.insp_iso_val, k_unavailable);
+    set_insp_value(hud.ui, hud.insp_region_val, k_unavailable);
+    set_insp_value(hud.ui, hud.insp_coords_val, k_unavailable);
     clear_overview(hud);
     return;
   }
@@ -1401,24 +1412,22 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   char coords[64];
   std::snprintf(coords, sizeof(coords), "%+.2f, %+.2f",
                 selection->hit.latitude_deg, selection->hit.longitude_deg);
-  set_hud_line(hud.ui, hud.insp_coords, "Coords", coords);
+  set_insp_value(hud.ui, hud.insp_coords_val, coords);
 
   if (!selection->place.found || selection->place.iso.empty()) {
-    set_hud_line(hud.ui, hud.insp_name, "Name", k_unavailable);
-    set_hud_line(hud.ui, hud.insp_iso, "ISO", k_unavailable);
-    set_hud_line(hud.ui, hud.insp_region, "Region", k_unavailable);
+    set_insp_value(hud.ui, hud.insp_name_val, k_unavailable);
+    set_insp_value(hud.ui, hud.insp_iso_val, k_unavailable);
+    set_insp_value(hud.ui, hud.insp_region_val, k_unavailable);
     clear_overview(hud);
     return;
   }
 
-  set_hud_line(hud.ui, hud.insp_name, "Name",
-               country_status_text(selection->place));
-  set_hud_line(hud.ui, hud.insp_iso, "ISO", selection->place.iso);
+  set_insp_value(hud.ui, hud.insp_name_val, country_status_text(selection->place));
+  set_insp_value(hud.ui, hud.insp_iso_val, selection->place.iso);
   if (selection->place.has_region && !selection->place.region_id.empty()) {
-    set_hud_line(hud.ui, hud.insp_region, "Region",
-                 region_status_text(selection->place, world));
+    set_insp_value(hud.ui, hud.insp_region_val, region_status_text(selection->place, world));
   } else {
-    set_hud_line(hud.ui, hud.insp_region, "Region", k_unavailable);
+    set_insp_value(hud.ui, hud.insp_region_val, k_unavailable);
   }
 
   const auto* facts = find_data_country(roster, selection->place.iso);

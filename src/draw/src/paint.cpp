@@ -45,6 +45,8 @@ Rgba label_color(const gsg::ui::Widget& w, const UiTheme& theme) noexcept {
       return theme.label_heading;
     case TextStyle::Muted:
       return theme.label_muted;
+    case TextStyle::Accent:
+      return theme.label_accent;
     case TextStyle::Body:
       return theme.label;
     case TextStyle::Good:
