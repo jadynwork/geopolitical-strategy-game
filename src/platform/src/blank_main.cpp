@@ -17,6 +17,7 @@
 #include "gsg/platform/window.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
 #include "map_render.hpp"
 #include "gsg/sim/macro.hpp"
@@ -1870,6 +1871,8 @@ struct StartupData {
   // Terrain textures and theater packs (empty if data/terrain is missing:
   // the globe then keeps the plain shaded sphere).
   gsg::terrain::TerrainSet terrain;
+  // Natural Earth features for sector maps of any region.
+  gsg::terrain::FeatureSet features;
 };
 
 [[nodiscard]] std::unique_ptr<StartupData> build_startup_data(
@@ -1907,6 +1910,14 @@ struct StartupData {
       std::cerr << "terrain: " << terrain_error << " (plain globe)\n";
     } else if (!terrain_error.empty()) {
       std::cerr << "terrain: " << terrain_error;
+    }
+    std::string features_error;
+    if (!d->features.load(std::string(GSG_TERRAIN_DIR) + "/world/features.bin",
+                          features_error)) {
+      std::cerr << "terrain features: " << features_error << "\n";
+    }
+    for (auto& t : d->terrain.mutable_theaters()) {
+      gsg::terrain::describe_sectors(t, d->terrain, &d->features);
     }
   }
   mark("Loading world");
@@ -2017,7 +2028,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const bool use_gpu = renderer.try_init_globe_gpu();
     bool gpu_adm1_uploaded = false;
-    const gsg::terrain::Theater* uploaded_theater = nullptr;
+    std::string uploaded_theater;  // id of the theater on the GPU
+    gsg::app::TheaterStream theater_stream(startup->terrain, &startup->features);
     if (use_gpu) {
       std::vector<gsg::render::GlobeGpuVertex> verts;
       std::vector<std::uint32_t> indices;
@@ -2863,11 +2875,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           // Map camera: tilt and clip planes for this zoom, then stream the
           // nearest theater's imagery when zoomed in close.
           gsg::app::prepare_map_camera(camera, &startup->terrain);
-          const gsg::terrain::Theater* theater =
-              startup->terrain.loaded()
-                  ? gsg::app::theater_for_camera(startup->terrain, camera)
-                  : nullptr;
-          if (theater && theater != uploaded_theater) {
+          const gsg::terrain::Theater* theater = theater_stream.update(camera);
+          if (theater && theater->id != uploaded_theater) {
             renderer.upload_globe_texture(
                 gsg::render::GlobeTextureSlot::TheaterColor,
                 gsg::app::dxgi_format(theater->color.format),
@@ -2882,7 +2891,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             std::vector<std::uint32_t> sector_indices;
             gsg::app::build_sector_lines(*theater, sector_verts, sector_indices);
             renderer.upload_globe_sector_lines(sector_verts, sector_indices);
-            uploaded_theater = theater;
+            uploaded_theater = theater->id;
           }
           const float map_aspect = static_cast<float>(window.width()) /
                                    static_cast<float>(window.height());

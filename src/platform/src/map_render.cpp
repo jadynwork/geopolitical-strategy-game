@@ -2,9 +2,11 @@
 
 #include "gsg/draw/image.hpp"
 #include "gsg/globe/map_view.hpp"
+#include "gsg/terrain/synth.hpp"
 #include "gsg/text/raster.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <map>
 #include <string>
@@ -95,6 +97,94 @@ const terrain::Theater* theater_for_camera(const terrain::TerrainSet& terrain,
   return terrain.nearest_theater(lat, lon, 4.0);
 }
 
+TheaterStream::TheaterStream(const terrain::TerrainSet& terrain,
+                             const terrain::FeatureSet* features)
+    : terrain_(terrain), features_(features) {}
+
+TheaterStream::~TheaterStream() {
+  if (job_.valid()) {
+    job_.wait();
+  }
+}
+
+const terrain::Theater* TheaterStream::cached(const std::string& id) const {
+  for (const auto& t : cache_) {
+    if (t->id == id) {
+      return t.get();
+    }
+  }
+  return nullptr;
+}
+
+void TheaterStream::collect() {
+  if (!job_.valid() ||
+      job_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    return;
+  }
+  auto t = job_.get();
+  job_id_.clear();
+  if (!t) {
+    return;
+  }
+  // Keep a few cells; never drop the one on screen.
+  while (cache_.size() >= 4) {
+    auto it = std::find_if(cache_.begin(), cache_.end(),
+                           [this](const auto& c) { return c.get() != last_; });
+    if (it == cache_.end()) {
+      break;
+    }
+    cache_.erase(it);
+  }
+  cache_.push_back(std::move(t));
+}
+
+const terrain::Theater* TheaterStream::update(const globe::OrbitCamera& camera,
+                                              bool wait) {
+  collect();
+  if (!terrain_.loaded() || globe::map_detail(camera) < 0.45f) {
+    return last_ = nullptr;
+  }
+  double lat = 0;
+  double lon = 0;
+  lat_lon_of(camera.focus_direction(), lat, lon);
+  // Real imagery wins wherever it covers the camera.
+  for (const auto& t : terrain_.theaters()) {
+    const double mlat = (t.north - t.south) / 6.0;
+    const double mlon = (t.east - t.west) / 6.0;
+    if (lat > t.south + mlat && lat < t.north - mlat && lon > t.west + mlon &&
+        lon < t.east - mlon) {
+      return last_ = &t;
+    }
+  }
+  const terrain::TheaterCell cell = terrain::theater_cell(lat, lon);
+  if (const auto* hit = cached(cell.id)) {
+    return last_ = hit;
+  }
+  if (terrain::cell_land_fraction(terrain_, cell) < 0.04f) {
+    return last_ = nullptr;
+  }
+  if (job_id_ != cell.id && !job_.valid()) {
+    job_id_ = cell.id;
+    const terrain::TerrainSet* t = &terrain_;
+    const terrain::FeatureSet* f = features_;
+    job_ = std::async(std::launch::async, [t, f, cell] {
+      return std::make_unique<terrain::Theater>(terrain::synthesize_theater(*t, f, cell));
+    });
+  }
+  if (wait && job_.valid()) {
+    job_.wait();
+    collect();
+    if (const auto* hit = cached(cell.id)) {
+      return last_ = hit;
+    }
+  }
+  // Keep showing the previous theater while the camera is still over it.
+  if (last_ && last_->contains(lat, lon)) {
+    return last_;
+  }
+  return last_ = nullptr;
+}
+
 void prepare_map_camera(globe::OrbitCamera& camera,
                         const terrain::TerrainSet* terrain) {
   double lat = 0;
@@ -152,8 +242,8 @@ void apply_map_constants(render::GlobeGpuConstants& c,
       c.patch_on = false;
     }
   }
-  c.sector_alpha = std::clamp((detail - 0.7f) / 0.12f, 0.f, 1.f);
-  c.sector_line_px = 2.5f;
+  c.sector_alpha = std::clamp((detail - 0.62f) / 0.1f, 0.f, 1.f);
+  c.sector_line_px = 3.4f;
 }
 
 namespace {
@@ -239,7 +329,7 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
   const auto a = static_cast<std::uint8_t>(std::clamp(alpha, 0.f, 1.f) * 255.f);
   // Label size follows the on-screen size of a sector.
   const float detail = globe::map_detail(camera);
-  const int size = static_cast<int>(std::lround(15.f + 10.f * std::clamp((detail - 0.75f) / 0.2f, 0.f, 1.f)));
+  const int size = static_cast<int>(std::lround(16.f + 10.f * std::clamp((detail - 0.7f) / 0.22f, 0.f, 1.f)));
   char last_col = 'A';
   for (const auto& s : theater.sectors) {
     last_col = std::max(last_col, s.name.empty() ? 'A' : s.name[0]);
@@ -249,8 +339,14 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
     float py = 0;
     if (globe::project_lat_lon(camera, image.width(), image.height(),
                                s.label.lat, s.label.lon, px, py, height)) {
-      label(image, static_cast<int>(px), static_cast<int>(py), "Sector " + s.name,
+      const int lift = s.subtitle.empty() ? 0 : size / 2;
+      label(image, static_cast<int>(px), static_cast<int>(py) - lift, "Sector " + s.name,
             size, draw::Rgba{240, 243, 244, a});
+      if (!s.subtitle.empty()) {
+        const int sub = std::max(11, size * 3 / 4);
+        label(image, static_cast<int>(px), static_cast<int>(py) - lift + size,
+              s.subtitle, sub, draw::Rgba{214, 220, 222, a});
+      }
     }
     // Edge tags on the outer columns, at the sector's outer frame edge.
     const char col = s.name.empty() ? ' ' : s.name[0];

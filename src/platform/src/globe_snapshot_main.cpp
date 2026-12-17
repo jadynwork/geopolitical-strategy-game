@@ -15,6 +15,7 @@
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/solar.hpp"
 #include "gsg/render/globe_gpu.hpp"
+#include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
 #include "gsg/text/raster.hpp"
 
@@ -55,6 +56,12 @@ constexpr View k_views[] = {
     {"06_theater_approach", 16.2, -0.04, 0.02f},
     {"07_gao_operational", 16.24, -0.04, 0.0058f},
     {"08_gao_close", 16.25, -0.01, 0.0026f},
+    {"09_gao_reference_framing", 16.245, -0.02, 0.0016f},
+    {"10_kandahar_sector", 31.51, 65.58, 0.0058f},
+    {"11_donetsk_sector", 47.92, 37.85, 0.0058f},
+    {"12_hindukush_sector", 35.54, 69.63, 0.0058f},
+    {"13_kandahar_approach", 31.50, 65.58, 0.02f},
+    {"14_donetsk_close", 47.93, 37.82, 0.0018f},
 };
 
 constexpr int k_width = 1600;
@@ -227,6 +234,14 @@ int main(int argc, char** argv) {
       return 2;
     }
     log("terrain loaded, theaters: " + std::to_string(terrain.theaters().size()));
+    gsg::terrain::FeatureSet features;
+    if (!features.load(std::string(GSG_TERRAIN_DIR) + "/world/features.bin", err)) {
+      std::cerr << "features: " << err << "\n";
+    }
+    for (auto& t : terrain.mutable_theaters()) {
+      gsg::terrain::describe_sectors(t, terrain, &features);
+    }
+    gsg::app::TheaterStream stream(terrain, &features);
 
     Gpu g = make_gpu(hardware);
     gsg::render::GlobeGpu globe;
@@ -345,7 +360,7 @@ int main(int argc, char** argv) {
       log("borders + player highlight uploaded");
     }
 
-    const gsg::terrain::Theater* uploaded = nullptr;
+    std::string uploaded;
     for (const View& view : k_views) {
       gsg::globe::OrbitCamera camera;
       const auto dir = gsg::globe::lat_lon_to_unit(view.lat, view.lon);
@@ -354,8 +369,8 @@ int main(int argc, char** argv) {
       camera.distance = 1.f + view.altitude;
       gsg::app::prepare_map_camera(camera, &terrain);
 
-      const auto* theater = gsg::app::theater_for_camera(terrain, camera);
-      if (theater && theater != uploaded) {
+      const auto* theater = stream.update(camera, true);
+      if (theater && theater->id != uploaded) {
         g.open();
         const auto cm = gsg::app::texture_mips(theater->color);
         const auto hm = gsg::app::texture_mips(theater->height);
@@ -373,7 +388,7 @@ int main(int argc, char** argv) {
         globe.set_sector_lines(g.device.Get(), g.list.Get(), g.queue.Get(), sv, si);
         g.submit_and_wait();
         globe.release_staging();
-        uploaded = theater;
+        uploaded = theater->id;
         log(std::string("theater uploaded: ") + theater->id);
       }
 
