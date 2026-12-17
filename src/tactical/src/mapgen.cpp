@@ -302,15 +302,16 @@ void gen_urban(Gen& g) {
                             TileKind::Barrier, TileKind::Wreck};
   scatter_cover(g, 30, props, 6);
   // One or two shipping containers.
-  for (int i = 0; i < 2; ++i) {
-    const int x = g.rng.range(3, m.width - 6);
+  for (int tries = 0, placed = 0; tries < 60 && placed < 2; ++tries) {
+    const int x = g.rng.range(1, m.width - 6);
     const int y = g.rng.range(3, m.height - 4);
     if (g.area_free(x, y, 3, 1, 0) && !g.in_deploy(x, y) &&
         !g.in_deploy(x + 2, y)) {
       for (int k = 0; k < 3; ++k) {
         g.set(x + k, y, TileKind::Container);
-        m.at({x + k, y}).variant = static_cast<std::uint8_t>(i * 3 + k);
+        m.at({x + k, y}).variant = static_cast<std::uint8_t>(placed * 3 + k);
       }
+      ++placed;
     }
   }
   // Palms and scrub.

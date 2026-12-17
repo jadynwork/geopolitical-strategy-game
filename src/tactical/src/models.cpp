@@ -495,6 +495,23 @@ void build_prop(Mesh& m, TileKind kind, std::uint8_t variant, int connect,
         // Door end detail.
         m.box({2.48f, 0.05f, -0.44f}, {2.5f, 1.2f, 0.44f}, col * 0.85f, Mat::MetalZ);
         m.box({2.5f, 0.1f, -0.03f}, {2.52f, 1.15f, 0.03f}, col * 0.6f, Mat::Flat);
+        // Corrugated side ribs, top rails and corner posts.
+        for (float x = -0.36f; x < 2.4f; x += 0.16f) {
+          m.box({x, 0.06f, -0.51f}, {x + 0.06f, 1.19f, -0.48f}, col * 0.9f, Mat::Metal);
+          m.box({x, 0.06f, 0.48f}, {x + 0.06f, 1.19f, 0.51f}, col * 0.9f, Mat::Metal);
+        }
+        for (float x : {-0.5f, 2.42f}) {
+          for (float z : {-0.52f, 0.44f}) {
+            m.box({x, 0.f, z}, {x + 0.08f, 1.27f, z + 0.08f}, col * 0.7f, Mat::Metal);
+          }
+        }
+        m.box({-0.5f, 1.2f, -0.52f}, {2.5f, 1.27f, -0.46f}, col * 0.75f, Mat::Metal);
+        m.box({-0.5f, 1.2f, 0.46f}, {2.5f, 1.27f, 0.52f}, col * 0.75f, Mat::Metal);
+        // Rust streaks.
+        for (int r = 0; r < 4; ++r) {
+          const float rx = -0.3f + static_cast<float>((s >> (r * 5)) % 25u) * 0.1f;
+          m.box({rx, 0.3f, -0.515f}, {rx + 0.05f, 1.1f, -0.505f}, rgb(120, 70, 40), Mat::Flat);
+        }
       }
       break;
     }
