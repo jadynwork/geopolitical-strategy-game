@@ -2,6 +2,7 @@ add_library(gsg_sim
   src/calendar.cpp
   src/clock.cpp
   src/rng.cpp
+  src/laws.cpp
   src/report.cpp
   src/save.cpp
   src/simulation.cpp
