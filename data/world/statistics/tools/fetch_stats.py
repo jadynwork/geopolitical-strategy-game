@@ -63,7 +63,7 @@ def download(url: str, attempts: int = 4) -> bytes:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
                                                        "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=120) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 body = resp.read()
             json.loads(body)  # refuse HTML error pages and truncated bodies
             return body
@@ -115,10 +115,10 @@ def main(argv: list[str] | None = None) -> int:
             "bytes": len(body),
             "retrieved_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
-        print(f"ok   {req['file']} ({len(body)} bytes)")
-
-    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
-                             encoding="utf-8")
+        # Write after every file so an interrupted run keeps what it fetched.
+        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+                                 encoding="utf-8")
+        print(f"ok   {req['file']} ({len(body)} bytes)", flush=True)
     if failures:
         print(f"{len(failures)} download(s) failed", file=sys.stderr)
         return 1
