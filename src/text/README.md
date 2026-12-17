@@ -3,8 +3,10 @@
 Built-in **5×7 monospaced bitmap font** for printable ASCII (`0x20`–`0x7E`),
 plus measurement and CPU rasterization into an 8-bit coverage buffer.
 
-No FreeType, DirectWrite, or third-party font/glyph assets — glyphs live in
-`src/font.cpp` as our own bitmasks.
+No FreeType or DirectWrite. The bitmap glyphs live in `src/font.cpp` as our own
+bitmasks. The TrueType text face is Inter (OFL). The icon face is a subset of
+Tabler Icons (MIT, `data/fonts/tabler-icons-subset.ttf`, licence in
+`data/fonts/LICENSE-Tabler-Icons.txt`). Icons are named in `gsg/text/icons.hpp`.
 
 ## API
 
@@ -13,6 +15,7 @@ No FreeType, DirectWrite, or third-party font/glyph assets — glyphs live in
 | `lookup_glyph` / `glyph_or_missing` | Glyph lookup |
 | `measure` | Advance width × height for a single line |
 | `rasterize` | Draw into `CoverageBuffer` with clipping + max-blend |
+| `load_icon_font_file` / `measure_icon` / `rasterize_icon` | Icon face, separate from the text face |
 
 Constants: `k_glyph_width = 5`, `k_glyph_height = 7`, `k_glyph_advance = 6`.
 

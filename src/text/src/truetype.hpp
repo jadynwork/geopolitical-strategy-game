@@ -15,8 +15,12 @@ struct TrueTypeMetrics {
   int avg_advance = 0;
 };
 
-[[nodiscard]] bool tt_load(const char* path) noexcept;
-[[nodiscard]] bool tt_loaded() noexcept;
+/// Two font faces: the UI text face and the icon face, each loaded from its
+/// own file. They never share state.
+enum class FaceSlot : int { Text = 0, Icon = 1 };
+
+[[nodiscard]] bool tt_load(const char* path, FaceSlot slot = FaceSlot::Text) noexcept;
+[[nodiscard]] bool tt_loaded(FaceSlot slot = FaceSlot::Text) noexcept;
 [[nodiscard]] TrueTypeMetrics tt_metrics() noexcept;
 /// Advance width of the text in pixels (fractional, unrounded).
 [[nodiscard]] float tt_advance_width(std::string_view text) noexcept;
@@ -33,6 +37,11 @@ struct TtGlyph {
   float advance = 0.f;
 };
 [[nodiscard]] bool tt_render_codepoint(char32_t cp, TtGlyph& out) noexcept;
+/// Icon glyph drawn `pixel_height` pixels from the top of the em box to its
+/// bottom edge. Offsets are relative to the icon baseline (see tt_icon_ascent).
+[[nodiscard]] bool tt_render_icon(char32_t cp, float pixel_height, TtGlyph& out) noexcept;
+/// Distance from the top of the icon em box to its baseline, in pixels.
+[[nodiscard]] int tt_icon_ascent(float pixel_height) noexcept;
 void tt_free_glyph(TtGlyph& glyph) noexcept;
 
 }  // namespace gsg::text::detail
