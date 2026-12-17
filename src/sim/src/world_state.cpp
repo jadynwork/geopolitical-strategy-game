@@ -153,19 +153,28 @@ struct SectorMix {
       0.5 * (stock_coverage(region.energy, energy_reserve) +
              stock_coverage(region.materials, materials_reserve));
 
-  const double agriculture_weight = EconomyParams::k_sector_agriculture_share *
-                                    agriculture_mult *
-                                    stock_coverage(region.food, food_reserve);
-  const double industry_weight =
-      EconomyParams::k_sector_industry_share * industry_mult * industry_coverage;
-  const double services_weight =
-      EconomyParams::k_sector_services_share * services_mult;
+  // Stage 6a: a country with sourced value-added shares uses them in place
+  // of the placeholder anchors (industry.hpp).
+  double agriculture_share = EconomyParams::k_sector_agriculture_share;
+  double industry_share = EconomyParams::k_sector_industry_share;
+  double services_share = EconomyParams::k_sector_services_share;
+  if (owner != nullptr && owner->industry.active()) {
+    const SectorArray& s = owner->industry.shares;
+    agriculture_share = s[static_cast<std::size_t>(Sector::agriculture)];
+    industry_share = s[static_cast<std::size_t>(Sector::extraction)] +
+                     s[static_cast<std::size_t>(Sector::manufacturing)] +
+                     s[static_cast<std::size_t>(Sector::other_industry)];
+    services_share = s[static_cast<std::size_t>(Sector::services)];
+  }
+  const double agriculture_weight =
+      agriculture_share * agriculture_mult * stock_coverage(region.food, food_reserve);
+  const double industry_weight = industry_share * industry_mult * industry_coverage;
+  const double services_weight = services_share * services_mult;
   const double weight = agriculture_weight + industry_weight + services_weight;
 
   SectorMix mix;
-  mix.spend_index = EconomyParams::k_sector_agriculture_share * agriculture_mult +
-                    EconomyParams::k_sector_industry_share * industry_mult +
-                    EconomyParams::k_sector_services_share * services_mult;
+  mix.spend_index = agriculture_share * agriculture_mult + industry_share * industry_mult +
+                    services_share * services_mult;
   if (weight > 0.0) {
     mix.agriculture = agriculture_weight / weight;
     mix.industry = industry_weight / weight;
@@ -1033,9 +1042,11 @@ struct MacroTotals {
                       MacroParams::k_risk_premium_cap);
 }
 
-[[nodiscard]] double potential_of(const MacroState& m, double population) noexcept {
+[[nodiscard]] double potential_of(const MacroState& m, double population,
+                                  double supply_factor = 1.0) noexcept {
   const double labor = population * (1.0 - clamp01(m.natural_unemployment));
-  return cobb_douglas(m.tfp, m.capital, labor, MacroParams::k_capital_share);
+  // Stage 6a: missing imported inputs scale potential down (industry.hpp).
+  return supply_factor * cobb_douglas(m.tfp, m.capital, labor, MacroParams::k_capital_share);
 }
 
 } // namespace
@@ -1114,7 +1125,8 @@ void WorldState::apply_macro_day() noexcept {
     const double dt = static_cast<double>(m.days_since_settle) / MacroParams::k_days_per_year;
     m.days_since_settle = 0;
     MacroExplain e;
-    const double potential_before = potential_of(m, totals.population);
+    const double potential_before =
+        potential_of(m, totals.population, country.industry.supply_factor);
 
     // Capital: K' = K + (I − δK)·dt with I = (s + public share · infra slider)·Y.
     const double invest_share =
@@ -1129,7 +1141,7 @@ void WorldState::apply_macro_day() noexcept {
 
     e.output = totals.output;
     e.labor_natural = totals.population * (1.0 - clamp01(m.natural_unemployment));
-    e.potential = potential_of(m, totals.population);
+    e.potential = potential_of(m, totals.population, country.industry.supply_factor);
     e.potential_growth =
         potential_before > 0.0 ? (e.potential / potential_before - 1.0) / dt : 0.0;
     m.output_gap = std::clamp(output_gap(e.output, e.potential), -0.5, 0.5);
@@ -2069,9 +2081,14 @@ void WorldState::apply_inflation_day() noexcept {
     const double import_term =
         calibrated && country.external.active() ? country.external_explain.import_inflation
                                                 : 0.0;
-    const double target =
-        clamp_inflation(expected + gap_term + spend_term + price_term + import_term);
+    // Stage 6a: prices stay higher while imported inputs are missing.
+    const double scarcity_term =
+        calibrated && country.industry.active() ? country.industry_explain.scarcity_inflation
+                                                : 0.0;
+    const double target = clamp_inflation(expected + gap_term + spend_term + price_term +
+                                          import_term + scarcity_term);
     country.macro_explain.phillips_import = import_term;
+    country.macro_explain.phillips_scarcity = scarcity_term;
     country.macro_explain.phillips_expected = expected;
     country.macro_explain.phillips_gap = gap_term;
     country.macro_explain.phillips_supply = price_term;
@@ -2172,6 +2189,7 @@ void WorldState::apply_gdp_day() noexcept {
     country.period.gdp_gap_closing = 0.0;
     country.period.gdp_employment = 0.0;
     country.period.gdp_external = 0.0;
+    country.period.gdp_supply_chain = 0.0;
   }
 
   std::vector<double> national_gdp(countries_.size(), 0.0);
@@ -2351,10 +2369,17 @@ void WorldState::apply_gdp_day() noexcept {
       d_external = base * owner->external_explain.net_exports_change;
     }
 
+    // Stage 6a: missing inputs scale output with potential (a level line),
+    // so the gap does not read a supply loss as weak demand (industry.hpp).
+    double d_supply = 0.0;
+    if (owner != nullptr && owner->macro.calibrated() && owner->industry.active()) {
+      d_supply = base * owner->industry_explain.supply_change;
+    }
+
     double next = base + d_infra + d_edu + d_edu_gap + d_unemp + d_unrest + d_unrest_gap +
                   d_infl + d_corrupt + d_health + d_crime + d_tax + d_spend + d_debt +
                   d_program + d_sector + d_trend + d_potential + d_close + d_employ +
-                  d_external;
+                  d_external + d_supply;
     double floor = 0.0;
     if (next < 0.0) {
       floor = -next;
@@ -2385,6 +2410,7 @@ void WorldState::apply_gdp_day() noexcept {
       owner->period.gdp_gap_closing += d_close;
       owner->period.gdp_employment += d_employ;
       owner->period.gdp_external += d_external;
+      owner->period.gdp_supply_chain += d_supply;
     }
   }
 }
@@ -2433,11 +2459,76 @@ std::size_t WorldState::seed_external_sector(const std::vector<data::StatRow>& r
     }
     country.external = x;
     country.external_explain = ExternalExplain{};
+
+    // Stage 6a: sector accounts and supply chains.
+    IndustryState ind;
+    const double* agriculture = find(country.id, "agriculture_va_pct_gdp");
+    const double* industry = find(country.id, "industry_va_pct_gdp");
+    if (agriculture != nullptr && industry != nullptr) {
+      const double* manufacturing = find(country.id, "manufacturing_va_pct_gdp");
+      const double* rents = find(country.id, "natural_resource_rents_pct_gdp");
+      ind.shares = sector_shares(*agriculture, *industry,
+                                 manufacturing != nullptr ? *manufacturing : -1.0,
+                                 rents != nullptr ? *rents : -1.0);
+    }
+    if (x.active()) {
+      ind.import_penetration = import_penetration(x.export_share0, x.import_share0);
+    }
+    country.industry = ind;
+    country.industry_explain = IndustryExplain{};
     if (x.active()) {
       ++active;
     }
   }
   return active;
+}
+
+void WorldState::apply_industry_day() noexcept {
+  const std::size_t n = countries_.size();
+  const double dt = 1.0 / IndustryParams::k_days_per_year;
+  for (std::size_t i = 0; i < n; ++i) {
+    CountryState& country = countries_[i];
+    IndustryExplain e;
+    IndustryState& s = country.industry;
+    e.supply_factor = s.supply_factor;
+    if (!s.active() || !country.macro.calibrated()) {
+      country.industry_explain = e;
+      continue;
+    }
+    if (s.trades()) {
+      // Share of the rest of the world (by sourced GDP in US dollars) this
+      // country cannot trade with today.
+      double weight = 0.0;
+      double blocked = 0.0;
+      for (std::size_t j = 0; j < n; ++j) {
+        const double w = countries_[j].external.world_weight;
+        if (j == i || !(w > 0.0)) {
+          continue;
+        }
+        weight += w;
+        if (trade_blocked_between(i, j)) {
+          blocked += w;
+        }
+      }
+      e.blocked = weight > 0.0 ? blocked / weight : 0.0;
+      if (!s.blocked_set) {
+        // Trade the country already could not do at the start is priced in.
+        s.blocked0 = e.blocked;
+        s.blocked_set = true;
+      }
+      e.shock = std::max(0.0, e.blocked - s.blocked0);
+      e.missing = (1.0 - IndustryParams::k_immediate_diversion) *
+                  std::max(0.0, e.shock - s.adapted);
+      s.adapted = adapt(s.adapted, e.shock, dt);
+      e.loss = supply_losses(s.import_penetration, e.missing);
+    }
+    const double next = supply_factor(s.shares, e.loss);
+    e.supply_change = s.supply_factor > 0.0 ? next / s.supply_factor - 1.0 : 0.0;
+    s.supply_factor = next;
+    e.supply_factor = next;
+    e.scarcity_inflation = IndustryParams::k_scarcity_inflation * (1.0 - next);
+    country.industry_explain = e;
+  }
 }
 
 void WorldState::apply_external_day() noexcept {
@@ -2492,8 +2583,11 @@ void WorldState::apply_external_day() noexcept {
       }
       world_gap = w > 0.0 ? wg / w : 0.0;
     }
-    e.exports = export_share(x.export_share0, x.real_fx, world_gap);
-    e.imports = import_share(x.import_share0, x.real_fx, gap);
+    // Stage 6a: partners the country cannot trade with, and has not yet
+    // replaced, buy nothing and sell nothing (industry.hpp).
+    const double reach = 1.0 - std::clamp(country.industry_explain.missing, 0.0, 1.0);
+    e.exports = reach * export_share(x.export_share0, x.real_fx, world_gap);
+    e.imports = reach * import_share(x.import_share0, x.real_fx, gap);
     e.net_exports = e.exports - e.imports;
     e.current_account = e.net_exports + x.income_share0;
     // Demand line for GDP: only the parts of net exports that domestic income
@@ -2501,6 +2595,8 @@ void WorldState::apply_external_day() noexcept {
     // with the country's own output are a leak already inside that output;
     // feeding them back as a separate demand shock would count them twice and,
     // for economies that import more than 2/3 of GDP, make the gap explode.
+    // Imports lost to blocked partners are a supply loss (the supply factor),
+    // not extra demand for home goods, so they stay at the unblocked level here.
     const double demand_line =
         e.exports - import_share(x.import_share0, x.real_fx, 0.0);
 
@@ -3581,6 +3677,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_healthcare_day();
   apply_corruption_day();
   apply_approval_day();
+  apply_industry_day();
   apply_external_day();
   apply_inflation_day();
   apply_interest_rate_day();

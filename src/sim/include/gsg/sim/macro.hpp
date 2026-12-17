@@ -221,6 +221,7 @@ struct MacroExplain {
   double phillips_supply{0.0};
   double phillips_fiscal{0.0};
   double phillips_import{0.0};   ///< stage 5: import prices (external.hpp)
+  double phillips_scarcity{0.0}; ///< stage 6a: missing inputs (industry.hpp)
   double inflation_target{0.0};
   double taylor_neutral{0.0};
   double taylor_inflation{0.0};

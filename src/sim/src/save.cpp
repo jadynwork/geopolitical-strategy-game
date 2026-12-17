@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 45;
+constexpr int k_format_version = 46;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -174,6 +174,21 @@ std::string serialize_simulation(const Simulation& sim) {
       out << key_for("country", i, "ext_nominal_fx") << '=' << x.nominal_fx << '\n';
       out << key_for("country", i, "ext_trade_demand") << '=' << x.net_exports << '\n';
       out << key_for("country", i, "ext_world_weight") << '=' << x.world_weight << '\n';
+    }
+    // Sector accounts and supply chains (stage 6a, v46).
+    {
+      const IndustryState& ind = c.industry;
+      for (std::size_t k = 0; k < k_sector_count; ++k) {
+        out << key_for("country", i, ("ind_share" + std::to_string(k)).c_str()) << '='
+            << ind.shares[k] << '\n';
+      }
+      out << key_for("country", i, "ind_import_penetration") << '='
+          << ind.import_penetration << '\n';
+      out << key_for("country", i, "ind_blocked0") << '=' << ind.blocked0 << '\n';
+      out << key_for("country", i, "ind_blocked_set") << '=' << (ind.blocked_set ? 1 : 0)
+          << '\n';
+      out << key_for("country", i, "ind_adapted") << '=' << ind.adapted << '\n';
+      out << key_for("country", i, "ind_supply_factor") << '=' << ind.supply_factor << '\n';
     }
     out << key_for("country", i, "infrastructure_investment") << '='
         << c.infrastructure_investment << '\n';
@@ -484,6 +499,27 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
         if (x.export_share0 < 0.0 || x.import_share0 < 0.0 || x.real_fx <= 0.0 ||
             x.nominal_fx < 0.0 || x.world_weight < 0.0) {
           throw SaveError("country external state out of range");
+        }
+      }
+      if (version >= 46) {
+        // Sector accounts and supply chains (stage 6a). Older saves load off.
+        IndustryState& ind = c.industry;
+        for (std::size_t k = 0; k < k_sector_count; ++k) {
+          ind.shares[k] = f64(("ind_share" + std::to_string(k)).c_str());
+          if (ind.shares[k] < 0.0 || ind.shares[k] > 1.0) {
+            throw SaveError("country sector share out of range");
+          }
+        }
+        ind.import_penetration = f64("ind_import_penetration");
+        ind.blocked0 = f64("ind_blocked0");
+        {
+          const auto key = key_for("country", idx, "ind_blocked_set");
+          ind.blocked_set = parse_u64(require_key(map, key), key.c_str()) != 0;
+        }
+        ind.adapted = f64("ind_adapted");
+        ind.supply_factor = f64("ind_supply_factor");
+        if (ind.supply_factor < 0.0 || ind.supply_factor > 1.0 || ind.import_penetration > 1.0) {
+          throw SaveError("country supply chain state out of range");
         }
       }
       if (c.macro.capital < 0.0 || c.macro.tfp < 0.0 ||
