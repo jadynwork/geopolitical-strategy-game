@@ -1095,6 +1095,20 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
   return buf;
 }
 
+// Population in a short form, so a large count does not run into the next
+// column: 1.46 bn, 42.6 m, or the whole number below a million.
+[[nodiscard]] std::string format_people(double n) {
+  char buf[32];
+  if (n >= 1e9) {
+    std::snprintf(buf, sizeof(buf), "%.2f bn", n / 1e9);
+  } else if (n >= 1e6) {
+    std::snprintf(buf, sizeof(buf), "%.1f m", n / 1e6);
+  } else {
+    std::snprintf(buf, sizeof(buf), "%.0f", n);
+  }
+  return buf;
+}
+
 void mark_speed_buttons(gsg::ui::PlayHud& hud, std::uint32_t speed) {
   auto mark = [&](gsg::ui::WidgetId id, bool on, const char* label) {
     set_button_text(hud.ui, id, label);
@@ -1237,21 +1251,18 @@ using DebtIndex = std::unordered_map<std::string, gsg::data::StatRow>;
   return index;
 }
 
-// Debt row value: the game's own debt, then the sourced reference as a tag.
+// Debt row value: the game's own debt, then the sourced reference value. The
+// year and source are not shown here, so the value fits its column.
 [[nodiscard]] std::string debt_value_text(double sim_debt,
                                           const DebtIndex& index,
                                           const std::string& iso3) {
   std::string text = format_fixed(sim_debt, 1);
   const auto it = index.find(iso3);
-  if (it == index.end()) {
+  if (it == index.end() || !it->second.value) {
     return text;
   }
-  const auto& row = it->second;
-  const gsg::ui::StatDisplay stat{
-      "Debt", row.value, row.unit, row.year,
-      gsg::data::stat_status_word(row.status)};
-  text += "  ";
-  text += gsg::ui::format_stat_tag(stat, 1);
+  text += "  ref ";
+  text += format_fixed(*it->second.value, 1);
   return text;
 }
 
@@ -1354,7 +1365,7 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     return;
   }
   set_overview_value(hud, hud.overview_pop_value,
-                     format_fixed(report->population, 0));
+                     format_people(report->population));
   set_overview_value(hud, hud.overview_gdp_value, format_fixed(report->gdp, 1));
   if (report->population > 0.0) {
     set_overview_value(hud, hud.overview_per_value,

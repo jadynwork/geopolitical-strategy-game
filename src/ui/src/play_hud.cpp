@@ -138,7 +138,7 @@ int place_overview(PlayHud& hud, int x, int y, int w) {
 
   const int label_x = x + k_pad;
   const int half = w / 2;
-  const int value_x = label_x + std::min(14 * adv, half - k_pad - 6 * adv);
+  const int value_x = label_x + std::min(11 * adv, half - k_pad - 6 * adv);
   const int label_r = x + half;
   const int value_r = label_r + std::min(12 * adv, w - half - k_pad - 6 * adv);
   int oy = y + band + k_body_gap;
