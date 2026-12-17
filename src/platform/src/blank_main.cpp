@@ -952,10 +952,14 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
   graphs[k_graph_approval].history.push(player->approval);
 }
 
+// Starts every graph with the current values, twice, so day one already shows
+// a line (flat until the first day passes) instead of an empty panel.
 void reset_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
   for (auto& graph : graphs) {
     graph.history.clear();
   }
+  // The economy has not run yet, so the budget graph stays empty until day one.
+  sample_player_graphs(graphs, world, false);
   sample_player_graphs(graphs, world, false);
 }
 
@@ -971,7 +975,13 @@ void place_player_graphs(PlayerGraphs& graphs, gsg::ui::Ui& ui, int width) {
     const auto series = gsg::ui::make_labeled_series(
         graph.name, graph.history.oldest_to_newest(), graph_plot_rect(box),
         graph.decimals);
-    (void)ui.set_label_text(graph.label, series.caption);
+    if (graph.history.empty()) {
+      // No sample yet: say why the panel is empty instead of leaving it blank.
+      (void)ui.set_label_text(graph.label,
+                              std::string(graph.name) + "  (from day one)");
+    } else {
+      (void)ui.set_label_text(graph.label, series.caption);
+    }
   }
 }
 
@@ -986,6 +996,11 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
     }
     const auto curve = gsg::ui::layout_line_graph(
         graph.history.oldest_to_newest(), graph_plot_rect(panel->bounds));
+    if (curve.points.size() == 1) {
+      // One sample has no line yet, so mark it with a dot.
+      const auto p = curve.points.front();
+      image.fill_rect(p.x - 2, p.y - 2, 5, 5, k_line);
+    }
     for (std::size_t i = 1; i < curve.points.size(); ++i) {
       const auto a = curve.points[i - 1];
       const auto b = curve.points[i];
