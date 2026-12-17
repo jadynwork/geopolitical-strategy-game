@@ -1394,9 +1394,10 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     unrest_text += gsg::unrest_stage_name(report->worst_stage);
   }
   set_overview_value(hud, hud.overview_unrest_value, unrest_text);
-  const std::string resources = "F " + format_fixed(report->food, 1) + "  E " +
-                                format_fixed(report->energy, 1) + "  M " +
-                                format_fixed(report->materials, 1);
+  // Short form, so large stocks stay inside the card.
+  const std::string resources = "F " + format_people(report->food) + "  E " +
+                                format_people(report->energy) + "  M " +
+                                format_people(report->materials);
   set_overview_value(hud, hud.overview_resources_value, resources);
 }
 
