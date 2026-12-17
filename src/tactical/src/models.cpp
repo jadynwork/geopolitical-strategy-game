@@ -38,10 +38,11 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
   const Col skin = skins[look.seed % 5];
   Col uniform, pants, vest, head_col, boots = rgb(58, 46, 34);
   if (!look.militia) {
-    uniform = jitter(rgb(124, 118, 84), s, 0.05f);
-    pants = uniform;
-    vest = jitter(rgb(96, 98, 68), s, 0.05f);
-    head_col = jitter(rgb(102, 104, 74), s, 0.04f);
+    // Desert multicam: tan fatigues, darker coyote plate carrier and helmet.
+    uniform = jitter(rgb(170, 152, 116), s, 0.05f);
+    pants = jitter(rgb(160, 142, 108), s, 0.05f);
+    vest = jitter(rgb(124, 110, 80), s, 0.05f);
+    head_col = jitter(rgb(140, 126, 94), s, 0.04f);
   } else {
     const Col shirts[] = {rgb(150, 132, 98), rgb(118, 112, 104), rgb(128, 96, 70),
                           rgb(96, 104, 84), rgb(160, 150, 130)};

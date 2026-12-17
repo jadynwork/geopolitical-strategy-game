@@ -144,6 +144,9 @@ void ground_strip(Mesh& m, V3 a, V3 b, float w, Col col) {
   const V3 n{-d.z * w, 0.f, d.x * w};
   m.tri(a - n, b - n, b + n, col, gfx::Mat::Flat);
   m.tri(a - n, b + n, a + n, col, gfx::Mat::Flat);
+  // Both windings: strips run in any direction and must never be culled.
+  m.tri(a - n, b + n, b - n, col, gfx::Mat::Flat);
+  m.tri(a - n, a + n, b + n, col, gfx::Mat::Flat);
 }
 
 }  // namespace
@@ -1154,24 +1157,62 @@ struct BattleScreen::Impl {
       renderer.draw_overlay(edge1, 0.9f, false);
       if (hover.x >= 0 && reach.size() == map.tiles.size() && reach[map.idx(hover)] != 0 && hover_unit < 0) {
         const PathPlan plan = battle.plan_move(selected, hover);
+        // Dashed route with a glow, ending in an arrow short of the target.
         Mesh path;
-        for (std::size_t i = 0; i + 1 < plan.path.size(); ++i) {
-          const V3 a = tile_center(plan.path[i]) + V3{0, 0.03f, 0};
-          const V3 b = tile_center(plan.path[i + 1]) + V3{0, 0.03f, 0};
-          const int dashes = 3;
-          for (int k = 0; k < dashes; ++k) {
-            const float t0 = static_cast<float>(k) / dashes;
-            const float t1 = t0 + 0.55f / dashes;
-            ground_strip(path, gfx::lerp(a, b, t0), gfx::lerp(a, b, t1), 0.05f, gfx::rgb(225, 250, 255));
-          }
+        Mesh path_glow;
+        const Col dash_col = gfx::rgb(225, 250, 255);
+        std::vector<V3> pts;
+        for (const Point& pp : plan.path) {
+          pts.push_back(tile_center(pp) + V3{0, 0.09f, 0});
         }
+        if (pts.size() >= 2) {
+          // Stop the line before the destination so the arrow sits inside it.
+          const V3 last_dir = gfx::normalize(pts.back() - pts[pts.size() - 2]);
+          pts.back() = pts.back() - last_dir * 0.32f;
+          float carry = 0.f;
+          const float dash = 0.3f, gap = 0.14f;
+          for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+            const V3 a = pts[i];
+            const V3 b = pts[i + 1];
+            const float len = gfx::length(b - a);
+            float t = carry;
+            while (t < len) {
+              const float t1 = std::min(len, t + dash);
+              ground_strip(path, gfx::lerp(a, b, t / len), gfx::lerp(a, b, t1 / len), 0.075f, dash_col);
+              ground_strip(path_glow, gfx::lerp(a, b, t / len), gfx::lerp(a, b, t1 / len), 0.14f, cyan);
+              t += dash + gap;
+            }
+            carry = t - len;
+          }
+          // Arrow head (a filled chevron).
+          const V3 tip = pts.back() + last_dir * 0.22f;
+          const V3 side{-last_dir.z, 0.f, last_dir.x};
+          const V3 back = pts.back() - last_dir * 0.08f;
+          path.tri(tip, back + side * 0.2f, back - side * 0.2f, dash_col, gfx::Mat::Flat);
+          path.tri(tip, back - side * 0.2f, back + side * 0.2f, dash_col, gfx::Mat::Flat);
+        }
+        renderer.draw_overlay(path_glow, 0.3f, true);
         renderer.draw_overlay(path, 0.95f, false);
         Mesh dest;
         tile_quad(dest, hover, 0.04f, 0.02f, cyan);
         Mesh dest_edge;
         tile_edges(dest_edge, hover, 0.04f, 0.045f, 0.021f, gfx::rgb(220, 250, 255));
+        // Corner brackets just outside the destination tile.
+        Mesh brackets;
+        {
+          const V3 c = tile_center(hover) + V3{0, 0.09f, 0};
+          const float o = 0.6f, l = 0.26f;
+          for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sz = -1; sz <= 1; sz += 2) {
+              const V3 k = c + V3{o * static_cast<float>(sx), 0.f, o * static_cast<float>(sz)};
+              ground_strip(brackets, k, k - V3{l * static_cast<float>(sx), 0.f, 0.f}, 0.045f, dash_col);
+              ground_strip(brackets, k, k - V3{0.f, 0.f, l * static_cast<float>(sz)}, 0.045f, dash_col);
+            }
+          }
+        }
         renderer.draw_overlay(dest, 0.35f, false);
         renderer.draw_overlay(dest_edge, 1.f, false);
+        renderer.draw_overlay(brackets, 1.f, false);
       }
     } else if (mode == Mode::Grenade && hover.x >= 0) {
       Mesh area;
@@ -1934,7 +1975,9 @@ void BattleScreen::debug_hover_cover_tile() {
     if (m.reach[i] != 1) continue;
     const Point p{static_cast<int>(i) % map.width, static_cast<int>(i) / map.width};
     const float cover = static_cast<float>(static_cast<int>(m.battle.best_cover_at(p)));
-    const float score = cover * 10.f + static_cast<float>(p.x - p.y) * 0.3f;
+    const Unit& su = m.U(m.selected);
+    const float dist = static_cast<float>(std::abs(p.x - su.pos.x) + std::abs(p.y - su.pos.y));
+    const float score = cover * 4.f + std::min(dist, 6.f) * 1.5f + static_cast<float>(p.x - p.y) * 0.1f;
     if (score > best) {
       best = score;
       pick = p;
