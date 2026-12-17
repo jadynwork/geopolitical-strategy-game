@@ -1277,8 +1277,8 @@ using StatIndex = std::unordered_map<std::string, gsg::data::StatRow>;
   return text;
 }
 
-// GDP per person in current US dollars, from the PR 16 pack, with its status
-// tag. The game's own GDP is an index in game units, not money, so dividing it
+// GDP per person in current US dollars, from the PR 16 pack, with its year. The
+// game's own GDP is an index in game units, not money, so dividing it
 // by population gives a number that means nothing. Without a sourced row the
 // line says unavailable.
 [[nodiscard]] std::string gdp_per_person_text(const StatIndex& index,
@@ -1287,11 +1287,18 @@ using StatIndex = std::unordered_map<std::string, gsg::data::StatRow>;
   if (it == index.end() || !it->second.value) {
     return k_unavailable;
   }
+  // Value and year only, like the Debt row, so the text fits its column. The
+  // tag is added only for an estimate, since a sourced value needs no mark.
   const auto& row = it->second;
-  const gsg::ui::StatDisplay stat{
-      "GDP/person", row.value, row.unit, row.year,
-      gsg::data::stat_status_word(row.status)};
-  return format_fixed(*row.value, 0) + "  " + gsg::ui::format_stat_tag(stat, 0);
+  std::string text = format_fixed(*row.value, 0);
+  if (row.year) {
+    text += "  (" + std::to_string(*row.year);
+    if (row.status == gsg::data::StatStatus::Estimated) {
+      text += ", est.";
+    }
+    text += ")";
+  }
+  return text;
 }
 
 void clear_overview(gsg::ui::PlayHud& hud) {
