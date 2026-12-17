@@ -19,6 +19,7 @@ constexpr int k_btn_h = 24;
 /// Gap between cards in a column, and between a card's heading band and rows.
 constexpr int k_card_gap = 6;
 constexpr int k_insp_key_w = 60;  ///< key column width in the inspector
+constexpr int k_icon_gap = 6;  ///< between a section icon and its title
 constexpr int k_body_gap = 6;
 /// Body row pitch for the inspector and info cards.
 constexpr int k_line = 17;
@@ -221,7 +222,21 @@ void place_section_frame(PlayHud& hud, const PlayCardSection& sec,
                          Column col, int top) {
   place_panel(hud.ui, sec.panel, {col.x, top, col.w, section_height(sec.count)},
               heading_band());
-  (void)hud.ui.set_bounds(sec.title, {col.x + k_pad, top + k_pad, 0, 0});
+  // The icon sits at the heading's left edge, one cell tall, with the title
+  // after it. Without the icon face there is no icon and no gap.
+  int title_x = col.x + k_pad;
+  if (sec.icon != k_invalid_id) {
+    const int size = gsg::text::cell_height();
+    if (gsg::text::icon_font_enabled()) {
+      const int icon_w = gsg::text::measure_icon(sec.glyph, size).width;
+      (void)hud.ui.set_bounds(sec.icon, {col.x + k_pad, top + k_pad, icon_w, size});
+      (void)hud.ui.set_visible(sec.icon, true);
+      title_x += icon_w + k_icon_gap;
+    } else {
+      (void)hud.ui.set_visible(sec.icon, false);
+    }
+  }
+  (void)hud.ui.set_bounds(sec.title, {title_x, top + k_pad, 0, 0});
 }
 
 int place_policy(PlayHud& hud, int x, int y, int w) {
@@ -608,6 +623,7 @@ PlayHud build_play_hud(int width, int height) {
   // A section is a card (panel and heading) over a run of the page's rows.
   struct SectionSpec {
     const char* title;
+    gsg::text::Icon glyph;
     std::size_t first;
     std::size_t count;
   };
@@ -617,14 +633,18 @@ PlayHud build_play_hud(int width, int height) {
       PlayCardSection sec;
       sec.panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
       sec.title = ui.add_label(0, 0, spec.title, k_z_label, TextStyle::Heading);
+      sec.icon = ui.add_icon(0, 0, spec.glyph, gsg::text::cell_height(),
+                             k_z_label, TextStyle::Heading);
+      sec.glyph = spec.glyph;
       sec.first = spec.first;
       sec.count = spec.count;
       out.push_back(sec);
     }
   };
-  make_sections(hud.policy_sections, {{"Sectors", 0, 4},
-                                      {"Revenue & security", 4, 2},
-                                      {"Society", 6, 3}});
+  make_sections(hud.policy_sections,
+                {{"Sectors", gsg::text::Icon::Factory, 0, 4},
+                 {"Revenue & security", gsg::text::Icon::Coins, 4, 2},
+                 {"Society", gsg::text::Icon::Users, 6, 3}});
   auto build_card = [&](PlayInfoCard& card,
                         std::initializer_list<SectionSpec> specs,
                         std::initializer_list<const char*> labels) {
@@ -634,12 +654,16 @@ PlayHud build_play_hud(int width, int height) {
     }
     make_sections(card.sections, specs);
   };
-  build_card(hud.military, {{"Strength", 0, 2}, {"Spending", 2, 1},
-                            {"Posture", 3, 2}},
+  build_card(hud.military,
+             {{"Strength", gsg::text::Icon::Shield, 0, 2},
+              {"Spending", gsg::text::Icon::Cash, 2, 1},
+              {"Posture", gsg::text::Icon::Flag, 3, 2}},
              {"Army strength", "Readiness", "Military budget", "Deterrence",
               "Units tied down"});
-  build_card(hud.trade, {{"Balance", 0, 1}, {"Food and energy", 1, 2},
-                         {"Materials and goods", 3, 2}},
+  build_card(hud.trade,
+             {{"Balance", gsg::text::Icon::Scale, 0, 1},
+              {"Food and energy", gsg::text::Icon::Flame, 1, 2},
+              {"Materials and goods", gsg::text::Icon::Package, 3, 2}},
              {"Trade balance / day", "Food exp / imp", "Energy exp / imp",
               "Materials exp / imp", "Goods exp / imp"});
 
@@ -674,7 +698,7 @@ PlayHud build_play_hud(int width, int height) {
   auto add_sections = [&](PlayTab page,
                           const std::vector<PlayCardSection>& sections) {
     for (const PlayCardSection& sec : sections) {
-      add_members(page, {sec.panel, sec.title});
+      add_members(page, {sec.panel, sec.title, sec.icon});
     }
   };
   add_sections(PlayTab::Policy, hud.policy_sections);

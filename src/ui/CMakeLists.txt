@@ -79,7 +79,11 @@ target_link_libraries(gsg_ui_tests PRIVATE gsg_ui)
 # Layout tests run with the shipped TrueType face when it is present.
 get_filename_component(GSG_UI_TEST_FONT
   "${CMAKE_CURRENT_SOURCE_DIR}/../../data/fonts/Inter-Variable.ttf" ABSOLUTE)
-target_compile_definitions(gsg_ui_tests PRIVATE GSG_UI_TEST_FONT="${GSG_UI_TEST_FONT}")
+get_filename_component(GSG_UI_TEST_ICON_FONT
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../data/fonts/tabler-icons-subset.ttf" ABSOLUTE)
+target_compile_definitions(gsg_ui_tests PRIVATE
+  GSG_UI_TEST_FONT="${GSG_UI_TEST_FONT}"
+  GSG_UI_TEST_ICON_FONT="${GSG_UI_TEST_ICON_FONT}")
 if(MSVC)
   target_compile_options(gsg_ui_tests PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()
