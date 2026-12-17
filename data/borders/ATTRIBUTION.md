@@ -480,10 +480,16 @@ must respect share-alike / ODbL terms):**
 
 Retrieved 2026-12-17 from the geoBoundaries gbOpen release mirror on GitHub
 (`wmgeolab/geoBoundaries`, `releaseData/gbOpen`). These replace the ADM1 rows above for the same ISO.
+Azerbaijan's ADM2 layer is CC BY-SA 3.0 (share-alike, like other CC BY-SA layers in this dataset).
 
 | ISO | Level | Source | License | URL |
 | --- | --- | --- | --- | --- |
-| ETH | ADM1 (override) | Open Africa, Code for Ethiopia | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/ETH/ADM1/geoBoundaries-ETH-ADM1.geojson |
-| MKD | ADM1 (override) | EuroGeographics and NTES (Nomenclature of Territorial Units for Statistics - Republic of Macedonia State Statistical Office), Regional IM Working Group - Europe | Creative Commons Attribution 4.0 International (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MKD/ADM1/geoBoundaries-MKD-ADM1.geojson |
-| MMR | ADM1 (override) | Myanmar Analytics Project, geoBoundaries | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson |
-| NIC | ADM1 (override) | OpenStreetMap, Wambacher | Open Data Commons Open Database License 1.0 | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/NIC/ADM1/geoBoundaries-NIC-ADM1.geojson |
+| AZE | ADM2 (override for ADM1) | Wikipedia | Creative Commons Attribution-ShareAlike 3.0 Unported | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/AZE/ADM2/geoBoundaries-AZE-ADM2.geojson |
+| ETH | ADM1 (override for ADM1) | Open Africa, Code for Ethiopia | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/ETH/ADM1/geoBoundaries-ETH-ADM1.geojson |
+| GRC | ADM2 (override for ADM1) | EuroGeoGraphics, Regional IM Working Group - Europe | Creative Commons Attribution 4.0 International (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/GRC/ADM2/geoBoundaries-GRC-ADM2.geojson |
+| ITA | ADM2 (override for ADM1) | ISTAT, National Institute of Statistics | Creative Commons Attribution 3.0 License | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/ITA/ADM2/geoBoundaries-ITA-ADM2.geojson |
+| MKD | ADM1 (override for ADM1) | EuroGeographics and NTES (Nomenclature of Territorial Units for Statistics - Republic of Macedonia State Statistical Office), Regional IM Working Group - Europe | Creative Commons Attribution 4.0 International (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MKD/ADM1/geoBoundaries-MKD-ADM1.geojson |
+| MMR | ADM1 (override for ADM1) | Myanmar Analytics Project, geoBoundaries | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson |
+| NIC | ADM1 (override for ADM1) | OpenStreetMap, Wambacher | Open Data Commons Open Database License 1.0 | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/NIC/ADM1/geoBoundaries-NIC-ADM1.geojson |
+| PSE | ADM2 (override for ADM1) | Open Data Watch | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/PSE/ADM2/geoBoundaries-PSE-ADM2.geojson |
+| STP | ADM2 (override for ADM1) | geoBoundaries, OpenStreetMap | Open Data Commons Open Database License 1.0 | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/STP/ADM2/geoBoundaries-STP-ADM2.geojson |

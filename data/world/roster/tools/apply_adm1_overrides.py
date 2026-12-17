@@ -33,6 +33,11 @@ FIELDS = ["iso3", "region_id", "adm1_id", "adm1_name", "area_km2", "pop_weight"]
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true")
+    ap.add_argument(
+        "--capitals",
+        type=Path,
+        help="Natural Earth ne_110m_populated_places.geojson (public domain); names a renamed capital region for the capital's unit",
+    )
     args = ap.parse_args()
 
     manifest = (DATA / "borders" / "manifest.gsgbm").read_text(encoding="utf-8").splitlines()
@@ -49,6 +54,12 @@ def main() -> int:
     rows = list(csv.DictReader(path.open(encoding="utf-8")))
     region_of = {r["adm1_id"]: r["region_id"] for r in rows}
     old_row = {r["adm1_id"]: r for r in rows}
+    # Already applied: the CSV holds exactly the override unit ids. Re-mapping
+    # those would read the corrected rows as the old shapes, so skip them.
+    for iso in list(new_units):
+        if {r["adm1_id"] for r in rows if r["iso3"] == iso} == {u["id"] for u in new_units[iso]}:
+            print(f"{iso}: already applied")
+            del new_units[iso]
     out = [r for r in rows if r["iso3"] not in new_units]
     for iso, units in sorted(new_units.items()):
         olds = old_units.get(iso, [])
@@ -81,7 +92,7 @@ def main() -> int:
                 }
             )
             print(f"{iso} {unit['name']:40s} -> {region_of[host['id']]} ({how})")
-    renames = rename_regions(out, set(new_units))
+    renames = rename_regions(out, set(new_units), new_units, load_capitals(args.capitals))
     for r in out:
         r["region_id"] = renames.get(r["region_id"], r["region_id"])
     out.sort(key=lambda r: (r["iso3"], r["region_id"], r["adm1_id"]))
@@ -98,10 +109,36 @@ def main() -> int:
     return 0
 
 
-def rename_regions(rows: list[dict], isos: set[str]) -> dict[str, str]:
-    """Old snapshot labels were wrong on some shapes (Ethiopia's "Somali" unit was
-    the Afar shape). A sim region whose name matches none of its units is renamed
-    for its largest unit; its id follows. Returns {old_id: new_id}."""
+def load_capitals(path: Path | None) -> dict[str, tuple[float, float]]:
+    if path is None:
+        return {}
+    import json
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    out = {}
+    for f in data["features"]:
+        p = f["properties"]
+        if str(p.get("FEATURECLA", "")).startswith("Admin-0 capital"):
+            lon, lat = f["geometry"]["coordinates"][:2]
+            out[p["ADM0_A3"]] = (lon, lat)
+    return out
+
+
+def rename_regions(rows: list[dict], isos: set[str], units: dict, capitals: dict) -> dict[str, str]:
+    """Rename a sim region whose name is the name of a unit that now sits in a
+    different region: the old snapshot label was on the wrong shape (Ethiopia's
+    "Somali" unit was the Afar shape). The id follows. The new name is the unit
+    holding the national capital when the region has it, otherwise the largest
+    unit. Returns {old_id: new_id}."""
+    cap_unit = {}
+    for iso in isos:
+        point = capitals.get(iso)
+        if point is None:
+            continue
+        for u in units.get(iso, []):
+            if br.unit_contains(u, point[0], point[1]):
+                cap_unit[iso] = u["id"]
+                break
     text = (ROSTER / "regions.gsd").read_text(encoding="utf-8")
     names = {}
     for block in text.split("[region]")[1:]:
@@ -115,10 +152,19 @@ def rename_regions(rows: list[dict], isos: set[str]) -> dict[str, str]:
         if r["iso3"] in isos:
             by_region.setdefault(r["region_id"], []).append(r)
     used = set(names)
+    region_of_name: dict[tuple[str, str], set[str]] = {}
+    for rid, members in by_region.items():
+        for m in members:
+            region_of_name.setdefault((m["iso3"], m["adm1_name"].strip()), set()).add(rid)
     for rid, members in sorted(by_region.items()):
-        if any(m["adm1_name"].strip() == names[rid].split(" / ")[0].strip() for m in members):
+        label = names[rid].split(" / ")[0].strip()
+        holders = region_of_name.get((members[0]["iso3"], label), set())
+        # Keep the name unless it is the name of a unit that now sits in another
+        # region (the label was on the wrong shape). Statistical group names such
+        # as Italy's "Centro" or Palestine's "West Bank" are kept.
+        if not holders or rid in holders:
             continue
-        big = max(members, key=lambda m: (float(m["area_km2"]), m["adm1_id"]))
+        big = max(members, key=lambda m: (m["adm1_id"] == cap_unit.get(m["iso3"]), float(m["area_km2"]), m["adm1_id"]))
         new_id = f"{members[0]['iso3']}_{br.slugify(big['adm1_name'])}"
         n = 2
         while new_id in used:
@@ -126,17 +172,15 @@ def rename_regions(rows: list[dict], isos: set[str]) -> dict[str, str]:
             n += 1
         used.add(new_id)
         renames[rid] = new_id
+        CHOSEN_NAME[new_id] = big["adm1_name"].strip()
         print(f"rename {rid} ({names[rid]}) -> {new_id} ({big['adm1_name'].strip()})")
     return renames
 
 
+CHOSEN_NAME: dict[str, str] = {}
+
+
 def apply_renames(renames: dict[str, str], rows: list[dict]) -> None:
-    name_of = {}
-    for r in rows:
-        if r["region_id"] in renames.values():
-            cur = name_of.get(r["region_id"])
-            if cur is None or float(r["area_km2"]) > cur[0]:
-                name_of[r["region_id"]] = (float(r["area_km2"]), r["adm1_name"].strip())
     for fname in ("regions.gsd", "countries.gsd"):
         path = ROSTER / fname
         lines = path.read_text(encoding="utf-8").split("\n")
@@ -149,7 +193,7 @@ def apply_renames(renames: dict[str, str], rows: list[dict]) -> None:
                 cur_new = renames[value] if key == "id" else cur_new
                 lines[i] = f"{key} = {renames[value]}"
             elif key == "name" and fname == "regions.gsd" and cur_new is not None:
-                lines[i] = f"name = {name_of[cur_new][1]}"
+                lines[i] = f"name = {CHOSEN_NAME[cur_new]}"
                 cur_new = None
             elif key == "id":
                 cur_new = None
