@@ -211,7 +211,8 @@ Sim regions are groups of the ADM1 units already stored in `data/borders/`
 Geometries are not copied into the roster. Membership is
 `observed/region_members.csv`.
 
-The world has **1121** sim regions.
+The grouping below produced 1121 sim regions. Since 2026-12-17 the roster has
+**3194**: one per ADM1 unit (see "One region per ADM1 unit").
 
 1. A country with no ADM1 unit gets one region, `{ISO3}_main`, named for the
    country. Only the Holy See.
@@ -242,6 +243,24 @@ The world has **1121** sim regions.
    simplified ring covering a neighbour and is discarded in favour of the
    nearest centroid. Washington, D.C. is `USA_district_of_columbia`, Beijing
    is `CHN_beijing_municipality`, and Delhi is `IND_delhi`.
+
+## One region per ADM1 unit
+
+`tools/split_to_adm1.py` (2026-12-17) applies the rules above with the group
+count set to the number of ADM1 units, starting from the committed grouped pack.
+No new source is read. Each real first-level unit becomes its own region:
+
+- Population: the same World Bank national total, split by each unit's GHS-POP
+  weight (`observed/region_members.csv`, `pop_weight`) with largest remainder.
+  A unit that missed every 0.1° cell gets the country's observed density times
+  its area. Monaco and Nauru, with no grid weight at all, split by area.
+- `gdp`, `unemployment`, `healthcare`, `unrest`: national values already on
+  every region of the country, copied unchanged. Omitted fields stay omitted.
+- `debt`: published debt/GDP times the new sum of regional `gdp`, so debt/GDP is
+  unchanged.
+- `capital_region`: the capital's own ADM1 unit (the unit the old capital group
+  was named for).
+- Namibia's degenerate Cunene ring still joins its nearest sibling.
 
 ## Licenses
 

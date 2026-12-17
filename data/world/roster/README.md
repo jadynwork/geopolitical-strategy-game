@@ -1,7 +1,7 @@
 # World roster (`data/world/roster/`)
 
 Real-country starting map: **193 UN Member States** plus **2 UN non-member
-observer States** (**195** total), split into **1121** sim regions.
+observer States** (**195** total), split into **3194** sim regions, one per geoBoundaries ADM1 unit (the Holy See has one placeholder region because it has no ADM1 layer).
 
 ## Contents
 
@@ -12,6 +12,7 @@ observer States** (**195** total), split into **1121** sim regions.
 | `SOURCES.md` | Each dataset, its license, the retrieval date (2026-12-16), the grouping rule, and the fields that were not imported. |
 | `observed/` | National figures before the game-unit conversion, ADM1 membership, and the list of gaps. |
 | `tools/build_roster.py` | Regenerates this pack from a local cache and `data/borders/`. It does not download. |
+| `tools/split_to_adm1.py` | Turns the grouped pack into one region per ADM1 unit from the committed files (rules in `SOURCES.md`, "One region per ADM1 unit"). |
 | `tools/validate_roster.py` | Checks ids, ADM1 membership, population totals, ranges, and missing-data markers. Runs in ctest as `gsg_roster_validate`. `--borders` and `--iso` add slower cross-checks. |
 | `AUDIT.md` | Latest audit result and the ADM1 layers that do not match real first-level divisions. |
 

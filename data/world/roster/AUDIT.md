@@ -16,7 +16,7 @@ python3 data/world/roster/tools/validate_roster.py --iso        # + ISO 3166 (pi
 | alpha-2 codes match ISO 3166-1 (pycountry 26.2.16) | Pass, 195 of 195 |
 | Countries left out | The 54 ISO 3166-1 entries not in the roster are all non-UN territories or areas (Taiwan, Hong Kong, Macao, Western Sahara, Puerto Rico, Greenland, and other dependencies). Kosovo has no ISO code and is not in the roster. |
 | Every country has at least one region; capital region belongs to the country | Pass |
-| Region ids `{ISO3}_slug`, unique, known country | Pass, 1,121 regions |
+| Region ids `{ISO3}_slug`, unique, known country | Pass (1,121 grouped regions at audit time; 3,194 after the ADM1 split) |
 | ADM1 → sim region mapping (the globe pick chain) | Pass. 3,194 geoBoundaries ADM1 units, each in exactly one sim region of its own country. Every ADM1 unit of a roster country in `data/borders` is mapped. |
 | Regional population sums to the World Bank national total | Pass, all 194 countries with a total (Holy See has none) |
 | Missing-data markers | Pass. Every field listed in `observed/gaps.json` is omitted, and every omitted field is listed. Nothing is filled in silently. |

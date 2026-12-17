@@ -112,7 +112,7 @@ void test_roster_load() {
     return;
   }
   expect(result.world->countries.size() == 195, "roster has 195 countries");
-  expect(result.world->regions.size() == 1121, "roster has 1121 grouped regions");
+  expect(result.world->regions.size() == 3194, "roster has one region per ADM1 unit (3194)");
 
   std::unordered_set<std::string> ids;
   std::unordered_set<std::string> iso2s;
