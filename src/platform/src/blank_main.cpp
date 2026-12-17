@@ -17,6 +17,7 @@
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "gsg/text/utf8.hpp"
 #include "gsg/ui/controls_legend.hpp"
 #include "gsg/ui/play_hud.hpp"
 #include "gsg/ui/sim_time.hpp"
@@ -767,10 +768,10 @@ void set_overview_value(gsg::ui::PlayHud& hud, gsg::ui::WidgetId id,
                        const std::string& value) {
   std::string text = value;
   // Value column is shared; keep a figure from running across the panel.
+  // Count code points, not bytes, so a name is never cut inside a UTF-8
+  // sequence ("Lourenço" must not end in half of "ç").
   constexpr std::size_t k_max_chars = 40;
-  if (text.size() > k_max_chars) {
-    text.resize(k_max_chars);
-  }
+  text.resize(gsg::text::prefix_bytes(text, k_max_chars));
   (void)hud.ui.set_label_text(id, std::move(text));
 }
 
