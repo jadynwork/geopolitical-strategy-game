@@ -20,6 +20,8 @@
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "gsg/tactical/engagement.hpp"
+#include "gsg/tactical/screen.hpp"
 #include "gsg/text/utf8.hpp"
 #include "gsg/data/statistics.hpp"
 #include "gsg/ui/cause_list.hpp"
@@ -32,6 +34,7 @@
 #include "gsg/ui/ui.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -61,6 +64,12 @@
 #error "GSG_BORDERS_MANIFEST must be set to the border manifest path"
 #endif
 
+#ifndef GSG_BATTLE_FONT_PATH
+#define GSG_BATTLE_FONT_PATH "data/fonts/JetBrainsMono-Medium.ttf"
+#endif
+#ifndef GSG_BATTLE_FONT_BOLD_PATH
+#define GSG_BATTLE_FONT_BOLD_PATH "data/fonts/JetBrainsMono-Bold.ttf"
+#endif
 #ifndef GSG_UI_FONT_PATH
 #define GSG_UI_FONT_PATH "data/fonts/Inter-Variable.ttf"
 #define GSG_ICON_FONT_PATH "data/fonts/tabler-icons-subset.ttf"
@@ -1927,6 +1936,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                    window.height());
     // TrueType UI face; without it the 5x7 bitmap face stays in use.
     (void)gsg::text::load_font_file(GSG_UI_FONT_PATH);
+    // Tactical battle HUD face; the battle screen falls back to gsg::text.
+    (void)gsg::tactical::load_battle_fonts(GSG_BATTLE_FONT_PATH,
+                                           GSG_BATTLE_FONT_BOLD_PATH);
     (void)gsg::text::load_icon_font_file(GSG_ICON_FONT_PATH);
 
     gsg::globe::OrbitCamera camera;
@@ -2277,6 +2289,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     using clock = std::chrono::steady_clock;
     auto last_tick = clock::now();
 
+    // Tactical battle layer (second rendering layer). `last_battle_result`
+    // holds the outcome of the latest fight until the strategic side applies it.
+    std::unique_ptr<gsg::tactical::BattleScreen> battle;
+    std::optional<gsg::tactical::EngagementResult> last_battle_result;
+    std::uint64_t battle_counter = 0;
+
     while (window.pump_events()) {
       const auto now = clock::now();
       const double dt =
@@ -2306,8 +2324,43 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       const auto pointer = window.consume_pointer();
       const bool primary_down = pointer.primary_down;
 
-      if (keys.had_input && keys.quit) {
+      if (keys.had_input && keys.quit && !battle) {
         window.request_close();
+      }
+
+      // Tactical battle layer: while a battle is open it owns input and the
+      // whole frame, and strategic time stands still.
+      if (battle) {
+        gsg::tactical::BattleInput bin;
+        bin.mouse_x = pointer.x;
+        bin.mouse_y = pointer.y;
+        bin.click = pointer.click;
+        bin.dragging = pointer.dragging;
+        bin.drag_dx = pointer.dragging ? pointer.dx : 0.f;
+        bin.drag_dy = pointer.dragging ? pointer.dy : 0.f;
+        bin.wheel = pointer.wheel_delta;
+        bin.keys = keys.pressed;
+        battle->update(bin, dt);
+        if (battle->done()) {
+          last_battle_result = battle->result();
+          const auto& r = *last_battle_result;
+          std::cerr << "Battle " << r.engagement_id << " over after " << r.turns
+                    << " turns: attacker " << r.attacker_killed << " KIA / "
+                    << r.attacker_wounded << " WIA, defender " << r.defender_killed
+                    << " KIA / " << r.defender_wounded << " WIA, territory "
+                    << r.territory_secured01 << '\n';
+          battle.reset();
+          dirty = true;
+          borders_need_refresh = true;
+          last_tick = clock::now();
+          continue;
+        }
+        if (!window.is_minimized()) {
+          battle->render(framebuffer);
+          renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
+                                framebuffer.height());
+        }
+        continue;
       }
 
       if (screen == AppScreen::MainMenu) {
@@ -2421,6 +2474,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         sim.clock().set_paused(sim_time.clock().paused());
         sim.clock().set_speed(sim_time.clock().speed());
+
+        // B starts a sample engagement (debug entry until the companies
+        // layer raises real ones).
+        if (keys.had_input && keys.pressed.find('B') != std::string::npos) {
+          gsg::tactical::BattleScreenOptions bopt;
+          const auto* pc = sim.world().find_country(sim.world().player_country());
+          std::string label = pc ? (pc->name.empty() ? pc->id : pc->name) : "PLAYER";
+          std::transform(label.begin(), label.end(), label.begin(), [](unsigned char ch) {
+            return static_cast<char>(std::toupper(ch));
+          });
+          if (pc) {
+            label += " [" + pc->id + "]";
+          }
+          bopt.player_label = label;
+          bopt.build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
+          ++battle_counter;
+          auto setup = gsg::tactical::make_sample_setup(
+              static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
+          battle = std::make_unique<gsg::tactical::BattleScreen>(setup, bopt);
+          continue;
+        }
 
         if (keys.had_input) {
           if (keys.toggle_legend) {

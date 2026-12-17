@@ -1,0 +1,92 @@
+#pragma once
+
+// Strategic <-> tactical interface. Plain data only: gsg::sim fills an
+// EngagementSetup when two hostile companies meet, and applies the
+// EngagementResult it gets back from either the manual battle screen or
+// auto_resolve(). Both paths run the same tactical rules (design doc: one
+// shared combat rule set for played and auto-resolved fights).
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace gsg::tactical {
+
+/// Battlefield family. Picks the generator and the prop set.
+enum class Terrain : std::uint8_t { Urban, Desert, Forest, Plains, Mountain };
+
+/// Role of one battlefield unit (a soldier, or one vehicle with its crew).
+enum class UnitRole : std::uint8_t {
+  Lead,       ///< squad leader: rifle, +aim to nearby allies
+  Rifleman,   ///< baseline
+  Heavy,      ///< machine gun: suppress specialist
+  Medic,      ///< extra medkits
+  Marksman,   ///< long range, high aim
+  Assault,    ///< mobile, close range
+  AntiTank,   ///< rocket: big damage vs vehicles
+  Vehicle,    ///< APC / technical: armour, heavy gun
+};
+
+[[nodiscard]] const char* role_name(UnitRole role) noexcept;  // "MEDIC"
+
+/// One named member of the player's lead squad.
+struct SquadMember {
+  std::string name;          ///< e.g. "SGT. DIAKITE"
+  UnitRole role = UnitRole::Rifleman;
+  float health01 = 1.f;      ///< carried-over wounds (1 = fit)
+  float experience01 = 0.f;  ///< raises aim
+};
+
+/// One side of an engagement: a company (or a militia/garrison when
+/// company_id is empty).
+struct ForceDesc {
+  std::string company_id;    ///< "" = garrison / militia
+  std::string country_id;    ///< owner country id or ISO
+  std::string display_name;  ///< "3rd Infantry Company"
+  int troops = 120;          ///< men in the company
+  int vehicles = 2;          ///< armoured / technical vehicles
+  float quality01 = 0.5f;    ///< training x equipment (aim, armour)
+  float morale01 = 0.7f;     ///< how long before the side breaks
+  /// Optional named lead squad (8-10). Generated from the seed if empty.
+  std::vector<SquadMember> lead_squad;
+};
+
+struct EngagementSetup {
+  std::string engagement_id;
+  std::string region_id;
+  std::string sector_name;   ///< shown in the title bar, e.g. "Gao // Sector B-4"
+  Terrain terrain = Terrain::Urban;
+  std::uint64_t seed = 1;
+  ForceDesc attacker;
+  ForceDesc defender;
+  /// Which force the player commands when fighting manually.
+  bool player_is_attacker = true;
+};
+
+enum class Outcome : std::uint8_t { AttackerWon, DefenderWon, Inconclusive };
+
+struct EngagementResult {
+  std::string engagement_id;
+  Outcome outcome = Outcome::Inconclusive;
+  int attacker_killed = 0;
+  int attacker_wounded = 0;
+  int defender_killed = 0;
+  int defender_wounded = 0;
+  int attacker_vehicles_lost = 0;
+  int defender_vehicles_lost = 0;
+  /// Share of the sector the attacker holds at the end (0..1). The strategic
+  /// layer captures the region at >= 0.5.
+  float territory_secured01 = 0.f;
+  bool played_manually = false;
+  int turns = 0;
+};
+
+/// Fight the engagement headless with AI on every side. Deterministic for a
+/// given setup (including seed).
+[[nodiscard]] EngagementResult auto_resolve(const EngagementSetup& setup);
+
+/// A ready-made engagement for demos and tests (urban sector, 3rd Infantry
+/// Company vs rebel militia).
+[[nodiscard]] EngagementSetup make_sample_setup(std::uint64_t seed = 7);
+
+}  // namespace gsg::tactical
