@@ -436,11 +436,12 @@ TheaterCell theater_cell(double lat, double lon) noexcept {
   c.col = std::min(cols - 1, static_cast<int>(std::floor(l / lstep)));
   const double clon = -180.0 + (c.col + 0.5) * lstep;
   c.center = {clat, clon};
-  // Pack = plate x 3 in each direction (the plate is the central third).
-  c.south = clat - step * 1.5;
-  c.north = clat + step * 1.5;
-  c.west = clon - lstep * 1.5;
-  c.east = clon + lstep * 1.5;
+  // The sector frame covers the central two thirds of a pack (as for the
+  // imagery packs), so the pack is 1.5 plates across.
+  c.south = clat - step * 0.75;
+  c.north = clat + step * 0.75;
+  c.west = clon - lstep * 0.75;
+  c.east = clon + lstep * 0.75;
   c.id = "cell_" + std::to_string(c.row) + "_" + std::to_string(c.col);
   return c;
 }
@@ -450,8 +451,8 @@ float cell_land_fraction(const TerrainSet& terrain, const TheaterCell& cell) noe
   int total = 0;
   for (int j = 0; j < 9; ++j) {
     for (int i = 0; i < 9; ++i) {
-      const double lat = cell.south + (cell.north - cell.south) * (1.0 + (j + 0.5) / 9.0) / 3.0;
-      const double lon = cell.west + (cell.east - cell.west) * (1.0 + (i + 0.5) / 9.0) / 3.0;
+      const double lat = cell.south + (cell.north - cell.south) * (1.0 / 6.0 + (j + 0.5) / 9.0 * 2.0 / 3.0);
+      const double lon = cell.west + (cell.east - cell.west) * (1.0 / 6.0 + (i + 0.5) / 9.0 * 2.0 / 3.0);
       land += terrain.water(lat, lon) < 0.5f ? 1 : 0;
       ++total;
     }
@@ -697,9 +698,11 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
     const float field = sstep(-0.15f, 0.35f, fbm(X, Y, 14000.0, 2, seed + 33u));
     const float sand = g.cover.arid * field * (1.f - rugged);
     if (sand > 0.01f) {
-      const double ang = 0.6 + 0.5 * fbm(X, Y, 30000.0, 1, seed + 34u);
-      const double u = X * std::cos(ang) + Y * std::sin(ang) +
-                       fbm(X, Y, 1400.0, 3, seed + 35u) * 260.0;
+      // One wind direction per cell; local coordinates keep the phase
+      // gradient steady (no moire).
+      const double ang = 0.35 + 0.9 * unit(seed * 2654435761u + 34u);
+      const double u = x * std::cos(ang) + y * std::sin(ang) +
+                       fbm(X, Y, 1800.0, 3, seed + 35u) * 180.0;
       const double lambda = 520.0;
       const double ph = u / lambda - std::floor(u / lambda);
       // Asymmetric profile: gentle windward slope, steep lee face.
@@ -708,6 +711,11 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
       const float second = vnoise(X / 260.0, Y / 260.0, seed + 36u);
       g.dune = crest;
       h += (crest * 11.f + second * 3.f) * sand;
+    }
+    // Wadi beds cut into desert ground.
+    if (g.cover.arid > 0.05f) {
+      const float wn = std::abs(fbm(X, Y, 4200.0, 4, seed + 60u));
+      h -= sstep(0.07f, 0.015f, wn) * 3.f * g.cover.arid;
     }
     // River valleys and channel beds.
     if (river_w > 0) {
@@ -787,7 +795,23 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
         const float reg = sstep(0.0f, 0.5f, fbm(X, Y, 5200.0, 4, seed + 44u));
         s = mix(s, scale(gravel, 1.f + 0.2f * micro), reg * 0.45f);
         s = scale(s, 1.f + 0.05f * micro + 0.04f * meso);
-        c = mix(c, s, cv.arid * 0.7f);
+        // Dry wadis: pale sandy beds edged with dark shrubs.
+        const float wn = std::abs(fbm(X, Y, 4200.0, 4, seed + 60u));
+        const float wadi_zone = sstep(-0.3f, 0.2f, fbm(X, Y, 15000.0, 2, seed + 61u));
+        const float bed = sstep(0.03f, 0.01f, wn) * wadi_zone;
+        const float bank = sstep(0.08f, 0.035f, wn) * (1.f - bed) * wadi_zone;
+        const float shrub = sstep(0.62f, 0.8f, vnoise(X / 22.0, Y / 22.0, seed + 62u));
+        s = mix(s, scale(sand_light, 1.06f + 0.05f * micro), bed * 0.8f);
+        s = mix(s, scale(riparian, 1.4f), bank * shrub * 0.75f);
+        // Scattered scrub everywhere, denser on the desert margins.
+        const float scrub = sstep(0.78f, 0.9f, vnoise(X / 16.0, Y / 16.0, seed + 63u)) *
+                            (0.35f + 0.65f * (1.f - cv.arid));
+        s = mix(s, scale(s, 0.62f), scrub * 0.7f);
+        // Vehicle tracks: thin pale lines wandering across the plain.
+        const float tn = std::abs(fbm(X, Y, 11000.0, 3, seed + 64u));
+        const float track = sstep(0.006f, 0.0015f, tn) * sstep(0.f, 0.4f, fbm(X, Y, 20000.0, 1, seed + 65u));
+        s = mix(s, scale(sand_light, 1.12f), track * 0.7f);
+        c = mix(c, s, cv.arid * 0.8f);
       }
       // Grass and crops: field patchwork in lowlands.
       if (cv.veg > 0.01f) {
@@ -855,8 +879,8 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
                                static_cast<std::int64_t>(std::floor(uy / 115.0)), seed + 54u);
         const float block_tone = 0.85f + 0.3f * unit(blk);
         const float roof = block_tone * (0.86f + 0.28f * vnoise(ux / 40.0, uy / 40.0, seed + 52u));
-        const Rgb town_base = mix(Rgb{0.50f, 0.47f, 0.43f}, Rgb{0.60f, 0.52f, 0.42f}, cv.arid);
-        Rgb u = street ? scale(town_base, 1.22f) : scale(town_base, roof);
+        const Rgb town_base = mix(Rgb{0.70f, 0.67f, 0.62f}, Rgb{0.76f, 0.68f, 0.56f}, cv.arid);
+        Rgb u = street ? scale(town_base, mix(0.74f, 1.1f, cv.arid)) : scale(town_base, roof);
         // Some green between blocks outside the core.
         u = mix(u, scale(riparian, 1.3f), std::clamp(0.25f + (1.f - urb) * 0.4f, 0.f, 1.f) *
                                                 sstep(0.45f, 0.75f, vnoise(X / 90.0, Y / 90.0, seed + 53u)));

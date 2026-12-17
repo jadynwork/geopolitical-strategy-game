@@ -28,6 +28,13 @@ from pathlib import Path
 import shapefile
 
 
+# Airports missing from Natural Earth that matter to a theater pack:
+# (name, class, lon, lat). Positions checked against the pack imagery.
+EXTRA_AIRPORTS = [
+    ("Gao Korogoussou", 3, -0.0053, 16.2484),
+]
+
+
 def zz(v: int) -> int:
     return (v << 1) ^ (v >> 63)
 
@@ -109,6 +116,8 @@ def main() -> None:
     for sr in r.iterShapeRecords():
         x, y = sr.shape.points[0]
         add(5, kinds.get(sr.record["type"], 2), sr.record["name"] or "", [(x, y)])
+    for name, klass, x, y in EXTRA_AIRPORTS:
+        add(5, klass, name, [(x, y)])
     r = shapefile.Reader(str(a.src / "ne_10m_populated_places_simple"))
     for sr in r.iterShapeRecords():
         x, y = sr.shape.points[0]

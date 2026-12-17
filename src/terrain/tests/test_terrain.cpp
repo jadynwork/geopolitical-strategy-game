@@ -132,7 +132,7 @@ void test_cells() {
   expect(a.south < 16.27 && a.north > 16.27 && a.west < -0.04 && a.east > -0.04,
          "cell pack contains the point");
   // Plates (central third) of neighbouring cells meet edge to edge.
-  const double plate_n = a.south + (a.north - a.south) * 2.0 / 3.0;
+  const double plate_n = a.north - (a.north - a.south) / 6.0;
   const auto up = theater_cell(plate_n + 1e-6, a.center.lon);
   expect(up.row == a.row + 1, "next row starts at the plate edge");
   const auto far = theater_cell(16.27, 179.999);

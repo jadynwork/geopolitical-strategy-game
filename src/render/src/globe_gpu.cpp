@@ -44,7 +44,6 @@ Texture2D<float4> theaterColor : register(t2);
 Texture2D<float4> theaterHeight : register(t3); // r16: (m + 32768) / 65535
 SamplerState sampWrap : register(s0);            // wrap U, clamp V
 SamplerState sampClamp : register(s1);
-SamplerState sampMirror : register(s2);          // mirror U and V
 
 static const float PI = 3.14159265;
 
@@ -290,21 +289,6 @@ float3 gradeTheater(float3 c) {
   return c;
 }
 
-// Fine ground texture borrowed from the loaded theater (mirrored tiles,
-// high-passed) for the world around it, so the approach is not a blur.
-float theaterDetail(float2 ll, float keep) {
-  if (misc.x < 0.5 || keep <= 0.001) {
-    return 1.0;
-  }
-  float2 tuv = theaterUV(ll) * 1.7 + 0.31;
-  float2 gx = ddx(tuv);
-  float2 gy = ddy(tuv);
-  float hi = dot(theaterColor.SampleGrad(sampMirror, tuv, gx, gy).rgb, float3(0.3, 0.59, 0.11));
-  float lo = dot(theaterColor.SampleGrad(sampMirror, tuv, gx * 24.0, gy * 24.0).rgb, float3(0.3, 0.59, 0.11));
-  float r = clamp(hi / max(lo, 0.03), 0.78, 1.3);
-  return lerp(1.0, r, keep);
-}
-
 float3 oceanColor(float depth) {
   float t = sqrt(saturate(depth / 5000.0));
   float3 shallow = float3(0.10, 0.30, 0.34);
@@ -357,7 +341,9 @@ float4 shadeGround(VSOut i) {
   water *= 1.0 - tw;  // imagery shows the real river
   // Fine ground variation where only coarse world data exists.
   land *= lerp(1.0, groundDetail(ll), smoothstep(0.2, 0.6, detail) * (1.0 - tw));
-  land *= theaterDetail(ll, smoothstep(0.42, 0.62, detail) * (1.0 - tw) * 0.85);
+  // Same palette as the theater imagery up close, so the plate and the
+  // world around it read as one map on the approach.
+  land = lerp(land, gradeTheater(land), smoothstep(0.3, 0.6, detail) * (1.0 - tw));
   float3 nl = reliefNormal(ll, max(lod - 0.5, 0.0), stepDeg, terrainA.w);
   float3 east, north;
   enuFrame(n, east, north);
@@ -776,7 +762,7 @@ bool GlobeGpu::create_root_signature(ID3D12Device* device) {
   params[1].DescriptorTable.pDescriptorRanges = &range;
   params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 
-  D3D12_STATIC_SAMPLER_DESC samplers[3]{};
+  D3D12_STATIC_SAMPLER_DESC samplers[2]{};
   samplers[0].Filter = D3D12_FILTER_ANISOTROPIC;
   samplers[0].MaxAnisotropy = 8;
   samplers[0].AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
@@ -788,15 +774,11 @@ bool GlobeGpu::create_root_signature(ID3D12Device* device) {
   samplers[1] = samplers[0];
   samplers[1].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
   samplers[1].ShaderRegister = 1;
-  samplers[2] = samplers[0];
-  samplers[2].AddressU = D3D12_TEXTURE_ADDRESS_MODE_MIRROR;
-  samplers[2].AddressV = D3D12_TEXTURE_ADDRESS_MODE_MIRROR;
-  samplers[2].ShaderRegister = 2;
 
   D3D12_ROOT_SIGNATURE_DESC desc{};
   desc.NumParameters = 2;
   desc.pParameters = params;
-  desc.NumStaticSamplers = 3;
+  desc.NumStaticSamplers = 2;
   desc.pStaticSamplers = samplers;
   desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 

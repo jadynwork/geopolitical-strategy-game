@@ -329,7 +329,7 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
   const auto a = static_cast<std::uint8_t>(std::clamp(alpha, 0.f, 1.f) * 255.f);
   // Label size follows the on-screen size of a sector.
   const float detail = globe::map_detail(camera);
-  const int size = static_cast<int>(std::lround(16.f + 10.f * std::clamp((detail - 0.7f) / 0.22f, 0.f, 1.f)));
+  const int size = static_cast<int>(std::lround(17.f + 11.f * std::clamp((detail - 0.7f) / 0.22f, 0.f, 1.f)));
   char last_col = 'A';
   for (const auto& s : theater.sectors) {
     last_col = std::max(last_col, s.name.empty() ? 'A' : s.name[0]);
@@ -343,7 +343,7 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
       label(image, static_cast<int>(px), static_cast<int>(py) - lift, "Sector " + s.name,
             size, draw::Rgba{240, 243, 244, a});
       if (!s.subtitle.empty()) {
-        const int sub = std::max(11, size * 3 / 4);
+        const int sub = std::max(13, size * 4 / 5);
         label(image, static_cast<int>(px), static_cast<int>(py) - lift + size,
               s.subtitle, sub, draw::Rgba{214, 220, 222, a});
       }

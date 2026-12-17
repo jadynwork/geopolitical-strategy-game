@@ -13,7 +13,8 @@
 namespace gsg::terrain {
 
 /// One cell of the global theater grid. Plates (the sector frame, the central
-/// third of a pack in each direction) tile the world with no gaps.
+/// two thirds of a pack in each direction) tile the world with no gaps.
+
 struct TheaterCell {
   std::string id;  ///< "cell_<row>_<col>", stable between runs
   int row = 0;
