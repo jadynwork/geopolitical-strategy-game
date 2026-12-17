@@ -84,6 +84,20 @@ def target_count(n: int, area_km2: float) -> int:
     return k
 
 
+def repair_mojibake(text: str) -> str:
+    """Undo UTF-8 that was decoded as Latin-1 upstream ("RegiÃ³n" -> "Región").
+
+    Genuine Latin-1 text such as "São" is not valid UTF-8 once re-encoded,
+    so it is returned unchanged.
+    """
+    if text.isascii():
+        return text
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
 def slugify(name: str) -> str:
     text = unicodedata.normalize("NFKD", name)
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
@@ -1315,7 +1329,9 @@ def main() -> None:
             region_lines.append("[region]")
             region_lines.append(f"id = {region['id']}")
             region_lines.append(f"country = {iso}")
-            region_lines.append(f"name = {region['name']}")
+            # Display name only: ids stay derived from the raw upstream name
+            # so saved games and capital_region references keep resolving.
+            region_lines.append(f"name = {repair_mojibake(region['name'])}")
             region_lines.append("unrest = 0.10")
             if region["population"] is not None:
                 region_lines.append(f"population = {region['population']}")

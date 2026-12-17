@@ -24,4 +24,14 @@ struct Glyph {
 /// Same as lookup, but maps unsupported bytes to an empty box glyph.
 [[nodiscard]] Glyph glyph_or_missing(char c) noexcept;
 
+/// ASCII stand-in for a code point the font can draw: the code point itself
+/// for printable ASCII, the base letter for Latin-1 and Latin Extended-A
+/// letters ("ã" -> 'a', "Ž" -> 'Z'), and a plain form for common typographic
+/// punctuation. Returns '\0' when there is no stand-in.
+[[nodiscard]] char ascii_fallback(char32_t cp) noexcept;
+
+/// Glyph for one Unicode code point: ascii_fallback() if it has one, else the
+/// missing-glyph box. One code point always draws as exactly one cell.
+[[nodiscard]] Glyph glyph_for_codepoint(char32_t cp) noexcept;
+
 }  // namespace gsg::text

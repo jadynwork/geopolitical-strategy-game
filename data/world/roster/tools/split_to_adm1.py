@@ -254,7 +254,7 @@ def main() -> int:
                 n += 1
             used.add(rid)
             id_of[u["adm1_id"]] = rid
-            rec = {"_kind": "[region]", "id": rid, "country": iso, "name": name}
+            rec = {"_kind": "[region]", "id": rid, "country": iso, "name": br.repair_mojibake(name)}
             rec["unrest"] = template["unrest"]
             if pops is not None:
                 rec["population"] = str(pops[i])

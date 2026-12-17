@@ -4894,7 +4894,7 @@ healthcare = 0.8700
 [region]
 id = CHL_regia3n_de_arica_y_parinacota
 country = CHL
-name = RegiÃ³n de Arica y Parinacota
+name = Región de Arica y Parinacota
 unrest = 0.10
 population = 124106
 gdp = 1253.427913
@@ -4904,7 +4904,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_a_uble
 country = CHL
-name = RegiÃ³n de Ãuble
+name = Región de Ñuble
 unrest = 0.10
 population = 516266
 gdp = 1253.427913
@@ -4914,7 +4914,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_antofagasta
 country = CHL
-name = RegiÃ³n de Antofagasta
+name = Región de Antofagasta
 unrest = 0.10
 population = 572921
 gdp = 1253.427913
@@ -4924,7 +4924,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_valparaa_so
 country = CHL
-name = RegiÃ³n de ValparaÃ­so
+name = Región de Valparaíso
 unrest = 0.10
 population = 1993626
 gdp = 1253.427913
@@ -4934,7 +4934,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_del_maule
 country = CHL
-name = RegiÃ³n del Maule
+name = Región del Maule
 unrest = 0.10
 population = 1204740
 gdp = 1253.427913
@@ -4944,7 +4944,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_del_libertador_bernardo_o_higgin
 country = CHL
-name = RegiÃ³n del Libertador Bernardo O'Higgins
+name = Región del Libertador Bernardo O'Higgins
 unrest = 0.10
 population = 1099633
 gdp = 1253.427913
@@ -4954,7 +4954,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_del_ba_o_ba_o
 country = CHL
-name = RegiÃ³n del BÃ­o-BÃ­o
+name = Región del Bío-Bío
 unrest = 0.10
 population = 1630440
 gdp = 1253.427913
@@ -4964,7 +4964,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_los_ra_os
 country = CHL
-name = RegiÃ³n de Los RÃ­os
+name = Región de Los Ríos
 unrest = 0.10
 population = 423996
 gdp = 1253.427913
@@ -4974,7 +4974,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_los_lagos
 country = CHL
-name = RegiÃ³n de Los Lagos
+name = Región de Los Lagos
 unrest = 0.10
 population = 892072
 gdp = 1253.427913
@@ -4984,7 +4984,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_atacama
 country = CHL
-name = RegiÃ³n de Atacama
+name = Región de Atacama
 unrest = 0.10
 population = 328183
 gdp = 1253.427913
@@ -4994,7 +4994,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_aysa_n_del_gral_ibaa_ez_del_c
 country = CHL
-name = RegiÃ³n de AysÃ©n del Gral.IbaÃ±ez del Campo
+name = Región de Aysén del Gral.Ibañez del Campo
 unrest = 0.10
 population = 134773
 gdp = 1253.427913
@@ -5004,7 +5004,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_metropolitana_de_santiago
 country = CHL
-name = RegiÃ³n Metropolitana de Santiago
+name = Región Metropolitana de Santiago
 unrest = 0.10
 population = 8471752
 gdp = 1253.427913
@@ -5014,7 +5014,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_la_araucana_a
 country = CHL
-name = RegiÃ³n de La AraucanÃ­a
+name = Región de La Araucanía
 unrest = 0.10
 population = 1190229
 gdp = 1253.427913
@@ -5024,7 +5024,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_magallanes_y_anta_rtica_chile
 country = CHL
-name = RegiÃ³n de Magallanes y AntÃ¡rtica Chilena
+name = Región de Magallanes y Antártica Chilena
 unrest = 0.10
 population = 163543
 gdp = 1253.427913
@@ -5034,7 +5034,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_coquimbo
 country = CHL
-name = RegiÃ³n de Coquimbo
+name = Región de Coquimbo
 unrest = 0.10
 population = 934762
 gdp = 1253.427913
@@ -5044,7 +5044,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_tarapaca
 country = CHL
-name = RegiÃ³n de TarapacÃ¡
+name = Región de Tarapacá
 unrest = 0.10
 population = 178879
 gdp = 1253.427913
@@ -23262,7 +23262,7 @@ healthcare = 0.8300
 [region]
 id = PRT_santara_m
 country = PRT
-name = SANTARÃM
+name = SANTARÉM
 unrest = 0.10
 population = 489721
 gdp = 2234.684661
@@ -23282,7 +23282,7 @@ healthcare = 0.8300
 [region]
 id = PRT_seta_bal
 country = PRT
-name = SETÃBAL
+name = SETÚBAL
 unrest = 0.10
 population = 1078409
 gdp = 2234.684661
@@ -23292,7 +23292,7 @@ healthcare = 0.8300
 [region]
 id = PRT_regia_o_auta3noma_dos_aa_ores
 country = PRT
-name = RegiÃ£o AutÃ³noma dos AÃ§ores
+name = Região Autónoma dos Açores
 unrest = 0.10
 population = 151555
 gdp = 2234.684661
@@ -23322,7 +23322,7 @@ healthcare = 0.8300
 [region]
 id = PRT_regia_o_auta3noma_da_madeira
 country = PRT
-name = RegiÃ£o AutÃ³noma da Madeira
+name = Região Autónoma da Madeira
 unrest = 0.10
 population = 274911
 gdp = 2234.684661
@@ -23332,7 +23332,7 @@ healthcare = 0.8300
 [region]
 id = PRT_bragana_a
 country = PRT
-name = BRAGANÃA
+name = BRAGANÇA
 unrest = 0.10
 population = 128773
 gdp = 2234.684661
@@ -23342,7 +23342,7 @@ healthcare = 0.8300
 [region]
 id = PRT_a_vora
 country = PRT
-name = ÃVORA
+name = ÉVORA
 unrest = 0.10
 population = 171138
 gdp = 2234.684661

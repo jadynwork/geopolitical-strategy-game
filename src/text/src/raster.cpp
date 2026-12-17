@@ -1,5 +1,7 @@
 #include "gsg/text/raster.hpp"
 
+#include "gsg/text/utf8.hpp"
+
 namespace gsg::text {
 
 TextMetrics measure(std::string_view text) noexcept {
@@ -7,7 +9,7 @@ TextMetrics measure(std::string_view text) noexcept {
   if (text.empty()) {
     return m;
   }
-  m.width = static_cast<int>(text.size()) * k_glyph_advance;
+  m.width = static_cast<int>(codepoint_count(text)) * k_glyph_advance;
   m.height = k_glyph_height;
   return m;
 }
@@ -24,8 +26,10 @@ void rasterize(std::string_view text, CoverageBuffer& buffer, int origin_x,
   }
 
   int cursor_x = origin_x;
-  for (char ch : text) {
-    const Glyph glyph = glyph_or_missing(ch);
+  std::size_t pos = 0;
+  while (pos < text.size()) {
+    // UTF-8: one cell per code point, never one per byte.
+    const Glyph glyph = glyph_for_codepoint(next_codepoint(text, pos));
     for (int row = 0; row < k_glyph_height; ++row) {
       const int py = origin_y + row;
       if (py < 0 || py >= buffer.height) {
