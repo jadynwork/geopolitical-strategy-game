@@ -19,11 +19,14 @@
 #include "gsg/text/raster.hpp"
 #include "gsg/warroom/warroom.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
