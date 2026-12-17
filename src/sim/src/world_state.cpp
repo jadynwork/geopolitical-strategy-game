@@ -1149,6 +1149,16 @@ void WorldState::apply_macro_day() noexcept {
     e.taylor_gap = MacroParams::k_taylor_gap * m.output_gap;
     const double national = national_gdp_of(regions_, country.id);
     e.debt_ratio = debt_ratio_of(country.debt, national);
+    // Stage 3.2: a debt brake. Debt above its starting ratio cuts spending;
+    // debt below it changes nothing, because the player's sliders are the only
+    // way spending goes up. Raising spending when debt was falling pushed
+    // deficits into borrowing in a feedback loop (see docs/ECONOMY_PLAN.md).
+    if (m.fiscal_calibrated() && m.start_debt_ratio > 0.0 && national > 0.0) {
+      const double drift = (e.debt_ratio - m.start_debt_ratio) / m.start_debt_ratio;
+      const double cut = std::clamp(MacroParams::k_fiscal_response * drift, 0.0,
+                                    MacroParams::k_fiscal_step);
+      m.cost_scale *= 1.0 - cut;
+    }
     e.risk_premium = country_premium(country, e.debt_ratio);
     const double primary_ratio =
         national > 0.0 ? (country.period.budget_balance + country.last_debt_interest) *

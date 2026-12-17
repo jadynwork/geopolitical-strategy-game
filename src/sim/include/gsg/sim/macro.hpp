@@ -94,6 +94,18 @@ struct MacroParams {
   /// Days between settlements (the design map settles the economy monthly).
   static constexpr std::uint32_t k_settle_days = 30;
   static constexpr double k_days_per_year = 365.0;
+
+  // --- Stage 3.2: fiscal response (debt brake) ---------------------------
+  // The calibrated spending level holds the starting debt ratio only while
+  // rates stay at their starting level. When the risk premium or the Taylor
+  // rule lifts yields, debt drifts above the start with no policy reply.
+  // Each settlement with debt above its start cuts non-military spending:
+  //   cost_scale *= 1 − min(k_fiscal_response · (ratio − start) / start, k_fiscal_step).
+  // Debt below the start changes nothing; sliders are the only way up.
+  // Placeholder values: they set the speed of the reply, not any real
+  // government's rule.
+  static constexpr double k_fiscal_response = 10.0;
+  static constexpr double k_fiscal_step = 0.10;
 };
 
 /// Y = A · K^α · L^(1−α). Returns 0 when any input is not positive.
