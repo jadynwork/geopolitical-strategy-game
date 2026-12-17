@@ -58,3 +58,30 @@ Four countries have no sourced GDP and use the model default of 1,000 game units
 
 Reopen this when the statistics pipeline supplies a sourced size measure. The
 data thread owns that value, and the default should be replaced then.
+
+## D-017: Program sliders start at a neutral level, research from the pack (2026-12-17)
+
+In a new game the seven program sliders (education, healthcare, research,
+stability, agriculture, energy, materials) start at a neutral 0.25 instead of
+0. A new game with them all at zero is not a neutral economy: it has no
+programs at all. Program spending is therefore part of the starting budget, and
+the fiscal calibration balances it with the other costs, so the starting debt
+stays where it was.
+
+Research starts from the sourced R&D spending share (PR 16
+`rnd_expenditure_pct_gdp`, 116 countries). The slider reads that share against
+`k_research_share_at_full` = 0.10, so a 5% share starts at 0.5. This is
+approximate: the calibrated cost scale moves the realised share by country.
+Exact seeding needs the calibration to solve for the research level, which waits
+on the macro calibration. The 79 countries without a row keep the neutral level.
+
+No sourced spending share exists in the pack for education, health, stability,
+agriculture, energy or materials. Those start at the neutral 0.25 everywhere.
+That is a placeholder, labelled as such in `EconomyParams`.
+
+The model default stays 0 (`k_default_*` in `EconomyParams`), so the model tests
+keep their baseline. The game start is `WorldState::seed_starting_programs`, the
+same call in the app, the headless run and the five-year test.
+
+Reopen this when the pack gains sourced spending shares for these programs, or
+when the calibration can solve for research exactly.

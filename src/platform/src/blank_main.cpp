@@ -1997,6 +1997,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (stats_error.empty()) {
           (void)sim.world().seed_external_sector(stat_rows);
         }
+        // Program levels start neutral even without the pack; sourced research
+        // overrides where the pack has it (D-017).
+        (void)sim.world().seed_starting_programs(
+            stats_error.empty() ? stat_rows : std::vector<gsg::data::StatRow>{});
       }
       if (!sim.world().set_player_country(choice.id)) {
         menu_status = "Could not set player country.";

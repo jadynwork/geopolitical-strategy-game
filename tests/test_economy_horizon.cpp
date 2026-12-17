@@ -73,13 +73,16 @@ GSG_TEST(default_sliders_five_year_economy_stays_in_bounds) {
   gsg::Simulation sim{};
   sim.load_world_data(*loaded.world);
   // The external sector (trade, exchange rate, reserves; stage 5) runs from
-  // the sourced statistics pack, as it does in the game.
+  // the sourced statistics pack, and the program sliders start where a new
+  // game starts them (D-017), as they do in the game.
   {
     std::string error;
     const auto rows = gsg::data::load_statistics_file(
         (root.parent_path() / "statistics" / "indicators.csv").string(), error);
     GSG_EXPECT(error.empty());
     GSG_EXPECT(sim.world().seed_external_sector(rows) >= 150);
+    // 116 countries have a sourced R&D share; the rest keep the neutral level.
+    GSG_EXPECT(sim.world().seed_starting_programs(rows) >= 100);
   }
 
   const auto& countries = sim.world().countries();
