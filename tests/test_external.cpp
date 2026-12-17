@@ -361,6 +361,29 @@ GSG_TEST(external_state_survives_save_and_load) {
   GSG_EXPECT(country_gdp(loaded.world(), "aaa") == country_gdp(sim.world(), "aaa"));
 }
 
+// Program sliders start at the neutral level; research takes its sourced R&D
+// share where the pack has one (DECISIONS.md D-017).
+GSG_TEST(starting_programs_are_neutral_and_research_follows_the_pack) {
+  auto world = make_trading_world();
+  const double neutral = gsg::EconomyParams::k_neutral_program_spending;
+  std::vector<gsg::data::StatRow> rows;
+  rows.push_back(row("aaa", "rnd_expenditure_pct_gdp", 5.0));
+  GSG_EXPECT(world.seed_starting_programs(rows) == 1);
+  for (const auto& c : world.countries()) {
+    GSG_EXPECT(c.education_investment == neutral);
+    GSG_EXPECT(c.healthcare_investment == neutral);
+    GSG_EXPECT(c.stability_spending == neutral);
+    GSG_EXPECT(c.agriculture_spending == neutral);
+    GSG_EXPECT(c.energy_spending == neutral);
+    GSG_EXPECT(c.materials_spending == neutral);
+  }
+  // aaa: 5% of GDP on R&D against the reference share at full slider.
+  GSG_EXPECT(nearly_equal(world.countries()[0].research_spending,
+                          0.05 / gsg::EconomyParams::k_research_share_at_full));
+  // bbb has no row: it keeps the neutral research level.
+  GSG_EXPECT(world.countries()[1].research_spending == neutral);
+}
+
 // Before the first calibrated day the daily flows do not exist, so the report
 // shows the sourced starting figures rather than zeros.
 GSG_TEST(report_trade_shows_sourced_starting_figures_before_the_first_day) {

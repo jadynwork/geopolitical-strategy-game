@@ -534,6 +534,40 @@ CountryState* WorldState::find_country(std::string_view id) noexcept {
   return nullptr;
 }
 
+std::size_t WorldState::seed_starting_programs(const std::vector<data::StatRow>& rows) {
+  // Every program starts at the neutral level (D-017). Research then takes its
+  // sourced level where the pack has one: R&D spending / GDP (PR 16
+  // rnd_expenditure_pct_gdp), read against k_research_share_at_full. The pack
+  // has no spending share for education, health, stability, agriculture,
+  // energy or materials, so those stay neutral.
+  std::unordered_map<std::string, double> rnd;
+  for (const auto& row : rows) {
+    if (row.indicator != "rnd_expenditure_pct_gdp" || !row.value.has_value() ||
+        row.status == data::StatStatus::Missing || row.status == data::StatStatus::Unknown ||
+        !std::isfinite(*row.value) || *row.value < 0.0) {
+      continue;
+    }
+    rnd[row.iso3] = *row.value;
+  }
+  std::size_t sourced = 0;
+  for (auto& country : countries_) {
+    country.education_investment = EconomyParams::k_neutral_program_spending;
+    country.healthcare_investment = EconomyParams::k_neutral_program_spending;
+    country.stability_spending = EconomyParams::k_neutral_program_spending;
+    country.agriculture_spending = EconomyParams::k_neutral_program_spending;
+    country.energy_spending = EconomyParams::k_neutral_program_spending;
+    country.materials_spending = EconomyParams::k_neutral_program_spending;
+    country.research_spending = EconomyParams::k_neutral_program_spending;
+    const auto it = rnd.find(country.id);
+    if (it != rnd.end()) {
+      country.research_spending =
+          clamp01(it->second / 100.0 / EconomyParams::k_research_share_at_full);
+      ++sourced;
+    }
+  }
+  return sourced;
+}
+
 namespace {
 
 /// The military scale that fiscal calibration sets (apply_economy_day). Military
@@ -1274,11 +1308,31 @@ void WorldState::apply_economy_day() noexcept {
         const double target = clamp01(country.tax_revenue_share) * national_gdp /
                               MacroParams::k_days_per_year;
         const double raw_neutral_income = base * budget_scale;
+        // Starting program spending (education, health, research, stability,
+        // agriculture, energy, materials) is part of the balanced budget too,
+        // so the calibrated scale holds it. D-017.
+        const double program_raw =
+            (EconomyParams::k_placeholder_edu_invest_cost_per_region *
+                 clamp01(country.education_investment) +
+             EconomyParams::k_placeholder_health_invest_cost_per_region *
+                 clamp01(country.healthcare_investment) +
+             EconomyParams::k_placeholder_research_cost_per_region *
+                 clamp01(country.research_spending) +
+             EconomyParams::k_placeholder_stability_cost_per_region *
+                 clamp01(country.stability_spending) +
+             EconomyParams::k_placeholder_agriculture_cost_per_region *
+                 clamp01(country.agriculture_spending) +
+             EconomyParams::k_placeholder_energy_cost_per_region *
+                 clamp01(country.energy_spending) +
+             EconomyParams::k_placeholder_materials_cost_per_region *
+                 clamp01(country.materials_spending)) *
+            owned_d * budget_scale;
         const double raw_costs =
             (EconomyParams::k_placeholder_upkeep_per_region +
              EconomyParams::k_placeholder_public_spend_per_region *
                  clamp01(country.spending_level)) *
-            owned_d * budget_scale;
+                owned_d * budget_scale +
+            program_raw;
         // Military spending line; the supported army's upkeep equals it, so
         // the military total at that army is twice the line.
         const double raw_military = EconomyParams::k_placeholder_military_cost_per_region *
