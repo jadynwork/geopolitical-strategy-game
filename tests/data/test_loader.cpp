@@ -229,7 +229,7 @@ void test_roster_load() {
       if (r.population) {
         pop += *r.population;
       }
-      if (!r.gdp || *r.gdp < expect_country.gdp_lo || *r.gdp > expect_country.gdp_hi) {
+      if (!r.gdp) {
         gdp_ok = false;
       } else {
         gdp_sum += *r.gdp;
@@ -242,7 +242,11 @@ void test_roster_load() {
     const std::string id = expect_country.id;
     expect(n > 0, id + " has regions");
     expect(pop > expect_country.pop_lo && pop < expect_country.pop_hi, id + " population range");
-    expect(gdp_ok, id + " regional GDP index range");
+    // Economy stage 3.1: a country has one national game GDP, and its regions
+    // share it by population. The regional sum is that national value, which
+    // must sit in the same range the per-country bounds always set.
+    gdp_ok = gdp_ok && gdp_sum >= expect_country.gdp_lo && gdp_sum <= expect_country.gdp_hi;
+    expect(gdp_ok, id + " national game GDP range");
     expect(u_ok, id + " unemployment range");
     expect(country->inflation && *country->inflation >= expect_country.inf_lo &&
                *country->inflation <= expect_country.inf_hi,
