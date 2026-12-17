@@ -79,8 +79,16 @@ GSG_TEST(stability_positive_treasury_recovers_toward_baseline) {
   world.set_regions({region});
   world.apply_stability_day();
 
+  // 0.15 above baseline: the proportional pull (D-008) beats the flat step.
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest,
-                          0.25 - gsg::EconomyParams::k_placeholder_stable_unrest_recover));
+                          0.25 - gsg::EconomyParams::k_unrest_recover_rate * 0.15));
+
+  // Close to baseline the flat step still applies.
+  auto near = world;
+  near.regions()[0].unrest = 0.12;
+  near.apply_stability_day();
+  GSG_EXPECT(nearly_equal(near.regions()[0].unrest,
+                          0.12 - gsg::EconomyParams::k_placeholder_stable_unrest_recover));
 }
 
 GSG_TEST(stability_unrest_stays_in_range) {
@@ -156,7 +164,7 @@ GSG_TEST(stability_save_load_preserves_unrest) {
   original.world().apply_stability_day();
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=42") != std::string::npos);
   GSG_EXPECT(text.find("baseline_unrest") != std::string::npos);
 
   gsg::Simulation restored{};

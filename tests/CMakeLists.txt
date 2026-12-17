@@ -48,6 +48,7 @@ add_executable(gsg_tests
   test_crime.cpp
   test_gdp.cpp
   test_trend_growth.cpp
+  test_real_data_balance.cpp
   test_sectors.cpp
   test_goods_trade.cpp
   test_economy_horizon.cpp
@@ -85,3 +86,12 @@ if(MSVC)
 else()
   target_compile_options(gsg_bench_trade PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+# Balance diagnostic (not a ctest): reports which starting countries break the
+# five-year economy bounds and why. gsg_diag_balance --years N --country ISO
+add_executable(gsg_diag_balance diag_balance.cpp)
+target_link_libraries(gsg_diag_balance PRIVATE gsg::sim gsg::data)
+target_compile_features(gsg_diag_balance PRIVATE cxx_std_20)
+target_compile_definitions(gsg_diag_balance PRIVATE
+  "GSG_BENCH_WORLD_DIR=\"${GSG_DATA_ROOT}/world/roster\""
+)

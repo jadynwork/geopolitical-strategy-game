@@ -2,7 +2,7 @@
 
 Win32 windowing (`gsg::platform`), DirectX 12 present (`gsg::render`), and
 `gsg_blank`: menu → live simulation on the globe with **ADM0 country borders**,
-orbit, click pick, player `CountrySummary` HUD, and GSGSAVE v41 save/load.
+orbit, click pick, player `CountrySummary` HUD, and GSGSAVE v42 save/load.
 
 ## What Jadyn should see on a Windows PC
 

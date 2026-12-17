@@ -208,10 +208,12 @@ namespace gsg {
 /// Stability (after economy):
 ///   (stability spending unrest reduction is applied earlier in economy; see above)
 ///   if treasury == 0: unrest += k_broke_unrest_raise
-///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
+///   if treasury  > 0: unrest drifts toward baseline_unrest by
+///     ≤ max(k_stable_unrest_recover, k_unrest_recover_rate * |baseline - unrest|)
 ///   debt_ratio = debt / national_gdp (or debt / k_inflation_debt_scale if GDP is 0)
-///   unrest += min(k_debt_unrest_cap, k_debt_unrest_rate * debt_ratio)
-///     (0 when debt is 0, so a solvent new game is unchanged)
+///   unrest += min(k_debt_unrest_cap,
+///                 k_debt_unrest_rate * max(0, debt_ratio - k_debt_sustainable_ratio))
+///     (0 at or below the sustainable ratio)
 ///     rebelling regions do not drift unrest downward (recovery toward baseline)
 ///   unrest always clamped to [0, 1]
 ///
@@ -278,7 +280,8 @@ namespace gsg {
 ///   else:
 ///     avg_unrest = mean unrest of owned regions
 ///     fiscal = (treasury == 0 ? k_approval_broke_penalty : 0)
-///              + min(k_approval_debt_penalty_cap, k_approval_debt_weight * debt_ratio)
+///              + min(k_approval_debt_penalty_cap,
+///                    k_approval_debt_weight * max(0, debt_ratio - k_debt_sustainable_ratio))
 ///     unemployment_penalty = min(k_approval_unemployment_cap,
 ///         k_approval_unemployment_weight * mean of max(0, unemployment - default))
 ///     inflation_penalty = min(k_approval_inflation_cap,
@@ -377,7 +380,8 @@ namespace gsg {
 ///       gdp -= gdp * k_gdp_tax_burden_rate * (tax - k_default_tax_rate)
 ///     gdp += gdp * k_gdp_budget_spend_rate * (S - k_default_spending_level)
 ///     if national_gdp > 0 and debt > 0:
-///       gdp -= gdp * k_gdp_debt_ratio_rate * (debt / national_gdp)
+///       gdp -= gdp * k_gdp_debt_ratio_rate
+///                  * max(0, debt / national_gdp - k_debt_sustainable_ratio)
 ///     program = mean(infrastructure, education, healthcare, research, agriculture investment)
 ///     gdp += gdp * k_gdp_program_rate * program
 ///   sector output (ephemeral; not saved; sums to regional gdp):
@@ -407,6 +411,7 @@ namespace gsg {
 ///     trend = clamp(k_gdp_trend_investment * investment
 ///                   + k_gdp_trend_fiscal * fiscal
 ///                   - k_gdp_trend_debt * debt_load,
+///                   (debt_load = max(0, debt/national - k_debt_sustainable_ratio))
 ///                   -k_gdp_trend_cap, k_gdp_trend_cap)
 ///     gdp += gdp * trend
 ///   gdp = max(0, gdp)
@@ -597,7 +602,17 @@ struct EconomyParams {
   static constexpr double k_placeholder_upkeep_per_region = 2.0;
   static constexpr double k_placeholder_broke_unrest_raise = 0.01;
   static constexpr double k_placeholder_stable_unrest_recover = 0.0005;
-  /// Unrest per unit of debt/GDP, capped so one day cannot skip the rebellion timer.
+  /// Share of the gap to baseline_unrest recovered per solvent day when that
+  /// is more than the flat step (D-008). A chronic daily pressure p then
+  /// settles near baseline + p / k_unrest_recover_rate.
+  static constexpr double k_unrest_recover_rate = 0.01;
+  /// Debt/GDP below this carries no unrest, approval or GDP penalty (D-005).
+  /// Real economies start with debt (roster median 0.53); penalties apply to
+  /// the excess, so placeholder worlds that start debt-free are unchanged
+  /// until debt passes the threshold.
+  static constexpr double k_debt_sustainable_ratio = 0.6;
+  /// Unrest per unit of debt/GDP above k_debt_sustainable_ratio, capped so one
+  /// day cannot skip the rebellion timer.
   static constexpr double k_debt_unrest_rate = 0.01;
   static constexpr double k_debt_unrest_cap = 0.02;
   static constexpr double k_default_spending_level = 0.5;
@@ -1082,6 +1097,11 @@ struct RegionState {
   double healthcare{EconomyParams::k_default_healthcare};
   double crime{EconomyParams::k_default_crime};
   double gdp{EconomyParams::k_default_region_gdp};
+  /// Output-per-person index people judge living standards against (approval
+  /// "living" term). Set from the region's starting gdp when a world loads, so
+  /// a poor country is not unhappy merely for being poor (D-006). Saved (v42);
+  /// older saves load k_default_region_gdp, the previous fixed reference.
+  double baseline_gdp{EconomyParams::k_default_region_gdp};
   /// GDP at the start of the latest GDP day. Ephemeral; not saved.
   double gdp_at_day_start{0.0};
   /// Fractional GDP fall over the latest GDP-and-shortage pass. 0 if GDP rose
@@ -1101,7 +1121,8 @@ struct RegionState {
            a.population == b.population && a.infrastructure == b.infrastructure &&
            a.unemployment == b.unemployment && a.food == b.food && a.energy == b.energy &&
            a.materials == b.materials && a.education == b.education &&
-           a.healthcare == b.healthcare && a.crime == b.crime && a.gdp == b.gdp;
+           a.healthcare == b.healthcare && a.crime == b.crime && a.gdp == b.gdp &&
+           a.baseline_gdp == b.baseline_gdp;
   }
 };
 

@@ -157,7 +157,7 @@ GSG_TEST(rebellion_save_load_preserves_flag) {
   region.rebelling = false;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=42") != std::string::npos);
   GSG_EXPECT(text.find("high_unrest_days") != std::string::npos);
   GSG_EXPECT(text.find("rebelling") != std::string::npos);
 
@@ -312,8 +312,9 @@ GSG_TEST(rebellion_unrest_does_not_drift_down_while_rebelling) {
 
   world.regions()[0].rebelling = false;
   world.apply_stability_day();
+  // 0.60 above baseline: proportional recovery (D-008).
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest,
-                          0.80 - gsg::EconomyParams::k_placeholder_stable_unrest_recover));
+                          0.80 - gsg::EconomyParams::k_unrest_recover_rate * 0.60));
 }
 
 GSG_TEST(report_includes_rebelling_gdp_lost) {

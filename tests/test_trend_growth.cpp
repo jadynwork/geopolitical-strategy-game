@@ -139,7 +139,9 @@ GSG_TEST(debt_load_lowers_trend_growth_and_the_cap_holds) {
   mild.apply_gdp_day();
   heavy.apply_gdp_day();
 
-  const double mild_rate = -gsg::EconomyParams::k_gdp_trend_debt;
+  // Debt/GDP 1.0: only the part above the sustainable ratio counts (D-005).
+  const double mild_rate = -gsg::EconomyParams::k_gdp_trend_debt *
+                           (1.0 - gsg::EconomyParams::k_debt_sustainable_ratio);
   const auto mild_lines = gsg::make_period_contributions(mild, "aaa");
   const auto heavy_lines = gsg::make_period_contributions(heavy, "aaa");
   GSG_EXPECT(nearly_equal(find_line(mild_lines->gdp, "trend")->amount,

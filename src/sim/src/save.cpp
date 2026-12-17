@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 41;
+constexpr int k_format_version = 42;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -281,6 +281,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "healthcare") << '=' << r.healthcare << '\n';
     out << key_for("region", i, "crime") << '=' << r.crime << '\n';
     out << key_for("region", i, "gdp") << '=' << r.gdp << '\n';
+    out << key_for("region", i, "baseline_gdp") << '=' << r.baseline_gdp << '\n';
   }
   return out.str();
 }
@@ -693,6 +694,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       r.gdp = EconomyParams::k_default_region_gdp;
+    }
+    if (version >= 42) {
+      const auto baseline_key = key_for("region", idx, "baseline_gdp");
+      r.baseline_gdp = parse_f64(require_key(map, baseline_key), baseline_key.c_str());
+      if (!(r.baseline_gdp >= 0.0)) {  // also rejects NaN
+        throw SaveError("region baseline_gdp out of range");
+      }
+    } else {
+      // v2-v41 judged living standards against the fixed reference.
+      r.baseline_gdp = EconomyParams::k_default_region_gdp;
     }
     regions.push_back(std::move(r));
   }

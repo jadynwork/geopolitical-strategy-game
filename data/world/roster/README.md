@@ -44,6 +44,7 @@ Membership is
 
 ## Saves
 
-Save files are `GSGSAVE` v41 (`readiness`). v2–v40 still load; a v40 save
-has no readiness and comes back at 0.25. A save stores the world it started
+Save files are `GSGSAVE` v42 (region `baseline_gdp`, D-006). v2–v41 still
+load; v41 and older load baseline_gdp at 1000, and a v40 save has no
+readiness and comes back at 0.25. A save stores the world it started
 from.

@@ -75,6 +75,12 @@ void note_gdp_drop(RegionState& region) noexcept {
   return value;
 }
 
+/// Debt/GDP above the sustainable ratio; the part that carries penalties.
+[[nodiscard]] double excess_debt_ratio(double ratio) noexcept {
+  const double excess = ratio - EconomyParams::k_debt_sustainable_ratio;
+  return excess > 0.0 ? excess : 0.0;
+}
+
 [[nodiscard]] double debt_ratio_of(double debt, double national_gdp) noexcept {
   if (debt <= 0.0) {
     return 0.0;
@@ -433,6 +439,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                                                : EconomyParams::k_default_healthcare;
     live.crime = r.crime.has_value() ? clamp01(*r.crime) : EconomyParams::k_default_crime;
     live.gdp = r.gdp.has_value() ? clamp_low_zero(*r.gdp) : EconomyParams::k_default_region_gdp;
+    live.baseline_gdp = live.gdp;
     world.regions_.push_back(std::move(live));
   }
   // A seeded army larger than spending can support is cut back to that
@@ -1350,7 +1357,7 @@ void WorldState::apply_stability_day() noexcept {
     const bool broke = country.treasury == 0.0;
     const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
-    double debt_unrest = EconomyParams::k_debt_unrest_rate * debt_ratio;
+    double debt_unrest = EconomyParams::k_debt_unrest_rate * excess_debt_ratio(debt_ratio);
     if (debt_unrest > EconomyParams::k_debt_unrest_cap) {
       debt_unrest = EconomyParams::k_debt_unrest_cap;
     }
@@ -1363,8 +1370,16 @@ void WorldState::apply_stability_day() noexcept {
             clamp01(region.unrest + EconomyParams::k_placeholder_broke_unrest_raise);
       } else {
         const double baseline = clamp01(region.baseline_unrest);
-        const double step = EconomyParams::k_placeholder_stable_unrest_recover;
         const double delta = baseline - region.unrest;
+        // Flat step near the baseline, proportional pull far from it (D-008),
+        // so a chronic pressure settles at baseline + pressure / rate instead
+        // of climbing until the region rebels.
+        const double proportional =
+            EconomyParams::k_unrest_recover_rate * (delta < 0.0 ? -delta : delta);
+        const double step =
+            proportional > EconomyParams::k_placeholder_stable_unrest_recover
+                ? proportional
+                : EconomyParams::k_placeholder_stable_unrest_recover;
         if (delta > 0.0) {
           region.unrest = clamp01(region.unrest + (delta < step ? delta : step));
         } else if (delta < 0.0 && !region.rebelling) {
@@ -1561,7 +1576,7 @@ void WorldState::apply_approval_day() noexcept {
     const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
     double fiscal = country.treasury == 0.0 ? EconomyParams::k_approval_broke_penalty : 0.0;
-    double debt_penalty = EconomyParams::k_approval_debt_weight * debt_ratio;
+    double debt_penalty = EconomyParams::k_approval_debt_weight * excess_debt_ratio(debt_ratio);
     if (debt_penalty > EconomyParams::k_approval_debt_penalty_cap) {
       debt_penalty = EconomyParams::k_approval_debt_penalty_cap;
     }
@@ -1594,19 +1609,24 @@ void WorldState::apply_approval_day() noexcept {
     }
     // Output per person against the reference economy. Rebelling regions are
     // already out of national GDP; leave them out of the headcount too.
+    // Region gdp is output per person as an index (see
+    // data/world/roster/SOURCES.md). Living standard is the population-weighted
+    // gdp against the population-weighted baseline the people started from
+    // (D-006). With default population and baseline everywhere this equals the
+    // old (national_gdp / population) / reference form.
     double living = 0.0;
-    double living_population = 0.0;
+    double weighted_gdp = 0.0;
+    double weighted_baseline = 0.0;
     for (const auto& region : regions_) {
       if (region.country != country.id || region.rebelling) {
         continue;
       }
-      living_population += clamp_low_zero(region.population);
+      const double people = clamp_low_zero(region.population);
+      weighted_gdp += clamp_low_zero(region.gdp) * people;
+      weighted_baseline += clamp_low_zero(region.baseline_gdp) * people;
     }
-    if (living_population > 0.0) {
-      const double reference = EconomyParams::k_default_region_gdp /
-                               EconomyParams::k_default_region_population;
-      const double ratio =
-          (national_gdp_of(regions_, country.id) / living_population) / reference;
+    if (weighted_baseline > 0.0) {
+      const double ratio = weighted_gdp / weighted_baseline;
       living = EconomyParams::k_approval_living_weight * (ratio - 1.0);
       const double cap = EconomyParams::k_approval_living_cap;
       if (living > cap) {
@@ -1839,7 +1859,7 @@ void WorldState::apply_gdp_day() noexcept {
     }
     const double d_debt =
         (national > 0.0 && debt > 0.0)
-            ? -base * EconomyParams::k_gdp_debt_ratio_rate * (debt / national)
+            ? -base * EconomyParams::k_gdp_debt_ratio_rate * excess_debt_ratio(debt / national)
             : 0.0;
     const double d_program = base * EconomyParams::k_gdp_program_rate * program;
     const SectorMix mix = sector_mix(region, owner);
@@ -1857,7 +1877,7 @@ void WorldState::apply_gdp_day() noexcept {
       if (national > 0.0) {
         fiscal = owner->period.fiscal_gap / national;
         if (debt > 0.0) {
-          debt_load = debt / national;
+          debt_load = excess_debt_ratio(debt / national);
         }
       }
       double trend = EconomyParams::k_gdp_trend_investment * investment +
@@ -2474,7 +2494,38 @@ void WorldState::apply_international_trade_day() noexcept {
     }
   }
 
-  auto trade_one = [this, &pay, &regions_of](
+  // Goods are counted in people-scaled units (use = population x per-person
+  // consumption), while treasuries are in budget units (k_default_region_gdp
+  // per default region, scaled by budget_scale). A unit of goods is worth
+  // (k_default_region_population / region population) x budget_scale in a
+  // party's own budget units. The payment uses the smaller of the buyer's and
+  // the seller's value, so neither side moves more cash than the goods are
+  // worth in its own economy (D-007). Two default regions (1M people, gdp
+  // 1000) trade at exactly x * price, as before.
+  std::vector<double> budget_scale_of(countries_.size(), 1.0);
+  for (std::size_t c = 0; c < countries_.size(); ++c) {
+    const auto& owned = *regions_of[c];
+    if (owned.empty()) {
+      continue;
+    }
+    double gdp = 0.0;
+    for (const std::size_t r : owned) {
+      if (!regions_[r].rebelling) {
+        gdp += clamp_low_zero(regions_[r].gdp);
+      }
+    }
+    budget_scale_of[c] =
+        gdp / (EconomyParams::k_default_region_gdp * static_cast<double>(owned.size()));
+  }
+  const auto money_per_unit = [this, &budget_scale_of](std::size_t region,
+                                                       std::size_t country) {
+    const double people = clamp_low_zero(regions_[region].population);
+    return people > 0.0 ? (EconomyParams::k_default_region_population / people) *
+                              budget_scale_of[country]
+                        : 1.0;
+  };
+
+  auto trade_one = [this, &pay, &regions_of, &money_per_unit](
                        double RegionState::*stock_member, double consumption,
                        double base_price, double CountryState::*exported_member,
                        double CountryState::*imported_member) {
@@ -2517,7 +2568,10 @@ void WorldState::apply_international_trade_day() noexcept {
                 base_price, consumption, regions_[ri], regions_[ri].*stock_member,
                 countries_[bi].research_level, regions_[di], regions_[di].*stock_member,
                 countries_[si].research_level, relation);
-            const double payment = x * price;
+            const double buyer_value = money_per_unit(ri, bi);
+            const double seller_value = money_per_unit(di, si);
+            const double payment =
+                x * price * (buyer_value < seller_value ? buyer_value : seller_value);
             regions_[di].*stock_member =
                 clamp_low_zero(regions_[di].*stock_member - x);
             regions_[ri].*stock_member =

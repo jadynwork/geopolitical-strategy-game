@@ -7,14 +7,14 @@ stated conversion. Interest rate, approval, infrastructure, education, and
 crime are still not filled in. Government type and the head of state or
 government are display-only. Active personnel seeds army strength (10,000
 people per point). Military spending as a share of GDP seeds the military
-slider (0.02 of GDP is slider 0.25). The save format is GSGSAVE v41.
+slider (0.02 of GDP is slider 0.25). The save format is GSGSAVE v42.
 
 `tools/build_roster.py` is the conversion. It reads a local cache and the
 border packs already in `data/borders/`. It does not download. The cache is
 not committed. Observed inputs that the game does not need at runtime are in
 `observed/`.
 
-The save format is **GSGSAVE v41** (readiness). Older saves still load.
+The save format is **GSGSAVE v42** (region `baseline_gdp`, D-006; v41 added readiness). Older saves still load.
 v40 has no readiness and loads at 0.25. A save embeds the world it was
 started from.
 Two runs that load this roster with the same seed follow the same ticks.
