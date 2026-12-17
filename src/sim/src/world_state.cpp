@@ -2,6 +2,8 @@
 
 #include <cctype>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -1382,9 +1384,32 @@ void WorldState::apply_unemployment_day() noexcept {
   const std::size_t n = countries_.size();
   std::vector<char> at_war_flag(n, 0);
   std::vector<char> rebelling_flag(n, 0);
+  // id -> first index with that id, matching find_country_index(). Built once
+  // so the pair scan below is O(n^2) instead of O(n^3): secession grows the
+  // world past 1,600 countries within a simulated year (KI-006 benchmark).
+  std::unordered_map<std::string_view, std::size_t> first_index;
+  first_index.reserve(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    first_index.emplace(countries_[i].id, i);  // keeps the first occurrence
+  }
+  auto index_of = [&](std::string_view id) {
+    const auto it = first_index.find(id);
+    return it == first_index.end() ? n : it->second;
+  };
+  std::vector<std::size_t> canonical(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    canonical[i] = index_of(countries_[i].id);
+  }
   for (std::size_t i = 0; i < n; ++i) {
     for (std::size_t j = i + 1; j < n; ++j) {
-      if (at_war(countries_[i].id, countries_[j].id)) {
+      // Same result as at_war(countries_[i].id, countries_[j].id).
+      const std::size_t a = canonical[i];
+      const std::size_t b = canonical[j];
+      if (a == b) {
+        continue;
+      }
+      const std::size_t idx = pair_index(a, b, n);
+      if (idx < wars_.size() && wars_[idx] != 0) {
         at_war_flag[i] = 1;
         at_war_flag[j] = 1;
       }
@@ -1394,11 +1419,8 @@ void WorldState::apply_unemployment_day() noexcept {
     if (!region.rebelling) {
       continue;
     }
-    for (std::size_t i = 0; i < n; ++i) {
-      if (countries_[i].id == region.country) {
-        rebelling_flag[i] = 1;
-        break;
-      }
+    if (const std::size_t i = index_of(region.country); i < n) {
+      rebelling_flag[i] = 1;
     }
   }
 
@@ -1416,14 +1438,8 @@ void WorldState::apply_unemployment_day() noexcept {
     target += EconomyParams::k_unemployment_shortage_weight *
               (1.0 - resource_input_coverage(region));
 
-    const CountryState* owner = find_country(region.country);
-    std::size_t owner_index = n;
-    for (std::size_t i = 0; i < n; ++i) {
-      if (countries_[i].id == region.country) {
-        owner_index = i;
-        break;
-      }
-    }
+    const std::size_t owner_index = index_of(region.country);
+    const CountryState* owner = owner_index < n ? &countries_[owner_index] : nullptr;
     if (owner_index < n && at_war_flag[owner_index] != 0) {
       target += EconomyParams::k_unemployment_war_pressure;
     }
