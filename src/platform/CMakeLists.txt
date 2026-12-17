@@ -91,4 +91,5 @@ target_compile_definitions(gsg_blank
   PRIVATE
     GSG_BORDERS_MANIFEST="${GSG_BORDERS_DATA_DIR}/manifest.gsgbm"
     GSG_DEFAULT_WORLD_DIR="${GSG_DATA_ROOT}/world/roster"
+    GSG_UI_FONT_PATH="${GSG_DATA_ROOT}/fonts/Inter-Variable.ttf"
 )

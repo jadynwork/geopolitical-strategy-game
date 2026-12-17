@@ -14,8 +14,24 @@ struct TextMetrics {
   int height = 0;  ///< Glyph cell height (0 if empty)
 };
 
-/// Measure a single-line UTF-8 string using the built-in font.
-/// Each code point takes one advance; unsupported ones draw as missing.
+/// Load a TrueType (or OpenType) font file for all text drawn after this call.
+/// Returns false and keeps the built-in 5x7 bitmap face when the file cannot
+/// be read or parsed. Safe to call again to switch files.
+[[nodiscard]] bool load_font_file(const char* path) noexcept;
+
+/// True when a TrueType face is active (see load_font_file).
+[[nodiscard]] bool truetype_enabled() noexcept;
+
+/// Line box height for layout: ascent plus descent of the active face. Text
+/// starts at the top of this box. Bitmap face: glyph height.
+[[nodiscard]] int cell_height() noexcept;
+
+/// Typical advance for slot-based layout (average lowercase advance). Use for
+/// reserving space; `measure` gives the exact width of a real string.
+[[nodiscard]] int cell_advance() noexcept;
+
+/// Measure a single-line UTF-8 string with the active face.
+/// Unsupported code points draw as missing glyphs.
 [[nodiscard]] TextMetrics measure(std::string_view text) noexcept;
 
 /// Row-major 8-bit coverage buffer (0 = empty, 255 = full coverage).

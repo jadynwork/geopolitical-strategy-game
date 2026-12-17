@@ -1,6 +1,7 @@
 #include "gsg/borders/borders.hpp"
 #include "gsg/borders/lookup.hpp"
 #include "gsg/data/loader.hpp"
+#include "gsg/text/raster.hpp"
 #include "gsg/draw/image.hpp"
 #include "gsg/draw/paint.hpp"
 #include "gsg/globe/border_overlay.hpp"
@@ -58,6 +59,9 @@
 #error "GSG_BORDERS_MANIFEST must be set to the border manifest path"
 #endif
 
+#ifndef GSG_UI_FONT_PATH
+#define GSG_UI_FONT_PATH "data/fonts/Inter-Variable.ttf"
+#endif
 #ifndef GSG_DEFAULT_WORLD_DIR
 #error "GSG_DEFAULT_WORLD_DIR must be set to the world roster directory"
 #endif
@@ -554,24 +558,27 @@ struct CountrySelectUi {
 
 MainMenuUi build_main_menu(int width, int height) {
   MainMenuUi menu;
-  const int panel_w = 320;
-  const int panel_h = 220;
-  const int pad = 16;
+  const int panel_w = 360;
+  const int panel_h = 276;
+  const int pad = 24;
   const int panel_x = std::max(pad, (width - panel_w) / 2);
   const int panel_y = std::max(pad, (height - panel_h) / 2);
-  (void)menu.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10, 32);
-  menu.title = menu.ui.add_label(panel_x + pad, panel_y + pad,
+  (void)menu.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10, 56);
+  menu.title = menu.ui.add_label(panel_x + pad, panel_y + 18,
                                  "Geopolitical Strategy", 11,
                                  gsg::ui::TextStyle::Heading);
   menu.status = menu.ui.add_label(panel_x + pad, panel_y + 36, "Build 1.0", 11,
                                   gsg::ui::TextStyle::Muted);
   const int button_w = panel_w - pad * 2;
+  const int button_h = 36;
+  const int first_y = panel_y + 84;
+  const int pitch = button_h + 10;
   menu.new_game = menu.ui.add_button(
-      {panel_x + pad, panel_y + 72, button_w, 28}, "New Game", 12);
+      {panel_x + pad, first_y, button_w, button_h}, "New Game", 12);
   menu.load_game = menu.ui.add_button(
-      {panel_x + pad, panel_y + 112, button_w, 28}, "Load Game", 12);
-  menu.quit = menu.ui.add_button({panel_x + pad, panel_y + 152, button_w, 28},
-                                 "Quit", 12);
+      {panel_x + pad, first_y + pitch, button_w, button_h}, "Load Game", 12);
+  menu.quit = menu.ui.add_button(
+      {panel_x + pad, first_y + 2 * pitch, button_w, button_h}, "Quit", 12);
   return menu;
 }
 
@@ -581,9 +588,9 @@ void layout_main_menu(MainMenuUi& menu, int width, int height) {
 
 CountrySelectUi build_country_select(int width, int height) {
   CountrySelectUi sel;
-  const int panel_w = 420;
-  const int panel_h = 420;
-  const int pad = 16;
+  const int panel_w = 440;
+  const int panel_h = 470;
+  const int pad = 24;
   const int panel_x = std::max(pad, (width - panel_w) / 2);
   const int panel_y = std::max(pad, (height - panel_h) / 2);
   (void)sel.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10, 32);
@@ -596,16 +603,16 @@ CountrySelectUi build_country_select(int width, int height) {
   sel.country_buttons.reserve(static_cast<std::size_t>(k_country_page_size));
   const int list_w = panel_w - pad * 2;
   for (int i = 0; i < k_country_page_size; ++i) {
-    const int by = panel_y + 56 + i * 26;
+    const int by = panel_y + 60 + i * 29;
     sel.country_buttons.push_back(
-        sel.ui.add_button({panel_x + pad, by, list_w, 22}, "-", 12));
+        sel.ui.add_button({panel_x + pad, by, list_w, 25}, "-", 12));
   }
-  const int nav_y = panel_y + panel_h - pad - 26;
-  sel.prev = sel.ui.add_button({panel_x + pad, nav_y, 100, 26}, "Prev", 12);
+  const int nav_y = panel_y + panel_h - pad - 32;
+  sel.prev = sel.ui.add_button({panel_x + pad, nav_y, 100, 32}, "Prev", 12);
   sel.next =
-      sel.ui.add_button({panel_x + pad + 108, nav_y, 100, 26}, "Next", 12);
+      sel.ui.add_button({panel_x + pad + 108, nav_y, 100, 32}, "Next", 12);
   sel.back = sel.ui.add_button(
-      {panel_x + panel_w - pad - 100, nav_y, 100, 26}, "Back", 12);
+      {panel_x + panel_w - pad - 100, nav_y, 100, 32}, "Back", 12);
   return sel;
 }
 
@@ -1518,6 +1525,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::platform::Window window(desc);
     gsg::render::Renderer renderer(window.hwnd(), window.width(),
                                    window.height());
+    // TrueType UI face; without it the 5x7 bitmap face stays in use.
+    (void)gsg::text::load_font_file(GSG_UI_FONT_PATH);
 
     gsg::globe::OrbitCamera camera;
     reset_default_camera(camera);

@@ -73,8 +73,9 @@ void test_label_size_follows_text() {
   expect(label->bounds.width == expected.width, "label width matches measure");
   expect(label->bounds.height == expected.height,
          "label height matches measure");
-  expect(expected.width == 2 * gsg::text::k_glyph_advance,
-         "sanity: Hi is two advances");
+  expect(gsg::text::truetype_enabled() ||
+             expected.width == 2 * gsg::text::k_glyph_advance,
+         "sanity: bitmap Hi is two advances");
 
   expect(ui.set_label_text(id, "Hello"), "set_label_text succeeds");
   label = ui.find(id);
@@ -276,7 +277,7 @@ void test_play_hud_layout() {
   const auto* minus = hud.ui.find(hud.rows[0].minus);
   const auto* plus = hud.ui.find(hud.rows[0].plus);
   expect(row0 && row0->text == "Agriculture", "first policy row is agriculture");
-  expect(row0 && row1 && row1->bounds.y - row0->bounds.y >= 28,
+  expect(row0 && row1 && row1->bounds.y - row0->bounds.y >= 26,
          "policy rows have room between labels");
   expect(minus && plus && minus->bounds.width >= 34 &&
              minus->bounds.height >= 22 && plus->bounds.width >= 34 &&
@@ -335,9 +336,9 @@ void test_play_hud_layout() {
   expect_inside(ov_panel, leader_label, "leader label stays inside");
   expect_inside(ov_panel, leader_value, "leader value stays inside");
   expect(name && gov_label && leader_label && pop_label &&
-             gov_label->bounds.y == name->bounds.y + 14 &&
-             leader_label->bounds.y == gov_label->bounds.y + 14 &&
-             pop_label->bounds.y == leader_label->bounds.y + 14,
+             gov_label->bounds.y == name->bounds.y + 16 &&
+             leader_label->bounds.y == gov_label->bounds.y + 16 &&
+             pop_label->bounds.y == leader_label->bounds.y + 16,
          "government and leader insert their own rows");
   expect(gov_value && pop_label &&
              gov_value->bounds.x == hud.ui.find(hud.overview_pop_value)->bounds.x,
@@ -449,7 +450,7 @@ void test_left_panels_and_legend_at_1280() {
       hud.overview_upkeep_value};
   expect(ov_name && hud.ui.find(left_labels[0]) &&
              hud.ui.find(left_labels[0])->bounds.y ==
-                 ov_name->bounds.y + 14,
+                 ov_name->bounds.y + 16,
          "hidden government rows take no space");
   for (std::size_t i = 0; i < std::size(left_labels); ++i) {
     const auto* label = hud.ui.find(left_labels[i]);
@@ -682,6 +683,11 @@ void test_sim_time_speed_cycle_and_toggle() {
 }  // namespace
 
 int main() {
+#ifdef GSG_UI_TEST_FONT
+  // Lay out with the shipped TrueType face when it loads; bitmap otherwise.
+  const bool tt = gsg::text::load_font_file(GSG_UI_TEST_FONT);
+  std::cout << (tt ? "font: TrueType\n" : "font: bitmap\n");
+#endif
   test_point_inside_outside_button();
   test_hover_and_press();
   test_label_size_follows_text();

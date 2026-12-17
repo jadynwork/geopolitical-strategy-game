@@ -233,6 +233,40 @@ void test_accented_names_render_as_letters() {
          "4-byte code point takes one advance");
 }
 
+void test_truetype_face() {
+  using namespace gsg::text;
+  expect(!load_font_file("does/not/exist.ttf"), "missing font file is rejected");
+  expect(!truetype_enabled(), "bitmap face stays active after a failed load");
+  expect(measure("Hi").width == 2 * k_glyph_advance, "bitmap measure unchanged");
+
+  if (!load_font_file(GSG_TEXT_TEST_FONT)) {
+    std::cout << "skip: TrueType tests (font not found at " << GSG_TEXT_TEST_FONT << ")\n";
+    return;
+  }
+  expect(truetype_enabled(), "TrueType face loads from data/fonts");
+  expect(cell_height() > k_glyph_height, "TrueType line box is taller than the bitmap cell");
+  expect(cell_advance() > 0, "TrueType average advance is positive");
+
+  const auto hi = measure("Hi");
+  expect(hi.height == cell_height(), "measure height is the line box");
+  expect(hi.width > 0 && hi.width < 2 * k_glyph_advance * 2, "Hi has a proportional width");
+  expect(measure("iiii").width < measure("MMMM").width, "i is narrower than M");
+  expect(measure("").width == 0, "empty string measures zero");
+
+  const auto ink_a = render("Hello");
+  int nonzero = 0;
+  for (auto v : ink_a.pixels) {
+    nonzero += v != 0;
+  }
+  expect(nonzero > 20, "TrueType Hello draws ink");
+  expect(!same_ink(render("Joao"), render("Jo\xC3\xA3o")), "accent adds ink above the base letter");
+  expect(measure("ab").width > measure("a").width, "longer text measures wider");
+
+  CoverageBuffer small(4, 4, 0);
+  rasterize("W", small, -2, -2, 255);
+  expect(small.width == 4 && small.height == 4, "clipped TrueType rasterize keeps size");
+}
+
 }  // namespace
 
 int main() {
@@ -244,6 +278,7 @@ int main() {
   test_utf8_decode();
   test_prefix_bytes_never_splits();
   test_accented_names_render_as_letters();
+  test_truetype_face();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

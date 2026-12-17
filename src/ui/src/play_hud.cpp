@@ -1,6 +1,6 @@
 #include "gsg/ui/play_hud.hpp"
 
-#include "gsg/text/font.hpp"
+#include "gsg/text/raster.hpp"
 
 #include <algorithm>
 
@@ -13,14 +13,15 @@ constexpr int k_col_w = 340;
 constexpr int k_top_h = 40;
 constexpr int k_btn_h = 24;
 /// Body pitch. The heading sits in the band above `k_divider` (same 5×7 face).
-constexpr int k_line = 18;
+constexpr int k_line = 17;
 constexpr int k_divider = 16;
-constexpr int k_row_h = 29;
+constexpr int k_row_h = 26;
 constexpr int k_step_w = 36;
 constexpr int k_step_h = 24;
 /// Country overview is one step tighter than the inspector so the column
-/// still ends above the bottom margin at 720p.
-constexpr int k_ov_line = 14;
+/// still ends above the bottom margin at 720p. Sized for the 13px TrueType
+/// line box (16px), so rows never touch.
+constexpr int k_ov_line = 16;
 constexpr int k_ov_divider = 18;
 constexpr int k_swatch_w = 16;
 constexpr int k_swatch_h = 10;
@@ -54,9 +55,9 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   const int bar_y = k_margin;
   (void)hud.ui.set_bounds(hud.top_panel, {bar_x, bar_y, bar_w, k_top_h});
 
-  const int text_y = bar_y + (k_top_h - gsg::text::k_glyph_height) / 2;
+  const int text_y = bar_y + (k_top_h - gsg::text::cell_height()) / 2;
   const int btn_y = bar_y + (k_top_h - k_btn_h) / 2;
-  const int advance = gsg::text::k_glyph_advance;
+  const int advance = gsg::text::cell_advance();
 
   // Fixed slots, not the current string, so a longer pause word cannot
   // grow into the next control.
@@ -128,7 +129,7 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   constexpr int k_insp_lines = 5;
   // 8px pad above and below: 8 + 4*18 + 7 + 8.
   const int insp_h =
-      k_pad * 2 + (k_insp_lines - 1) * k_line + gsg::text::k_glyph_height;
+      k_pad * 2 + (k_insp_lines - 1) * k_line + gsg::text::cell_height();
   (void)hud.ui.set_bounds(hud.inspector_panel, {col_x, y, col_w, insp_h});
   WidgetId insp_lines[] = {hud.insp_title, hud.insp_name, hud.insp_iso,
                            hud.insp_region, hud.insp_coords};
@@ -149,16 +150,16 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   constexpr int k_stat_rows = 6;
   ov_rows += k_stat_rows;
   const int ov_h =
-      k_pad * 2 + (ov_rows - 1) * k_ov_line + gsg::text::k_glyph_height;
+      k_pad * 2 + (ov_rows - 1) * k_ov_line + gsg::text::cell_height();
   (void)hud.ui.set_bounds(hud.overview_panel, {col_x, y, col_w, ov_h});
   const int label_x = col_x + k_pad;
   const int half = col_w / 2;
-  const int value_x = label_x + std::min(14 * gsg::text::k_glyph_advance,
-                                          half - k_pad - 6 * gsg::text::k_glyph_advance);
+  const int value_x = label_x + std::min(14 * gsg::text::cell_advance(),
+                                          half - k_pad - 6 * gsg::text::cell_advance());
   const int label_r = col_x + half;
   const int value_r =
-      label_r + std::min(12 * gsg::text::k_glyph_advance,
-                         col_w - half - k_pad - 6 * gsg::text::k_glyph_advance);
+      label_r + std::min(12 * gsg::text::cell_advance(),
+                         col_w - half - k_pad - 6 * gsg::text::cell_advance());
   int oy = y + k_pad;
   (void)hud.ui.set_bounds(hud.overview_swatch,
                           {label_x, oy - 1, k_swatch_w, k_swatch_h});
@@ -210,7 +211,7 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   (void)hud.ui.set_bounds(hud.policy_panel, {col_x, y, col_w, policy_h});
   (void)hud.ui.set_bounds(hud.policy_title, {col_x + k_pad, y + k_pad, 0, 0});
   (void)hud.ui.set_bounds(hud.policy_treasury, {col_x + 188, y + k_pad, 0, 0});
-  const int text_dy = (k_row_h - gsg::text::k_glyph_height) / 2;
+  const int text_dy = (k_row_h - gsg::text::cell_height()) / 2;
   const int step_dy = (k_row_h - k_step_h) / 2;
   const int plus_x = col_x + col_w - k_pad - k_step_w;
   const int minus_x = plus_x - k_pad - k_step_w;
@@ -223,7 +224,7 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
     }
     // Name on the left, level in the middle, steppers on the right.
     int value_x = col_x + (col_w - value_w) / 2;
-    const int value_min = col_x + k_pad + 11 * gsg::text::k_glyph_advance + k_pad;
+    const int value_min = col_x + k_pad + 11 * gsg::text::cell_advance() + k_pad;
     const int value_max = minus_x - 8 - value_w;
     if (value_x < value_min) {
       value_x = value_min;
@@ -254,25 +255,38 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
   }
   constexpr int k_action_h = 18;
   constexpr int k_action_pitch = 22;
-  const int diplo_h = 48 + (shown > 0 ? shown * k_action_pitch : 0) + k_pad;
+  constexpr int k_action_gap = 6;
+  // Title, target and status each get a 16px line box; buttons start below.
+  constexpr int k_diplo_buttons_y = 64;
+  // Shown actions pair up in two columns, so three actions take two rows.
+  const int action_rows = (shown + 1) / 2;
+  const int diplo_h =
+      k_diplo_buttons_y + action_rows * k_action_pitch + k_pad;
   if (y + diplo_h > height - k_margin) {
     y = std::max(bar_y + k_top_h + 8, height - k_margin - diplo_h);
   }
   (void)hud.ui.set_bounds(hud.diplo_panel, {col_x, y, col_w, diplo_h});
   (void)hud.ui.set_bounds(hud.diplo_title, {col_x + k_pad, y + k_pad, 0, 0});
-  (void)hud.ui.set_bounds(hud.diplo_target, {col_x + k_pad, y + 22, 0, 0});
-  (void)hud.ui.set_bounds(hud.diplo_status, {col_x + k_pad, y + 36, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_target, {col_x + k_pad, y + 26, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_status, {col_x + k_pad, y + 42, 0, 0});
   const int bx = col_x + k_pad;
   const int bw = col_w - k_pad * 2;
+  const int half_w = (bw - k_action_gap) / 2;
   int slot = 0;
   for (const WidgetId id : actions) {
     const auto* widget = hud.ui.find(id);
     if (!widget || !widget->visible) {
-      (void)hud.ui.set_bounds(id, {bx, y + 48, 0, 0});
+      (void)hud.ui.set_bounds(id, {bx, y + k_diplo_buttons_y, 0, 0});
       continue;
     }
-    (void)hud.ui.set_bounds(id, {bx, y + 48 + slot * k_action_pitch, bw,
-                                 k_action_h});
+    // A lone action (the last of an odd count) takes the full row.
+    const bool lone = slot == shown - 1 && shown % 2 == 1;
+    const int col = slot % 2;
+    const int row = slot / 2;
+    const int x = lone ? bx : bx + col * (half_w + k_action_gap);
+    const int w = lone ? bw : half_w;
+    (void)hud.ui.set_bounds(
+        id, {x, y + k_diplo_buttons_y + row * k_action_pitch, w, k_action_h});
     ++slot;
   }
 }
