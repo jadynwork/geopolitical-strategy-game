@@ -41,6 +41,7 @@ GSG_TEST(stability_zero_treasury_raises_unrest) {
   country.iso2 = "BR";
   country.capital_region = "broke_a";
   country.treasury = 0.0;
+  country.debt = 650.0;  // debt/GDP 0.65, just past the sustainable ratio (D-010)
 
   gsg::RegionState region;
   region.id = "broke_a";
@@ -54,8 +55,11 @@ GSG_TEST(stability_zero_treasury_raises_unrest) {
   world.set_regions({region});
   world.apply_stability_day();
 
+  const double debt_unrest = gsg::EconomyParams::k_debt_unrest_rate *
+                            (0.65 - gsg::EconomyParams::k_debt_sustainable_ratio);
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest,
-                          0.20 + gsg::EconomyParams::k_placeholder_broke_unrest_raise));
+                          0.20 + gsg::EconomyParams::k_placeholder_broke_unrest_raise +
+                              debt_unrest));
 }
 
 GSG_TEST(stability_positive_treasury_recovers_toward_baseline) {

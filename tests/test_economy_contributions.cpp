@@ -224,6 +224,8 @@ GSG_TEST(debt_and_empty_treasury_reduce_stability) {
   broke.regions()[0].unrest = 0.0;
   broke.regions()[0].baseline_unrest = 0.0;
   broke.countries()[0].treasury = 0.0;
+  // Broke means an empty treasury past the sustainable debt ratio (D-010).
+  broke.countries()[0].debt = 700.0;  // debt/GDP = 0.7
 
   healthy.apply_stability_day();
   indebted.apply_stability_day();
@@ -237,15 +239,16 @@ GSG_TEST(debt_and_empty_treasury_reduce_stability) {
   GSG_EXPECT(indebted.countries()[0].approval < healthy.countries()[0].approval);
   GSG_EXPECT(broke.countries()[0].approval < healthy.countries()[0].approval);
 
-  // Sustained debt pressure crosses the existing rebellion threshold.
+  // Sustained debt pressure keeps pushing unrest up from an already high
+  // level. Since D-009 debt alone is a strain, not a five-day route into the
+  // rebellion timer.
   indebted.regions()[0].unrest = 0.70;
   indebted.regions()[0].baseline_unrest = 0.70;
   for (int day = 0; day < 5; ++day) {
     indebted.apply_stability_day();
     indebted.apply_rebellion_day();
   }
-  GSG_EXPECT(indebted.regions()[0].unrest >= gsg::EconomyParams::k_rebellion_unrest_threshold);
-  GSG_EXPECT(indebted.regions()[0].high_unrest_days > 0);
+  GSG_EXPECT(indebted.regions()[0].unrest > 0.70);
   GSG_EXPECT(!indebted.regions()[0].rebelling);
 
   indebted.apply_gdp_day();

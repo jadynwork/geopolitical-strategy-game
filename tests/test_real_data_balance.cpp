@@ -151,3 +151,36 @@ GSG_TEST(trade_bill_does_not_depend_on_how_many_people_one_region_holds) {
   GSG_EXPECT(small_bill > 0.0);
   GSG_EXPECT(nearly_equal(small_bill, large_bill, 1e-6));
 }
+
+GSG_TEST(an_empty_treasury_below_the_sustainable_ratio_is_ordinary_borrowing) {
+  // D-010: a deficit covered by borrowing at low debt is not a crisis.
+  auto solvent = one_country(0.0);
+  auto borrowing = one_country(0.3);
+  borrowing.countries()[0].treasury = 0.0;
+  solvent.apply_stability_day();
+  borrowing.apply_stability_day();
+  GSG_EXPECT(nearly_equal(solvent.regions()[0].unrest, borrowing.regions()[0].unrest));
+  solvent.apply_approval_day();
+  borrowing.apply_approval_day();
+  GSG_EXPECT(nearly_equal(solvent.countries()[0].approval, borrowing.countries()[0].approval));
+
+  // Past the ratio an empty treasury is still a crisis.
+  auto crisis = one_country(0.7);
+  crisis.countries()[0].treasury = 0.0;
+  crisis.apply_stability_day();
+  GSG_EXPECT(crisis.regions()[0].unrest >
+             solvent.regions()[0].unrest +
+                 0.5 * gsg::EconomyParams::k_placeholder_broke_unrest_raise);
+}
+
+GSG_TEST(heavy_debt_alone_settles_below_the_rebellion_line) {
+  // D-008 + D-009: debt at three times GDP, treasury positive, nothing else
+  // wrong. Unrest settles well short of the rebellion threshold.
+  auto world = one_country(3.0);
+  for (int day = 0; day < 2000; ++day) {
+    world.apply_stability_day();
+  }
+  const double unrest = world.regions()[0].unrest;
+  GSG_EXPECT(unrest > 0.1 + 0.1);  // a lasting strain above baseline 0.1
+  GSG_EXPECT(unrest < gsg::EconomyParams::k_rebellion_unrest_threshold - 0.2);
+}

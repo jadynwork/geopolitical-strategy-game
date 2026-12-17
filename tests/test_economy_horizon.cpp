@@ -69,10 +69,10 @@ namespace {
 
 }  // namespace
 
-// Ratchet for the real-data balance pass (D-005..D-008, KI-017). On the real
+// Ratchet for the real-data balance pass (D-005..D-010, KI-017). On the real
 // roster with default sliders, count starting countries that leave the bounds
 // below after one year, and countries created by secession. Measured
-// 2026-12-17: 24 of 195 out of bounds (mostly real inflation above 15%), 140
+// 2026-12-17: 18 of 195 out of bounds (mostly real inflation above 15%), 0
 // breakaway countries (before the pass: 137 and 1,450). Lower the limits as
 // balance improves; never raise them without a DECISIONS.md entry.
 GSG_TEST(real_roster_first_year_balance_does_not_regress) {
@@ -97,11 +97,11 @@ GSG_TEST(real_roster_first_year_balance_does_not_regress) {
     }
   }
   const std::size_t breakaways = sim.world().countries().size() - starting;
-  require_range(out_of_bounds <= 25,
+  require_range(out_of_bounds <= 20,
                 std::to_string(out_of_bounds) + " of " + std::to_string(starting) +
-                    " countries out of bounds after year 1 (limit 25)");
-  require_range(breakaways <= 150, std::to_string(breakaways) +
-                                       " breakaway countries after year 1 (limit 150)");
+                    " countries out of bounds after year 1 (limit 20)");
+  require_range(breakaways <= 10, std::to_string(breakaways) +
+                                      " breakaway countries after year 1 (limit 10)");
 }
 
 // Default sliders on the roster. One in-game year is 365 days, matching the

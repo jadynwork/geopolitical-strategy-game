@@ -611,10 +611,13 @@ struct EconomyParams {
   /// the excess, so placeholder worlds that start debt-free are unchanged
   /// until debt passes the threshold.
   static constexpr double k_debt_sustainable_ratio = 0.6;
-  /// Unrest per unit of debt/GDP above k_debt_sustainable_ratio, capped so one
-  /// day cannot skip the rebellion timer.
-  static constexpr double k_debt_unrest_rate = 0.01;
-  static constexpr double k_debt_unrest_cap = 0.02;
+  /// Unrest per unit of debt/GDP above k_debt_sustainable_ratio, capped. With
+  /// the proportional recovery of D-008 (k_unrest_recover_rate), debt alone at
+  /// the cap holds unrest about 0.2 above baseline: heavy debt is a lasting
+  /// strain, not a revolt on its own (D-009; was 0.01 and cap 0.02, which put
+  /// Japan's real debt into rebellion within 60 days).
+  static constexpr double k_debt_unrest_rate = 0.001;
+  static constexpr double k_debt_unrest_cap = 0.002;
   static constexpr double k_default_spending_level = 0.5;
   static constexpr double k_placeholder_public_spend_per_region = 3.0;
   static constexpr double k_placeholder_spend_unrest_relief = 0.004;

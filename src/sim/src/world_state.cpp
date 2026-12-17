@@ -81,6 +81,13 @@ void note_gdp_drop(RegionState& region) noexcept {
   return excess > 0.0 ? excess : 0.0;
 }
 
+// A country is "broke" (D-010) when its treasury is empty and it is already
+// past the sustainable debt ratio. An empty treasury below that ratio means
+// the day's deficit was covered by ordinary borrowing, as real states do.
+[[nodiscard]] bool fiscal_crisis(double treasury, double debt_ratio) noexcept {
+  return treasury == 0.0 && debt_ratio > EconomyParams::k_debt_sustainable_ratio;
+}
+
 [[nodiscard]] double debt_ratio_of(double debt, double national_gdp) noexcept {
   if (debt <= 0.0) {
     return 0.0;
@@ -1354,9 +1361,9 @@ void WorldState::apply_economy_day() noexcept {
 
 void WorldState::apply_stability_day() noexcept {
   for (const auto& country : countries_) {
-    const bool broke = country.treasury == 0.0;
     const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+    const bool broke = fiscal_crisis(country.treasury, debt_ratio);
     double debt_unrest = EconomyParams::k_debt_unrest_rate * excess_debt_ratio(debt_ratio);
     if (debt_unrest > EconomyParams::k_debt_unrest_cap) {
       debt_unrest = EconomyParams::k_debt_unrest_cap;
@@ -1575,7 +1582,9 @@ void WorldState::apply_approval_day() noexcept {
     const double spend = clamp01(country.spending_level);
     const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
-    double fiscal = country.treasury == 0.0 ? EconomyParams::k_approval_broke_penalty : 0.0;
+    double fiscal = fiscal_crisis(country.treasury, debt_ratio)
+                        ? EconomyParams::k_approval_broke_penalty
+                        : 0.0;
     double debt_penalty = EconomyParams::k_approval_debt_weight * excess_debt_ratio(debt_ratio);
     if (debt_penalty > EconomyParams::k_approval_debt_penalty_cap) {
       debt_penalty = EconomyParams::k_approval_debt_penalty_cap;
