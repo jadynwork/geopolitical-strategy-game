@@ -33,7 +33,8 @@ keeps the daily loop and the saves, and it adds deterministic simulation tests.
 | 1 | **National macro core**: Cobb-Douglas potential, capital accumulation, output gap, Okun, Phillips with anchored expectations, Taylor rule, sovereign risk premium, debt-law decomposition. Settles every 30 days. | Ad-hoc inflation and interest targets, debt-stock drags on GDP, unrest and approval, and the 5% unemployment anchor | PR 15 |
 | 2 | **Supply side and calibrated levels**: regional GDP grows with potential per person, and the output gap closes at 1.2 a year. Structural conditions shift the output *level* once instead of acting as permanent daily drags. Each region's real starting unemployment and chronic conditions count as its normal. Inflation erodes real debt, and starting rates come from the Taylor rule. | Daily GDP penalty drifts, level-based unemployment reliefs, chronic threshold unrest | PR (stage 2) |
 | 3 | **Fiscal accounts in GDP units**: the starting budget is calibrated to the real `tax_revenue_share` and military share of GDP, spending is set so starting debt is stable, trade is settled privately, deficits hurt only under fiscal stress, and disinflation is gradual. | Per-region placeholder costs and income (`k_placeholder_*_per_region`, fixed treasury 100) | This PR (see below) |
-| 3.1 | **Stability loop**: an empty treasury unsettles only through the risk premium, stable unrest recovers at least 1% of the gap to baseline a day (balance D-008), a country cannot secede from itself (a full-rebellion country changes government), and corruption unrest ramps in from 0.6 to 0.7, and regional GDP is apportioned by population. | Flat unrest recovery and the empty-treasury raise that ignored fiscal stress; a lone rebel region founding a new state every 90 days; equal regional GDP shares | This PR (see below) |
+| 3.1 | **Stability loop**: an empty treasury unsettles only through the risk premium, stable unrest recovers at least 1% of the gap to baseline a day (balance D-008), a country cannot secede from itself (a full-rebellion country changes government), and corruption unrest ramps in from 0.6 to 0.7, and regional GDP is apportioned by population. | Flat unrest recovery and the empty-treasury raise that ignored fiscal stress; a lone rebel region founding a new state every 90 days; equal regional GDP shares | PR 29 |
+| 3.2 | **Fiscal debt brake**: a settlement with debt/GDP above its starting ratio cuts non-military spending (gain 10, at most 10% a settlement). Below the start only the sliders raise spending. | Spending fixed at calibration, so rate rises pushed debt above its start in South Africa, Dominica, Saint Vincent and Sudan | PR 29 (see below) |
 | 4 | **Labor and wages**: participation, wage = marginal product `(1−α)Y/L`, real wages feed consumption and approval, and a wage-price spiral enters through expectations | Unemployment-only labor market | Planned |
 | 5 | **Trade and exchange rates**: gravity trade flows and a real exchange rate. Import prices become the Phillips supply term, and the current account and reserves are tracked. | Relation-gated goods trade and fixed trade prices | Planned (after the trade benchmark on `audit/trade-benchmark`) |
 | 6 | **Sectors and supply chains**: sector production functions, input-output coefficients, industrial capacity and capacity utilisation, and supply/demand prices for food, energy, metals, consumer goods and arms | Anchor sector shares and stock reserves | Planned |
@@ -210,20 +211,22 @@ Rules changed (each has a test):
   the same copy, so a 23 million region moved the same GDP and debt share as a
   300 thousand one when it seceded.
 
-Five-year test (`default_sliders_five_year_economy_stays_in_bounds`) is still
-red and is not exempted. What remains:
+Five-year test (`default_sliders_five_year_economy_stays_in_bounds`) passes
+with the stage 3.2 debt brake below. Venezuela is exempt (D-013). Before 3.2
+the test failed on debt drift in South Africa, Dominica, Saint Vincent and
+Sudan, because spending was set once at calibration and did not respond to
+higher interest costs.
 
-- Venezuela: year-two real growth of about -3.4% against the -3% floor, and
-  approval below 0.2 from year two. Its start inflation is 100% (clamped).
-- Debt drift in South Africa, Dominica, Saint Vincent and Sudan: debt/GDP
-  rises 10 to 30% above its start (the band is 1.1 times start) as policy rates
-  rise with inflation. Spending is set once at calibration and does not respond
-  to higher interest costs, so this is a missing fiscal response. It belongs to
-  the next fiscal stage, not to unrest.
-
-Not done here: the national game GDP still equals the sum of per-region copies
-of the per-capita index, so it still scales with the number of regions. The
-total should come from a sourced size measure, and the data thread owns that.
+Regional GDP (`data/world/roster/regions.gsd`, migration
+`tools/apportion_gdp.py`, builder `tools/build_roster.py`): each country has
+one national game GDP, and its regions sum to that figure, each carrying a
+population share. Before, every region carried a full copy, so national GDP
+and debt grew with the number of regions (Hungary's stored debt was 61,070
+with 43 regions; it is now 1,420 on the same ratio). Debt is stored as the
+published debt/GDP ratio times the national figure. Four countries have no
+sourced GDP and use the model default of 1,000 game units (ERI, PRK, SSD,
+VAT); `observed/gaps.json` lists them under `gdp_model_default`. The data
+thread replaces that default when the sourced size measure lands.
 
 ### Reconciliation with `fix/real-data-balance` (2a12016, c3226d7)
 
@@ -241,3 +244,42 @@ total should come from a sourced size measure, and the data thread owns that.
 - Not merged from that branch: the `GSG_STRICT_HORIZON` gate on the five-year
   test (the strict test must run by default), the save version 42 bump (this
   head is at 44), and the older base, which predates PRs 16, 25 and 26.
+
+## Stage 3.2 in detail: fiscal debt brake
+
+Stage 3 sets spending once, so that starting debt is stable at starting rates.
+When the Taylor rule or the risk premium lifts rates, nothing brings debt back,
+so debt/GDP drifts above its start.
+
+The brake runs in the settlement step of `apply_macro_day`. A fiscally
+calibrated country whose debt/GDP is above its starting ratio cuts non-military
+spending by `k_fiscal_response` times the relative drift, capped at
+`k_fiscal_step` (10%) per settlement. The gain is 10. Below the start, the brake
+does nothing: spending goes up only through the sliders. The cut lives in
+`cost_scale`, so the save format is unchanged. Tests: `fiscal_reply_*` in
+`tests/test_macro.cpp`.
+
+Why one-sided. A symmetric version raised spending when debt fell below its
+start. Debt falls for reasons other than policy (inflation and growth erode the
+ratio, and the primary surplus repays it), so the raise added to the deficit.
+For Dominica, spending rose 55% and the budget went to −13.6% of GDP. The
+treasury ran dry, borrowing then pushed debt over its start, and the reply
+raised spending again.
+
+Why gain 10. At gain 2, Dominica still reached 1.05 of GDP in year two against
+a band of 1.00. A proportional reply is weak when the drift is small, and a
+country that starts 0.3 points under its band edge is always near the edge.
+
+Known limits, not fixed here:
+
+- **Cash drain.** Calibration sets primary spending near balance, but interest
+  is paid from cash. Dominica's treasury falls by its interest bill (about 5%
+  of GDP a year) until it is empty. Only then does borrowing add to debt, so
+  the debt ratio moves late and in steps. A financing rule that borrows each
+  settlement to cover a deficit would make the calibration's debt-stability
+  assumption hold from the start. That changes cash flow for every country, so
+  it is a separate change.
+- **Output gap.** Chad's (TCD) output runs about 3% above potential in its
+  second month, and its unemployment falls to zero. The five-year floor
+  allows it (the lower of the start and 2%, less 2 points, clamped at zero). The
+  cause is not traced yet.

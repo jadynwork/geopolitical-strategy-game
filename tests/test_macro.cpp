@@ -395,3 +395,61 @@ GSG_TEST(macro_inflation_erodes_real_debt_once_calibrated) {
                                         365.0,
                           1e-3));
 }
+
+// --- Stage 3.2: fiscal response (debt brake) ------------------------------
+
+namespace {
+
+/// Calibrate a two-region country with a known national GDP, then return that
+/// GDP. A zero debt start means the reply has nothing to act on.
+double calibrate_with_gdp(gsg::WorldState& world, double debt) {
+  for (auto& r : world.regions()) {
+    r.gdp = 1000.0;
+  }
+  world.countries()[0].debt = debt;
+  run_days(world, 1);
+  double national = 0.0;
+  for (const auto& r : world.regions()) {
+    national += r.gdp;
+  }
+  return national;
+}
+
+} // namespace
+
+GSG_TEST(fiscal_reply_cuts_spending_when_debt_runs_above_its_start) {
+  auto world = make_world();
+  const double national = calibrate_with_gdp(world, 400.0);
+  GSG_EXPECT(world.countries()[0].macro.fiscal_calibrated());
+  const double start = world.countries()[0].macro.start_debt_ratio;
+  GSG_EXPECT(start > 0.0);
+  const double before = world.countries()[0].macro.cost_scale;
+  // Debt at twice its starting ratio: the drift is far past the step cap, so
+  // exactly one capped cut applies at the next settlement.
+  world.countries()[0].debt = 2.0 * start * national;
+  run_days(world, static_cast<int>(gsg::MacroParams::k_settle_days));
+  GSG_EXPECT(nearly_equal(world.countries()[0].macro.cost_scale,
+                          before * (1.0 - gsg::MacroParams::k_fiscal_step), 1e-9));
+}
+
+GSG_TEST(fiscal_reply_never_raises_spending_when_debt_runs_below_its_start) {
+  // A debt brake: below the start, the sliders alone set spending.
+  auto world = make_world();
+  const double national = calibrate_with_gdp(world, 400.0);
+  const double start = world.countries()[0].macro.start_debt_ratio;
+  const double before = world.countries()[0].macro.cost_scale;
+  world.countries()[0].debt = 0.5 * start * national;
+  run_days(world, static_cast<int>(gsg::MacroParams::k_settle_days));
+  GSG_EXPECT(world.countries()[0].macro.cost_scale == before);
+}
+
+GSG_TEST(fiscal_reply_is_absent_for_a_debt_free_start) {
+  auto world = make_world();
+  calibrate_with_gdp(world, 0.0);
+  GSG_EXPECT(world.countries()[0].macro.fiscal_calibrated());
+  GSG_EXPECT(world.countries()[0].macro.start_debt_ratio == 0.0);
+  const double before = world.countries()[0].macro.cost_scale;
+  world.countries()[0].debt = 500.0;
+  run_days(world, static_cast<int>(gsg::MacroParams::k_settle_days));
+  GSG_EXPECT(world.countries()[0].macro.cost_scale == before);
+}

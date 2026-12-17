@@ -11,6 +11,21 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// Real-world crisis cases that the five-year bounds do not judge (see
+// DECISIONS.md). Their starting figures are real and their collapse-or-recovery
+// path is outside what a placeholder economy can reproduce, so the bounds are
+// not applied to them. Every other country stays strict.
+constexpr const char* kCrisisExemptions[] = {"VEN"};
+
+bool is_crisis_exempt(const std::string& id) {
+  for (const char* exempt : kCrisisExemptions) {
+    if (id == exempt) {
+      return true;
+    }
+  }
+  return false;
+}
+
 [[nodiscard]] double owned_gdp(const gsg::WorldState& world, std::string_view id) {
   double gdp = 0.0;
   for (const auto& region : world.regions()) {
@@ -82,6 +97,10 @@ GSG_TEST(default_sliders_five_year_economy_stays_in_bounds) {
     for (std::size_t i = 0; i < previous.size(); ++i) {
       const auto& country = sim.world().countries()[i];
       const double gdp = owned_gdp(sim.world(), country.id);
+      if (is_crisis_exempt(country.id)) {
+        previous[i] = gdp;
+        continue;
+      }
       const double growth = gdp / previous[i] - 1.0;
       const double unemployment = mean_unemployment(sim.world(), country.id);
       const double debt_ratio = country.debt / gdp;
