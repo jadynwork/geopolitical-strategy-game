@@ -3,6 +3,8 @@
 #include "gsg/sim/calendar.hpp"
 #include "gsg/sim/world_state.hpp"
 
+#include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -68,6 +70,10 @@ struct CountryReport {
   double unrest{0.0};       // mean unrest over owned regions (0 if none)
   std::size_t rebelling_regions{0};
   double rebelling_gdp_lost{0.0}; // GDP rebelling owned regions would have contributed that day
+  /// Owned regions in each unrest stage, indexed by UnrestStage (calm first).
+  std::array<std::size_t, 6> regions_by_stage{};
+  /// Highest unrest stage among owned regions (Calm if none).
+  UnrestStage worst_stage{UnrestStage::Calm};
   /// Parent id if this country is a breakaway; empty otherwise.
   std::string seceded_from;
   /// Country ids that list this country as seceded_from (deterministic order).
@@ -134,6 +140,7 @@ struct CountrySummary {
   double gdp{0.0};
   double unrest{0.0}; // mean unrest over owned regions
   std::size_t rebelling_regions{0};
+  UnrestStage worst_stage{UnrestStage::Calm};
   std::vector<std::string> allies;
   std::vector<std::string> wars;
   std::vector<std::string> sanctioning;

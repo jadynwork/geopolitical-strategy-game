@@ -152,6 +152,11 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
     report.energy += region.energy;
     report.materials += region.materials;
     unrest_sum += region.unrest;
+    const UnrestStage stage = unrest_stage(region);
+    ++report.regions_by_stage[static_cast<std::size_t>(stage)];
+    if (stage > report.worst_stage) {
+      report.worst_stage = stage;
+    }
     if (region.rebelling) {
       ++report.rebelling_regions;
       report.rebelling_gdp_lost += region.gdp > 0.0 ? region.gdp : 0.0;
@@ -247,6 +252,16 @@ std::string format_country_report(const CountryReport& report) {
       << "  unrest=" << report.unrest << '\n'
       << "  rebelling_regions=" << report.rebelling_regions << '\n'
       << "  rebelling_gdp_lost=" << report.rebelling_gdp_lost << '\n'
+      << "  worst_unrest_stage=" << unrest_stage_name(report.worst_stage) << '\n'
+      << "  regions_by_stage=";
+  for (std::size_t i = 0; i < report.regions_by_stage.size(); ++i) {
+    if (i > 0) {
+      out << ',';
+    }
+    out << unrest_stage_name(static_cast<UnrestStage>(i)) << ':'
+        << report.regions_by_stage[i];
+  }
+  out << '\n'
       << "  seceded_from=" << report.seceded_from << '\n'
       << "  breakaway_countries=";
   for (std::size_t i = 0; i < report.breakaway_countries.size(); ++i) {
@@ -310,6 +325,7 @@ std::optional<CountrySummary> make_country_summary(const WorldState& world,
   summary.gdp = report->gdp;
   summary.unrest = report->unrest;
   summary.rebelling_regions = report->rebelling_regions;
+  summary.worst_stage = report->worst_stage;
   summary.allies = report->allies;
   summary.wars = report->wars;
   summary.sanctioning = report->sanctioning;
@@ -326,6 +342,7 @@ std::string format_country_summary(const CountrySummary& summary) {
       << "  gdp=" << summary.gdp << '\n'
       << "  unrest=" << summary.unrest << '\n'
       << "  rebelling_regions=" << summary.rebelling_regions << '\n'
+      << "  worst_unrest_stage=" << unrest_stage_name(summary.worst_stage) << '\n'
       << "  allies=";
   for (std::size_t i = 0; i < summary.allies.size(); ++i) {
     if (i > 0) {

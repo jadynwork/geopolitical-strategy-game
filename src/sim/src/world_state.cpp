@@ -2530,6 +2530,43 @@ void WorldState::secede_region_at(std::size_t region_index) {
                EconomyParams::k_relation_hostile_threshold);
 }
 
+std::string_view unrest_stage_name(UnrestStage stage) noexcept {
+  switch (stage) {
+  case UnrestStage::Calm:
+    return "calm";
+  case UnrestStage::Grumbling:
+    return "grumbling";
+  case UnrestStage::Protests:
+    return "protests";
+  case UnrestStage::StrikesRiots:
+    return "strikes and riots";
+  case UnrestStage::Insurgency:
+    return "insurgency";
+  case UnrestStage::CivilWar:
+    return "civil war";
+  }
+  return "calm";
+}
+
+UnrestStage unrest_stage(const RegionState& region) noexcept {
+  if (region.rebelling) {
+    return region.rebelling_days >= EconomyParams::k_civil_war_rebelling_days
+               ? UnrestStage::CivilWar
+               : UnrestStage::Insurgency;
+  }
+  const double unrest = clamp01(region.unrest);
+  if (unrest >= EconomyParams::k_rebellion_unrest_threshold) {
+    return UnrestStage::StrikesRiots;
+  }
+  if (unrest >= EconomyParams::k_protest_unrest_threshold) {
+    return UnrestStage::Protests;
+  }
+  if (unrest >= EconomyParams::k_grumbling_unrest_threshold) {
+    return UnrestStage::Grumbling;
+  }
+  return UnrestStage::Calm;
+}
+
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     const double unrest = clamp01(region.unrest);
@@ -2549,15 +2586,32 @@ void WorldState::apply_rebellion_day() noexcept {
     }
   }
 
+  // Today's stage of every region, read once after the flags update so the
+  // spread below cannot move a region into a new stage on the same day.
+  std::vector<UnrestStage> stages(regions_.size(), UnrestStage::Calm);
+  for (std::size_t i = 0; i < regions_.size(); ++i) {
+    stages[i] = unrest_stage(regions_[i]);
+  }
+
   // Rebellion effects scale with the share of the owner's population that is
   // rebelling, not with how many regions the map happens to split it into.
-  // Equal shares by region count when the country has no population.
+  // Equal shares by region count when the country has no population. The
+  // protest, strike/riot and civil-war stages use their own shares the same
+  // way; a region counts in exactly one of protests / strikes-riots, and in
+  // civil war it also counts as rebelling.
   for (auto& country : countries_) {
     double population = 0.0;
     double rebel_population = 0.0;
+    double protest_population = 0.0;
+    double riot_population = 0.0;
+    double civil_war_population = 0.0;
     std::size_t owned = 0;
     std::size_t rebelling = 0;
-    for (const auto& region : regions_) {
+    std::size_t protesting = 0;
+    std::size_t rioting = 0;
+    std::size_t civil_war = 0;
+    for (std::size_t i = 0; i < regions_.size(); ++i) {
+      const auto& region = regions_[i];
       if (region.country != country.id) {
         continue;
       }
@@ -2568,47 +2622,95 @@ void WorldState::apply_rebellion_day() noexcept {
         ++rebelling;
         rebel_population += people;
       }
+      switch (stages[i]) {
+      case UnrestStage::Protests:
+        ++protesting;
+        protest_population += people;
+        break;
+      case UnrestStage::StrikesRiots:
+        ++rioting;
+        riot_population += people;
+        break;
+      case UnrestStage::CivilWar:
+        ++civil_war;
+        civil_war_population += people;
+        break;
+      default:
+        break;
+      }
     }
-    double share = 0.0;
-    if (population > 0.0) {
-      share = rebel_population / population;
-    } else if (owned > 0) {
-      share = static_cast<double>(rebelling) / static_cast<double>(owned);
-    }
+    const auto share_of = [&](double people, std::size_t count) {
+      if (population > 0.0) {
+        return people / population;
+      }
+      if (owned > 0) {
+        return static_cast<double>(count) / static_cast<double>(owned);
+      }
+      return 0.0;
+    };
+    const double share = share_of(rebel_population, rebelling);
+    const double protest_share = share_of(protest_population, protesting);
+    const double riot_share = share_of(riot_population, rioting);
+    const double civil_war_share = share_of(civil_war_population, civil_war);
 
     // Same-country spread to every owned region that is not itself the
-    // source; a rebelling region does not spread onto itself, so it only
-    // takes the other rebels' share (deterministic; no cross-country effect).
-    if (rebelling > 0) {
-      for (auto& region : regions_) {
+    // source; a source region does not spread onto itself, so it only takes
+    // the other sources' share (deterministic; no cross-country effect).
+    // Rebels spread; rioters and civil war add their own smaller/extra push.
+    if (rebelling > 0 || rioting > 0) {
+      for (std::size_t i = 0; i < regions_.size(); ++i) {
+        auto& region = regions_[i];
         if (region.country != country.id) {
           continue;
         }
-        double sibling_share = share;
-        if (region.rebelling) {
-          const double own = population > 0.0
-                                 ? clamp_low_zero(region.population) / population
-                                 : 1.0 / static_cast<double>(owned);
-          sibling_share -= own;
+        const double own = population > 0.0
+                               ? clamp_low_zero(region.population) / population
+                               : 1.0 / static_cast<double>(owned);
+        double rebel_part = share - (region.rebelling ? own : 0.0);
+        double riot_part =
+            riot_share - (stages[i] == UnrestStage::StrikesRiots ? own : 0.0);
+        double civil_part =
+            civil_war_share - (stages[i] == UnrestStage::CivilWar ? own : 0.0);
+        double add = 0.0;
+        if (rebel_part > 0.0) {
+          add += EconomyParams::k_rebellion_spread_unrest_share * rebel_part;
         }
-        if (sibling_share > 0.0) {
-          region.unrest = clamp01(
-              region.unrest + EconomyParams::k_rebellion_spread_unrest_share * sibling_share);
+        if (riot_part > 0.0) {
+          add += EconomyParams::k_riot_spread_unrest_share * riot_part;
+        }
+        if (civil_part > 0.0) {
+          add += EconomyParams::k_civil_war_spread_unrest_share * civil_part;
+        }
+        if (add > 0.0) {
+          region.unrest = clamp01(region.unrest + add);
         }
       }
     }
 
-    // Approval hit + army tied down (before same-day secession).
-    const double tied = EconomyParams::k_rebellion_army_tie_down_share * share;
+    // Strikes and riots stop part of the region's output each day.
+    if (rioting > 0) {
+      for (std::size_t i = 0; i < regions_.size(); ++i) {
+        if (regions_[i].country == country.id && stages[i] == UnrestStage::StrikesRiots) {
+          regions_[i].gdp =
+              clamp_low_zero(regions_[i].gdp * (1.0 - EconomyParams::k_riot_gdp_loss_rate));
+        }
+      }
+    }
+
+    // Approval hit + army tied down (before same-day secession). Civil war
+    // ties down extra army on top of insurgency.
+    const double tied = EconomyParams::k_rebellion_army_tie_down_share * share +
+                        EconomyParams::k_civil_war_army_tie_down_share * civil_war_share;
     country.last_army_tied_down = tied;
     if (tied > 0.0) {
       country.army_strength = clamp_low_zero(country.army_strength - tied);
     }
-    if (rebelling == 0) {
-      continue;
+    const double penalty = EconomyParams::k_rebellion_approval_penalty_share * share +
+                           EconomyParams::k_protest_approval_penalty_share * protest_share +
+                           EconomyParams::k_riot_approval_penalty_share * riot_share;
+    if (penalty > 0.0) {
+      country.approval = clamp01(country.approval - penalty);
     }
-    country.approval = clamp01(
-        country.approval - EconomyParams::k_rebellion_approval_penalty_share * share);
   }
 
   // Secession after sustained rebellion (deterministic region order). Collect
