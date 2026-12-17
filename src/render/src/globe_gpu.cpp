@@ -321,7 +321,7 @@ bool GlobeGpu::try_init(ID3D12Device* device) {
   cb_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
   // Six 256-byte slots: ADM0, ADM1, country outline, region outline,
   // country fill, region fill.
-  cb_desc.Width = 256u * 6u;
+  cb_desc.Width = 256u * 8u;
   cb_desc.Height = 1;
   cb_desc.DepthOrArraySize = 1;
   cb_desc.MipLevels = 1;
@@ -906,6 +906,33 @@ void GlobeGpu::set_region_fill(ID3D12Device* device,
               static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
 }
 
+void GlobeGpu::set_player_hl_lines(ID3D12Device* device,
+                                   ID3D12GraphicsCommandList* upload_list,
+                                   ID3D12CommandQueue* queue,
+                                   std::span<const GlobeGpuVertex> positions,
+                                   std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, player_hl_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
+}
+
+void GlobeGpu::set_player_fill(ID3D12Device* device,
+                               ID3D12GraphicsCommandList* upload_list,
+                               ID3D12CommandQueue* queue,
+                               std::span<const GlobeGpuVertex> positions,
+                               std::span<const std::uint32_t> indices) {
+  upload_mesh(device, upload_list, queue, player_fill_, positions.data(),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
+}
+
+void GlobeGpu::clear_player_hl() { player_hl_.index_count = 0; }
+void GlobeGpu::clear_player_fill() { player_fill_.index_count = 0; }
+
 void GlobeGpu::clear_country_hl() { country_hl_.index_count = 0; }
 void GlobeGpu::clear_region_hl() { region_hl_.index_count = 0; }
 void GlobeGpu::clear_country_fill() { country_fill_.index_count = 0; }
@@ -937,7 +964,7 @@ void GlobeGpu::clear_space_orbits() { space_orbits_.index_count = 0; }
 void GlobeGpu::release_staging() {
   for (GpuMesh* mesh :
        {&sphere_, &borders_, &adm1_, &country_hl_, &region_hl_, &country_fill_,
-        &region_fill_, &space_stars_, &space_orbits_, &space_sun_,
+        &region_fill_, &player_hl_, &player_fill_, &space_stars_, &space_orbits_, &space_sun_,
         &space_sun_glow_, &space_bodies_, &space_rings_}) {
     mesh->upload.Reset();
   }
@@ -1098,6 +1125,14 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   write_slot(3, region);
   write_slot(4, country_fill);
   write_slot(5, region_fill);
+  // The player's country keeps its own green tint, so it stays marked while
+  // a target is selected in a different tint.
+  const float player_fill[4] = {120.f / 255.f, 230.f / 255.f, 150.f / 255.f,
+                                90.f / 255.f};
+  const float player_line[4] = {150.f / 255.f, 245.f / 255.f, 175.f / 255.f,
+                                1.f};
+  write_slot(6, player_fill);
+  write_slot(7, player_line);
 
   cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
   cmd->OMSetStencilRef(1);
@@ -1163,8 +1198,10 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   if (draw_adm1) {
     draw_slot(adm1_, 1);
   }
+  draw_hl_tris(player_fill_, 6);
   draw_hl_tris(country_fill_, 4);
   draw_hl_tris(region_fill_, 5);
+  draw_hl_tris(player_hl_, 7);
   draw_hl_tris(country_hl_, 2);
   draw_hl_tris(region_hl_, 3);
 }

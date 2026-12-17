@@ -32,7 +32,7 @@ enum class WidgetKind : std::uint8_t { Panel, Label, Button };
 
 /// One bitmap face. Heading, body, and muted are roles on that face
 /// (weight and color), not a second font.
-enum class TextStyle : std::uint8_t { Body, Heading, Muted };
+enum class TextStyle : std::uint8_t { Body, Heading, Muted, Good, Warning, Bad };
 
 struct Widget {
   WidgetId id = k_invalid_id;

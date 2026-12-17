@@ -599,6 +599,33 @@ void Renderer::clear_globe_region_hl() { globe_gpu_.clear_region_hl(); }
 void Renderer::clear_globe_country_fill() { globe_gpu_.clear_country_fill(); }
 void Renderer::clear_globe_region_fill() { globe_gpu_.clear_region_fill(); }
 
+void Renderer::upload_globe_player_hl(
+    std::span<const GlobeGpuVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_player_hl_lines(device_.Get(), command_list_.Get(),
+                                 command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_player_fill(
+    std::span<const GlobeGpuVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_player_fill(device_.Get(), command_list_.Get(),
+                             command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::clear_globe_player_hl() { globe_gpu_.clear_player_hl(); }
+void Renderer::clear_globe_player_fill() { globe_gpu_.clear_player_fill(); }
+
 void Renderer::upload_space_stars(
     std::span<const GlobeGpuColorVertex> points) {
   if (!globe_gpu_.ready()) {

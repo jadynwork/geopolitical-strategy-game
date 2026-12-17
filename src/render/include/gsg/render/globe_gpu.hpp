@@ -127,6 +127,21 @@ public:
                        std::span<const GlobeGpuVertex> positions,
                        std::span<const std::uint32_t> indices);
 
+  /// Outline and fill for the player's own country. Drawn with its own tint,
+  /// so it stays visible while a different country is selected.
+  void set_player_hl_lines(ID3D12Device* device,
+                           ID3D12GraphicsCommandList* upload_list,
+                           ID3D12CommandQueue* queue,
+                           std::span<const GlobeGpuVertex> positions,
+                           std::span<const std::uint32_t> indices);
+  void set_player_fill(ID3D12Device* device,
+                       ID3D12GraphicsCommandList* upload_list,
+                       ID3D12CommandQueue* queue,
+                       std::span<const GlobeGpuVertex> positions,
+                       std::span<const std::uint32_t> indices);
+  void clear_player_hl();
+  void clear_player_fill();
+
   void clear_country_hl();
   void clear_region_hl();
   void clear_country_fill();
@@ -233,6 +248,8 @@ private:
   GpuMesh region_hl_;
   GpuMesh country_fill_;
   GpuMesh region_fill_;
+  GpuMesh player_hl_;
+  GpuMesh player_fill_;
   GpuMesh space_stars_;
   GpuMesh space_orbits_;
   GpuMesh space_sun_;

@@ -16,6 +16,7 @@
 #include "gsg/platform/window.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/sim/macro.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
@@ -275,6 +276,26 @@ void upload_selection_highlight(gsg::render::Renderer& renderer,
   upload_part(hl.outline, false);
 }
 
+// The player's own country has its own layer, so picking another country never
+// removes the player's highlight.
+void upload_player_highlight(gsg::render::Renderer& renderer,
+                             const gsg::globe::SelectionHighlight& hl) {
+  std::vector<gsg::render::GlobeGpuVertex> verts;
+  std::vector<std::uint32_t> indices;
+  if (hl.fill.indices.empty() || hl.fill.positions.empty()) {
+    renderer.clear_globe_player_fill();
+  } else {
+    highlight_mesh_to_gpu(hl.fill, verts, indices);
+    renderer.upload_globe_player_fill(verts, indices);
+  }
+  if (hl.outline.indices.empty() || hl.outline.positions.empty()) {
+    renderer.clear_globe_player_hl();
+  } else {
+    highlight_mesh_to_gpu(hl.outline, verts, indices);
+    renderer.upload_globe_player_hl(verts, indices);
+  }
+}
+
 void mesh_to_gpu_sphere(const gsg::globe::Mesh& mesh,
                         std::vector<gsg::render::GlobeGpuVertex>& out_verts,
                         std::vector<std::uint32_t>& out_indices) {
@@ -523,18 +544,13 @@ void sync_sim_from_sim_time(gsg::Simulation& sim,
 
 void apply_player_country_highlight(
     const gsg::borders::Dataset& dataset, const std::string& player_id,
-    std::string& highlight_iso, gsg::globe::BorderGeometry& country_hl_geom,
-    gsg::globe::SelectionHighlight& country_hl_mesh,
-    gsg::globe::BorderOverlayCache& country_hl_cache, bool use_gpu,
+    gsg::globe::SelectionHighlight& player_hl_mesh, bool use_gpu,
     gsg::render::Renderer& renderer) {
-  highlight_iso = player_id;
-  const auto rings = adm0_rings_for_iso(dataset, highlight_iso);
-  country_hl_geom = gsg::globe::build_border_geometry(rings, 1.f);
-  country_hl_mesh = gsg::globe::build_selection_highlight(
+  const auto rings = adm0_rings_for_iso(dataset, player_id);
+  player_hl_mesh = gsg::globe::build_selection_highlight(
       rings, gsg::globe::country_highlight_style());
-  country_hl_cache = {};
   if (use_gpu) {
-    upload_selection_highlight(renderer, country_hl_mesh, true);
+    upload_player_highlight(renderer, player_hl_mesh);
   }
 }
 
@@ -847,7 +863,7 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
   PlayerGraphs graphs;
   graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1};
   graphs[k_graph_population] = {.name = "Population", .decimals = 0};
-  graphs[k_graph_budget] = {.name = "Budget balance", .decimals = 1};
+  graphs[k_graph_budget] = {.name = "Budget balance / yr", .decimals = 1};
   graphs[k_graph_approval] = {.name = "Approval", .decimals = 3};
   return graphs;
 }
@@ -857,7 +873,10 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
 }
 
 // One sample of each metric for the player country, once per simulated day.
-void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
+// `economy_ran` is false at the start, before any day has settled: the period
+// flows are then unset, and a sample would plot a fake zero.
+void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
+                          bool economy_ran) {
   const auto* player = world.find_country(world.player_country());
   if (!player) {
     return;
@@ -870,7 +889,10 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
   }
   graphs[k_graph_treasury].history.push(player->treasury);
   graphs[k_graph_population].history.push(population);
-  graphs[k_graph_budget].history.push(player->period.budget_balance);
+  if (economy_ran) {
+    graphs[k_graph_budget].history.push(player->period.budget_balance *
+                                        gsg::MacroParams::k_days_per_year);
+  }
   graphs[k_graph_approval].history.push(player->approval);
 }
 
@@ -878,7 +900,7 @@ void reset_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
   for (auto& graph : graphs) {
     graph.history.clear();
   }
-  sample_player_graphs(graphs, world);
+  sample_player_graphs(graphs, world, false);
 }
 
 void place_player_graphs(PlayerGraphs& graphs, gsg::ui::Ui& ui, int width) {
@@ -1080,6 +1102,22 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
   return buf;
 }
 
+// Population in a short form, so a large count does not run into the next
+// column: 1.46 bn, 42.6 m, 384 k, or the whole number below a thousand.
+[[nodiscard]] std::string format_people(double n) {
+  char buf[32];
+  if (n >= 1e9) {
+    std::snprintf(buf, sizeof(buf), "%.2f bn", n / 1e9);
+  } else if (n >= 1e6) {
+    std::snprintf(buf, sizeof(buf), "%.1f m", n / 1e6);
+  } else if (n >= 1e3) {
+    std::snprintf(buf, sizeof(buf), "%.0f k", n / 1e3);
+  } else {
+    std::snprintf(buf, sizeof(buf), "%.0f", n);
+  }
+  return buf;
+}
+
 void mark_speed_buttons(gsg::ui::PlayHud& hud, std::uint32_t speed) {
   auto mark = [&](gsg::ui::WidgetId id, bool on, const char* label) {
     set_button_text(hud.ui, id, label);
@@ -1197,14 +1235,15 @@ void set_overview_politics(gsg::ui::PlayHud& hud, const gsg::data::Country* fact
   }
 }
 
-// Sourced debt figure per country, from data/world/statistics/indicators.csv
-// (PR #16 pack). Optional at runtime: a missing or malformed file leaves the
-// Debt row without a tag rather than stopping the game.
-using DebtIndex = std::unordered_map<std::string, gsg::data::StatRow>;
+// Sourced figures per country for one indicator, from
+// data/world/statistics/indicators.csv (PR #16 pack), keyed by ISO3. Optional
+// at runtime: a missing or malformed file leaves the tags off rather than
+// stopping the game.
+using StatIndex = std::unordered_map<std::string, gsg::data::StatRow>;
 
-[[nodiscard]] DebtIndex load_debt_index() {
+[[nodiscard]] StatIndex load_stat_index(const std::string& indicator) {
   namespace fs = std::filesystem;
-  DebtIndex index;
+  StatIndex index;
   const fs::path csv =
       fs::path{GSG_DEFAULT_WORLD_DIR}.parent_path() / "statistics" / "indicators.csv";
   std::ifstream in(csv, std::ios::binary);
@@ -1215,29 +1254,43 @@ using DebtIndex = std::unordered_map<std::string, gsg::data::StatRow>;
   buffer << in.rdbuf();
   std::string error;
   for (auto& row : gsg::data::parse_statistics_csv(buffer.str(), error)) {
-    if (row.indicator == "gov_gross_debt_pct_gdp") {
+    if (row.indicator == indicator) {
       index.emplace(row.iso3, std::move(row));
     }
   }
   return index;
 }
 
-// Debt row value: the game's own debt, then the sourced reference as a tag.
+// Debt row value: the game's own debt, then the sourced reference value. The
+// year and source are not shown here, so the value fits its column.
 [[nodiscard]] std::string debt_value_text(double sim_debt,
-                                          const DebtIndex& index,
+                                          const StatIndex& index,
                                           const std::string& iso3) {
   std::string text = format_fixed(sim_debt, 1);
   const auto it = index.find(iso3);
-  if (it == index.end()) {
+  if (it == index.end() || !it->second.value) {
     return text;
+  }
+  text += "  ref ";
+  text += format_fixed(*it->second.value, 1);
+  return text;
+}
+
+// GDP per person in current US dollars, from the PR 16 pack, with its status
+// tag. The game's own GDP is an index in game units, not money, so dividing it
+// by population gives a number that means nothing. Without a sourced row the
+// line says unavailable.
+[[nodiscard]] std::string gdp_per_person_text(const StatIndex& index,
+                                              const std::string& iso3) {
+  const auto it = index.find(iso3);
+  if (it == index.end() || !it->second.value) {
+    return k_unavailable;
   }
   const auto& row = it->second;
   const gsg::ui::StatDisplay stat{
-      "Debt", row.value, row.unit, row.year,
+      "GDP/person", row.value, row.unit, row.year,
       gsg::data::stat_status_word(row.status)};
-  text += "  ";
-  text += gsg::ui::format_stat_tag(stat, 1);
-  return text;
+  return format_fixed(*row.value, 0) + "  " + gsg::ui::format_stat_tag(stat, 0);
 }
 
 void clear_overview(gsg::ui::PlayHud& hud) {
@@ -1263,7 +1316,8 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const gsg::ui::SimTimeController& sim_time,
                        const std::optional<PlaceSelection>& selection,
                        const gsg::data::WorldData& roster,
-                       const DebtIndex& debt_index) {
+                       const StatIndex& debt_index,
+                       const StatIndex& gdp_pc_index) {
   if (!selection) {
     set_hud_line(hud.ui, hud.insp_name, "Name", k_unavailable);
     set_hud_line(hud.ui, hud.insp_iso, "ISO", k_unavailable);
@@ -1339,14 +1393,10 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     return;
   }
   set_overview_value(hud, hud.overview_pop_value,
-                     format_fixed(report->population, 0));
+                     format_people(report->population));
   set_overview_value(hud, hud.overview_gdp_value, format_fixed(report->gdp, 1));
-  if (report->population > 0.0) {
-    set_overview_value(hud, hud.overview_per_value,
-                       format_fixed(report->gdp / report->population, 2));
-  } else {
-    set_overview_value(hud, hud.overview_per_value, k_unavailable);
-  }
+  set_overview_value(hud, hud.overview_per_value,
+                     gdp_per_person_text(gdp_pc_index, country->id));
   set_overview_value(hud, hud.overview_treasury_value,
                      format_fixed(report->treasury, 1));
   set_overview_value(hud, hud.overview_approval_value,
@@ -1358,8 +1408,9 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   set_overview_value(hud, hud.overview_army_value,
                      format_fixed(report->army_strength, 1) + " rdy " +
                          format_fixed(report->readiness, 2));
+  // Period costs are per simulated day; the overview shows per year.
   set_overview_value(hud, hud.overview_upkeep_value,
-                     format_fixed(report->army_upkeep, 1));
+                     format_fixed(report->army_upkeep * gsg::MacroParams::k_days_per_year, 1));
   // Mean unrest, plus the worst stage any region has reached (five stages:
   // grumbling, protests, strikes and riots, insurgency, civil war).
   std::string unrest_text = format_fixed(report->unrest, 3);
@@ -1368,9 +1419,10 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     unrest_text += gsg::unrest_stage_name(report->worst_stage);
   }
   set_overview_value(hud, hud.overview_unrest_value, unrest_text);
-  const std::string resources = "F " + format_fixed(report->food, 1) + "  E " +
-                                format_fixed(report->energy, 1) + "  M " +
-                                format_fixed(report->materials, 1);
+  // Short form, so large stocks stay inside the card.
+  const std::string resources = "F " + format_people(report->food) + "  E " +
+                                format_people(report->energy) + "  M " +
+                                format_people(report->materials);
   set_overview_value(hud, hud.overview_resources_value, resources);
 }
 
@@ -1380,8 +1432,9 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   if (!player) {
     (void)hud.ui.set_label_text(hud.policy_title, "National policy");
     set_hud_line(hud.ui, hud.policy_treasury, "Treasury", k_unavailable);
-    for (const auto& row : hud.rows) {
+    for (auto& row : hud.rows) {
       (void)hud.ui.set_label_text(row.value, k_unavailable);
+      row.level = 0.0;
     }
     return;
   }
@@ -1389,9 +1442,11 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   set_hud_line(hud.ui, hud.policy_treasury, "Treasury",
                format_fixed(player->treasury, 1));
   for (std::size_t i = 0; i < hud.rows.size(); ++i) {
-    (void)hud.ui.set_label_text(
-        hud.rows[i].value,
-        format_decision_value(read_decision_value(*player, k_policy_fields[i])));
+    const double level = read_decision_value(*player, k_policy_fields[i]);
+    (void)hud.ui.set_label_text(hud.rows[i].value,
+                                format_decision_value(level));
+    // Levels run from 0 to 1, so the bar is the level as a share of its track.
+    hud.rows[i].level = std::clamp(level, 0.0, 1.0);
   }
 }
 
@@ -1414,8 +1469,33 @@ void refresh_player_badge(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   }
   std::string text = name + "  [" + player->id + "]";
   text.resize(gsg::text::prefix_bytes(text, 40));
-  const auto rgb = country_swatch_rgb(player->id);
-  gsg::ui::set_player_badge(hud, text, rgb[0], rgb[1], rgb[2]);
+  // Green marks the player's own country everywhere, as on the globe.
+  gsg::ui::set_player_badge(hud, text, 120, 230, 150);
+}
+
+// Banner over the country card when it shows a country other than the
+// player's, with a way back. The card's swatch is green for the player.
+void refresh_viewing_banner(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                            const std::optional<PlaceSelection>& selection) {
+  const auto* player = world.find_country(world.player_country());
+  if (!player || !selection || !selection->place.found ||
+      selection->place.iso.empty()) {
+    gsg::ui::set_overview_banner(hud, false, "", "");
+    return;
+  }
+  if (selection->place.iso == player->id) {
+    gsg::ui::set_overview_banner(hud, false, "", "");
+    (void)hud.ui.set_fill(hud.overview_swatch, 120, 230, 150, 255);
+    return;
+  }
+  const auto* target = find_sim_country(world, selection->place.iso);
+  const std::string target_name =
+      (target && !target->name.empty()) ? target->name : selection->place.iso;
+  const std::string player_name =
+      player->name.empty() ? player->id : player->name;
+  gsg::ui::set_overview_banner(hud, true,
+                               "Viewing: " + target_name + " (not your country)",
+                               "Back to " + player_name);
 }
 
 // Military and trade pages: the player's latest figures, per day for flows.
@@ -1444,6 +1524,9 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   set_value(mil[0].second, format_fixed(c->army_strength, 1) + " units");
   set_value(mil[1].second,
             format_fixed(c->readiness * 100.0, 0) + "%");
+  (void)hud.ui.set_label_style(
+      mil[1].second, c->readiness < 0.5 ? gsg::ui::TextStyle::Warning
+                                        : gsg::ui::TextStyle::Body);
   set_value(mil[2].second, format_fixed(c->military_spending, 2));
   set_value(mil[3].second,
             format_fixed(c->army_strength * c->readiness, 1));
@@ -1453,6 +1536,12 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   char balance[32];
   std::snprintf(balance, sizeof(balance), "%+.1f", c->last_trade_balance);
   set_value(trade[0].second, balance);
+  // Colour the balance by its sign: a surplus reads good, a deficit bad.
+  const double net = c->last_trade_balance;
+  (void)hud.ui.set_label_style(
+      trade[0].second, net > 0.0   ? gsg::ui::TextStyle::Good
+                       : net < 0.0 ? gsg::ui::TextStyle::Bad
+                                   : gsg::ui::TextStyle::Body);
   set_value(trade[1].second,
             pair_text(c->last_food_exported, c->last_food_imported));
   set_value(trade[2].second,
@@ -1520,6 +1609,7 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                   const gsg::globe::BorderGeometry* country_hl,
                   gsg::globe::BorderOverlayCache& country_hl_cache,
                   const gsg::globe::SelectionHighlight* country_hl_mesh,
+                  const gsg::globe::SelectionHighlight* player_hl_mesh,
                   const gsg::globe::BorderGeometry* region_hl,
                   gsg::globe::BorderOverlayCache& region_hl_cache,
                   const gsg::globe::SelectionHighlight* region_hl_mesh,
@@ -1537,6 +1627,11 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
   gsg::globe::draw_shaded_globe(image, camera, shade, 1.f,
                                 interactive ? 2 : 1);
 
+  // The player's country first, then the target, so a target shows on top.
+  if (player_hl_mesh && !player_hl_mesh->fill.indices.empty()) {
+    gsg::globe::paint_highlight_mesh(image, camera, player_hl_mesh->fill,
+                                     gsg::draw::Rgba{120, 230, 150, 90});
+  }
   // Warm fill under the strokes so the CPU fallback matches the GPU shell.
   if (country_hl_mesh && !country_hl_mesh->fill.indices.empty()) {
     gsg::globe::paint_highlight_mesh(image, camera, country_hl_mesh->fill,
@@ -1771,6 +1866,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::globe::BorderGeometry country_hl_geom;
     gsg::globe::BorderGeometry region_hl_geom;
     gsg::globe::SelectionHighlight country_hl_mesh;
+    gsg::globe::SelectionHighlight player_hl_mesh;
     gsg::globe::SelectionHighlight region_hl_mesh;
     std::string highlight_iso;
     std::string highlight_region_id;
@@ -1793,7 +1889,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const auto& roster = startup->roster;
     const auto& country_choices = startup->country_choices;
-    const auto debt_index = load_debt_index();
+    const auto debt_index = load_stat_index("gov_gross_debt_pct_gdp");
+    const auto gdp_pc_index = load_stat_index("gdp_per_capita_usd");
 
     gsg::SimulationConfig sim_config{};
     sim_config.start_paused = true;
@@ -1915,8 +2012,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     auto refresh_playing_labels = [&](const char* frame_text) {
       refresh_top_bar(hud, sim_time, show_adm1, frame_text);
       refresh_inspector(hud, sim.world(), sim_time, selection, roster,
-                        debt_index);
+                        debt_index, gdp_pc_index);
       refresh_player_badge(hud, sim.world());
+      refresh_viewing_banner(hud, sim.world(), selection);
       refresh_policy_rows(hud, sim.world());
       refresh_diplomacy(hud, sim.world(), selection);
       refresh_info_cards(hud, sim.world());
@@ -1942,9 +2040,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       clear_highlights();
       const auto& player_id = sim.world().player_country();
       if (!player_id.empty()) {
-        apply_player_country_highlight(dataset, player_id, highlight_iso,
-                                       country_hl_geom, country_hl_mesh,
-                                       country_hl_cache, use_gpu, renderer);
+        apply_player_country_highlight(dataset, player_id, player_hl_mesh,
+                                       use_gpu, renderer);
         if (const auto center = country_center_direction(dataset, player_id)) {
           point_camera_at(camera, *center);
           selection = player_selection(*center, player_id, sim.world());
@@ -2163,7 +2260,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         while (sim.clock().day_index() < sim_time.clock().day_index()) {
           const auto month = sim.clock().current_date().month;
           sim.world().advance_day(sim.rng());
-          sample_player_graphs(player_graphs, sim.world());
+          sample_player_graphs(player_graphs, sim.world(), true);
           sim.clock().tick_one_day();
           if (sim.clock().current_date().month != month) {
             sim.world().apply_ai_governments();
@@ -2246,6 +2343,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
               gsg::ui::set_play_tab(hud, *tab);
               gsg::ui::layout_play_hud(hud, window.width(), window.height());
               dirty = true;
+            } else if (hit == hud.back_to_player_btn) {
+              // Back to the player's country, which keeps its green layer.
+              const auto& player_id = sim.world().player_country();
+              if (const auto center = country_center_direction(dataset, player_id)) {
+                point_camera_at(camera, *center);
+                selection = player_selection(*center, player_id, sim.world());
+              }
+              clear_highlights();
+              dirty = true;
+              borders_need_refresh = true;
             } else if (hit == hud.pause_btn) {
               sim_time.toggle_pause();
               dirty = true;
@@ -2398,6 +2505,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   country_hl_mesh = gsg::globe::build_selection_highlight(
                       rings, gsg::globe::country_highlight_style());
                   country_hl_cache = {};
+                  // The player's own country keeps its green layer; the target
+                  // layer stays empty so no orange covers it.
+                  if (selection->place.iso == sim.world().player_country()) {
+                    country_hl_geom = {};
+                    country_hl_mesh = {};
+                  }
                 }
                 if (selection->place.has_region &&
                     !selection->place.region_id.empty()) {
@@ -2469,7 +2582,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const auto frame_t0 = clock::now();
         refresh_space_backdrop(camera, /*camera_moved=*/true);
 
-        if (use_gpu) {
+        // Diplomacy keeps the globe, because a target is picked on it. The
+        // Policy, Military and Trade pages cover the window without it.
+        if (hud.tab != gsg::ui::PlayTab::Globe &&
+            hud.tab != gsg::ui::PlayTab::Diplomacy) {
+          // The borders are redrawn when the globe comes back.
+          framebuffer.clear(gsg::draw::Rgba{18, 22, 28, 255});
+          refresh_playing_labels("");
+          show_globe_side_panels(hud, player_graphs, cause_panel, unrest_panel);
+          gsg::draw::paint_ui(framebuffer, hud.ui, theme);
+          renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
+                                framebuffer.height());
+          borders_need_refresh = true;
+        } else if (use_gpu) {
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           if (selection) {
             const float aspect = static_cast<float>(framebuffer.width()) /
@@ -2516,7 +2641,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           double border_ms = 0.0;
           redraw_scene(framebuffer, camera, space_backdrop, adm0_geom, adm0_lod,
                        adm0_cache, adm1_geom, adm1_lod, adm1_cache, chl,
-                       country_hl_cache, &country_hl_mesh, rhl, region_hl_cache,
+                       country_hl_cache, &country_hl_mesh, &player_hl_mesh, rhl,
+                       region_hl_cache,
                        &region_hl_mesh, show_adm1, update_borders, interactive,
                        &border_ms, selection);
           const double frame_ms =

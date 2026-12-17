@@ -22,6 +22,10 @@ struct PlayPolicyRow {
   WidgetId value = k_invalid_id;
   WidgetId minus = k_invalid_id;
   WidgetId plus = k_invalid_id;
+  WidgetId track = k_invalid_id;  ///< bar behind the level
+  WidgetId fill = k_invalid_id;   ///< filled part of the bar
+  /// Level from 0 to 1, set by the caller. The bar width follows it.
+  double level = 0.0;
 };
 
 /// Pages under the top bar. The globe stays visible behind every page.
@@ -35,10 +39,18 @@ enum class PlayTab : std::uint8_t {
 
 inline constexpr std::size_t k_play_tab_count = 5;
 
-/// A titled card of label / value rows (military and trade pages).
-struct PlayInfoCard {
+/// One section card on a page: its own panel and heading, showing a run of
+/// the page's rows.
+struct PlayCardSection {
   WidgetId panel = k_invalid_id;
   WidgetId title = k_invalid_id;
+  std::size_t first = 0;  ///< index of the first row it shows
+  std::size_t count = 0;  ///< number of rows it shows
+};
+
+/// Label / value rows (military and trade pages), grouped into sections.
+struct PlayInfoCard {
+  std::vector<PlayCardSection> sections;            ///< one column each
   std::vector<std::pair<WidgetId, WidgetId>> rows;  ///< label, value
 };
 
@@ -104,10 +116,17 @@ struct PlayHud {
   WidgetId overview_unrest_value = k_invalid_id;
   WidgetId overview_resources_label = k_invalid_id;
   WidgetId overview_resources_value = k_invalid_id;
+  /// Banner over the country card when it shows a country that is not the
+  /// player's, with a button back to the player's country.
+  WidgetId overview_banner = k_invalid_id;
+  WidgetId overview_banner_label = k_invalid_id;
+  WidgetId back_to_player_btn = k_invalid_id;
+  bool overview_banner_on = false;
 
-  WidgetId policy_panel = k_invalid_id;
   WidgetId policy_title = k_invalid_id;
   WidgetId policy_treasury = k_invalid_id;
+  /// Sectors, revenue and security, and society: one column each.
+  std::vector<PlayCardSection> policy_sections;
   std::array<PlayPolicyRow, 9> rows{};
 
   WidgetId diplo_panel = k_invalid_id;
@@ -153,5 +172,10 @@ void set_content_visible(PlayHud& hud, WidgetId id, bool visible);
 /// Text and colour for the player badge in the top bar.
 void set_player_badge(PlayHud& hud, std::string_view text, std::uint8_t r,
                       std::uint8_t g, std::uint8_t b);
+
+/// Show or hide the banner over the country card. `banner_text` names the
+/// country on view, `button_text` is the label of the way back to the player.
+void set_overview_banner(PlayHud& hud, bool on, std::string_view banner_text,
+                         std::string_view button_text);
 
 }  // namespace gsg::ui

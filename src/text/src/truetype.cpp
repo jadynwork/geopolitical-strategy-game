@@ -41,14 +41,54 @@ struct Face {
   TrueTypeMetrics metrics{};
 };
 
-Face& face() noexcept {
-  static Face f;
-  return f;
+Face& face(FaceSlot slot) noexcept {
+  static Face faces[2];
+  return faces[static_cast<std::size_t>(slot)];
+}
+
+// Rasterizes one glyph at `scale` pixels per font unit. Shared by the text and
+// icon faces, so both report offsets and advances the same way.
+bool render_glyph(const Face& f, char32_t cp, float scale,
+                  TtGlyph& out) noexcept {
+  out = TtGlyph{};
+  if (!f.ready) {
+    return false;
+  }
+  int advance = 0;
+  int lsb = 0;
+  stbtt_GetCodepointHMetrics(&f.info, static_cast<int>(cp), &advance, &lsb);
+  out.advance = static_cast<float>(advance) * scale;
+  int x0 = 0;
+  int y0 = 0;
+  int x1 = 0;
+  int y1 = 0;
+  stbtt_GetCodepointBitmapBox(&f.info, static_cast<int>(cp), scale, scale,
+                              &x0, &y0, &x1, &y1);
+  const int w = x1 - x0;
+  const int h = y1 - y0;
+  if (w <= 0 || h <= 0) {
+    return true;  // space and other ink-free glyphs
+  }
+  out.x0 = x0;
+  out.y0 = y0;
+  out.w = w;
+  out.h = h;
+  out.pixels = static_cast<std::uint8_t*>(
+      std::malloc(static_cast<std::size_t>(w) * static_cast<std::size_t>(h)));
+  if (!out.pixels) {
+    out.pixels = nullptr;
+    out.w = 0;
+    out.h = 0;
+    return false;
+  }
+  stbtt_MakeCodepointBitmap(&f.info, out.pixels, w, h, w, scale, scale,
+                            static_cast<int>(cp));
+  return true;
 }
 
 }  // namespace
 
-bool tt_load(const char* path) noexcept {
+bool tt_load(const char* path, FaceSlot slot) noexcept {
   Face next;
   try {
     std::ifstream in(path, std::ios::binary);
@@ -87,16 +127,16 @@ bool tt_load(const char* path) noexcept {
   next.metrics.avg_advance =
       static_cast<int>(std::lround(k_tt_pixel_size * 0.56f));
   next.ready = true;
-  face() = std::move(next);
+  face(slot) = std::move(next);
   return true;
 }
 
-bool tt_loaded() noexcept { return face().ready; }
+bool tt_loaded(FaceSlot slot) noexcept { return face(slot).ready; }
 
-TrueTypeMetrics tt_metrics() noexcept { return face().metrics; }
+TrueTypeMetrics tt_metrics() noexcept { return face(FaceSlot::Text).metrics; }
 
 float tt_advance_width(std::string_view text) noexcept {
-  const Face& f = face();
+  const Face& f = face(FaceSlot::Text);
   if (!f.ready) {
     return 0.f;
   }
@@ -113,41 +153,31 @@ float tt_advance_width(std::string_view text) noexcept {
 }
 
 bool tt_render_codepoint(char32_t cp, TtGlyph& out) noexcept {
-  out = TtGlyph{};
-  const Face& f = face();
+  const Face& f = face(FaceSlot::Text);
+  return render_glyph(f, cp, f.scale, out);
+}
+
+bool tt_render_icon(char32_t cp, float pixel_height, TtGlyph& out) noexcept {
+  const Face& f = face(FaceSlot::Icon);
   if (!f.ready) {
+    out = TtGlyph{};
     return false;
   }
-  int advance = 0;
-  int lsb = 0;
-  stbtt_GetCodepointHMetrics(&f.info, static_cast<int>(cp), &advance, &lsb);
-  out.advance = static_cast<float>(advance) * f.scale;
-  int x0 = 0;
-  int y0 = 0;
-  int x1 = 0;
-  int y1 = 0;
-  stbtt_GetCodepointBitmapBox(&f.info, static_cast<int>(cp), f.scale, f.scale,
-                              &x0, &y0, &x1, &y1);
-  const int w = x1 - x0;
-  const int h = y1 - y0;
-  if (w <= 0 || h <= 0) {
-    return true;  // space and other ink-free glyphs
+  return render_glyph(f, cp, stbtt_ScaleForPixelHeight(&f.info, pixel_height),
+                      out);
+}
+
+int tt_icon_ascent(float pixel_height) noexcept {
+  const Face& f = face(FaceSlot::Icon);
+  if (!f.ready) {
+    return 0;
   }
-  out.x0 = x0;
-  out.y0 = y0;
-  out.w = w;
-  out.h = h;
-  out.pixels = static_cast<std::uint8_t*>(
-      std::malloc(static_cast<std::size_t>(w) * static_cast<std::size_t>(h)));
-  if (!out.pixels) {
-    out.pixels = nullptr;
-    out.w = 0;
-    out.h = 0;
-    return false;
-  }
-  stbtt_MakeCodepointBitmap(&f.info, out.pixels, w, h, w, f.scale, f.scale,
-                            static_cast<int>(cp));
-  return true;
+  int ascent = 0;
+  int descent = 0;
+  int line_gap = 0;
+  stbtt_GetFontVMetrics(&f.info, &ascent, &descent, &line_gap);
+  const float scale = stbtt_ScaleForPixelHeight(&f.info, pixel_height);
+  return static_cast<int>(std::lround(ascent * scale));
 }
 
 void tt_free_glyph(TtGlyph& glyph) noexcept {
