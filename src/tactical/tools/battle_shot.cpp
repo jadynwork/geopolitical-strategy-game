@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 #ifndef GSG_TACTICAL_FONT
 #define GSG_TACTICAL_FONT "data/fonts/Inter-Variable.ttf"
@@ -26,7 +27,16 @@ int main(int argc, char** argv) {
   gsg::tactical::BattleScreenOptions opt;
   opt.player_label = "AFGHANISTAN [AFG]";
   opt.army_strength = 0;
-  gsg::tactical::BattleScreen screen(gsg::tactical::make_sample_setup(seed), opt);
+  auto setup = gsg::tactical::make_sample_setup(seed);
+  // Optional 7th argument: terrain (urban, desert, forest, plains, mountain).
+  if (argc > 7) {
+    const std::string t = argv[7];
+    using gsg::tactical::Terrain;
+    setup.terrain = t == "desert" ? Terrain::Desert : t == "forest" ? Terrain::Forest
+                  : t == "plains" ? Terrain::Plains : t == "mountain" ? Terrain::Mountain
+                  : Terrain::Urban;
+  }
+  gsg::tactical::BattleScreen screen(setup, opt);
   gsg::draw::Image img(w, h);
   screen.render(img);
   screen.debug_select(2);

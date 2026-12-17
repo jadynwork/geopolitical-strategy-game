@@ -15,6 +15,7 @@ struct SoldierLook {
   bool militia = false;
   UnitRole role = UnitRole::Rifleman;
   std::uint32_t seed = 0;  ///< skin tone, clothing variety
+  bool woodland = false;   ///< green woodland camo instead of desert multicam
 };
 
 struct SoldierPose {

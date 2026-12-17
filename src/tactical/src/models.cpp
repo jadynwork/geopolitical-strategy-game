@@ -43,6 +43,12 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
     pants = jitter(rgb(184, 166, 128), s, 0.05f);
     vest = jitter(rgb(150, 134, 98), s, 0.05f);
     head_col = jitter(rgb(164, 148, 112), s, 0.04f);
+    if (look.woodland) {
+      uniform = jitter(rgb(118, 124, 88), s, 0.05f);
+      pants = jitter(rgb(110, 114, 82), s, 0.05f);
+      vest = jitter(rgb(88, 94, 66), s, 0.05f);
+      head_col = jitter(rgb(96, 102, 72), s, 0.04f);
+    }
   } else {
     const Col shirts[] = {rgb(150, 132, 98), rgb(118, 112, 104), rgb(128, 96, 70),
                           rgb(96, 104, 84), rgb(160, 150, 130)};
