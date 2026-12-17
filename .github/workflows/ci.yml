@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration/playable-build]
   pull_request:
 
 jobs:
@@ -29,6 +29,17 @@ jobs:
           cmake -S src/data -B build/data-standalone -DCMAKE_CXX_COMPILER=g++
           cmake --build build/data-standalone --parallel
           ctest --test-dir build/data-standalone --output-on-failure
+
+      - name: Standalone CPU libraries (text, ui, draw, globe, borders)
+        run: |
+          set -e
+          for lib in text ui draw globe borders; do
+            echo "::group::src/$lib"
+            cmake -S src/$lib -B build/$lib -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+            cmake --build build/$lib --parallel
+            ctest --test-dir build/$lib --output-on-failure
+            echo "::endgroup::"
+          done
 
   windows:
     name: Windows (MSVC / Visual Studio 18 2026)
