@@ -74,6 +74,9 @@ struct CountryReport {
   std::array<std::size_t, 6> regions_by_stage{};
   /// Highest unrest stage among owned regions (Calm if none).
   UnrestStage worst_stage{UnrestStage::Calm};
+  /// Latest day's unrest change by cause, averaged over owned regions (the
+  /// same average as `unrest`). Sums to the day's change in that average.
+  UnrestCauses unrest_causes{};
   /// Parent id if this country is a breakaway; empty otherwise.
   std::string seceded_from;
   /// Country ids that list this country as seceded_from (deterministic order).

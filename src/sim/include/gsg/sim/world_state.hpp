@@ -7,6 +7,7 @@
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/rng.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -1204,6 +1205,40 @@ enum class UnrestStage : std::uint8_t {
 /// "strikes and riots", "insurgency", "civil war".
 [[nodiscard]] std::string_view unrest_stage_name(UnrestStage stage) noexcept;
 
+/// Why a region's unrest moved on the latest day ("why did this change").
+/// Every daily change to RegionState::unrest is recorded under one cause.
+enum class UnrestCause : std::uint8_t {
+  Noise = 0,          // tiny daily random churn
+  Tax,                // tax above or below the default rate
+  PublicSpending,     // spending above the default level (relief)
+  StabilitySpending,  // stability programme
+  Policing,           // policing spending
+  Military,           // deterrence and power projection above the baseline
+  FiscalStress,       // empty treasury / risk premium and debt pressure
+  Recovery,           // drift back toward the region's normal level
+  LongStanding,       // offset for conditions the region already had at start
+  Unemployment,       // joblessness above the natural rate
+  Education,          // low education
+  Healthcare,         // low healthcare
+  Corruption,         // high corruption
+  Approval,           // low government approval
+  Inflation,          // high inflation
+  Crime,              // high crime
+  FoodShortage,       // food running short or out
+  Spread,             // riots, rebels or civil war in sibling regions
+  GovernmentChange,   // a change of government capped unrest
+  Count
+};
+
+inline constexpr std::size_t k_unrest_cause_count =
+    static_cast<std::size_t>(UnrestCause::Count);
+
+/// Per-cause unrest change, indexed by UnrestCause.
+using UnrestCauses = std::array<double, k_unrest_cause_count>;
+
+/// Display label for a cause, e.g. "Tax", "Low approval".
+[[nodiscard]] std::string_view unrest_cause_name(UnrestCause cause) noexcept;
+
 struct RegionState;
 
 /// Stage of a region from its unrest and rebellion timers (see EconomyParams).
@@ -1253,6 +1288,9 @@ struct RegionState {
   /// inflation; low education, healthcare or approval). Those conditions
   /// are its normal; only new or extra ones add unrest.
   double chronic_unrest{0.0};
+  /// Unrest change on the latest day, by cause. Sums to the day's change.
+  /// Ephemeral; not saved; omitted from equality. Reset each advance_day.
+  UnrestCauses unrest_causes{};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&

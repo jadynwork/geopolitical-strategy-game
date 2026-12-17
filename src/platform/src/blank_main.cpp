@@ -900,10 +900,28 @@ struct CauseUi {
   };
 }
 
-void place_cause_panel(CauseUi& cause, gsg::ui::Ui& ui, int width) {
+// Every unrest cause of the player country's last day, averaged over its
+// regions (the same average as the overview's Unrest row). Positive raises
+// unrest. Read from RegionState::unrest_causes, which is ephemeral.
+[[nodiscard]] std::vector<gsg::ui::CauseLine> unrest_cause_lines(
+    const gsg::UnrestCauses& causes) {
+  std::vector<gsg::ui::CauseLine> lines;
+  lines.reserve(causes.size());
+  for (std::size_t k = 0; k < causes.size(); ++k) {
+    lines.push_back(
+        {std::string(gsg::unrest_cause_name(static_cast<gsg::UnrestCause>(k))),
+         causes[k]});
+  }
+  return lines;
+}
+
+// `slot` 0 is the cash panel under the graphs; slot 1 sits under it.
+void place_cause_panel(CauseUi& cause, gsg::ui::Ui& ui, int width,
+                       int slot = 0) {
   const gsg::ui::Rect box{
       width - k_graph_margin - k_graph_w,
-      k_graph_top + static_cast<int>(k_graph_count) * (k_graph_h + k_graph_gap),
+      k_graph_top + static_cast<int>(k_graph_count) * (k_graph_h + k_graph_gap) +
+          slot * (k_cause_h + k_graph_gap),
       k_graph_w, k_cause_h};
   (void)ui.set_bounds(cause.panel, box);
   (void)ui.set_bounds(cause.heading, {box.x + 8, box.y + 6, 0, 0});
@@ -926,6 +944,40 @@ void refresh_cause_panel(CauseUi& cause, gsg::ui::Ui& ui,
   for (std::size_t i = 0; i < cause.rows.size(); ++i) {
     const std::string text =
         i < lines.size() ? gsg::ui::format_cause(lines[i], 1) : std::string{};
+    (void)ui.set_label_text(cause.rows[i], text);
+  }
+}
+
+// "Why is unrest changing": the largest unrest causes of the player
+// country's last day, region average, signed (+ raises unrest).
+void refresh_unrest_cause_panel(CauseUi& cause, gsg::ui::Ui& ui,
+                                const gsg::WorldState& world) {
+  std::vector<gsg::ui::CauseLine> lines;
+  const auto* player = world.find_country(world.player_country());
+  if (player) {
+    gsg::UnrestCauses mean{};
+    std::size_t owned = 0;
+    for (const auto& region : world.regions()) {
+      if (region.country != player->id) {
+        continue;
+      }
+      ++owned;
+      for (std::size_t k = 0; k < mean.size(); ++k) {
+        mean[k] += region.unrest_causes[k];
+      }
+    }
+    if (owned > 0) {
+      for (auto& v : mean) {
+        v /= static_cast<double>(owned);
+      }
+      lines = gsg::ui::largest_causes(unrest_cause_lines(mean),
+                                      cause.rows.size());
+    }
+  }
+  (void)ui.set_label_text(cause.heading, "Unrest change, last day");
+  for (std::size_t i = 0; i < cause.rows.size(); ++i) {
+    const std::string text =
+        i < lines.size() ? gsg::ui::format_cause(lines[i], 4) : std::string{};
     (void)ui.set_label_text(cause.rows[i], text);
   }
 }
@@ -1626,6 +1678,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     for (auto& row : cause_panel.rows) {
       row = hud.ui.add_label(0, 0, "", 21);
     }
+    CauseUi unrest_panel;
+    unrest_panel.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
+    unrest_panel.heading = hud.ui.add_label(0, 0, "Unrest change, last day",
+                                            21, gsg::ui::TextStyle::Muted);
+    for (auto& row : unrest_panel.rows) {
+      row = hud.ui.add_label(0, 0, "", 21);
+    }
 
     std::optional<PlaceSelection> selection;
 
@@ -1718,6 +1777,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       place_player_graphs(player_graphs, hud.ui, window.width());
       place_cause_panel(cause_panel, hud.ui, window.width());
       refresh_cause_panel(cause_panel, hud.ui, sim.world());
+      place_cause_panel(unrest_panel, hud.ui, window.width(), 1);
+      refresh_unrest_cause_panel(unrest_panel, hud.ui, sim.world());
     };
 
     auto enter_playing = [&] {

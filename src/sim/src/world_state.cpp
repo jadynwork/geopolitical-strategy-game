@@ -27,6 +27,12 @@ namespace {
   return value < 0.0 ? 0.0 : value;
 }
 
+// Records the change since `before` (after clamping) under `cause`, so the
+// recorded causes always sum to the day's real change in unrest.
+void note_unrest(RegionState& region, UnrestCause cause, double before) noexcept {
+  region.unrest_causes[static_cast<std::size_t>(cause)] += region.unrest - before;
+}
+
 [[nodiscard]] double clamp_inflation(double value) noexcept {
   if (value < EconomyParams::k_inflation_min) {
     return EconomyParams::k_inflation_min;
@@ -1637,9 +1643,30 @@ void WorldState::apply_economy_day() noexcept {
       if (region.country != country.id) {
         continue;
       }
+      const double policy_before = region.unrest;
       region.unrest = clamp01(region.unrest + tax_pressure - spend_relief -
                               stability_reduction - police_unrest_reduction -
                               military_relief);
+      {
+        // One clamped step for five levers: split the real change in
+        // proportion to each lever's nominal push (exact when not clamped).
+        const double parts[] = {tax_pressure, -spend_relief, -stability_reduction,
+                                -police_unrest_reduction, -military_relief};
+        const UnrestCause causes[] = {UnrestCause::Tax, UnrestCause::PublicSpending,
+                                      UnrestCause::StabilitySpending,
+                                      UnrestCause::Policing, UnrestCause::Military};
+        double nominal = 0.0;
+        for (const double part : parts) {
+          nominal += part;
+        }
+        const double actual = region.unrest - policy_before;
+        if (nominal != 0.0 && actual != 0.0) {
+          for (std::size_t k = 0; k < 5; ++k) {
+            region.unrest_causes[static_cast<std::size_t>(causes[k])] +=
+                actual * (parts[k] / nominal);
+          }
+        }
+      }
       // Stock bonus uses infrastructure before today's wear so reference
       // infrastructure 0.5 still yields the old unit gain exactly.
       const double infra_for_output = region.infrastructure;
@@ -1695,7 +1722,9 @@ void WorldState::apply_stability_day() noexcept {
         continue;
       }
       if (broke) {
+        const double before = region.unrest;
         region.unrest = clamp01(region.unrest + broke_raise);
+        note_unrest(region, UnrestCause::FiscalStress, before);
       }
       // Calibrated countries recover toward baseline even with an empty
       // treasury: the empty treasury is only unsettling through the premium
@@ -1715,6 +1744,7 @@ void WorldState::apply_stability_day() noexcept {
             proportional > EconomyParams::k_placeholder_stable_unrest_recover
                 ? proportional
                 : EconomyParams::k_placeholder_stable_unrest_recover;
+        const double before = region.unrest;
         if (delta > 0.0) {
           region.unrest = clamp01(region.unrest + (delta < step ? delta : step));
         } else if (delta < 0.0 && !region.rebelling) {
@@ -1722,16 +1752,21 @@ void WorldState::apply_stability_day() noexcept {
           const double down = -delta;
           region.unrest = clamp01(region.unrest - (down < step ? down : step));
         }
+        note_unrest(region, UnrestCause::Recovery, before);
       }
       if (debt_unrest > 0.0) {
+        const double before = region.unrest;
         region.unrest = clamp01(region.unrest + debt_unrest);
+        note_unrest(region, UnrestCause::FiscalStress, before);
       }
       // Stage 2: conditions the region already had at calibration are its
       // normal. Offset their threshold pushes while they persist.
       if (region.chronic_unrest > 0.0) {
         const double now = chronic_pressure(region, country);
+        const double before = region.unrest;
         region.unrest =
             clamp01(region.unrest - (now < region.chronic_unrest ? now : region.chronic_unrest));
+        note_unrest(region, UnrestCause::LongStanding, before);
       }
     }
   }
@@ -1851,8 +1886,10 @@ void WorldState::apply_unemployment_day() noexcept {
     // Joblessness above the natural rate is what people feel as a crisis.
     const double above = unemployment - natural;
     if (above > 0.0) {
+      const double before = region.unrest;
       region.unrest =
           clamp01(unrest + EconomyParams::k_unemployment_unrest_pressure * above);
+      note_unrest(region, UnrestCause::Unemployment, before);
     }
   }
 }
@@ -1869,7 +1906,9 @@ void WorldState::apply_education_day() noexcept {
         EconomyParams::k_education_gain_rate * spend * (0.5 + infra));
 
     if (region.education < EconomyParams::k_education_low_threshold) {
+      const double before = region.unrest;
       region.unrest = clamp01(region.unrest + EconomyParams::k_education_low_unrest);
+      note_unrest(region, UnrestCause::Education, before);
     }
   }
 }
@@ -1886,7 +1925,9 @@ void WorldState::apply_healthcare_day() noexcept {
         EconomyParams::k_healthcare_gain_rate * spend * (0.5 + infra));
 
     if (region.healthcare < EconomyParams::k_healthcare_low_threshold) {
+      const double before = region.unrest;
       region.unrest = clamp01(region.unrest + EconomyParams::k_healthcare_low_unrest);
+      note_unrest(region, UnrestCause::Healthcare, before);
     }
   }
 }
@@ -1911,7 +1952,9 @@ void WorldState::apply_corruption_day() noexcept {
         if (region.country != country.id) {
           continue;
         }
+        const double before = region.unrest;
         region.unrest = clamp01(region.unrest + push);
+        note_unrest(region, UnrestCause::Corruption, before);
       }
     }
   }
@@ -2049,8 +2092,10 @@ void WorldState::apply_approval_day() noexcept {
         if (region.country != country.id) {
           continue;
         }
+        const double before = region.unrest;
         region.unrest =
             clamp01(region.unrest + EconomyParams::k_approval_low_unrest);
+        note_unrest(region, UnrestCause::Approval, before);
       }
     }
   }
@@ -2111,8 +2156,10 @@ void WorldState::apply_inflation_day() noexcept {
         if (region.country != country.id) {
           continue;
         }
+        const double before = region.unrest;
         region.unrest =
             clamp01(region.unrest + EconomyParams::k_inflation_high_unrest);
+        note_unrest(region, UnrestCause::Inflation, before);
       }
     }
   }
@@ -2163,7 +2210,9 @@ void WorldState::apply_crime_day() noexcept {
     region.crime = crime;
 
     if (region.crime > EconomyParams::k_crime_high_threshold) {
+      const double before = region.unrest;
       region.unrest = clamp01(region.unrest + EconomyParams::k_crime_high_unrest);
+      note_unrest(region, UnrestCause::Crime, before);
     }
   }
 }
@@ -2794,6 +2843,52 @@ void WorldState::secede_region_at(std::size_t region_index) {
                EconomyParams::k_relation_hostile_threshold);
 }
 
+std::string_view unrest_cause_name(UnrestCause cause) noexcept {
+  switch (cause) {
+  case UnrestCause::Noise:
+    return "Day-to-day noise";
+  case UnrestCause::Tax:
+    return "Tax";
+  case UnrestCause::PublicSpending:
+    return "Public spending";
+  case UnrestCause::StabilitySpending:
+    return "Stability programme";
+  case UnrestCause::Policing:
+    return "Policing";
+  case UnrestCause::Military:
+    return "Military strength";
+  case UnrestCause::FiscalStress:
+    return "Debt and fiscal stress";
+  case UnrestCause::Recovery:
+    return "Settling toward normal";
+  case UnrestCause::LongStanding:
+    return "Long-standing conditions";
+  case UnrestCause::Unemployment:
+    return "Unemployment";
+  case UnrestCause::Education:
+    return "Low education";
+  case UnrestCause::Healthcare:
+    return "Low healthcare";
+  case UnrestCause::Corruption:
+    return "Corruption";
+  case UnrestCause::Approval:
+    return "Low approval";
+  case UnrestCause::Inflation:
+    return "High inflation";
+  case UnrestCause::Crime:
+    return "Crime";
+  case UnrestCause::FoodShortage:
+    return "Food shortage";
+  case UnrestCause::Spread:
+    return "Unrest in other regions";
+  case UnrestCause::GovernmentChange:
+    return "Change of government";
+  case UnrestCause::Count:
+    break;
+  }
+  return "Other";
+}
+
 std::string_view unrest_stage_name(UnrestStage stage) noexcept {
   switch (stage) {
   case UnrestStage::Calm:
@@ -2946,7 +3041,9 @@ void WorldState::apply_rebellion_day() noexcept {
           add += EconomyParams::k_civil_war_spread_unrest_share * civil_part;
         }
         if (add > 0.0) {
+          const double before = region.unrest;
           region.unrest = clamp01(region.unrest + add);
+          note_unrest(region, UnrestCause::Spread, before);
         }
       }
     }
@@ -3032,7 +3129,9 @@ void WorldState::apply_rebellion_day() noexcept {
         r.rebelling_days = 0;
         r.high_unrest_days = 0;
         if (r.unrest > EconomyParams::k_rebellion_end_unrest) {
+          const double before = r.unrest;
           r.unrest = EconomyParams::k_rebellion_end_unrest;
+          note_unrest(r, UnrestCause::GovernmentChange, before);
         }
       }
       continue;
@@ -3228,6 +3327,7 @@ void WorldState::apply_resources_day() noexcept {
   for (auto& region : regions_) {
     const double food_use =
         region.population * EconomyParams::k_food_consumption_per_population;
+    const double food_before = region.unrest;
     if (region.food == 0.0) {
       region.unrest = clamp01(region.unrest + EconomyParams::k_food_empty_unrest);
     } else {
@@ -3239,6 +3339,7 @@ void WorldState::apply_resources_day() noexcept {
             region.unrest + EconomyParams::k_food_shortage_unrest * severity);
       }
     }
+    note_unrest(region, UnrestCause::FoodShortage, food_before);
   }
   apply_resource_gdp_penalties_day();
 }
@@ -3665,9 +3766,12 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   }
   constexpr double k_span = 0.002;
   for (auto& region : regions_) {
+    region.unrest_causes = UnrestCauses{};
     const double unit = static_cast<double>(rng.next_u32()) * (1.0 / 4294967296.0);
     const double delta = (unit - 0.5) * k_span;
+    const double before = region.unrest;
     region.unrest = clamp01(region.unrest + delta);
+    note_unrest(region, UnrestCause::Noise, before);
   }
   apply_macro_day();
   apply_economy_day();
