@@ -8,12 +8,12 @@
 namespace gsg::ui {
 namespace {
 
-constexpr int k_row_gap = 8;
+constexpr int k_row_gap = 3;
 /// Wide enough that a key does not run into its action.
 constexpr int k_key_gap = 36;
 
 int row_step() noexcept {
-  return gsg::text::k_glyph_height + k_row_gap;
+  return gsg::text::cell_height() + k_row_gap;
 }
 
 struct MeasuredLegend {
@@ -84,7 +84,7 @@ void build_controls_legend(Ui& ui, ControlsLegend& legend, int width,
   legend.keys.clear();
   legend.labels.clear();
   // Rule sits under the title and above the first key row (padding + line).
-  const int divider = legend.padding + gsg::text::k_glyph_height + 1;
+  const int divider = legend.padding + gsg::text::cell_height() + 1;
   legend.panel = ui.add_panel({0, 0, 1, 1}, legend.z_panel, divider);
   legend.title =
       ui.add_label(0, 0, "Controls", legend.z_label, TextStyle::Heading);
