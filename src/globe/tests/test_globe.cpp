@@ -1931,6 +1931,57 @@ void test_dissolve_drops_shared_edge() {
          "a single ring is unchanged");
 }
 
+gsg::globe::LatLonRing unit_square(float lat0, float lon0) {
+  gsg::globe::LatLonRing r;
+  r.points = {{lat0, lon0},
+              {lat0, lon0 + 1.f},
+              {lat0 + 1.f, lon0 + 1.f},
+              {lat0 + 1.f, lon0},
+              {lat0, lon0}};
+  return r;
+}
+
+// Every output loop is closed, and the loops together use each surviving
+// edge exactly once.
+std::size_t closed_segment_count(const std::vector<gsg::globe::LatLonRing>& loops,
+                                 bool& all_closed) {
+  all_closed = true;
+  std::size_t segments = 0;
+  for (const auto& loop : loops) {
+    const auto& p = loop.points;
+    if (p.size() < 4 || p.front().latitude_deg != p.back().latitude_deg ||
+        p.front().longitude_deg != p.back().longitude_deg) {
+      all_closed = false;
+    }
+    segments += p.empty() ? 0 : p.size() - 1;
+  }
+  return segments;
+}
+
+void test_dissolve_grid_and_pinch() {
+  bool closed = false;
+  // 2x2 grid: the four interior edges vanish, the 8-edge outline remains.
+  const auto grid = gsg::globe::dissolve_shared_edges(std::vector{
+      unit_square(0.f, 0.f), unit_square(0.f, 1.f), unit_square(1.f, 0.f),
+      unit_square(1.f, 1.f)});
+  expect(grid.size() == 1, "2x2 grid dissolves to one outline");
+  expect(closed_segment_count(grid, closed) == 8 && closed,
+         "2x2 grid outline has 8 edges and is closed");
+
+  // Two squares touching at one corner share no edge: all 8 edges remain,
+  // split into closed loops even through the degree-4 pinch vertex.
+  const auto pinch = gsg::globe::dissolve_shared_edges(
+      std::vector{unit_square(0.f, 0.f), unit_square(1.f, 1.f)});
+  expect(closed_segment_count(pinch, closed) == 8 && closed,
+         "corner-touching squares keep all 8 edges in closed loops");
+
+  // Fully shared input leaves nothing.
+  const auto twice = gsg::globe::dissolve_shared_edges(
+      std::vector{unit_square(0.f, 0.f), unit_square(0.f, 0.f)});
+  expect(twice.empty(), "a ring duplicated exactly dissolves away");
+  expect(gsg::globe::dissolve_shared_edges({}).empty(), "empty input");
+}
+
 }  // namespace
 
 int main() {
@@ -1958,6 +2009,7 @@ int main() {
   test_selected_country_highlight();
   test_selected_region_highlight();
   test_dissolve_drops_shared_edge();
+  test_dissolve_grid_and_pinch();
   test_selection_highlight_shell_and_fill();
   test_selection_highlight_tracks_real_borders();
   test_highlight_shader_stays_off_the_border_clip();

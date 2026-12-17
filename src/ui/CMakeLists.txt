@@ -35,6 +35,8 @@ add_library(gsg_ui
   src/sim_time.cpp
   src/controls_legend.cpp
   src/play_hud.cpp
+  src/sample_history.cpp
+  src/line_graph.cpp
 )
 add_library(gsg::ui ALIAS gsg_ui)
 
@@ -79,3 +81,15 @@ else()
 endif()
 
 add_test(NAME gsg_ui_cpu COMMAND gsg_ui_tests)
+
+add_executable(gsg_ui_graph_tests
+  tests/test_graphs.cpp
+)
+target_link_libraries(gsg_ui_graph_tests PRIVATE gsg_ui)
+if(MSVC)
+  target_compile_options(gsg_ui_graph_tests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_ui_graph_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_test(NAME gsg_ui_graphs COMMAND gsg_ui_graph_tests)
