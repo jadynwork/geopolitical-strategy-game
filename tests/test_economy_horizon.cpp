@@ -72,7 +72,9 @@ GSG_TEST(default_sliders_five_year_economy_stays_in_bounds) {
     for (int day = 0; day < k_days_per_year; ++day) {
       sim.tick_one_day();
     }
-    for (std::size_t i = 0; i < sim.world().countries().size(); ++i) {
+    // Secession appends countries, so check only the starting roster. Indices
+    // stay valid because countries are only ever appended.
+    for (std::size_t i = 0; i < previous.size(); ++i) {
       const auto& country = sim.world().countries()[i];
       const double gdp = owned_gdp(sim.world(), country.id);
       const double growth = gdp / previous[i] - 1.0;
