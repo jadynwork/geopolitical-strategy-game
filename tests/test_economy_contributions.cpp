@@ -239,12 +239,13 @@ GSG_TEST(debt_and_empty_treasury_reduce_stability) {
 
   // Sustained debt pressure crosses the existing rebellion threshold. Debt
   // unrest now scales with the risk premium (debt/GDP 2 → 0.033), so it is a
-  // slow push that beats the daily recovery only near the premium cap
-  // (debt/GDP 10 → premium 0.15).
+  // slow push. At the premium cap (debt/GDP 10 → premium 0.15) it is at most
+  // 0.0015 a day, which beats the daily stable recovery (0.001 a day) only by
+  // 0.0005 a day, so the climb to the threshold takes about twelve days.
   indebted.countries()[0].debt = 10000.0;
   indebted.regions()[0].unrest = 0.745;
   indebted.regions()[0].baseline_unrest = 0.70;
-  for (int day = 0; day < 5; ++day) {
+  for (int day = 0; day < 12; ++day) {
     indebted.apply_stability_day();
     indebted.apply_rebellion_day();
   }
@@ -343,4 +344,26 @@ GSG_TEST(period_contributions_are_deterministic) {
   }
   GSG_EXPECT(nearly_equal(a.regions()[0].gdp, b.regions()[0].gdp));
   GSG_EXPECT(nearly_equal(a.countries()[0].treasury, b.countries()[0].treasury));
+}
+
+GSG_TEST(calibrated_empty_treasury_recovers_unrest_toward_baseline) {
+  // Economy stage 4: an empty treasury unsettles people only through the risk
+  // premium. A calibrated country with no premium therefore recovers toward
+  // its baseline. An uncalibrated country keeps the original rule: the raise
+  // applies and nothing recovers while broke.
+  auto calibrated = make_country(1000.0, gsg::EconomyParams::k_default_region_population);
+  auto uncalibrated = make_country(1000.0, gsg::EconomyParams::k_default_region_population);
+  for (auto* world : {&calibrated, &uncalibrated}) {
+    world->regions()[0].unrest = 0.50;
+    world->regions()[0].baseline_unrest = 0.10;
+    world->countries()[0].treasury = 0.0;
+    world->countries()[0].debt = 0.0;
+  }
+  calibrated.countries()[0].macro.revenue_scale = 1.0;
+
+  calibrated.apply_stability_day();
+  uncalibrated.apply_stability_day();
+
+  GSG_EXPECT(calibrated.regions()[0].unrest < 0.50);
+  GSG_EXPECT(uncalibrated.regions()[0].unrest > 0.50);
 }

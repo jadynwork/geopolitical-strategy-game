@@ -1128,9 +1128,19 @@ def main() -> None:
         else:
             total_people = None
             shares = [None] * len(regions)
+        # Regional GDP apportions the country's game GDP (one copy of the
+        # per-capita index per region, summed) by population share, so the
+        # country total is unchanged and a secession moves its own share.
+        # Equal shares when any region lacks a population.
+        apportion = all(s is not None and s > 0 for s in shares)
         for region, people in zip(regions, shares):
             region["population"] = people
-            region["gdp_game"] = gdp_game
+            if gdp_game is None:
+                region["gdp_game"] = None
+            elif apportion:
+                region["gdp_game"] = gdp_game * len(regions) * people / sum(shares)
+            else:
+                region["gdp_game"] = gdp_game
             region["unemployment"] = uem_frac
             region["healthcare"] = health
             region_out.append(region | {"iso": iso})
@@ -1314,9 +1324,10 @@ def main() -> None:
         "# population is people (World Bank national total, latest year 2018-2026",
         "# shared with GDP when both exist, allocated by GHS-POP 2025 cell sums).",
         f"# gdp = 1000 * (national GDP per capita / {ref_gdppc:.6f}).",
-        "# 1000 is the simulation's existing neutral GDP. The same value is stored",
-        "# on every region of a country so national_gdp / (1000 * region_count)",
-        "# equals GDP per capita relative to that reference. Raw USD is in",
+        "# 1000 is the simulation's existing neutral GDP. A country's game GDP is",
+        "# 1000 * region_count * (index), so its national total is the sum of its",
+        "# regions. Each region's gdp is that total apportioned by population share",
+        "# (equal shares when a region lacks population). Raw USD is in",
         "# observed/national_statistics.csv.",
         "# unemployment is the ILO modelled rate as a fraction (national, on each region).",
         "# healthcare is the WHO UHC service coverage index for 2023 divided by 100.",

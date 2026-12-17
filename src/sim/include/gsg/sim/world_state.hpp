@@ -209,7 +209,9 @@ namespace gsg {
 /// Stability (after economy):
 ///   (stability spending unrest reduction is applied earlier in economy; see above)
 ///   if treasury == 0: unrest += k_broke_unrest_raise
-///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
+///   unrest drifts toward baseline_unrest by max(k_stable_unrest_recover,
+///       k_unrest_recover_rate × gap) a day (balance D-008); a fiscally calibrated
+///       country with an empty treasury recovers too (economy stage 3.1)
 ///   debt_ratio = debt / national_gdp (or debt / k_inflation_debt_scale if GDP is 0)
 ///   unrest += min(k_debt_unrest_cap, k_debt_unrest_rate * risk_premium(debt_ratio))
 ///     (economy stage 1: 0 below MacroParams::k_safe_debt_ratio; see macro.hpp)
@@ -275,7 +277,8 @@ namespace gsg {
 ///     corruption += k_corruption_spend_rate * (k_default_spending_level - S)
 ///   corruption clamped to [0, 1]
 ///   if corruption > k_corruption_high_threshold:
-///     each owned region: unrest += k_corruption_high_unrest
+///     each owned region: unrest += k_corruption_high_unrest *
+///       min(1, (corruption - threshold) / k_corruption_unrest_ramp)   (D-011)
 ///   does not change income, education, healthcare, population, or resource stocks
 ///
 /// Approval (after corruption; PLACEHOLDER — not real statistics):
@@ -445,6 +448,8 @@ namespace gsg {
 ///   each country: approval -= k_rebellion_approval_penalty_share * share (was per
 ///     region count); clamp to [0, 1]; no rebelling regions → unchanged
 ///   secession (deterministic region order; no battles):
+///     a country whose every region is ready to secede does not secede; it
+///       changes government instead (approval resets to default, rebellion ends)
 ///     if rebelling_days >= k_secession_rebelling_days_required (60):
 ///       region becomes a new country (id "s_" + region.id; unique iso2)
 ///       ownership moves; parent no longer owns the region
@@ -614,6 +619,9 @@ struct EconomyParams {
   static constexpr double k_placeholder_upkeep_per_region = 2.0;
   static constexpr double k_placeholder_broke_unrest_raise = 0.01;
   static constexpr double k_placeholder_stable_unrest_recover = 0.0005;
+  /// Share of the gap to baseline unrest recovered per day, when that is larger
+  /// than the flat step (balance D-008).
+  static constexpr double k_unrest_recover_rate = 0.01;
   /// Unrest per unit of debt/GDP, capped so one day cannot skip the rebellion timer.
   static constexpr double k_debt_unrest_rate = 0.01;
   static constexpr double k_debt_unrest_cap = 0.02;
@@ -778,6 +786,11 @@ struct EconomyParams {
   static constexpr double k_corruption_spend_rate = 0.0003;
   static constexpr double k_corruption_high_threshold = 0.6;
   static constexpr double k_corruption_high_unrest = 0.001;
+  /// Corruption above the threshold by this much gives the full daily unrest;
+  /// less gives a proportional share (D-011). Real countries start at
+  /// 0.59-0.60 and drift a little; a hard step at 0.6 tipped Hungary and
+  /// Tanzania into secession by year 2.
+  static constexpr double k_corruption_unrest_ramp = 0.1;
   static constexpr double k_default_approval = 0.5;
   static constexpr double k_approval_unrest_weight = 0.4;
   static constexpr double k_approval_spend_weight = 0.1;

@@ -312,8 +312,9 @@ GSG_TEST(rebellion_unrest_does_not_drift_down_while_rebelling) {
 
   world.regions()[0].rebelling = false;
   world.apply_stability_day();
+  // Gap 0.60 to baseline: the proportional pull (balance D-008) sets the step.
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest,
-                          0.80 - gsg::EconomyParams::k_placeholder_stable_unrest_recover));
+                          0.80 - gsg::EconomyParams::k_unrest_recover_rate * 0.60));
 }
 
 GSG_TEST(report_includes_rebelling_gdp_lost) {

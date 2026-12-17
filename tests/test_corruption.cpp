@@ -94,12 +94,28 @@ GSG_TEST(corruption_clamped_to_unit_interval) {
 }
 
 GSG_TEST(corruption_high_raises_unrest_on_owned_regions) {
-  auto world = make_corr_world(0.61, 0.5, 0.10);
+  auto world = make_corr_world(0.75, 0.5, 0.10);
   world.apply_corruption_day();
-  // S=0.5 → corruption unchanged; > 0.6 → unrest += 0.001 on both owned regions
-  GSG_EXPECT(nearly_equal(world.countries()[0].corruption, 0.61));
+  // S=0.5 → corruption unchanged; 0.15 above 0.6 is past the 0.1 ramp →
+  // unrest += 0.001 on both owned regions
+  GSG_EXPECT(nearly_equal(world.countries()[0].corruption, 0.75));
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.101));
   GSG_EXPECT(nearly_equal(world.regions()[1].unrest, 0.101));
+}
+
+GSG_TEST(corruption_just_over_the_line_adds_a_proportional_share) {
+  // D-011: 0.61 is a tenth of the way up the ramp → a tenth of the push.
+  auto world = make_corr_world(0.61, 0.5, 0.10);
+  world.apply_corruption_day();
+  const double push = gsg::EconomyParams::k_corruption_high_unrest * 0.01 /
+                      gsg::EconomyParams::k_corruption_unrest_ramp;
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.10 + push));
+  GSG_EXPECT(nearly_equal(world.regions()[1].unrest, 0.10 + push));
+
+  // At the line exactly: nothing.
+  auto at_line = make_corr_world(0.60, 0.5, 0.10);
+  at_line.apply_corruption_day();
+  GSG_EXPECT(nearly_equal(at_line.regions()[0].unrest, 0.10));
 }
 
 GSG_TEST(corruption_optional_gsd_field) {
