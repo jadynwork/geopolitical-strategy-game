@@ -14,6 +14,7 @@ endif()
 
 add_library(gsg_data
   src/loader.cpp
+  src/statistics.cpp
 )
 add_library(gsg::data ALIAS gsg_data)
 
