@@ -37,6 +37,10 @@ struct TtGlyph {
   float advance = 0.f;
 };
 [[nodiscard]] bool tt_render_codepoint(char32_t cp, TtGlyph& out) noexcept;
+/// Text face at an arbitrary pixel height (ascent + descent = the line box).
+[[nodiscard]] TrueTypeMetrics tt_metrics_at(float pixel_height) noexcept;
+[[nodiscard]] float tt_advance_width_at(std::string_view text, float pixel_height) noexcept;
+[[nodiscard]] bool tt_render_text_codepoint(char32_t cp, float pixel_height, TtGlyph& out) noexcept;
 /// Icon glyph drawn `pixel_height` pixels from the top of the em box to its
 /// bottom edge. Offsets are relative to the icon baseline (see tt_icon_ascent).
 [[nodiscard]] bool tt_render_icon(char32_t cp, float pixel_height, TtGlyph& out) noexcept;
