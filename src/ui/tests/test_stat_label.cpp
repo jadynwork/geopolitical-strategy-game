@@ -57,6 +57,13 @@ int main() {
              "Bad: missing",
          "non-finite value is treated as missing");
 
+  expect(gsg::ui::format_stat_tag({"Debt", 62.14, "", 2024, "sourced"}, 1) ==
+             "ref 62.1 (2024, sourced)",
+         "tag shows the reference value, year and status");
+  expect(gsg::ui::format_stat_tag({"Debt", std::nullopt, "", std::nullopt, "missing"}, 1) ==
+             "ref missing",
+         "tag for a missing value");
+
   if (g_failed != 0) {
     std::cerr << g_failed << " check(s) failed\n";
     return 1;

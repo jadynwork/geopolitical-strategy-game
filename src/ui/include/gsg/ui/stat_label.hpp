@@ -21,4 +21,7 @@ struct StatDisplay {
 /// shows a number, even if one is passed in.
 [[nodiscard]] std::string format_stat_line(const StatDisplay& stat, int decimals);
 
+/// Short tag for a row value, e.g. "ref 62.1 (2024, sourced)" or "ref missing".
+[[nodiscard]] std::string format_stat_tag(const StatDisplay& stat, int decimals);
+
 }  // namespace gsg::ui

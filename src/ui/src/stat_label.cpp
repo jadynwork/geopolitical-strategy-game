@@ -30,4 +30,23 @@ std::string format_stat_line(const StatDisplay& stat, int decimals) {
   return out;
 }
 
+std::string format_stat_tag(const StatDisplay& stat, int decimals) {
+  const bool missing = stat.status == "missing";
+  if (missing || !stat.value || !std::isfinite(*stat.value)) {
+    return "ref missing";
+  }
+  char buf[64];
+  std::snprintf(buf, sizeof(buf), "%.*f", decimals, *stat.value);
+  std::string out = "ref ";
+  out += buf;
+  out += " (";
+  if (stat.year) {
+    out += std::to_string(*stat.year);
+    out += ", ";
+  }
+  out += stat.status.empty() ? std::string{"unknown"} : std::string{stat.status};
+  out += ')';
+  return out;
+}
+
 }  // namespace gsg::ui
