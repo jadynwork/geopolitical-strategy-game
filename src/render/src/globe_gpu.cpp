@@ -934,6 +934,15 @@ void GlobeGpu::set_space_orbits(ID3D12Device* device,
 
 void GlobeGpu::clear_space_orbits() { space_orbits_.index_count = 0; }
 
+void GlobeGpu::release_staging() {
+  for (GpuMesh* mesh :
+       {&sphere_, &borders_, &adm1_, &country_hl_, &region_hl_, &country_fill_,
+        &region_fill_, &space_stars_, &space_orbits_, &space_sun_,
+        &space_sun_glow_, &space_bodies_, &space_rings_}) {
+    mesh->upload.Reset();
+  }
+}
+
 void GlobeGpu::set_space_sun(ID3D12Device* device,
                              ID3D12GraphicsCommandList* upload_list,
                              ID3D12CommandQueue* queue,

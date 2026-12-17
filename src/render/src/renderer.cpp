@@ -489,6 +489,8 @@ void Renderer::end_upload_list() {
   ID3D12CommandList* lists[] = {command_list_.Get()};
   command_queue_->ExecuteCommandLists(1, lists);
   wait_for_gpu();
+  // The copies have finished, so the UPLOAD staging buffers are no longer read.
+  globe_gpu_.release_staging();
 }
 
 bool Renderer::try_init_globe_gpu() {
