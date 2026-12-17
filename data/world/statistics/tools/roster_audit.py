@@ -16,6 +16,9 @@ lists, for each of those fields and each country:
                                        placeholder and should be shown as such
                  newer_value           both sourced, the statistics pack has a
                                        newer year
+                 roster_later_year     the roster used a later year, usually an
+                                       IMF current-year projection that this
+                                       pack classes as not yet observed
                  differs               both sourced, same year, values differ
                                        by more than 1 percent (relative) or
                                        0.1 points
@@ -82,6 +85,10 @@ def compare(roster_value: float, roster_year: int, row: dict) -> str:
     value = float(row["value"])
     if year > roster_year:
         return "newer_value"
+    if year < roster_year:
+        # Usually the roster took the IMF current-year projection and this
+        # pack takes the last observed year instead.
+        return "roster_later_year"
     if abs(value - roster_value) > max(0.1, 0.01 * abs(roster_value)):
         return "differs"
     return "ok"

@@ -52,6 +52,10 @@ constants.
   year) or none at all. Missing values are never filled with a median, an
   older year, or another provider's number. A consumer that needs a number
   must make that choice itself and document it.
+  A published value outside the catalog's plausible range (for example a
+  negative debt ratio, or a tax take of 61,000 % of GDP) is also stored as
+  missing. It is not rescaled or corrected; the note keeps the raw number
+  and its year, starting with `rejected:`.
 
 Where two providers publish the same quantity (population, GDP, growth,
 unemployment, inflation, debt), both are kept as separate indicators

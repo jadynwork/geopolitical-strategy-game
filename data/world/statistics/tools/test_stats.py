@@ -158,6 +158,17 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(k[("AAA", "population")]["status"], "missing")
         self.assertEqual(k[("BBB", "population")]["status"], "missing")
 
+    def test_out_of_range_value_is_rejected_as_missing(self):
+        f = Fixture(self.tmp, wb_rows=[("AAA", 2024, -5, ""), ("BBB", 2024, 3e9, "")],
+                    imf_values={})
+        _, rows, _ = f.build()
+        k = by_key(rows)
+        for iso in ("AAA", "BBB"):
+            r = k[(iso, "population")]
+            self.assertEqual((r["value"], r["year"], r["status"]), ("", "", "missing"))
+            self.assertIn("rejected", r["note"])
+            self.assertIn("2024", r["note"])
+
     def test_build_output_validates(self):
         f = self.default_fixture()
         ids, rows, prov = f.build()
@@ -298,6 +309,10 @@ class RosterAuditTests(unittest.TestCase):
         self.assertEqual(f["inflation_percent"], "median_has_source")
         self.assertEqual(f["tax_revenue_percent"], "newer_value")
         self.assertEqual(f["military_gdp_share"], "median_no_source")
+
+    def test_roster_projection_year_is_flagged(self):
+        stats = self.stat("AAA", "gov_gross_debt_pct_gdp", "48", "2024")
+        self.assertEqual(self.findings(stats)["debt_to_gdp_percent"], "roster_later_year")
 
     def test_same_year_disagreement(self):
         stats = self.stat("AAA", "gov_gross_debt_pct_gdp", "60", "2025")

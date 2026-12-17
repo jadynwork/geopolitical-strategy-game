@@ -221,6 +221,18 @@ def build(cache: Path, roster_ids: list[str], sources: dict) -> tuple[list[dict]
                 row.update(value="", year="", status="missing", note=note)
             else:
                 year, value, status, note = pick
+                if not (ind["min"] <= value <= ind["max"]):
+                    # A published value that cannot be true for this unit
+                    # (a negative debt ratio, a tax take of 61,000 percent of
+                    # GDP) is a provider error. It is not corrected or
+                    # rescaled here; it is recorded as missing, with the raw
+                    # number kept in the note so the rejection is traceable.
+                    row.update(value="", year="", status="missing",
+                               note=(f"rejected: provider value {fmt_value(value)} for {year} "
+                                     f"is outside the plausible range [{ind['min']}, {ind['max']}]"))
+                    counts["missing"] += 1
+                    rows.append(row)
+                    continue
                 row.update(value=fmt_value(value), year=str(year), status=status, note=note)
             counts[row["status"]] += 1
             rows.append(row)
