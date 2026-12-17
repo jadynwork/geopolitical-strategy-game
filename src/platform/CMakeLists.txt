@@ -33,6 +33,7 @@ if(_gsg_platform_standalone)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../text" gsg_text_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../ui" gsg_ui_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../draw" gsg_draw_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tactical" gsg_tactical_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../borders" gsg_borders_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../globe" gsg_globe_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../render" gsg_render_build)
@@ -76,7 +77,7 @@ add_executable(gsg_blank WIN32
 )
 target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render gsg::globe
                       gsg::borders gsg::sim gsg::data gsg::ui gsg::draw
-                      gsg::terrain)
+                      gsg::terrain gsg::tactical)
 target_compile_features(gsg_blank PRIVATE cxx_std_20)
 if(MSVC)
   target_compile_options(gsg_blank PRIVATE /W4 /permissive- /Zc:__cplusplus)
@@ -96,6 +97,8 @@ target_compile_definitions(gsg_blank
     GSG_DEFAULT_WORLD_DIR="${GSG_DATA_ROOT}/world/roster"
     GSG_UI_FONT_PATH="${GSG_DATA_ROOT}/fonts/Inter-Variable.ttf"
     GSG_ICON_FONT_PATH="${GSG_DATA_ROOT}/fonts/tabler-icons-subset.ttf"
+    GSG_BATTLE_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Medium.ttf"
+    GSG_BATTLE_FONT_BOLD_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Bold.ttf"
 )
 
 # Offscreen DX12 snapshots of the globe (WARP by default; runs in CI):

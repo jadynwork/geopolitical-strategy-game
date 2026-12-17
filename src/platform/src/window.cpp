@@ -127,6 +127,8 @@ KeyFrame Window::consume_keys() {
   frame.save_game = pending_save_game_;
   frame.menu_back = pending_menu_back_;
   frame.quit = pending_quit_;
+  frame.pressed.swap(pressed_keys_);
+  pressed_keys_.clear();
   key_event_ = false;
   pending_toggle_adm1_ = false;
   pending_toggle_pause_ = false;
@@ -256,6 +258,20 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
           key_event_ = true;
         }
         return 0;
+      }
+      if (pressed_keys_.size() < 64) {
+        if ((wparam >= 'A' && wparam <= 'Z') || (wparam >= '0' && wparam <= '9')) {
+          pressed_keys_.push_back(static_cast<char>(wparam));
+        } else if (wparam == VK_TAB) {
+          pressed_keys_.push_back('\t');
+        } else if (wparam == VK_RETURN) {
+          pressed_keys_.push_back('\r');
+        } else if (wparam == VK_ESCAPE) {
+          pressed_keys_.push_back(static_cast<char>(27));
+        }
+        if (!pressed_keys_.empty()) {
+          key_event_ = true;
+        }
       }
       if (wparam == 'R' || wparam == 'r' || wparam == '1') {
         pending_toggle_adm1_ = true;
