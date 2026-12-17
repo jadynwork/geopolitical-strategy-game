@@ -862,7 +862,7 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
   PlayerGraphs graphs;
   graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1};
   graphs[k_graph_population] = {.name = "Population", .decimals = 0};
-  graphs[k_graph_budget] = {.name = "Budget balance", .decimals = 1};
+  graphs[k_graph_budget] = {.name = "Budget balance / yr", .decimals = 1};
   graphs[k_graph_approval] = {.name = "Approval", .decimals = 3};
   return graphs;
 }
@@ -1409,8 +1409,9 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   if (!player) {
     (void)hud.ui.set_label_text(hud.policy_title, "National policy");
     set_hud_line(hud.ui, hud.policy_treasury, "Treasury", k_unavailable);
-    for (const auto& row : hud.rows) {
+    for (auto& row : hud.rows) {
       (void)hud.ui.set_label_text(row.value, k_unavailable);
+      row.level = 0.0;
     }
     return;
   }
@@ -1418,9 +1419,11 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   set_hud_line(hud.ui, hud.policy_treasury, "Treasury",
                format_fixed(player->treasury, 1));
   for (std::size_t i = 0; i < hud.rows.size(); ++i) {
-    (void)hud.ui.set_label_text(
-        hud.rows[i].value,
-        format_decision_value(read_decision_value(*player, k_policy_fields[i])));
+    const double level = read_decision_value(*player, k_policy_fields[i]);
+    (void)hud.ui.set_label_text(hud.rows[i].value,
+                                format_decision_value(level));
+    // Levels run from 0 to 1, so the bar is the level as a share of its track.
+    hud.rows[i].level = std::clamp(level, 0.0, 1.0);
   }
 }
 
@@ -1498,6 +1501,9 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   set_value(mil[0].second, format_fixed(c->army_strength, 1) + " units");
   set_value(mil[1].second,
             format_fixed(c->readiness * 100.0, 0) + "%");
+  (void)hud.ui.set_label_style(
+      mil[1].second, c->readiness < 0.5 ? gsg::ui::TextStyle::Warning
+                                        : gsg::ui::TextStyle::Body);
   set_value(mil[2].second, format_fixed(c->military_spending, 2));
   set_value(mil[3].second,
             format_fixed(c->army_strength * c->readiness, 1));
@@ -1507,6 +1513,12 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   char balance[32];
   std::snprintf(balance, sizeof(balance), "%+.1f", c->last_trade_balance);
   set_value(trade[0].second, balance);
+  // Colour the balance by its sign: a surplus reads good, a deficit bad.
+  const double net = c->last_trade_balance;
+  (void)hud.ui.set_label_style(
+      trade[0].second, net > 0.0   ? gsg::ui::TextStyle::Good
+                       : net < 0.0 ? gsg::ui::TextStyle::Bad
+                                   : gsg::ui::TextStyle::Body);
   set_value(trade[1].second,
             pair_text(c->last_food_exported, c->last_food_imported));
   set_value(trade[2].second,
@@ -2542,7 +2554,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const auto frame_t0 = clock::now();
         refresh_space_backdrop(camera, /*camera_moved=*/true);
 
-        if (use_gpu) {
+        // Diplomacy keeps the globe, because a target is picked on it. The
+        // Policy, Military and Trade pages cover the window without it.
+        if (hud.tab != gsg::ui::PlayTab::Globe &&
+            hud.tab != gsg::ui::PlayTab::Diplomacy) {
+          // The borders are redrawn when the globe comes back.
+          framebuffer.clear(gsg::draw::Rgba{18, 22, 28, 255});
+          refresh_playing_labels("");
+          show_globe_side_panels(hud, player_graphs, cause_panel, unrest_panel);
+          gsg::draw::paint_ui(framebuffer, hud.ui, theme);
+          renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
+                                framebuffer.height());
+          borders_need_refresh = true;
+        } else if (use_gpu) {
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           if (selection) {
             const float aspect = static_cast<float>(framebuffer.width()) /

@@ -131,6 +131,10 @@ void expect_clear(const gsg::ui::Widget* a, const gsg::ui::Widget* b,
   expect(a && b && !rects_overlap(a->bounds, b->bounds), label);
 }
 
+bool inside_widget(const gsg::ui::Widget* panel, const gsg::ui::Widget* child) {
+  return panel && child && rect_inside(panel->bounds, child->bounds);
+}
+
 void test_controls_legend_toggle() {
   gsg::ui::Ui ui;
   gsg::ui::ControlsLegend legend;
@@ -317,7 +321,7 @@ void test_top_bar_tabs_and_badge() {
 
   // Switching pages keeps the tab bar and the badge on screen.
   layout_at_720(hud, gsg::ui::PlayTab::Policy);
-  expect(shown_widget(hud, hud.policy_panel) &&
+  expect(shown_widget(hud, hud.policy_sections[0].panel) &&
              !shown_widget(hud, hud.inspector_panel),
          "policy page shows policy, not the inspector");
   expect(widget_of(hud, hud.tab_buttons[1])->selected &&
@@ -343,10 +347,10 @@ void test_globe_page() {
   expect(shown_widget(hud, hud.inspector_panel) &&
              shown_widget(hud, hud.overview_panel),
          "globe page shows the inspector and the country card");
-  expect(!shown_widget(hud, hud.policy_panel) &&
+  expect(!shown_widget(hud, hud.policy_sections[0].panel) &&
              !shown_widget(hud, hud.diplo_panel) &&
-             !shown_widget(hud, hud.military.panel) &&
-             !shown_widget(hud, hud.trade.panel),
+             !shown_widget(hud, hud.military.sections[0].panel) &&
+             !shown_widget(hud, hud.trade.sections[0].panel),
          "globe page hides the other pages' cards");
   expect(inspector && tab_bar &&
              inspector->bounds.y >= tab_bar->bounds.y + tab_bar->bounds.height,
@@ -444,42 +448,84 @@ void test_policy_page() {
   fill_sample_labels(hud);
   layout_at_720(hud, gsg::ui::PlayTab::Policy);
 
-  const auto* policy = widget_of(hud, hud.policy_panel);
   const auto* title = widget_of(hud, hud.policy_title);
   const auto* treasury = widget_of(hud, hud.policy_treasury);
-  expect(policy && shown_widget(hud, hud.policy_panel),
-         "policy page shows the policy card");
-  expect_inside(policy, title, "policy title stays inside the card");
-  expect_inside(policy, treasury, "policy treasury stays inside the card");
+  expect(title && shown_widget(hud, hud.policy_title),
+         "policy page shows its heading");
   expect_clear(title, treasury, "policy title does not run into treasury");
-  expect(policy && policy->bounds.y + policy->bounds.height <= 720 - 12,
-         "policy card ends above the bottom margin at 720p");
+  expect(hud.policy_sections.size() == 3,
+         "policy page has three section cards");
 
-  const gsg::ui::Widget* previous = nullptr;
-  for (const auto& row : hud.rows) {
-    const auto* name = widget_of(hud, row.name);
-    const auto* value = widget_of(hud, row.value);
-    const auto* minus = widget_of(hud, row.minus);
-    const auto* plus = widget_of(hud, row.plus);
-    expect_inside(policy, name, "policy name stays inside the card");
-    expect_inside(policy, value, "policy value stays inside the card");
-    expect_inside(policy, minus, "policy minus stays inside the card");
-    expect_inside(policy, plus, "policy plus stays inside the card");
-    expect_clear(name, value, "policy name does not overlap its value");
-    expect_clear(value, minus, "policy value does not overlap minus");
-    expect_clear(minus, plus, "policy minus does not overlap plus");
-    expect(minus && plus &&
-               gsg::text::measure(minus->text).width <= minus->bounds.width &&
-               gsg::text::measure(plus->text).width <= plus->bounds.width,
-           "policy button text fits the button");
-    if (previous) {
-      expect_clear(previous, name, "policy rows do not overlap");
+  std::size_t rows_seen = 0;
+  for (const auto& sec : hud.policy_sections) {
+    const auto* panel = widget_of(hud, sec.panel);
+    expect(panel && shown_widget(hud, sec.panel),
+           "policy section card is shown");
+    expect(panel && panel->bounds.y + panel->bounds.height <= 720 - 12,
+           "policy section card ends above the bottom margin at 720p");
+    expect(panel && shown_widget(hud, sec.title) &&
+               inside_widget(panel, widget_of(hud, sec.title)),
+           "policy section heading stays inside its card");
+    const gsg::ui::Widget* previous = nullptr;
+    for (std::size_t r = sec.first; r < sec.first + sec.count; ++r) {
+      ++rows_seen;
+      const auto& row = hud.rows[r];
+      const auto* name = widget_of(hud, row.name);
+      const auto* value = widget_of(hud, row.value);
+      const auto* minus = widget_of(hud, row.minus);
+      const auto* plus = widget_of(hud, row.plus);
+      expect_inside(panel, name, "policy name stays inside its card");
+      expect_inside(panel, value, "policy value stays inside its card");
+      expect_inside(panel, minus, "policy minus stays inside its card");
+      expect_inside(panel, plus, "policy plus stays inside its card");
+      expect_clear(name, value, "policy name does not overlap its value");
+      expect_clear(value, minus, "policy value does not overlap minus");
+      expect_clear(minus, plus, "policy minus does not overlap plus");
+      expect(minus && plus &&
+                 gsg::text::measure(minus->text).width <= minus->bounds.width &&
+                 gsg::text::measure(plus->text).width <= plus->bounds.width,
+             "policy button text fits the button");
+      if (previous) {
+        expect_clear(previous, name, "policy rows in a card do not overlap");
+      }
+      previous = name;
     }
-    previous = name;
   }
+  expect(rows_seen == hud.rows.size(), "every policy row sits in a section");
+
+  // Three columns, left to right, with no overlap between cards.
+  const auto* first = widget_of(hud, hud.policy_sections[0].panel);
+  const auto* second = widget_of(hud, hud.policy_sections[1].panel);
+  const auto* third = widget_of(hud, hud.policy_sections[2].panel);
+  expect(first && second && third && first->bounds.x < second->bounds.x &&
+             second->bounds.x < third->bounds.x,
+         "policy cards run left to right in three columns");
+  expect(first && second && third &&
+             first->bounds.x + first->bounds.width <= second->bounds.x &&
+             second->bounds.x + second->bounds.width <= third->bounds.x,
+         "policy cards do not overlap");
+  expect(first && third &&
+             third->bounds.x + third->bounds.width >= 1280 - 12 - 2,
+         "policy cards run the full width of the page");
   expect(!shown_widget(hud, hud.inspector_panel) &&
              !shown_widget(hud, hud.diplo_panel),
          "policy page hides the globe and diplomacy cards");
+
+  // A level bar fills its share of the track, and the track stays in its card.
+  hud.rows[0].level = 0.5;
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* track = widget_of(hud, hud.rows[0].track);
+  const auto* fill = widget_of(hud, hud.rows[0].fill);
+  expect(track && fill && track->bounds.width > 0 &&
+             fill->bounds.width == track->bounds.width / 2,
+         "policy level bar fills half its track at level 0.5");
+  expect(inside_widget(widget_of(hud, hud.policy_sections[0].panel), track),
+         "policy level bar stays inside its card");
+  hud.rows[0].level = 1.5;
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  fill = widget_of(hud, hud.rows[0].fill);
+  expect(track && fill && fill->bounds.width == track->bounds.width,
+         "policy level bar is clamped to its track");
 }
 
 void test_diplomacy_page() {
@@ -540,28 +586,35 @@ void test_military_and_trade_pages() {
   for (const auto tab : {gsg::ui::PlayTab::Military, gsg::ui::PlayTab::Trade}) {
     layout_at_720(hud, tab);
     const auto& card = tab == gsg::ui::PlayTab::Military ? hud.military : hud.trade;
-    const auto* panel = widget_of(hud, card.panel);
-    expect(panel && shown_widget(hud, card.panel),
-           "info page shows its card");
-    expect(!shown_widget(hud, hud.policy_panel) &&
+    expect(!card.sections.empty(), "info page has section cards");
+    for (const auto& sec : card.sections) {
+      const auto* panel = widget_of(hud, sec.panel);
+      expect(panel && shown_widget(hud, sec.panel),
+             "info section card is shown");
+      expect(panel && panel->bounds.y + panel->bounds.height <= 720 - 12,
+             "info section card ends above the bottom margin at 720p");
+      expect(panel && shown_widget(hud, sec.title) &&
+                 inside_widget(panel, widget_of(hud, sec.title)),
+             "info section heading stays inside its card");
+      const gsg::ui::Widget* previous = nullptr;
+      for (std::size_t r = sec.first; r < sec.first + sec.count; ++r) {
+        const auto& [label, value] = card.rows[r];
+        const auto* l = widget_of(hud, label);
+        const auto* v = widget_of(hud, value);
+        expect_inside(panel, l, "info label stays inside its card");
+        expect_inside(panel, v, "info value stays inside its card");
+        expect_clear(l, v, "info label does not overlap its value");
+        expect(l && v && l->bounds.y == v->bounds.y,
+               "info label and value share a row");
+        if (previous) {
+          expect_clear(previous, l, "info rows in a card do not overlap");
+        }
+        previous = l;
+      }
+    }
+    expect(!shown_widget(hud, hud.policy_sections[0].panel) &&
                !shown_widget(hud, hud.inspector_panel),
            "info page hides the other pages' cards");
-    expect(panel && panel->bounds.y + panel->bounds.height <= 720 - 12,
-           "info card ends above the bottom margin at 720p");
-    const gsg::ui::Widget* previous = nullptr;
-    for (const auto& [label, value] : card.rows) {
-      const auto* l = widget_of(hud, label);
-      const auto* v = widget_of(hud, value);
-      expect_inside(panel, l, "info label stays inside the card");
-      expect_inside(panel, v, "info value stays inside the card");
-      expect_clear(l, v, "info label does not overlap its value");
-      expect(l && v && l->bounds.y == v->bounds.y,
-             "info label and value share a row");
-      if (previous) {
-        expect_clear(previous, l, "info rows do not overlap");
-      }
-      previous = l;
-    }
   }
 }
 
@@ -576,9 +629,17 @@ void test_legend_clear_of_cards() {
       gsg::ui::PlayTab::Globe, gsg::ui::PlayTab::Policy,
       gsg::ui::PlayTab::Military, gsg::ui::PlayTab::Diplomacy,
       gsg::ui::PlayTab::Trade};
-  const gsg::ui::WidgetId cards[] = {
-      hud.inspector_panel, hud.overview_panel, hud.policy_panel,
-      hud.diplo_panel,     hud.military.panel, hud.trade.panel};
+  std::vector<gsg::ui::WidgetId> cards = {hud.inspector_panel,
+                                          hud.overview_panel, hud.diplo_panel};
+  for (const auto& sec : hud.policy_sections) {
+    cards.push_back(sec.panel);
+  }
+  for (const auto& sec : hud.military.sections) {
+    cards.push_back(sec.panel);
+  }
+  for (const auto& sec : hud.trade.sections) {
+    cards.push_back(sec.panel);
+  }
   for (const auto tab : tabs) {
     layout_at_720(hud, tab);
     gsg::ui::layout_controls_legend(hud.ui, legend, 1280, 720);

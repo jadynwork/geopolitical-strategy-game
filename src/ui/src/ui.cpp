@@ -97,6 +97,15 @@ bool Ui::set_visible(WidgetId id, bool visible) {
   return true;
 }
 
+bool Ui::set_label_style(WidgetId id, TextStyle style) {
+  Widget* w = find(id);
+  if (!w || w->kind != WidgetKind::Label) {
+    return false;
+  }
+  w->style = style;
+  return true;
+}
+
 bool Ui::set_fill(WidgetId id, std::uint8_t r, std::uint8_t g, std::uint8_t b,
                   std::uint8_t a) {
   Widget* w = find(id);

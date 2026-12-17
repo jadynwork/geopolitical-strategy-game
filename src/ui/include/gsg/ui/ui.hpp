@@ -26,6 +26,8 @@ public:
   bool set_bounds(WidgetId id, Rect bounds);
   bool set_z(WidgetId id, int z);
   bool set_visible(WidgetId id, bool visible);
+  /// Change a label's style (its colour role). False if `id` is not a label.
+  bool set_label_style(WidgetId id, TextStyle style);
   /// Opaque panel fill. Used for the country color swatch.
   bool set_fill(WidgetId id, std::uint8_t r, std::uint8_t g, std::uint8_t b,
                 std::uint8_t a);

@@ -17,6 +17,10 @@ struct UiTheme {
   Rgba label{206, 214, 224, 255};
   Rgba label_heading{244, 247, 251, 255};
   Rgba label_muted{138, 150, 164, 255};
+  /// Values read as good, a warning, or bad (TextStyle::Good and so on).
+  Rgba label_good{120, 210, 150, 255};
+  Rgba label_warning{238, 186, 80, 255};
+  Rgba label_bad{236, 110, 110, 255};
   Rgba button_normal{30, 40, 52, 255};
   Rgba button_hover{44, 72, 104, 255};
   Rgba button_pressed{18, 24, 32, 255};
