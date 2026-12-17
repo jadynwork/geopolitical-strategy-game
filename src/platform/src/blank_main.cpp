@@ -628,7 +628,8 @@ MainMenuUi build_main_menu(int width, int height) {
   // Title, then a rule under it. Space above the title is kept close to the
   // space under it, so the header does not sit against the card's top edge.
   const int top_pad = 18;
-  const int title_band = top_pad + cell + 12;
+  const int title_cell = gsg::text::cell_height(gsg::ui::k_title_px);
+  const int title_band = top_pad + title_cell + 12;
   const int button_h = 40;
   const int pitch = button_h + 12;
   const int first_rel = title_band + 20;
@@ -636,10 +637,17 @@ MainMenuUi build_main_menu(int width, int height) {
   const int card_h = status_rel + cell + pad;
   const int panel_x = std::max(pad, (width - card_w) / 2);
   const int panel_y = std::max(pad, (height - card_h) / 2);
+  // Backdrop: a deep navy field with a thin accent bar along the top, behind
+  // the card.
+  const auto backdrop = menu.ui.add_panel({0, 0, width, height}, 0);
+  (void)menu.ui.set_fill(backdrop, 12, 16, 22, 255);
+  const auto accent_bar = menu.ui.add_panel({0, 0, width, 4}, 1);
+  (void)menu.ui.set_fill(accent_bar, 120, 176, 232, 255);
+
   (void)menu.ui.add_panel({panel_x, panel_y, card_w, card_h}, 10, title_band);
   menu.title = menu.ui.add_label(panel_x + pad, panel_y + top_pad,
                                  "Geopolitical Strategy Game", 11,
-                                 gsg::ui::TextStyle::Heading);
+                                 gsg::ui::TextStyle::Title);
   // Status doubles as the place for load or save messages.
   menu.status = menu.ui.add_label(panel_x + pad, panel_y + status_rel,
                                   "Build 1.0", 11, gsg::ui::TextStyle::Muted);
@@ -2105,6 +2113,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (stats_error.empty()) {
           (void)sim.world().seed_external_sector(stat_rows);
         }
+        // Program levels start neutral even without the pack; sourced research
+        // overrides where the pack has it (D-017).
+        (void)sim.world().seed_starting_programs(
+            stats_error.empty() ? stat_rows : std::vector<gsg::data::StatRow>{});
       }
       if (!sim.world().set_player_country(choice.id)) {
         menu_status = "Could not set player country.";

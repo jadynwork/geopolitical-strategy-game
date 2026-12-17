@@ -529,6 +529,29 @@ void test_policy_page() {
          "policy level bar is clamped to its track");
 }
 
+// A Title label is the heading colour at the larger title size, so it is
+// taller and wider than the same text as a heading.
+void test_title_label_size() {
+  gsg::ui::Ui ui;
+  const auto heading = ui.add_label(0, 0, "Geopolitical Strategy Game", 0,
+                                    gsg::ui::TextStyle::Heading);
+  const auto title = ui.add_label(0, 0, "Geopolitical Strategy Game", 0,
+                                  gsg::ui::TextStyle::Title);
+  const auto* h = ui.find(heading);
+  const auto* t = ui.find(title);
+  expect(h && t, "both labels exist");
+  if (!h || !t) {
+    return;
+  }
+  if (gsg::text::truetype_enabled()) {
+    expect(t->bounds.height > h->bounds.height, "title line box is taller than heading");
+    expect(t->bounds.width > h->bounds.width, "title text is wider than heading");
+  } else {
+    expect(t->bounds.height == h->bounds.height, "bitmap face has one size");
+  }
+  expect(t->style == gsg::ui::TextStyle::Title, "title keeps its style");
+}
+
 // Each section heading gets its icon to the left of the title, inside the card,
 // when the icon face loads. The title moves right to make room.
 void test_section_icons() {
@@ -702,6 +725,7 @@ void test_play_hud_layout() {
   test_top_bar_tabs_and_badge();
   test_globe_page();
   test_policy_page();
+  test_title_label_size();
   test_section_icons();
   test_diplomacy_page();
   test_military_and_trade_pages();

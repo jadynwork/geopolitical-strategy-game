@@ -726,6 +726,15 @@ struct EconomyParams {
   /// Slow enough that default production (no investment) still covers use for
   /// several years, so the starting stockpile is not exhausted.
   static constexpr double k_placeholder_infra_decay = 0.00001;
+  /// Starting level for the program sliders in a new game, set by
+  /// WorldState::seed_starting_programs (DECISIONS.md D-017). Where the PR 16
+  /// pack has no spending share for a program, this neutral placeholder stands.
+  /// The model default below stays 0, so model tests keep their baseline.
+  static constexpr double k_neutral_program_spending = 0.25;
+  /// Research sourced as R&D spending / GDP maps to the slider with this share
+  /// at slider 1 (D-017). Approximate: the calibrated cost scale moves the
+  /// realised share by country.
+  static constexpr double k_research_share_at_full = 0.10;
   static constexpr double k_default_education_investment = 0.0;
   static constexpr double k_placeholder_edu_invest_cost_per_region = 3.0;
   static constexpr double k_placeholder_edu_invest_gain = 0.002;
@@ -1364,6 +1373,9 @@ public:
   /// Returns the number of countries whose external sector is now active.
   /// Call after from_world_data and before the first day.
   std::size_t seed_external_sector(const std::vector<data::StatRow>& rows);
+  /// Starting program levels from the PR 16 pack (D-017): research from R&D
+  /// spending / GDP. Returns the number of countries seeded.
+  std::size_t seed_starting_programs(const std::vector<data::StatRow>& rows);
 
   [[nodiscard]] const std::vector<CountryState>& countries() const noexcept { return countries_; }
   [[nodiscard]] const std::vector<RegionState>& regions() const noexcept { return regions_; }

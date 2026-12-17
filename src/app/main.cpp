@@ -465,17 +465,21 @@ int main(int argc, char** argv) {
       roster_dir = roster_dir.parent_path();
     }
     const fs::path stats = roster_dir.parent_path() / "statistics" / "indicators.csv";
+    std::vector<gsg::data::StatRow> rows;
     if (fs::exists(stats)) {
       std::string error;
-      const auto rows = gsg::data::load_statistics_file(stats.string(), error);
+      rows = gsg::data::load_statistics_file(stats.string(), error);
       if (!error.empty()) {
         std::cerr << "Statistics not loaded from " << stats << ": " << error << '\n';
+        rows.clear();
       } else {
         const std::size_t active = sim.world().seed_external_sector(rows);
         std::cout << "  external sector from " << stats << ": " << active
                   << " countries trade\n";
       }
     }
+    // Program levels start neutral even without the pack (D-017).
+    (void)sim.world().seed_starting_programs(rows);
   }
 
   if (!load_path.empty()) {
