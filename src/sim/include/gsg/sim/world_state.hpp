@@ -876,6 +876,34 @@ struct EconomyParams {
   /// Daily cap on the trend rate (about ±7% a year). Investment, fiscal stance,
   /// and debt load cannot push a single day past this.
   static constexpr double k_gdp_trend_cap = 0.0002;
+
+  /// Largest move an AI government may make on one slider in a month.
+  static constexpr double k_ai_slider_step = 0.02;
+  static constexpr double k_ai_tax_min = 0.15;
+  static constexpr double k_ai_tax_max = 0.80;
+  static constexpr double k_ai_spend_min = 0.15;
+  static constexpr double k_ai_spend_max = 0.85;
+  static constexpr double k_ai_military_min = 0.05;
+  static constexpr double k_ai_military_max = 0.85;
+  static constexpr double k_ai_program_max = 0.70;
+  static constexpr double k_ai_repay_max = 0.80;
+  /// Signals weaker than this do not move sliders.
+  static constexpr double k_ai_pressure_deadband = 0.08;
+  /// |budget_balance| / (gdp * this) saturates deficit pressure at 1.
+  static constexpr double k_ai_deficit_gdp_fraction = 0.002;
+  static constexpr double k_ai_deficit_min_scale = 1.0;
+  /// Debt/GDP at or below this does not count as a debt load.
+  static constexpr double k_ai_debt_ignore_ratio = 0.15;
+  /// Inflation this far above the baseline saturates inflation pressure.
+  static constexpr double k_ai_inflation_full_gap = 0.08;
+  /// Unemployment this far above the baseline saturates unemployment pressure.
+  static constexpr double k_ai_unemployment_full_gap = 0.15;
+  /// Approval this far below the baseline saturates disapproval.
+  static constexpr double k_ai_approval_full_gap = 0.25;
+  /// |growth| inside this band is treated as flat. A drop of k_ai_growth_full
+  /// (1% of GDP) saturates weak-growth pressure.
+  static constexpr double k_ai_growth_deadzone = 0.0005;
+  static constexpr double k_ai_growth_full = 0.01;
   /// GDP and treasury change per unit of net goods exports (exports − imports).
   /// The same small rate on both, so a reserve-neutral country does not move.
   /// A deep surplus would otherwise add several percent of real GDP a year.
@@ -1186,6 +1214,19 @@ struct GoodsTrade {
                                       double seller_stock, double seller_research,
                                       double relation) noexcept;
 
+/// How a non-player government leans when it sets tax and spending.
+/// Chosen by a stable hash of the ISO code. Not stored in the save.
+enum class GovernmentPersonality : std::uint8_t {
+  growth,
+  austerity,
+  populist,
+  militarist,
+};
+
+/// Personality for an ISO code or country id. ASCII case is ignored.
+/// The same text always returns the same personality.
+[[nodiscard]] GovernmentPersonality government_personality(std::string_view iso_or_id) noexcept;
+
 class WorldState {
 public:
   WorldState() = default;
@@ -1308,6 +1349,17 @@ public:
   void apply_international_trade_day() noexcept;
   void apply_resource_gdp_penalties_day() noexcept;
   void advance_day(DeterministicRng& rng) noexcept;
+
+  /// Once a month, every country except the player adjusts its tax rate and
+  /// spending sliders. Reads that country's deficit (`budget_balance`), debt
+  /// load, inflation, unemployment, approval, resource shortages, and recent
+  /// growth. Personality only changes how hard each signal pulls. Each slider
+  /// steps at most `k_ai_slider_step` toward a target near the default, so a
+  /// lasting signal stops instead of walking to the cap. When a fiscal crisis
+  /// and a social crisis are both present, the stronger one keeps full weight
+  /// and the other is damped. Personality is `government_personality` of iso2,
+  /// or of id when iso2 is empty, and is not saved.
+  void apply_ai_governments() noexcept;
 
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
     return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
