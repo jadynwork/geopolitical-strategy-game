@@ -2465,9 +2465,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const auto frame_t0 = clock::now();
         refresh_space_backdrop(camera, /*camera_moved=*/true);
 
-        if (hud.tab != gsg::ui::PlayTab::Globe) {
-          // The other pages cover the window, so the globe is not drawn
-          // behind them. The borders are redrawn when the Globe page returns.
+        // Diplomacy keeps the globe, because a target is picked on it. The
+        // Policy, Military and Trade pages cover the window without it.
+        if (hud.tab != gsg::ui::PlayTab::Globe &&
+            hud.tab != gsg::ui::PlayTab::Diplomacy) {
+          // The borders are redrawn when the globe comes back.
           framebuffer.clear(gsg::draw::Rgba{18, 22, 28, 255});
           refresh_playing_labels("");
           show_globe_side_panels(hud, player_graphs, cause_panel, unrest_panel);
