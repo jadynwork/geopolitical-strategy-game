@@ -71,3 +71,28 @@ jobs:
           cmake -S src/borders -B build/borders -G "Visual Studio 18 2026" -A x64
           cmake --build build/borders --config Release --parallel
           ctest --test-dir build/borders --output-on-failure -C Release
+
+      - name: Configure / build / test src/terrain
+        shell: pwsh
+        run: |
+          cmake -S src/terrain -B build/terrain -G "Visual Studio 18 2026" -A x64
+          cmake --build build/terrain --config Release --parallel
+          ctest --test-dir build/terrain --output-on-failure -C Release
+
+      # Renders the real DX12 globe shaders on the WARP software adapter, so
+      # map changes can be reviewed as images (artifact "globe-snapshots").
+      - name: Build and run gsg_globe_snapshot (WARP)
+        shell: pwsh
+        run: |
+          cmake --build build/platform --config Release --parallel --target gsg_globe_snapshot
+          .\build\platform\Release\gsg_globe_snapshot.exe snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem snapshots | Format-Table Name, Length
+
+      - name: Upload globe snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: globe-snapshots
+          path: snapshots/
+          if-no-files-found: ignore

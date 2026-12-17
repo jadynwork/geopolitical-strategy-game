@@ -36,6 +36,7 @@ if(_gsg_platform_standalone)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../borders" gsg_borders_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../globe" gsg_globe_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../render" gsg_render_build)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../terrain" gsg_terrain_build)
 endif()
 
 add_library(gsg_platform
@@ -71,9 +72,11 @@ endif()
 # Windows executable: CPU shaded globe presented via DX12 texture copy.
 add_executable(gsg_blank WIN32
   src/blank_main.cpp
+  src/map_render.cpp
 )
 target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render gsg::globe
-                      gsg::borders gsg::sim gsg::data gsg::ui gsg::draw)
+                      gsg::borders gsg::sim gsg::data gsg::ui gsg::draw
+                      gsg::terrain)
 target_compile_features(gsg_blank PRIVATE cxx_std_20)
 if(MSVC)
   target_compile_options(gsg_blank PRIVATE /W4 /permissive- /Zc:__cplusplus)
@@ -94,3 +97,26 @@ target_compile_definitions(gsg_blank
     GSG_UI_FONT_PATH="${GSG_DATA_ROOT}/fonts/Inter-Variable.ttf"
     GSG_ICON_FONT_PATH="${GSG_DATA_ROOT}/fonts/tabler-icons-subset.ttf"
 )
+
+# Offscreen DX12 snapshots of the globe (WARP by default; runs in CI):
+#   .\build\platform\Release\gsg_globe_snapshot.exe snapshots
+add_executable(gsg_globe_snapshot
+  src/globe_snapshot_main.cpp
+  src/map_render.cpp
+)
+target_link_libraries(gsg_globe_snapshot PRIVATE gsg::render gsg::globe
+                      gsg::borders gsg::draw gsg::terrain gsg::text)
+target_compile_features(gsg_globe_snapshot PRIVATE cxx_std_20)
+if(MSVC)
+  target_compile_options(gsg_globe_snapshot PRIVATE /W4 /permissive- /Zc:__cplusplus)
+endif()
+
+if(NOT GSG_TERRAIN_DIR)
+  set(GSG_TERRAIN_DIR "${GSG_DATA_ROOT}/terrain")
+endif()
+target_compile_definitions(gsg_blank PRIVATE
+  GSG_TERRAIN_DIR="${GSG_TERRAIN_DIR}")
+target_compile_definitions(gsg_globe_snapshot PRIVATE
+  GSG_TERRAIN_DIR="${GSG_TERRAIN_DIR}"
+  GSG_BORDERS_MANIFEST="${GSG_BORDERS_DATA_DIR}/manifest.gsgbm"
+  GSG_UI_FONT_PATH="${GSG_DATA_ROOT}/fonts/Inter-Variable.ttf")

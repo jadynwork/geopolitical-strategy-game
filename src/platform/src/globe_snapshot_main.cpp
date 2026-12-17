@@ -1,0 +1,445 @@
+// gsg_globe_snapshot: render the DX12 globe (real HLSL, real data) offscreen
+// and save BMP files. Uses the WARP software adapter by default so it runs on
+// CI machines without a GPU, which makes map changes reviewable as images.
+//
+//   gsg_globe_snapshot <out_dir> [--hardware] [--no-borders] [--player ISO]
+
+#include "map_render.hpp"
+
+#include "gsg/borders/borders.hpp"
+#include "gsg/draw/image.hpp"
+#include "gsg/globe/border_overlay.hpp"
+#include "gsg/globe/camera.hpp"
+#include "gsg/globe/highlight.hpp"
+#include "gsg/globe/map_view.hpp"
+#include "gsg/globe/mesh.hpp"
+#include "gsg/globe/solar.hpp"
+#include "gsg/render/globe_gpu.hpp"
+#include "gsg/terrain/terrain.hpp"
+#include "gsg/text/raster.hpp"
+
+#include <dxgi1_6.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#pragma comment(lib, "d3d12.lib")
+#pragma comment(lib, "dxgi.lib")
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+struct View {
+  const char* name;
+  double lat;
+  double lon;
+  float altitude;
+};
+
+// Whole globe, continent, country, theater approach, sector map.
+constexpr View k_views[] = {
+    {"01_globe_africa", 8.0, 10.0, 1.8f},
+    {"02_globe_asia", 30.0, 85.0, 1.8f},
+    {"03_continent_europe", 47.0, 12.0, 0.35f},
+    {"04_himalaya_relief", 29.5, 85.0, 0.08f},
+    {"05_country_mali", 16.0, -1.5, 0.12f},
+    {"06_theater_approach", 16.1, -0.06, 0.02f},
+    {"07_gao_operational", 16.18, -0.03, 0.0042f},
+    {"08_gao_close", 16.23, -0.02, 0.0024f},
+};
+
+constexpr int k_width = 1600;
+constexpr int k_height = 900;
+
+void check(HRESULT hr, const char* what) {
+  if (FAILED(hr)) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), " (HRESULT 0x%08lX)",
+                  static_cast<unsigned long>(static_cast<ULONG>(hr)));
+    throw std::runtime_error(std::string(what) + buf);
+  }
+}
+
+void write_bmp(const std::filesystem::path& path, const std::uint8_t* rgba,
+               int w, int h, std::size_t pitch) {
+  const int row = (w * 3 + 3) & ~3;
+  const std::uint32_t size = 54u + static_cast<std::uint32_t>(row * h);
+  std::vector<std::uint8_t> out(size, 0);
+  auto put32 = [&](std::size_t at, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) out[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
+  };
+  out[0] = 'B';
+  out[1] = 'M';
+  put32(2, size);
+  put32(10, 54);
+  put32(14, 40);
+  put32(18, static_cast<std::uint32_t>(w));
+  put32(22, static_cast<std::uint32_t>(h));
+  out[26] = 1;
+  out[28] = 24;
+  for (int y = 0; y < h; ++y) {
+    const std::uint8_t* src = rgba + static_cast<std::size_t>(h - 1 - y) * pitch;
+    std::uint8_t* dst = out.data() + 54 + static_cast<std::size_t>(y) * row;
+    for (int x = 0; x < w; ++x) {
+      dst[x * 3 + 0] = src[x * 4 + 2];
+      dst[x * 3 + 1] = src[x * 4 + 1];
+      dst[x * 3 + 2] = src[x * 4 + 0];
+    }
+  }
+  std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(out.data()),
+                                               static_cast<std::streamsize>(out.size()));
+}
+
+struct Gpu {
+  ComPtr<ID3D12Device> device;
+  ComPtr<ID3D12CommandQueue> queue;
+  ComPtr<ID3D12CommandAllocator> alloc;
+  ComPtr<ID3D12GraphicsCommandList> list;
+  ComPtr<ID3D12Fence> fence;
+  UINT64 fence_value = 0;
+  HANDLE event = nullptr;
+
+  void open() {
+    check(alloc->Reset(), "allocator reset");
+    check(list->Reset(alloc.Get(), nullptr), "list reset");
+  }
+  void submit_and_wait() {
+    check(list->Close(), "list close");
+    ID3D12CommandList* lists[] = {list.Get()};
+    queue->ExecuteCommandLists(1, lists);
+    ++fence_value;
+    check(queue->Signal(fence.Get(), fence_value), "signal");
+    if (fence->GetCompletedValue() < fence_value) {
+      check(fence->SetEventOnCompletion(fence_value, event), "fence event");
+      WaitForSingleObject(event, INFINITE);
+    }
+    check(device->GetDeviceRemovedReason(), "device removed");
+  }
+};
+
+Gpu make_gpu(bool hardware) {
+  Gpu g;
+  ComPtr<IDXGIFactory4> factory;
+  check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "DXGI factory");
+  ComPtr<IDXGIAdapter> adapter;
+  if (!hardware) {
+    check(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)), "WARP adapter");
+  }
+  check(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0,
+                          IID_PPV_ARGS(&g.device)),
+        "D3D12 device");
+  D3D12_COMMAND_QUEUE_DESC q{};
+  q.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+  check(g.device->CreateCommandQueue(&q, IID_PPV_ARGS(&g.queue)), "queue");
+  check(g.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                         IID_PPV_ARGS(&g.alloc)),
+        "allocator");
+  check(g.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                    g.alloc.Get(), nullptr,
+                                    IID_PPV_ARGS(&g.list)),
+        "command list");
+  check(g.list->Close(), "initial close");
+  check(g.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g.fence)),
+        "fence");
+  g.event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  return g;
+}
+
+gsg::globe::LatLonRing ring_to_latlon(const gsg::borders::Ring& ring) {
+  gsg::globe::LatLonRing out;
+  for (const auto& p : ring.points) {
+    out.points.push_back({static_cast<float>(p.lat), static_cast<float>(p.lon)});
+  }
+  return out;
+}
+
+void border_lines(const gsg::globe::BorderGeometry& geom,
+                  std::vector<gsg::render::GlobeGpuVertex>& verts,
+                  std::vector<std::uint32_t>& indices) {
+  // Same construction as the game window (blank_main.cpp).
+  constexpr float k_max_chord = 0.02f;
+  for (const auto& ring : geom.rings) {
+    for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
+      const auto a = gsg::globe::normalize(ring[i]);
+      const auto b = gsg::globe::normalize(ring[i + 1]);
+      const int steps = std::max(
+          1, static_cast<int>(std::ceil(gsg::globe::length(b - a) / k_max_chord)));
+      auto prev = a;
+      for (int s = 1; s <= steps; ++s) {
+        const float t = static_cast<float>(s) / steps;
+        const auto cur = gsg::globe::normalize(a * (1.f - t) + b * t);
+        const auto i0 = static_cast<std::uint32_t>(verts.size());
+        verts.push_back({prev.x, prev.y, prev.z, cur.x, cur.y, cur.z});
+        verts.push_back({cur.x, cur.y, cur.z, prev.x, prev.y, prev.z});
+        indices.push_back(i0);
+        indices.push_back(i0 + 1);
+        prev = cur;
+      }
+    }
+  }
+}
+
+void hl_to_gpu(const gsg::globe::HighlightMesh& mesh,
+               std::vector<gsg::render::GlobeGpuVertex>& verts,
+               std::vector<std::uint32_t>& indices) {
+  verts.clear();
+  for (const auto& p : mesh.positions) {
+    verts.push_back({p.x, p.y, p.z, p.x, p.y, p.z});
+  }
+  indices = mesh.indices;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    std::filesystem::path out_dir = argc > 1 ? argv[1] : "snapshots";
+    bool hardware = false;
+    bool borders = true;
+    std::string player = "MLI";
+    for (int i = 2; i < argc; ++i) {
+      const std::string a = argv[i];
+      if (a == "--hardware") hardware = true;
+      if (a == "--no-borders") borders = false;
+      if (a == "--player" && i + 1 < argc) player = argv[++i];
+    }
+    std::filesystem::create_directories(out_dir);
+    const auto t0 = std::chrono::steady_clock::now();
+    auto log = [&](const std::string& s) {
+      std::cerr << "[" << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()
+                << " s] " << s << "\n";
+    };
+
+    (void)gsg::text::load_font_file(GSG_UI_FONT_PATH);
+    gsg::terrain::TerrainSet terrain;
+    std::string err;
+    if (!terrain.load(GSG_TERRAIN_DIR, err)) {
+      std::cerr << "terrain: " << err << "\n";
+      return 2;
+    }
+    log("terrain loaded, theaters: " + std::to_string(terrain.theaters().size()));
+
+    Gpu g = make_gpu(hardware);
+    gsg::render::GlobeGpu globe;
+    if (!globe.try_init(g.device.Get())) {
+      std::cerr << "GlobeGpu init failed: " << globe.last_error() << "\n";
+      return 3;
+    }
+    globe.resize(g.device.Get(), k_width, k_height);
+    log("pipelines built");
+
+    // Render target + readback.
+    D3D12_RESOURCE_DESC rt{};
+    rt.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    rt.Width = k_width;
+    rt.Height = k_height;
+    rt.DepthOrArraySize = 1;
+    rt.MipLevels = 1;
+    rt.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    rt.SampleDesc.Count = 1;
+    rt.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_HEAP_PROPERTIES def{};
+    def.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_CLEAR_VALUE clear{};
+    clear.Format = rt.Format;
+    ComPtr<ID3D12Resource> target;
+    check(g.device->CreateCommittedResource(&def, D3D12_HEAP_FLAG_NONE, &rt,
+                                            D3D12_RESOURCE_STATE_RENDER_TARGET,
+                                            &clear, IID_PPV_ARGS(&target)),
+          "render target");
+    ComPtr<ID3D12DescriptorHeap> rtv_heap;
+    D3D12_DESCRIPTOR_HEAP_DESC rh{};
+    rh.NumDescriptors = 1;
+    rh.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    check(g.device->CreateDescriptorHeap(&rh, IID_PPV_ARGS(&rtv_heap)), "rtv heap");
+    const auto rtv = rtv_heap->GetCPUDescriptorHandleForHeapStart();
+    g.device->CreateRenderTargetView(target.Get(), nullptr, rtv);
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
+    UINT64 total = 0;
+    g.device->GetCopyableFootprints(&rt, 0, 1, 0, &fp, nullptr, nullptr, &total);
+    D3D12_HEAP_PROPERTIES rb{};
+    rb.Type = D3D12_HEAP_TYPE_READBACK;
+    D3D12_RESOURCE_DESC buf{};
+    buf.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    buf.Width = total;
+    buf.Height = 1;
+    buf.DepthOrArraySize = 1;
+    buf.MipLevels = 1;
+    buf.SampleDesc.Count = 1;
+    buf.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    ComPtr<ID3D12Resource> readback;
+    check(g.device->CreateCommittedResource(&rb, D3D12_HEAP_FLAG_NONE, &buf,
+                                            D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                            IID_PPV_ARGS(&readback)),
+          "readback");
+
+    // Static uploads: sphere, patch grid, world textures, borders, player.
+    g.open();
+    {
+      const auto mesh = gsg::globe::make_uv_sphere(gsg::app::k_terrain_sphere_lat,
+                                                   gsg::app::k_terrain_sphere_lon, 1.f);
+      std::vector<gsg::render::GlobeGpuVertex> v;
+      for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
+        const auto& p = mesh.positions[i];
+        const auto& n = mesh.normals[i];
+        v.push_back({p.x, p.y, p.z, n.x, n.y, n.z});
+      }
+      globe.set_sphere(g.device.Get(), g.list.Get(), g.queue.Get(), v, mesh.indices);
+      globe.set_patch_grid(g.device.Get(), g.list.Get(), g.queue.Get(),
+                           gsg::app::k_terrain_patch_cells);
+      const auto& wc = terrain.world_color();
+      const auto& wt = terrain.world_terrain();
+      const auto wcm = gsg::app::texture_mips(wc);
+      const auto wtm = gsg::app::texture_mips(wt);
+      if (!globe.set_texture(g.device.Get(), g.list.Get(),
+                             gsg::render::GlobeTextureSlot::WorldColor,
+                             gsg::app::dxgi_format(wc.format), wc.width, wc.height, wcm) ||
+          !globe.set_texture(g.device.Get(), g.list.Get(),
+                             gsg::render::GlobeTextureSlot::WorldTerrain,
+                             gsg::app::dxgi_format(wt.format), wt.width, wt.height, wtm)) {
+        std::cerr << "world texture upload failed: " << globe.last_error() << "\n";
+        return 4;
+      }
+    }
+    g.submit_and_wait();
+    globe.release_staging();
+    log("world uploaded");
+
+    if (borders) {
+      const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+      std::vector<gsg::globe::LatLonRing> rings;
+      for (const auto& c : dataset.countries) {
+        for (const auto& r : c.rings) rings.push_back(ring_to_latlon(r));
+      }
+      const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
+      std::vector<gsg::render::GlobeGpuVertex> v;
+      std::vector<std::uint32_t> idx;
+      border_lines(geom, v, idx);
+      std::vector<gsg::globe::LatLonRing> player_rings;
+      if (const auto* c = gsg::borders::find_country(dataset, player)) {
+        for (const auto& r : c->rings) player_rings.push_back(ring_to_latlon(r));
+      }
+      const auto hl = gsg::globe::build_selection_highlight(
+          player_rings, gsg::globe::country_highlight_style());
+      g.open();
+      globe.set_border_lines(g.device.Get(), g.list.Get(), g.queue.Get(), v, idx);
+      if (!hl.fill.indices.empty()) {
+        hl_to_gpu(hl.fill, v, idx);
+        globe.set_player_fill(g.device.Get(), g.list.Get(), g.queue.Get(), v, idx);
+      }
+      if (!hl.outline.indices.empty()) {
+        hl_to_gpu(hl.outline, v, idx);
+        globe.set_player_hl_lines(g.device.Get(), g.list.Get(), g.queue.Get(), v, idx);
+      }
+      g.submit_and_wait();
+      globe.release_staging();
+      log("borders + player highlight uploaded");
+    }
+
+    const gsg::terrain::Theater* uploaded = nullptr;
+    for (const View& view : k_views) {
+      gsg::globe::OrbitCamera camera;
+      const auto dir = gsg::globe::lat_lon_to_unit(view.lat, view.lon);
+      camera.pitch_radians = std::asin(std::clamp(dir.y, -1.f, 1.f));
+      camera.yaw_radians = std::atan2(dir.x, dir.z);
+      camera.distance = 1.f + view.altitude;
+      gsg::app::prepare_map_camera(camera, &terrain);
+
+      const auto* theater = gsg::app::theater_for_camera(terrain, camera);
+      if (theater && theater != uploaded) {
+        g.open();
+        const auto cm = gsg::app::texture_mips(theater->color);
+        const auto hm = gsg::app::texture_mips(theater->height);
+        (void)globe.set_texture(g.device.Get(), g.list.Get(),
+                                gsg::render::GlobeTextureSlot::TheaterColor,
+                                gsg::app::dxgi_format(theater->color.format),
+                                theater->color.width, theater->color.height, cm);
+        (void)globe.set_texture(g.device.Get(), g.list.Get(),
+                                gsg::render::GlobeTextureSlot::TheaterHeight,
+                                gsg::app::dxgi_format(theater->height.format),
+                                theater->height.width, theater->height.height, hm);
+        std::vector<gsg::render::GlobeGpuColorVertex> sv;
+        std::vector<std::uint32_t> si;
+        gsg::app::build_sector_lines(*theater, sv, si);
+        globe.set_sector_lines(g.device.Get(), g.list.Get(), g.queue.Get(), sv, si);
+        g.submit_and_wait();
+        globe.release_staging();
+        uploaded = theater;
+        log(std::string("theater uploaded: ") + theater->id);
+      }
+
+      gsg::render::GlobeGpuConstants c{};
+      const float aspect = static_cast<float>(k_width) / k_height;
+      const auto vp = camera.view_projection_matrix(aspect);
+      std::memcpy(c.view_proj, vp.m, sizeof(c.view_proj));
+      const auto eye = camera.eye_position();
+      c.eye[0] = eye.x;
+      c.eye[1] = eye.y;
+      c.eye[2] = eye.z;
+      c.radius_sq = 1.f;
+      const auto light = gsg::globe::solar_earth_light_direction();
+      c.light_dir[0] = light.x;
+      c.light_dir[1] = light.y;
+      c.light_dir[2] = light.z;
+      gsg::app::apply_map_constants(c, camera, &terrain, theater);
+
+      g.open();
+      g.list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+      globe.record(g.list.Get(), rtv, k_width, k_height, c, false, true);
+      D3D12_RESOURCE_BARRIER b{};
+      b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+      b.Transition.pResource = target.Get();
+      b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+      b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+      b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+      g.list->ResourceBarrier(1, &b);
+      D3D12_TEXTURE_COPY_LOCATION dst{};
+      dst.pResource = readback.Get();
+      dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+      dst.PlacedFootprint = fp;
+      D3D12_TEXTURE_COPY_LOCATION src{};
+      src.pResource = target.Get();
+      src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+      src.SubresourceIndex = 0;
+      g.list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+      std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+      g.list->ResourceBarrier(1, &b);
+      g.submit_and_wait();
+
+      std::uint8_t* mapped = nullptr;
+      check(readback->Map(0, nullptr, reinterpret_cast<void**>(&mapped)), "map readback");
+      // Composite the HUD sector labels like the game does.
+      gsg::draw::Image hud(k_width, k_height);
+      for (int y = 0; y < k_height; ++y) {
+        std::memcpy(hud.bytes().data() + static_cast<std::size_t>(y) * k_width * 4,
+                    mapped + static_cast<std::size_t>(y) * fp.Footprint.RowPitch,
+                    static_cast<std::size_t>(k_width) * 4);
+      }
+      readback->Unmap(0, nullptr);
+      if (theater) {
+        gsg::app::draw_sector_labels(hud, camera, terrain, *theater, c.sector_alpha);
+      }
+      const auto path = out_dir / (std::string(view.name) + ".bmp");
+      write_bmp(path, hud.bytes().data(), k_width, k_height,
+                static_cast<std::size_t>(k_width) * 4);
+      char info[200];
+      std::snprintf(info, sizeof(info), "%s: detail %.2f tilt %.1f deg alt %.4f",
+                    path.string().c_str(), gsg::globe::map_detail(camera),
+                    camera.tilt_radians * 57.2958f, gsg::globe::map_altitude(camera));
+      log(info);
+    }
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << "snapshot failed: " << e.what() << "\n";
+    return 1;
+  }
+}

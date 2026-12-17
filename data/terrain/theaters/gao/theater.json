@@ -1,0 +1,44 @@
+{
+  "id": "gao",
+  "name": "Gao, Mali",
+  "center": [
+    16.27,
+    -0.04
+  ],
+  "bounds": {
+    "west": -0.2645889957917015,
+    "south": 16.054405318002157,
+    "east": 0.1845889957917015,
+    "north": 16.485594681997842
+  },
+  "size_km": 48.0,
+  "color": {
+    "file": "color.dds",
+    "format": "BC1",
+    "pixels": 4096
+  },
+  "height": {
+    "file": "height.dds",
+    "format": "R16 metres+32768",
+    "pixels": 1024,
+    "min_m": -9666.220703125,
+    "max_m": 410.0443420410156
+  },
+  "sources": {
+    "imagery": {
+      "product": "Sentinel-2 L2A TCI (AWS open data, sentinel-cogs)",
+      "scenes": [
+        "S2B_30PYC_20240225_0_L2A",
+        "S2B_30PZC_20240225_0_L2A",
+        "S2B_30QYD_20240225_0_L2A",
+        "S2B_30QZD_20240225_0_L2A"
+      ],
+      "licence": "Copernicus Sentinel data terms (free, full and open; attribution required)",
+      "attribution": "Contains modified Copernicus Sentinel data 2024"
+    },
+    "elevation": {
+      "product": "AWS Terrain Tiles, Terrarium z12",
+      "attribution": "Terrain Tiles: see data/terrain/ATTRIBUTION.md (SRTM, GMTED2010, ETOPO1 and others)"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "color": {
+    "file": "color.dds",
+    "format": "BC1",
+    "width": 8192,
+    "height": 4096,
+    "projection": "equirectangular, row 0 = 90N, column 0 = 180W"
+  },
+  "terrain": {
+    "file": "terrain.dds",
+    "format": "BC5",
+    "width": 4096,
+    "height": 2048,
+    "r": "elevation code: h>=0 -> 128+127*sqrt(h/8850); h<0 -> 127-127*sqrt(-h/11000)",
+    "g": "water fraction 0..1"
+  },
+  "elevation_range_m": [
+    -10539.392578125,
+    6533.1630859375
+  ],
+  "colour_fit": {
+    "pairs": 18295,
+    "samples": 46,
+    "lut_size": 24
+  },
+  "sources": {
+    "land_colour": "Natural Earth I with land cover (NE1_HR_LC), public domain, naturalearthdata.com",
+    "colour_grading": "Fitted to Copernicus Sentinel-2 L2A true colour (AWS open data, sentinel-cogs)",
+    "elevation": "AWS Terrain Tiles, Terrarium zoom 5"
+  }
+}

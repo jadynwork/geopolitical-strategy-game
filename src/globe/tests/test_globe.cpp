@@ -5,6 +5,7 @@
 #include "gsg/globe/controls.hpp"
 #include "gsg/globe/highlight.hpp"
 #include "gsg/globe/math.hpp"
+#include "gsg/globe/map_view.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
 #include "gsg/globe/polyline.hpp"
@@ -2020,6 +2021,69 @@ void test_east_is_right_of_centre() {
   expect(gx < cx, "Gujarat (west) projects left of the centre");
 }
 
+void test_map_view_tilted_camera() {
+  using namespace gsg::globe;
+  OrbitCamera cam;
+  const Vec3 d = lat_lon_to_unit(16.27, -0.04);
+  cam.pitch_radians = std::asin(d.y);
+  cam.yaw_radians = std::atan2(d.x, d.z);
+  cam.distance = 1.f + 0.004f;
+  update_map_camera(cam);
+  expect(cam.tilt_radians > 0.5f, "close zoom tilts the camera");
+  expect(map_detail(cam) > 0.85f, "close zoom has high map detail");
+  const Vec3 eye = cam.eye_position();
+  expect(std::abs(length(eye - cam.look_target()) - 0.004f) < 1e-4f,
+         "tilted eye keeps the altitude as range");
+  expect(dot(eye, lat_lon_to_unit(16.27 + 0.1, -0.04)) <
+             dot(eye, lat_lon_to_unit(16.27 - 0.1, -0.04)),
+         "tilted camera leans back to the south");
+  const int w = 1600;
+  const int h = 900;
+  const auto hit = pick_globe(cam, w / 2, h / 2, w, h, 1.f);
+  expect(hit.has_value() && std::abs(hit->latitude_deg - 16.27f) < 0.01f &&
+             std::abs(hit->longitude_deg + 0.04f) < 0.01f,
+         "centre pixel of a tilted view picks the focus point");
+  float px = 0;
+  float py = 0;
+  expect(project_lat_lon(cam, w, h, 16.27, -0.04, px, py) &&
+             std::abs(px - w / 2.f) < 2.f && std::abs(py - h / 2.f) < 2.f,
+         "focus point projects to the image centre");
+  expect(project_lat_lon(cam, w, h, 16.29, -0.04, px, py) && py < h / 2.f,
+         "north is up on the tilted map");
+  expect(!project_lat_lon(cam, w, h, -16.0, 179.0, px, py),
+         "far side of the globe does not project");
+  const auto lifted = [](double, double, float ex) { return 0.0001f * ex; };
+  float lx = 0;
+  float ly = 0;
+  expect(project_lat_lon(cam, w, h, 16.25, -0.04, lx, ly, lifted),
+         "projection with terrain height works");
+
+  OrbitCamera far_cam;
+  far_cam.distance = 2.8f;
+  update_map_camera(far_cam);
+  expect(far_cam.tilt_radians == 0.f && map_detail(far_cam) == 0.f,
+         "globe view stays untilted");
+}
+
+void test_map_zoom_is_altitude_based() {
+  using namespace gsg::globe;
+  OrbitCamera cam;
+  const auto cfg = map_control_config();
+  cam.distance = 1.f + 0.01f;
+  apply_orbit_zoom(cam, 1.f, cfg);
+  const float a1 = cam.distance - 1.f;
+  expect(a1 < 0.01f && a1 > 0.005f, "one wheel notch scales altitude near the ground");
+  for (int i = 0; i < 100; ++i) {
+    apply_orbit_zoom(cam, 1.f, cfg);
+  }
+  expect(cam.distance >= 1.f + k_map_min_altitude - 1e-6f,
+         "zoom stops at the sector altitude");
+  for (int i = 0; i < 100; ++i) {
+    apply_orbit_zoom(cam, -1.f, cfg);
+  }
+  expect(cam.distance <= 1.f + k_map_max_altitude + 1e-3f, "zoom out clamps");
+}
+
 int main() {
   test_vertex_index_counts();
   test_indices_in_range();
@@ -2040,6 +2104,8 @@ int main() {
   test_controls_pitch_clamp();
   test_controls_zoom_clamp();
   test_grab_orbit_tracks_cursor();
+  test_map_view_tilted_camera();
+  test_map_zoom_is_altitude_based();
   test_border_overlay_cache_and_draw();
   test_interactive_lod_faster_than_full();
   test_borders_remain_after_rotation();
