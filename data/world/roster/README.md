@@ -12,6 +12,8 @@ observer States** (**195** total), split into **1121** sim regions.
 | `SOURCES.md` | Each dataset, its license, the retrieval date (2026-12-16), the grouping rule, and the fields that were not imported. |
 | `observed/` | National figures before the game-unit conversion, ADM1 membership, and the list of gaps. |
 | `tools/build_roster.py` | Regenerates this pack from a local cache and `data/borders/`. It does not download. |
+| `tools/validate_roster.py` | Checks ids, ADM1 membership, population totals, ranges, and missing-data markers. Runs in ctest as `gsg_roster_validate`. `--borders` and `--iso` add slower cross-checks. |
+| `AUDIT.md` | Latest audit result and the ADM1 layers that do not match real first-level divisions. |
 
 `data/world/example/` is still a placeholder pack for tests. Do not treat it as this roster.
 
