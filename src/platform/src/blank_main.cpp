@@ -18,7 +18,9 @@
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/text/utf8.hpp"
+#include "gsg/data/statistics.hpp"
 #include "gsg/ui/cause_list.hpp"
+#include "gsg/ui/stat_label.hpp"
 #include "gsg/ui/controls_legend.hpp"
 #include "gsg/ui/line_graph.hpp"
 #include "gsg/ui/play_hud.hpp"
@@ -38,6 +40,7 @@
 #include <execution>
 #include <exception>
 #include <filesystem>
+#include <sstream>
 #include <fstream>
 #include <functional>
 #include <future>
@@ -1047,6 +1050,49 @@ void set_overview_politics(gsg::ui::PlayHud& hud, const gsg::data::Country* fact
   }
 }
 
+// Sourced debt figure per country, from data/world/statistics/indicators.csv
+// (PR #16 pack). Optional at runtime: a missing or malformed file leaves the
+// Debt row without a tag rather than stopping the game.
+using DebtIndex = std::unordered_map<std::string, gsg::data::StatRow>;
+
+[[nodiscard]] DebtIndex load_debt_index() {
+  namespace fs = std::filesystem;
+  DebtIndex index;
+  const fs::path csv =
+      fs::path{GSG_DEFAULT_WORLD_DIR} / "statistics" / "indicators.csv";
+  std::ifstream in(csv, std::ios::binary);
+  if (!in) {
+    return index;
+  }
+  std::stringstream buffer;
+  buffer << in.rdbuf();
+  std::string error;
+  for (auto& row : gsg::data::parse_statistics_csv(buffer.str(), error)) {
+    if (row.indicator == "gov_gross_debt_pct_gdp") {
+      index.emplace(row.iso3, std::move(row));
+    }
+  }
+  return index;
+}
+
+// Debt row value: the game's own debt, then the sourced reference as a tag.
+[[nodiscard]] std::string debt_value_text(double sim_debt,
+                                          const DebtIndex& index,
+                                          const std::string& iso3) {
+  std::string text = format_fixed(sim_debt, 1);
+  const auto it = index.find(iso3);
+  if (it == index.end()) {
+    return text;
+  }
+  const auto& row = it->second;
+  const gsg::ui::StatDisplay stat{
+      "Debt", row.value, row.unit, row.year,
+      gsg::data::stat_status_word(row.status)};
+  text += "  ";
+  text += gsg::ui::format_stat_tag(stat, 1);
+  return text;
+}
+
 void clear_overview(gsg::ui::PlayHud& hud) {
   (void)hud.ui.set_label_text(hud.overview_name, k_unavailable);
   set_swatch(hud, {});
@@ -1069,7 +1115,8 @@ void clear_overview(gsg::ui::PlayHud& hud) {
 void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const gsg::ui::SimTimeController& sim_time,
                        const std::optional<PlaceSelection>& selection,
-                       const gsg::data::WorldData& roster) {
+                       const gsg::data::WorldData& roster,
+                       const DebtIndex& debt_index) {
   if (!selection) {
     set_hud_line(hud.ui, hud.insp_name, "Name", k_unavailable);
     set_hud_line(hud.ui, hud.insp_iso, "ISO", k_unavailable);
@@ -1159,7 +1206,8 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                      format_fixed(report->approval, 3));
   set_overview_value(hud, hud.overview_stability_value,
                      format_fixed(report->stability_spending, 2));
-  set_overview_value(hud, hud.overview_debt_value, format_fixed(report->debt, 1));
+  set_overview_value(hud, hud.overview_debt_value,
+                     debt_value_text(report->debt, debt_index, country->id));
   set_overview_value(hud, hud.overview_army_value,
                      format_fixed(report->army_strength, 1) + " rdy " +
                          format_fixed(report->readiness, 2));
@@ -1534,6 +1582,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const auto& roster = startup->roster;
     const auto& country_choices = startup->country_choices;
+    const auto debt_index = load_debt_index();
 
     gsg::SimulationConfig sim_config{};
     sim_config.start_paused = true;
@@ -1647,7 +1696,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     auto refresh_playing_labels = [&](const char* frame_text) {
       refresh_top_bar(hud, sim_time, show_adm1, frame_text);
-      refresh_inspector(hud, sim.world(), sim_time, selection, roster);
+      refresh_inspector(hud, sim.world(), sim_time, selection, roster,
+                        debt_index);
       if (hud.policy_open) {
         refresh_policy_rows(hud, sim.world());
         refresh_diplomacy(hud, sim.world(), selection);
