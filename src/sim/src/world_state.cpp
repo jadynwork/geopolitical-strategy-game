@@ -534,6 +534,22 @@ CountryState* WorldState::find_country(std::string_view id) noexcept {
   return nullptr;
 }
 
+namespace {
+
+/// The military scale that fiscal calibration sets (apply_economy_day). Military
+/// target and military cost both scale with GDP, so the GDP and budget scales
+/// cancel: the value is c·K / (k_default_military_spending · days · 2 ·
+/// k_placeholder_military_cost_per_region), with c the military GDP share at
+/// default and K the reference region GDP. It is exact for a military share
+/// above zero.
+[[nodiscard]] double planned_military_scale() noexcept {
+  return EconomyParams::k_military_gdp_share_at_default * EconomyParams::k_default_region_gdp /
+         (EconomyParams::k_default_military_spending * MacroParams::k_days_per_year * 2.0 *
+          EconomyParams::k_placeholder_military_cost_per_region);
+}
+
+} // namespace
+
 double WorldState::army_upkeep_of(const CountryState& country) const noexcept {
   double gdp = 0.0;
   std::size_t owned = 0;
@@ -552,6 +568,12 @@ double WorldState::army_upkeep_of(const CountryState& country) const noexcept {
   }
   if (country.macro.fiscal_calibrated()) {
     budget_scale *= country.macro.military_scale;
+  } else {
+    // Before the first economy day the calibrated military scale is not stored
+    // yet. Calibration sets it to the same value for every country with a
+    // military share above zero (see planned_military_scale), so the day-one
+    // figure matches the first day's.
+    budget_scale *= planned_military_scale();
   }
   return clamp_low_zero(country.army_strength) * EconomyParams::k_army_upkeep_per_strength *
          budget_scale;

@@ -45,6 +45,20 @@ WidgetId Ui::add_label(int x, int y, std::string text, int z, TextStyle style) {
   return add_widget(std::move(w));
 }
 
+WidgetId Ui::add_icon(int x, int y, gsg::text::Icon icon, int size, int z,
+                      TextStyle style) {
+  Widget w{};
+  w.kind = WidgetKind::Icon;
+  w.bounds.x = x;
+  w.bounds.y = y;
+  w.bounds.width = gsg::text::measure_icon(icon, size).width;
+  w.bounds.height = size;
+  w.icon = icon;
+  w.z = z;
+  w.style = style;
+  return add_widget(std::move(w));
+}
+
 WidgetId Ui::add_button(Rect bounds, std::string text, int z) {
   Widget w{};
   w.kind = WidgetKind::Button;

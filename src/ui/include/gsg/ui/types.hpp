@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gsg/text/icons.hpp"
+
 #include <cstdint>
 #include <string>
 
@@ -28,7 +30,8 @@ struct PointerInput {
   bool primary_down = false;  ///< e.g. left mouse button held
 };
 
-enum class WidgetKind : std::uint8_t { Panel, Label, Button };
+/// Icon draws `icon` in its bounds height; its color comes from `style`.
+enum class WidgetKind : std::uint8_t { Panel, Label, Button, Icon };
 
 /// One bitmap face. Heading, body, and muted are roles on that face
 /// (weight and color), not a second font.
@@ -50,6 +53,8 @@ struct Widget {
   int z = 0;           ///< Higher draws/hits above lower
   bool visible = true;
   TextStyle style = TextStyle::Body;
+  /// Glyph for an Icon widget (unused by other kinds).
+  gsg::text::Icon icon = gsg::text::Icon::Target;
   /// Pixels from the top of a panel to a 1px rule. 0 draws none.
   int divider = 0;
 

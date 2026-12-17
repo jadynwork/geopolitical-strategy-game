@@ -1,4 +1,5 @@
 #include "gsg/text/font.hpp"
+#include "gsg/text/icons.hpp"
 #include "gsg/text/raster.hpp"
 #include "gsg/ui/controls_legend.hpp"
 #include "gsg/ui/play_hud.hpp"
@@ -551,6 +552,41 @@ void test_title_label_size() {
   expect(t->style == gsg::ui::TextStyle::Title, "title keeps its style");
 }
 
+// Each section heading gets its icon to the left of the title, inside the card,
+// when the icon face loads. The title moves right to make room.
+void test_section_icons() {
+  if (!gsg::text::icon_font_enabled()) {
+    std::cout << "skip: section icon layout (icon face not loaded)\n";
+    return;
+  }
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  fill_sample_labels(hud);
+
+  auto check_page = [&](gsg::ui::PlayTab tab,
+                        const std::vector<gsg::ui::PlayCardSection>& sections,
+                        const char* name) {
+    layout_at_720(hud, tab);
+    bool shown = true;
+    bool inside = true;
+    bool before_title = true;
+    for (const auto& sec : sections) {
+      const auto* panel = widget_of(hud, sec.panel);
+      const auto* icon = widget_of(hud, sec.icon);
+      const auto* title = widget_of(hud, sec.title);
+      shown = shown && icon && shown_widget(hud, sec.icon);
+      inside = inside && icon && inside_widget(panel, icon);
+      before_title = before_title && icon && title &&
+                     icon->bounds.x + icon->bounds.width < title->bounds.x;
+    }
+    expect(shown, std::string(name) + " shows every section icon");
+    expect(inside, std::string(name) + " keeps section icons inside their cards");
+    expect(before_title, std::string(name) + " starts each title after its icon");
+  };
+  check_page(gsg::ui::PlayTab::Policy, hud.policy_sections, "policy page");
+  check_page(gsg::ui::PlayTab::Military, hud.military.sections, "military page");
+  check_page(gsg::ui::PlayTab::Trade, hud.trade.sections, "trade page");
+}
+
 void test_diplomacy_page() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
@@ -690,6 +726,7 @@ void test_play_hud_layout() {
   test_globe_page();
   test_policy_page();
   test_title_label_size();
+  test_section_icons();
   test_diplomacy_page();
   test_military_and_trade_pages();
   test_legend_clear_of_cards();
@@ -771,6 +808,10 @@ int main() {
   // Lay out with the shipped TrueType face when it loads; bitmap otherwise.
   const bool tt = gsg::text::load_font_file(GSG_UI_TEST_FONT);
   std::cout << (tt ? "font: TrueType\n" : "font: bitmap\n");
+#endif
+#ifdef GSG_UI_TEST_ICON_FONT
+  const bool icons = gsg::text::load_icon_font_file(GSG_UI_TEST_ICON_FONT);
+  std::cout << (icons ? "icons: Tabler\n" : "icons: none\n");
 #endif
   test_point_inside_outside_button();
   test_hover_and_press();

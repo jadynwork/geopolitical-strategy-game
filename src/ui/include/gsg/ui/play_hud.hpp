@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gsg/text/icons.hpp"
 #include "gsg/ui/ui.hpp"
 
 #include <array>
@@ -44,6 +45,8 @@ inline constexpr std::size_t k_play_tab_count = 5;
 struct PlayCardSection {
   WidgetId panel = k_invalid_id;
   WidgetId title = k_invalid_id;
+  WidgetId icon = k_invalid_id;  ///< shown before the title when icons load
+  gsg::text::Icon glyph = gsg::text::Icon::Target;
   std::size_t first = 0;  ///< index of the first row it shows
   std::size_t count = 0;  ///< number of rows it shows
 };

@@ -58,3 +58,33 @@ Four countries have no sourced GDP and use the model default of 1,000 game units
 
 Reopen this when the statistics pipeline supplies a sourced size measure. The
 data thread owns that value, and the default should be replaced then.
+
+## D-016: Overview figures use sourced per-person GDP, per-year costs, and no fake day-one samples (2026-12-17)
+
+The play overview fed three figures that were wrong before the first day:
+
+- **GDP per person** divided the game's GDP index by population. The index is
+  in game units (1,000 is the reference), so the quotient was 0.00 for every
+  country. The overview now shows `gdp_per_capita_usd` from the PR 16 pack, with
+  its sourced or estimated tag. Countries without a row (VAT, ERI, PRK, SSD)
+  show unavailable, not a model ratio.
+- **Upkeep and budget balance** are daily amounts. Shown to one decimal they read
+  0.0 for most countries. The overview now shows them per year (days × daily
+  amount). The budget graph also skips the sample taken before the first day,
+  which had plotted a fake zero.
+- **Army upkeep before the first day** used the uncalibrated scale, about 35
+  times the first day's figure. The formula now applies the military scale that
+  calibration sets, so day one matches the first day.
+
+The trade figures (exports, imports, current account, reserves) show the sourced
+starting shares until the first calibrated day, because the daily flows start
+then.
+
+Left as they are: the program sliders (agriculture, energy, materials, research,
+stability, education, healthcare) default to 0. That is the sim's default for
+program spending, not a data gap, since no source sets a starting level. The
+"Stability" overview line shows the stability programme's spending for the same
+reason. Changing those defaults is a gameplay call.
+
+Reopen this when the overview layout is rewritten (the labels should say "per
+year") or when the sim gets a sourced starting level for the program sliders.

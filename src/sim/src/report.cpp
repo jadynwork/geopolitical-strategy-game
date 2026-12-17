@@ -123,12 +123,23 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.trade_blocked_share = country->industry_explain.blocked;
   report.trade_active = country->external.active();
   if (report.trade_active) {
-    report.real_exchange_rate = country->external.real_fx;
-    report.exchange_rate = country->external.nominal_fx;
-    report.exports_share = country->external_explain.exports;
-    report.imports_share = country->external_explain.imports;
-    report.current_account_share = country->external_explain.current_account;
-    report.reserve_months = country->external_explain.reserve_months;
+    const ExternalState& x = country->external;
+    report.real_exchange_rate = x.real_fx;
+    report.exchange_rate = x.nominal_fx;
+    // The daily flows exist only from the first calibrated day. Before that the
+    // report shows the sourced starting figures from the statistics pack.
+    if (country->macro.calibrated()) {
+      report.exports_share = country->external_explain.exports;
+      report.imports_share = country->external_explain.imports;
+      report.current_account_share = country->external_explain.current_account;
+      report.reserve_months = country->external_explain.reserve_months;
+    } else {
+      report.exports_share = x.export_share0;
+      report.imports_share = x.import_share0;
+      report.current_account_share = x.current_account0;
+      report.reserve_months =
+          x.reserves0 >= 0.0 ? reserve_months(x.reserves0, x.import_share0) : 0.0;
+    }
   }
   report.military = country->military_spending;
   report.army_strength = country->army_strength;
