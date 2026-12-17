@@ -30,8 +30,8 @@ keeps the daily loop and the saves, and it adds deterministic simulation tests.
 
 | # | Stage | Replaces | Status |
 |---|---|---|---|
-| 1 | **National macro core**: Cobb-Douglas potential, capital accumulation, output gap, Okun, Phillips with anchored expectations, Taylor rule, sovereign risk premium, debt-law decomposition. Settles every 30 days. | Ad-hoc inflation and interest targets, debt-stock drags on GDP, unrest and approval, and the 5% unemployment anchor | **This PR** |
-| 2 | **Supply side and structural levels**: regional GDP follows potential (`Y = Y*(1+gap)`, gap closes over time). Education, healthcare, corruption, crime and infrastructure become TFP *level* effects relative to calibration, not permanent daily growth drags. Structural unemployment terms are also measured relative to calibration. | Daily GDP penalty drifts and level-based unemployment reliefs | Next |
+| 1 | **National macro core**: Cobb-Douglas potential, capital accumulation, output gap, Okun, Phillips with anchored expectations, Taylor rule, sovereign risk premium, debt-law decomposition. Settles every 30 days. | Ad-hoc inflation and interest targets, debt-stock drags on GDP, unrest and approval, and the 5% unemployment anchor | PR 15 |
+| 2 | **Supply side and calibrated levels**: regional GDP grows with potential per person, and the output gap closes at 1.2 a year. Structural conditions shift the output *level* once instead of acting as permanent daily drags. Each region's real starting unemployment and chronic conditions count as its normal. Inflation erodes real debt, and starting rates come from the Taylor rule. | Daily GDP penalty drifts, level-based unemployment reliefs, chronic threshold unrest | PR (stage 2) |
 | 3 | **Fiscal accounts in GDP units**: revenue = effective tax rate × tax base, seeded from the real `tax_revenue_share`. Spending lines become shares of GDP, and the starting treasury is a share of GDP. The primary balance feeds the debt law exactly, and a fiscal multiplier feeds the gap. | Per-region placeholder costs and income (`k_placeholder_*_per_region`, fixed treasury 100) | Planned |
 | 4 | **Labor and wages**: participation, wage = marginal product `(1−α)Y/L`, real wages feed consumption and approval, and a wage-price spiral enters through expectations | Unemployment-only labor market | Planned |
 | 5 | **Trade and exchange rates**: gravity trade flows and a real exchange rate. Import prices become the Phillips supply term, and the current account and reserves are tracked. | Relation-gated goods trade and fixed trade prices | Planned (after the trade benchmark on `audit/trade-benchmark`) |
@@ -98,3 +98,39 @@ fixes each:
   per-region placeholder flows that are not a share of GDP, and the starting
   treasury is 100 everywhere. → **Stage 3**.
 - The low approval that remains follows from the two items above.
+
+## Stage 2 in detail
+
+Applies once a country is calibrated (from its first simulated day). Countries
+that tests build by hand and step with single `apply_*_day` calls keep the
+placeholder formulas, so those unit tests still check them.
+
+```
+GDP_r += GDP_r · [ Δ structure_r                       (level effects, since yesterday)
+                 + potential growth per person / 365    (capital deepening + TFP)
+                 − 1.2 · gap / 365                      (gap closing)
+                 + demand flows ]                       (spending, programs, sectors,
+                                                          trend, real rate, trade, prices)
+structure_r = 0.3·infrastructure − 0.4·corruption − 0.3·unrest
+              − 0.5·max(0, unrest − 0.5) − 0.3·max(0, π − π*) − 0.2·max(0, tax − 0.5)
+unemployment target_r = (stage 1 target) + offset_r     offset_r makes the real start an equilibrium
+unrest −= min(chronic_r, today's threshold pushes)      chronic_r = pushes present at calibration
+debt  −= debt · π / 365                                 GDP and flows are real, debt is nominal
+interest_rate(start) = Taylor + premium                 (the roster has no rates)
+```
+
+Left out of the level channel on purpose, until their own systems get
+calibrated dynamics (stage 7): education, healthcare and crime. They still
+drift toward placeholder targets (education rises by about 0.05 a year at
+default spending), so they would move output and jobs for no real reason.
+Okun's law replaces the one-day GDP-drop term for calibrated countries, so
+output's effect on jobs is not counted twice. That term was also ephemeral and
+broke save/load continuity once GDP could fall.
+
+Five-year roster run after stage 2: year one keeps all 195 countries (stage 1
+ended with 227, and the old code produced about 1,600). The test bounds now judge
+countries whose real data starts outside the placeholder-era bands against their
+own start: Qatar's unemployment under 1%, Venezuela's inflation above 90%,
+Japan's debt at about 2x GDP. The test still fails on Afghanistan's treasury
+running away to more than 10x GDP. The remaining failures are fiscal, and stage 3
+targets them.
