@@ -39,10 +39,10 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
   Col uniform, pants, vest, head_col, boots = rgb(58, 46, 34);
   if (!look.militia) {
     // Desert multicam: tan fatigues, darker coyote plate carrier and helmet.
-    uniform = jitter(rgb(170, 152, 116), s, 0.05f);
-    pants = jitter(rgb(160, 142, 108), s, 0.05f);
-    vest = jitter(rgb(124, 110, 80), s, 0.05f);
-    head_col = jitter(rgb(140, 126, 94), s, 0.04f);
+    uniform = jitter(rgb(194, 176, 138), s, 0.05f);
+    pants = jitter(rgb(184, 166, 128), s, 0.05f);
+    vest = jitter(rgb(150, 134, 98), s, 0.05f);
+    head_col = jitter(rgb(164, 148, 112), s, 0.04f);
   } else {
     const Col shirts[] = {rgb(150, 132, 98), rgb(118, 112, 104), rgb(128, 96, 70),
                           rgb(96, 104, 84), rgb(160, 150, 130)};
@@ -496,6 +496,25 @@ void build_prop(Mesh& m, TileKind kind, std::uint8_t variant, int connect,
       const V3 back = x_run ? V3{0, 0, -0.2f} : V3{-0.2f, 0, 0};
       for (int row = 0; row < 3; ++row) {
         sandbag_row(m, a + back, b + back, static_cast<float>(row) * 0.12f, s, bagcol * 0.97f);
+      }
+      // Dug-in position: a spoil berm of raw earth in front and a dark,
+      // trodden trench floor behind the bags.
+      {
+        const Col earth = terrain == Terrain::Forest ? rgb(96, 80, 56) : rgb(150, 116, 82);
+        const V3 mid = (a + b) * 0.5f;
+        const V3 front = x_run ? V3{0, 0, 0.3f} : V3{0.3f, 0, 0};
+        const V3 rear = x_run ? V3{0, 0, -0.46f} : V3{-0.46f, 0, 0};
+        const V3 half_len = x_run ? V3{0.52f, 0, 0} : V3{0, 0, 0.52f};
+        const V3 berm_r = x_run ? V3{0.56f, 0.07f, 0.16f} : V3{0.16f, 0.07f, 0.56f};
+        m.pillow(mid + front, berm_r, jitter(earth, s, 0.05f), Mat::Sand);
+        const V3 c0 = mid + rear - half_len;
+        const V3 c1 = mid + rear + half_len;
+        const V3 w = x_run ? V3{0, 0, 0.17f} : V3{0.17f, 0, 0};
+        const Col floor_col = earth * 0.62f;
+        m.tri(c0 - w + V3{0, 0.006f, 0}, c1 + w + V3{0, 0.006f, 0}, c1 - w + V3{0, 0.006f, 0}, floor_col, Mat::Sand);
+        m.tri(c0 - w + V3{0, 0.006f, 0}, c0 + w + V3{0, 0.006f, 0}, c1 + w + V3{0, 0.006f, 0}, floor_col, Mat::Sand);
+        m.tri(c0 - w + V3{0, 0.006f, 0}, c1 - w + V3{0, 0.006f, 0}, c1 + w + V3{0, 0.006f, 0}, floor_col, Mat::Sand);
+        m.tri(c0 - w + V3{0, 0.006f, 0}, c1 + w + V3{0, 0.006f, 0}, c0 + w + V3{0, 0.006f, 0}, floor_col, Mat::Sand);
       }
       break;
     }

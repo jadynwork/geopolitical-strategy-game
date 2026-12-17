@@ -179,9 +179,9 @@ struct Camera {
 
 struct Light {
   V3 to_sun = normalize(V3{-0.55f, 0.72f, 0.42f});
-  Col sun = rgb(255, 238, 210) * 1.32f;
-  Col sky = rgb(160, 168, 182) * 0.66f;
-  Col bounce = rgb(215, 175, 125) * 0.34f;
+  Col sun = rgb(255, 238, 210) * 1.22f;
+  Col sky = rgb(160, 168, 182) * 0.84f;
+  Col bounce = rgb(215, 175, 125) * 0.42f;
 };
 
 /// Depth map seen from the sun, covering the battlefield.
