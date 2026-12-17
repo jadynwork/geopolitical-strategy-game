@@ -25,6 +25,7 @@
 #include "gsg/ui/ui.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -739,71 +740,106 @@ void set_hud_line(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* label,
   (void)ui.set_label_text(id, std::move(line));
 }
 
-// Treasury over time for the player country, under the top bar on the right.
-// The history is not saved: enter_playing reseeds it on new game and on load.
-constexpr std::size_t k_treasury_history_days = 365;
+// Player-country graphs under the top bar on the right, stacked downward. The
+// histories are not saved: enter_playing reseeds them on new game and on load.
+constexpr std::size_t k_graph_history_days = 365;
 constexpr int k_graph_margin = 12;
 constexpr int k_graph_top = 56;
 constexpr int k_graph_w = 300;
 constexpr int k_graph_h = 120;
+constexpr int k_graph_gap = 8;
 
-struct TreasuryGraphUi {
-  gsg::ui::SampleHistory history{k_treasury_history_days};
+constexpr std::size_t k_graph_treasury = 0;
+constexpr std::size_t k_graph_population = 1;
+constexpr std::size_t k_graph_budget = 2;
+constexpr std::size_t k_graph_approval = 3;
+constexpr std::size_t k_graph_count = 4;
+
+struct MetricGraphUi {
+  gsg::ui::SampleHistory history{k_graph_history_days};
   gsg::ui::WidgetId panel = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId label = gsg::ui::k_invalid_id;
+  const char* name = "";
+  int decimals = 1;
 };
 
-[[nodiscard]] gsg::ui::Rect treasury_plot_rect(gsg::ui::Rect box) {
+using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
+
+[[nodiscard]] PlayerGraphs make_player_graphs() {
+  PlayerGraphs graphs;
+  graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1};
+  graphs[k_graph_population] = {.name = "Population", .decimals = 0};
+  graphs[k_graph_budget] = {.name = "Budget balance", .decimals = 1};
+  graphs[k_graph_approval] = {.name = "Approval", .decimals = 3};
+  return graphs;
+}
+
+[[nodiscard]] gsg::ui::Rect graph_plot_rect(gsg::ui::Rect box) {
   return {box.x + 8, box.y + 24, box.width - 16, box.height - 32};
 }
 
-void sample_treasury(TreasuryGraphUi& graph, const gsg::WorldState& world) {
-  if (const auto* player = world.find_country(world.player_country())) {
-    graph.history.push(player->treasury);
-  }
-}
-
-void reset_treasury_graph(TreasuryGraphUi& graph,
-                          const gsg::WorldState& world) {
-  graph.history.clear();
-  sample_treasury(graph, world);
-}
-
-void place_treasury_graph(TreasuryGraphUi& graph, gsg::ui::Ui& ui, int width) {
-  const gsg::ui::Rect box{width - k_graph_margin - k_graph_w, k_graph_top,
-                          k_graph_w, k_graph_h};
-  (void)ui.set_bounds(graph.panel, box);
-  (void)ui.set_bounds(graph.label, {box.x + 8, box.y + 6, 0, 0});
-  char caption[96];
-  if (graph.history.empty()) {
-    std::snprintf(caption, sizeof(caption), "Treasury, daily");
-  } else {
-    const auto range = gsg::ui::layout_line_graph(
-        graph.history.oldest_to_newest(), treasury_plot_rect(box));
-    std::snprintf(caption, sizeof(caption), "Treasury  lo %.1f  hi %.1f",
-                  range.min_value, range.max_value);
-  }
-  (void)ui.set_label_text(graph.label, caption);
-}
-
-// Call after paint_ui so the line sits on the panel fill.
-void draw_treasury_graph(gsg::draw::Image& image, const gsg::ui::Ui& ui,
-                         const TreasuryGraphUi& graph) {
-  const auto* panel = ui.find(graph.panel);
-  if (!panel || graph.history.empty()) {
+// One sample of each metric for the player country, once per simulated day.
+void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
+  const auto* player = world.find_country(world.player_country());
+  if (!player) {
     return;
   }
-  const auto curve = gsg::ui::layout_line_graph(
-      graph.history.oldest_to_newest(), treasury_plot_rect(panel->bounds));
+  double population = 0.0;
+  for (const auto& region : world.regions()) {
+    if (region.country == player->id) {
+      population += region.population;
+    }
+  }
+  graphs[k_graph_treasury].history.push(player->treasury);
+  graphs[k_graph_population].history.push(population);
+  graphs[k_graph_budget].history.push(player->period.budget_balance);
+  graphs[k_graph_approval].history.push(player->approval);
+}
+
+void reset_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
+  for (auto& graph : graphs) {
+    graph.history.clear();
+  }
+  sample_player_graphs(graphs, world);
+}
+
+void place_player_graphs(PlayerGraphs& graphs, gsg::ui::Ui& ui, int width) {
+  for (std::size_t i = 0; i < graphs.size(); ++i) {
+    const auto& graph = graphs[i];
+    const gsg::ui::Rect box{
+        width - k_graph_margin - k_graph_w,
+        k_graph_top + static_cast<int>(i) * (k_graph_h + k_graph_gap),
+        k_graph_w, k_graph_h};
+    (void)ui.set_bounds(graph.panel, box);
+    (void)ui.set_bounds(graph.label, {box.x + 8, box.y + 6, 0, 0});
+    const auto series = gsg::ui::make_labeled_series(
+        graph.name, graph.history.oldest_to_newest(), graph_plot_rect(box),
+        graph.decimals);
+    (void)ui.set_label_text(graph.label, series.caption);
+  }
+}
+
+// Call after paint_ui so the lines sit on the panel fills.
+void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
+                        const PlayerGraphs& graphs) {
   constexpr gsg::draw::Rgba k_line{110, 190, 240, 255};
-  for (std::size_t i = 1; i < curve.points.size(); ++i) {
-    const auto a = curve.points[i - 1];
-    const auto b = curve.points[i];
-    const int dx = b.x - a.x;
-    const int dy = b.y - a.y;
-    const int steps = std::max({std::abs(dx), std::abs(dy), 1});
-    for (int s = 0; s <= steps; ++s) {
-      image.fill_rect(a.x + dx * s / steps, a.y + dy * s / steps, 2, 2, k_line);
+  for (const auto& graph : graphs) {
+    const auto* panel = ui.find(graph.panel);
+    if (!panel || graph.history.empty()) {
+      continue;
+    }
+    const auto curve = gsg::ui::layout_line_graph(
+        graph.history.oldest_to_newest(), graph_plot_rect(panel->bounds));
+    for (std::size_t i = 1; i < curve.points.size(); ++i) {
+      const auto a = curve.points[i - 1];
+      const auto b = curve.points[i];
+      const int dx = b.x - a.x;
+      const int dy = b.y - a.y;
+      const int steps = std::max({std::abs(dx), std::abs(dy), 1});
+      for (int s = 0; s <= steps; ++s) {
+        image.fill_rect(a.x + dx * s / steps, a.y + dy * s / steps, 2, 2,
+                        k_line);
+      }
     }
   }
 }
@@ -1439,10 +1475,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::ui::build_controls_legend(hud.ui, legend, window.width(),
                                    window.height());
     layout_playing_legend(hud, legend, window.width(), window.height());
-    TreasuryGraphUi treasury_graph;
-    treasury_graph.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
-    treasury_graph.label =
-        hud.ui.add_label(0, 0, "Treasury, daily", 21, gsg::ui::TextStyle::Muted);
+    PlayerGraphs player_graphs = make_player_graphs();
+    for (auto& graph : player_graphs) {
+      graph.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
+      graph.label =
+          hud.ui.add_label(0, 0, graph.name, 21, gsg::ui::TextStyle::Muted);
+    }
 
     std::optional<PlaceSelection> selection;
 
@@ -1531,7 +1569,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       // Place the top bar from the strings just written so a longer frame
       // time cannot sit on top of Regions or the Save button.
       gsg::ui::layout_play_hud(hud, window.width(), window.height());
-      place_treasury_graph(treasury_graph, hud.ui, window.width());
+      place_player_graphs(player_graphs, hud.ui, window.width());
     };
 
     auto enter_playing = [&] {
@@ -1540,7 +1578,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       grab_point.reset();
       was_primary_down = false;
       gsg::ui::set_play_policy_open(hud, true);
-      reset_treasury_graph(treasury_graph, sim.world());
+      reset_player_graphs(player_graphs, sim.world());
       // Always reopen on the default Africa framing with sun + planets visible.
       reset_default_camera(camera);
       clear_highlights();
@@ -1745,7 +1783,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         while (sim.clock().day_index() < sim_time.clock().day_index()) {
           sim.world().advance_day(sim.rng());
-          sample_treasury(treasury_graph, sim.world());
+          sample_player_graphs(player_graphs, sim.world());
           sim.clock().tick_one_day();
         }
         sim.clock().set_paused(sim_time.clock().paused());
@@ -2071,7 +2109,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         last_gpu_frame_ms);
           refresh_playing_labels(frame_buf);
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-          draw_treasury_graph(framebuffer, hud.ui, treasury_graph);
+          draw_player_graphs(framebuffer, hud.ui, player_graphs);
 
           const float aspect = static_cast<float>(window.width()) /
                                static_cast<float>(window.height());
@@ -2110,7 +2148,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           refresh_playing_labels(frame_buf);
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-          draw_treasury_graph(framebuffer, hud.ui, treasury_graph);
+          draw_player_graphs(framebuffer, hud.ui, player_graphs);
           if (update_borders) {
             borders_need_refresh = false;
           }

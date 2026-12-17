@@ -221,6 +221,50 @@ void test_graph_non_finite_samples() {
          "all-NaN series draws on the bottom edge with a zero range");
 }
 
+void test_labeled_empty_series() {
+  const auto s = gsg::ui::make_labeled_series("Population", {},
+                                              {0, 0, 100, 50}, 0);
+  expect(s.caption == "Population", "empty series captions the name alone");
+  expect(s.graph.points.empty(), "empty series has no points");
+  expect(s.graph.min_value == 0.0 && s.graph.max_value == 0.0,
+         "empty series has zero range");
+}
+
+void test_labeled_single_point_series() {
+  const std::vector<double> one{0.25};
+  const auto s = gsg::ui::make_labeled_series("Approval", one,
+                                              {0, 0, 100, 41}, 3);
+  expect(s.caption == "Approval  lo 0.250  hi 0.250",
+         "single point caption shows the sample as both low and high");
+  expect(s.graph.points.size() == 1, "single point series has one point");
+  expect(s.graph.points[0].x == 99, "single point sits on the newest edge");
+}
+
+void test_labeled_constant_series() {
+  const std::vector<double> flat{7.0, 7.0, 7.0};
+  const gsg::ui::Rect plot{0, 10, 100, 41};
+  const auto s = gsg::ui::make_labeled_series("Budget balance", flat, plot, 1);
+  expect(s.caption == "Budget balance  lo 7.0  hi 7.0",
+         "constant series caption has equal low and high");
+  expect(s.graph.points.size() == 3, "constant series keeps every point");
+  bool all_mid = true;
+  for (const auto& p : s.graph.points) {
+    all_mid = all_mid && p.y == plot.y + 20;
+  }
+  expect(all_mid, "constant series is drawn on the vertical centre");
+}
+
+void test_labeled_range_and_decimals() {
+  const std::vector<double> v{-2.5, 10.0, 4.0};
+  const auto s = gsg::ui::make_labeled_series("Treasury", v, {0, 0, 50, 20}, 2);
+  expect(s.caption == "Treasury  lo -2.50  hi 10.00",
+         "caption reports the finite low and high with two decimals");
+  const auto clamped =
+      gsg::ui::make_labeled_series("X", v, {0, 0, 50, 20}, 99);
+  expect(clamped.caption == "X  lo -2.500000  hi 10.000000",
+         "decimals above 6 are clamped to 6");
+}
+
 }  // namespace
 
 int main() {
@@ -238,6 +282,10 @@ int main() {
   test_graph_x_monotonic_and_in_bounds();
   test_graph_one_pixel_plot_no_divide();
   test_graph_non_finite_samples();
+  test_labeled_empty_series();
+  test_labeled_single_point_series();
+  test_labeled_constant_series();
+  test_labeled_range_and_decimals();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

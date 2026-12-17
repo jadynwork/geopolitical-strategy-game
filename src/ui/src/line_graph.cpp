@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 
 namespace gsg::ui {
 
@@ -60,6 +61,24 @@ LineGraph layout_line_graph(std::span<const double> samples, Rect plot) {
     graph.points.push_back(p);
   }
   return graph;
+}
+
+LabeledSeries make_labeled_series(std::string_view name,
+                                  std::span<const double> samples, Rect plot,
+                                  int decimals) {
+  LabeledSeries out;
+  out.graph = layout_line_graph(samples, plot);
+  if (samples.empty()) {
+    out.caption.assign(name);
+    return out;
+  }
+  const int digits = std::clamp(decimals, 0, 6);
+  char range[128];
+  std::snprintf(range, sizeof(range), "  lo %.*f  hi %.*f", digits,
+                out.graph.min_value, digits, out.graph.max_value);
+  out.caption.assign(name);
+  out.caption += range;
+  return out;
 }
 
 }  // namespace gsg::ui

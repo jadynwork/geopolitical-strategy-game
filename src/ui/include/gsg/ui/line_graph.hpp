@@ -3,6 +3,8 @@
 #include "gsg/ui/types.hpp"
 
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace gsg::ui {
@@ -34,5 +36,21 @@ struct LineGraph {
 ///   divides by zero.
 [[nodiscard]] LineGraph layout_line_graph(std::span<const double> samples,
                                           Rect plot);
+
+/// A metric's panel caption and its line graph, from one call.
+struct LabeledSeries {
+  /// `name` alone when there are no samples. Otherwise `name` followed by the
+  /// low and high of the samples, each with `decimals` digits after the point,
+  /// for example "Treasury  lo 90.0  hi 112.5".
+  std::string caption;
+  LineGraph graph;
+};
+
+/// Caption and geometry for one metric's samples (oldest first) in `plot`.
+/// `decimals` is clamped to 0..6. Pure: nothing is drawn or allocated beyond
+/// the returned strings and points.
+[[nodiscard]] LabeledSeries make_labeled_series(std::string_view name,
+                                                std::span<const double> samples,
+                                                Rect plot, int decimals);
 
 }  // namespace gsg::ui
