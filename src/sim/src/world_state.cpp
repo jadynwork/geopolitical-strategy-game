@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "gsg/sim/world_state.hpp"
 
 #include <algorithm>
@@ -2587,15 +2588,88 @@ void WorldState::apply_rebellion_day() noexcept {
       seceding.push_back(i);
     }
   }
+  // Regions of one parent that secede on the same day form one breakaway
+  // state, founded by the most populous of them (tie: lower index). With real
+  // first-level regions a collapsing country otherwise splits into dozens of
+  // one-province states.
+  std::vector<std::string> parents;
   for (const std::size_t idx : seceding) {
-    // Re-check: a prior secession same day cannot remove this region's flag
-    // except by seceding it; still guard if unrest ended somehow.
-    if (idx < regions_.size() && regions_[idx].rebelling &&
-        regions_[idx].rebelling_days >=
-            EconomyParams::k_secession_rebelling_days_required) {
-      secede_region_at(idx);
+    const auto& c = regions_[idx].country;
+    if (std::find(parents.begin(), parents.end(), c) == parents.end()) {
+      parents.push_back(c);
     }
   }
+  for (const auto& parent_id : parents) {
+    std::vector<std::size_t> group;
+    for (const std::size_t idx : seceding) {
+      if (regions_[idx].country == parent_id) {
+        group.push_back(idx);
+      }
+    }
+    std::stable_sort(group.begin(), group.end(), [&](std::size_t a, std::size_t b) {
+      return regions_[a].population > regions_[b].population;
+    });
+    std::string breakaway_id;
+    for (const std::size_t idx : group) {
+      // Re-check: guard if unrest ended somehow.
+      if (!(regions_[idx].rebelling &&
+            regions_[idx].rebelling_days >=
+                EconomyParams::k_secession_rebelling_days_required)) {
+        continue;
+      }
+      if (breakaway_id.empty()) {
+        secede_region_at(idx);
+        breakaway_id = regions_[idx].country;
+      } else {
+        join_breakaway_at(idx, breakaway_id);
+      }
+    }
+  }
+}
+
+void WorldState::join_breakaway_at(std::size_t region_index,
+                                   const std::string& breakaway_id) {
+  if (region_index >= regions_.size()) {
+    return;
+  }
+  auto& region = regions_[region_index];
+  auto* parent = find_country(region.country);
+  auto* breakaway = find_country(breakaway_id);
+  if (parent == nullptr || breakaway == nullptr || parent == breakaway) {
+    return;
+  }
+  double parent_gdp_sum = 0.0;
+  std::size_t owned = 0;
+  for (const auto& r : regions_) {
+    if (r.country != region.country) {
+      continue;
+    }
+    ++owned;
+    parent_gdp_sum += clamp_low_zero(r.gdp);
+  }
+  double share = 0.0;
+  if (parent_gdp_sum > 0.0) {
+    share = clamp_low_zero(region.gdp) / parent_gdp_sum;
+  } else if (owned > 0) {
+    share = 1.0 / static_cast<double>(owned);
+  }
+  if (share > 1.0) {
+    share = 1.0;
+  }
+  const double move_treasury = parent->treasury * share;
+  const double move_debt = parent->debt * share;
+  const double move_army = clamp_low_zero(parent->army_strength) * share;
+  parent->treasury = clamp_low_zero(parent->treasury - move_treasury);
+  parent->debt = clamp_low_zero(parent->debt - move_debt);
+  parent->army_strength = clamp_low_zero(parent->army_strength - move_army);
+  breakaway->treasury += move_treasury;
+  breakaway->debt += move_debt;
+  breakaway->army_strength += move_army;
+
+  region.country = breakaway_id;
+  region.rebelling = false;
+  region.rebelling_days = 0;
+  region.high_unrest_days = 0;
 }
 
 void WorldState::apply_population_day() noexcept {

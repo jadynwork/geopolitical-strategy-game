@@ -1372,6 +1372,9 @@ private:
   void rebuild_relations() noexcept;
   void append_country_preserving_relations(CountryState country);
   void secede_region_at(std::size_t region_index);
+  // Hands a seceding region to a breakaway founded the same day by the same
+  // parent, moving its GDP share of treasury, debt and army like a secession.
+  void join_breakaway_at(std::size_t region_index, const std::string& breakaway_id);
   [[nodiscard]] std::string make_breakaway_country_id(const RegionState& region) const;
   [[nodiscard]] std::string make_breakaway_iso2() const;
   [[nodiscard]] std::size_t find_country_index(std::string_view id) const noexcept;
