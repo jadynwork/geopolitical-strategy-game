@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <execution>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -36,6 +37,7 @@
 #include <future>
 #include <iostream>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -397,14 +399,28 @@ struct GroupedRegions {
       }
     }
   }
-  out.all.reserve(buckets.size() * 2);
+  // ~63M ADM1 points across ~1,170 buckets. Buckets are independent, so
+  // dissolve them in parallel, then assemble in bucket order.
+  std::vector<std::pair<const std::string*, std::vector<gsg::globe::LatLonRing>*>>
+      work;
+  work.reserve(buckets.size());
   for (auto& [id, rings] : buckets) {
-    auto dissolved = gsg::globe::dissolve_shared_edges(rings);
-    if (dissolved.empty()) {
-      dissolved = std::move(rings);
+    work.emplace_back(&id, &rings);
+  }
+  std::vector<std::vector<gsg::globe::LatLonRing>> dissolved(work.size());
+  std::vector<std::size_t> order(work.size());
+  std::iota(order.begin(), order.end(), std::size_t{0});
+  std::for_each(std::execution::par, order.begin(), order.end(),
+                [&](std::size_t i) {
+                  dissolved[i] = gsg::globe::dissolve_shared_edges(*work[i].second);
+                });
+  out.all.reserve(buckets.size() * 2);
+  for (std::size_t i = 0; i < work.size(); ++i) {
+    if (dissolved[i].empty()) {
+      dissolved[i] = std::move(*work[i].second);
     }
-    auto& stored = out.outlines[id];
-    stored = std::move(dissolved);
+    auto& stored = out.outlines[*work[i].first];
+    stored = std::move(dissolved[i]);
     out.all.insert(out.all.end(), stored.begin(), stored.end());
   }
   return out;
@@ -1192,15 +1208,24 @@ struct StartupData {
 [[nodiscard]] std::unique_ptr<StartupData> build_startup_data(
     std::atomic<const char*>& step) {
   auto d = std::make_unique<StartupData>();
+  // Per-step wall time to stderr, so slow startups can be diagnosed.
+  auto t = std::chrono::steady_clock::now();
+  auto mark = [&](const char* next) {
+    const auto now = std::chrono::steady_clock::now();
+    std::cerr << "startup: " << step.load() << " "
+              << std::chrono::duration<double>(now - t).count() << " s\n";
+    t = now;
+    step = next;
+  };
   step = "Loading borders";
   d->dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
-  step = "Indexing borders";
+  mark("Indexing borders");
   d->border_index.emplace(d->dataset);
-  step = "Grouping regions";
+  mark("Grouping regions");
   d->grouped = build_grouped_regions(
       d->dataset, std::filesystem::path(GSG_DEFAULT_WORLD_DIR) / "observed" /
                       "region_members.csv");
-  step = "Building border geometry";
+  mark("Building border geometry");
   d->adm0_geom = gsg::globe::build_border_geometry(
       adm0_rings_from_dataset(d->dataset), 1.f);
   d->adm1_geom = gsg::globe::build_border_geometry(d->grouped.all, 1.f);
@@ -1208,10 +1233,10 @@ struct StartupData {
       d->adm0_geom, gsg::globe::k_interactive_border_stride);
   d->adm1_lod = gsg::globe::build_lod_border_geometry(
       d->adm1_geom, gsg::globe::k_interactive_border_stride);
-  step = "Loading world";
+  mark("Loading world");
   d->roster = load_roster_world();
   d->country_choices = build_country_choices(d->roster);
-  step = "Starting";
+  mark("Starting");
   return d;
 }
 

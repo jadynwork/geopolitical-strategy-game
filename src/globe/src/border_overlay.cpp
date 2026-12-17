@@ -455,98 +455,153 @@ struct QPointHash {
 }  // namespace
 
 std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings) {
-  struct EdgeKey {
-    QPoint a{};
-    QPoint b{};
-    bool operator==(const EdgeKey& o) const noexcept { return a == o.a && b == o.b; }
+  // Flat, sort-based implementation. Large provinces reach ~5M points, where
+  // node-based hash maps spent seconds per call in allocation and cache
+  // misses. Same edge rules and walk rules as before: an edge is kept when it
+  // appears exactly once; each walk turns onto the first unused neighbour
+  // that is not the vertex it came from.
+  auto pack = [](QPoint p) noexcept {
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(p.lon) ^ 0x80000000u)
+            << 32) |
+           (static_cast<std::uint32_t>(p.lat) ^ 0x80000000u);
   };
-  struct EdgeHash {
-    std::size_t operator()(const EdgeKey& e) const noexcept {
-      QPointHash h;
-      return h(e.a) * 0x9E3779B1u ^ h(e.b);
+  auto unpack = [](std::uint64_t k) noexcept {
+    return QPoint{static_cast<std::int32_t>(static_cast<std::uint32_t>(k >> 32) ^ 0x80000000u),
+                  static_cast<std::int32_t>(static_cast<std::uint32_t>(k) ^ 0x80000000u)};
+  };
+  struct Edge {
+    std::uint64_t a = 0;
+    std::uint64_t b = 0;
+    bool operator<(const Edge& o) const noexcept {
+      return a != o.a ? a < o.a : b < o.b;
     }
+    bool operator==(const Edge& o) const noexcept { return a == o.a && b == o.b; }
   };
 
-  std::unordered_map<EdgeKey, int, EdgeHash> counts;
-  counts.reserve(rings.size() * 8);
-  auto add_ring_edges = [&](const LatLonRing& ring) {
-    if (ring.points.size() < 2) {
+  std::size_t total_points = 0;
+  for (const auto& ring : rings) {
+    total_points += ring.points.size();
+  }
+  std::vector<Edge> edges;
+  edges.reserve(total_points);
+  auto add_edge = [&](QPoint a, QPoint b) {
+    if (a == b) {
       return;
+    }
+    std::uint64_t ka = pack(a);
+    std::uint64_t kb = pack(b);
+    if (kb < ka) {
+      std::swap(ka, kb);
+    }
+    edges.push_back(Edge{ka, kb});
+  };
+  for (const auto& ring : rings) {
+    if (ring.points.size() < 2) {
+      continue;
     }
     const std::size_t n = ring.points.size();
     const bool closed = quantize(ring.points.front()) == quantize(ring.points.back());
     const std::size_t seg = closed ? n - 1 : n;
     for (std::size_t i = 0; i < seg; ++i) {
-      QPoint a = quantize(ring.points[i]);
-      QPoint b = quantize(ring.points[(i + 1) % n]);
-      if (a == b) {
-        continue;
-      }
-      if (b.lon < a.lon || (b.lon == a.lon && b.lat < a.lat)) {
-        std::swap(a, b);
-      }
-      ++counts[EdgeKey{a, b}];
+      add_edge(quantize(ring.points[i]), quantize(ring.points[(i + 1) % n]));
     }
     // An open ring of three or more points is treated as a loop.
     if (!closed && n >= 3) {
-      QPoint a = quantize(ring.points.back());
-      QPoint b = quantize(ring.points.front());
-      if (a != b) {
-        if (b.lon < a.lon || (b.lon == a.lon && b.lat < a.lat)) {
-          std::swap(a, b);
-        }
-        ++counts[EdgeKey{a, b}];
+      add_edge(quantize(ring.points.back()), quantize(ring.points.front()));
+    }
+  }
+
+  // Keep edges that occur exactly once.
+  std::sort(edges.begin(), edges.end());
+  std::size_t kept = 0;
+  for (std::size_t i = 0; i < edges.size();) {
+    std::size_t j = i + 1;
+    while (j < edges.size() && edges[j] == edges[i]) {
+      ++j;
+    }
+    if (j - i == 1) {
+      edges[kept++] = edges[i];
+    }
+    i = j;
+  }
+  edges.resize(kept);
+  if (edges.empty()) {
+    return {};
+  }
+
+  // Vertex ids, then CSR adjacency (neighbours in edge order).
+  std::vector<std::uint64_t> verts;
+  verts.reserve(kept * 2);
+  for (const auto& e : edges) {
+    verts.push_back(e.a);
+    verts.push_back(e.b);
+  }
+  std::sort(verts.begin(), verts.end());
+  verts.erase(std::unique(verts.begin(), verts.end()), verts.end());
+  auto vid = [&](std::uint64_t k) {
+    return static_cast<std::uint32_t>(
+        std::lower_bound(verts.begin(), verts.end(), k) - verts.begin());
+  };
+  const std::size_t nv = verts.size();
+  std::vector<std::uint32_t> offset(nv + 1, 0);
+  std::vector<std::uint32_t> ea(kept);
+  std::vector<std::uint32_t> eb(kept);
+  for (std::size_t i = 0; i < kept; ++i) {
+    ea[i] = vid(edges[i].a);
+    eb[i] = vid(edges[i].b);
+    ++offset[ea[i] + 1];
+    ++offset[eb[i] + 1];
+  }
+  for (std::size_t v = 0; v < nv; ++v) {
+    offset[v + 1] += offset[v];
+  }
+  std::vector<std::uint32_t> nbr(offset[nv]);
+  {
+    std::vector<std::uint32_t> fill(offset.begin(), offset.end() - 1);
+    for (std::size_t i = 0; i < kept; ++i) {
+      nbr[fill[ea[i]]++] = eb[i];
+      nbr[fill[eb[i]]++] = ea[i];
+    }
+  }
+  // used[slot]: the directed edge (v -> nbr[slot]) has been walked.
+  std::vector<std::uint8_t> used(nbr.size(), 0);
+  auto slot_of = [&](std::uint32_t from, std::uint32_t to) {
+    for (std::uint32_t s = offset[from]; s < offset[from + 1]; ++s) {
+      if (nbr[s] == to) {
+        return s;
       }
     }
+    return static_cast<std::uint32_t>(nbr.size());  // not adjacent
   };
-  for (const auto& ring : rings) {
-    add_ring_edges(ring);
-  }
-
-  std::unordered_map<QPoint, std::vector<QPoint>, QPointHash> adj;
-  adj.reserve(counts.size());
-  for (const auto& [edge, count] : counts) {
-    if (count != 1) {
-      continue;
-    }
-    adj[edge.a].push_back(edge.b);
-    adj[edge.b].push_back(edge.a);
-  }
-
-  struct DirHash {
-    std::size_t operator()(const EdgeKey& e) const noexcept { return EdgeHash{}(e); }
+  auto is_used = [&](std::uint32_t from, std::uint32_t to) {
+    const auto s = slot_of(from, to);
+    return s == nbr.size() || used[s] != 0;
   };
-  std::unordered_map<EdgeKey, bool, DirHash> used;
-  used.reserve(adj.size() * 2);
 
   std::vector<LatLonRing> out;
-  for (const auto& [start, neighbors] : adj) {
-    for (QPoint next : neighbors) {
-      EdgeKey dir{start, next};
-      if (used[dir]) {
+  for (std::uint32_t start = 0; start < nv; ++start) {
+    for (std::uint32_t si = offset[start]; si < offset[start + 1]; ++si) {
+      if (used[si]) {
         continue;
       }
       LatLonRing loop;
-      QPoint cur = start;
-      QPoint nxt = next;
-      QPoint began = start;
-      while (!used[EdgeKey{cur, nxt}]) {
-        used[EdgeKey{cur, nxt}] = true;
-        used[EdgeKey{nxt, cur}] = true;
-        loop.points.push_back(dequantize(cur));
-        const QPoint arrived = nxt;
-        QPoint step = cur;
-        const auto it = adj.find(arrived);
-        if (it != adj.end()) {
-          for (QPoint cand : it->second) {
-            if (cand == cur) {
-              continue;
-            }
-            if (!used[EdgeKey{arrived, cand}]) {
-              step = cand;
-              break;
-            }
+      std::uint32_t cur = start;
+      std::uint32_t nxt = nbr[si];
+      const std::uint32_t began = start;
+      while (!is_used(cur, nxt)) {
+        used[slot_of(cur, nxt)] = 1;
+        used[slot_of(nxt, cur)] = 1;
+        loop.points.push_back(dequantize(unpack(verts[cur])));
+        const std::uint32_t arrived = nxt;
+        std::uint32_t step = cur;
+        for (std::uint32_t s = offset[arrived]; s < offset[arrived + 1]; ++s) {
+          const std::uint32_t cand = nbr[s];
+          if (cand == cur) {
+            continue;
+          }
+          if (!used[s]) {
             step = cand;
+            break;
           }
         }
         cur = arrived;
@@ -554,7 +609,7 @@ std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings)
         if (cur == began) {
           break;
         }
-        if (loop.points.size() > adj.size() + 2) {
+        if (loop.points.size() > nv + 2) {
           break;
         }
       }
