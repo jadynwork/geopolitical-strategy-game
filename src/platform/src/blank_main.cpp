@@ -613,7 +613,11 @@ struct MainMenuUi {
 struct CountrySelectUi {
   gsg::ui::Ui ui;
   gsg::ui::WidgetId title = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId search = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId page_label = gsg::ui::k_invalid_id;
+  int line_y = 0;   ///< top of the search and page line
+  int left_x = 0;   ///< left edge of the content column
+  int right_x = 0;  ///< right edge of the content column
   gsg::ui::WidgetId prev = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId next = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId back = gsg::ui::k_invalid_id;
@@ -673,22 +677,26 @@ void layout_main_menu(MainMenuUi& menu, int width, int height) {
 CountrySelectUi build_country_select(int width, int height) {
   CountrySelectUi sel;
   const int panel_w = 440;
-  const int panel_h = 470;
+  const int panel_h = 508;
   const int pad = 24;
   const int panel_x = std::max(pad, (width - panel_w) / 2);
   const int panel_y = std::max(pad, (height - panel_h) / 2);
-  // Rule below the title and page line, above the first country.
+  // Rule below the title, above the search and page line.
   (void)sel.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10, 56);
   sel.title = sel.ui.add_label(panel_x + pad, panel_y + pad,
                                "Choose your country", 11,
-                               gsg::ui::TextStyle::Heading);
-  sel.page_label =
-      sel.ui.add_label(panel_x + pad, panel_y + 36, "Page 1", 11,
-                       gsg::ui::TextStyle::Muted);
+                               gsg::ui::TextStyle::Title);
+  sel.line_y = panel_y + 64;
+  sel.left_x = panel_x + pad;
+  sel.right_x = panel_x + panel_w - pad;
+  sel.search = sel.ui.add_label(sel.left_x, sel.line_y, "", 11,
+                                gsg::ui::TextStyle::Muted);
+  sel.page_label = sel.ui.add_label(sel.left_x, sel.line_y, "Page 1", 11,
+                                    gsg::ui::TextStyle::Muted);
   sel.country_buttons.reserve(static_cast<std::size_t>(k_country_page_size));
   const int list_w = panel_w - pad * 2;
   for (int i = 0; i < k_country_page_size; ++i) {
-    const int by = panel_y + 60 + i * 29;
+    const int by = panel_y + 92 + i * 29;
     sel.country_buttons.push_back(
         sel.ui.add_button({panel_x + pad, by, list_w, 25}, "-", 12));
   }
@@ -701,27 +709,66 @@ CountrySelectUi build_country_select(int width, int height) {
   return sel;
 }
 
+// Lower-case ASCII copy, for case-blind search.
+std::string ascii_lower(std::string text) {
+  for (char& c : text) {
+    if (c >= 'A' && c <= 'Z') {
+      c = static_cast<char>(c - 'A' + 'a');
+    }
+  }
+  return text;
+}
+
+// Indices into `choices` whose name or code contains `query`, in roster order.
+// An empty query matches everything.
+std::vector<std::size_t> match_countries(
+    const std::vector<CountryChoice>& choices, const std::string& query) {
+  const std::string needle = ascii_lower(query);
+  std::vector<std::size_t> out;
+  out.reserve(choices.size());
+  for (std::size_t i = 0; i < choices.size(); ++i) {
+    const auto& c = choices[i];
+    if (needle.empty() || ascii_lower(c.name).find(needle) != std::string::npos ||
+        ascii_lower(c.id).find(needle) != std::string::npos ||
+        ascii_lower(c.iso2).find(needle) != std::string::npos) {
+      out.push_back(i);
+    }
+  }
+  return out;
+}
+
 void refresh_country_page(CountrySelectUi& sel,
                           const std::vector<CountryChoice>& choices,
-                          int page) {
+                          const std::vector<std::size_t>& matches,
+                          const std::string& query, int page) {
   const int page_count = std::max(
-      1, (static_cast<int>(choices.size()) + k_country_page_size - 1) /
+      1, (static_cast<int>(matches.size()) + k_country_page_size - 1) /
              k_country_page_size);
   const int clamped = std::clamp(page, 0, page_count - 1);
+
+  // Left: what is typed, or a hint. Right: the page, kept at the right edge.
+  std::string search_text =
+      query.empty() ? std::string("Type a name or code to search")
+                    : "Search: " + query + "_   " +
+                          std::to_string(matches.size()) + " found";
+  (void)sel.ui.set_label_text(sel.search, search_text);
   char page_buf[64];
   std::snprintf(page_buf, sizeof(page_buf), "Page %d / %d", clamped + 1,
                 page_count);
   (void)sel.ui.set_label_text(sel.page_label, page_buf);
+  const int page_w = gsg::text::measure(page_buf).width;
+  (void)sel.ui.set_bounds(sel.page_label,
+                          {sel.right_x - page_w, sel.line_y, 0, 0});
 
   const int start = clamped * k_country_page_size;
   for (int i = 0; i < k_country_page_size; ++i) {
-    const int idx = start + i;
+    const int slot = start + i;
     auto* widget = sel.ui.find(sel.country_buttons[static_cast<std::size_t>(i)]);
     if (!widget) {
       continue;
     }
-    if (idx >= 0 && idx < static_cast<int>(choices.size())) {
-      const auto& c = choices[static_cast<std::size_t>(idx)];
+    if (slot >= 0 && slot < static_cast<int>(matches.size())) {
+      const auto& c = choices[matches[static_cast<std::size_t>(slot)]];
       char label[96];
       std::snprintf(label, sizeof(label), "%s (%s)", c.name.c_str(),
                     c.id.c_str());
@@ -1912,7 +1959,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     CountrySelectUi country_select =
         build_country_select(window.width(), window.height());
     int country_page = 0;
-    refresh_country_page(country_select, country_choices, country_page);
+    std::string country_query;
+    std::vector<std::size_t> country_matches =
+        match_countries(country_choices, country_query);
+    refresh_country_page(country_select, country_choices, country_matches,
+                         country_query, country_page);
     std::string menu_status = "Build 1.0";
 
     gsg::ui::PlayHud hud =
@@ -2185,7 +2236,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
         } else if (screen == AppScreen::CountrySelect) {
           country_select = build_country_select(window.width(), window.height());
-          refresh_country_page(country_select, country_choices, country_page);
+          refresh_country_page(country_select, country_choices, country_matches,
+                               country_query, country_page);
         }
         gsg::ui::layout_play_hud(hud, window.width(), window.height());
         layout_playing_legend(hud, legend, window.width(), window.height());
@@ -2193,6 +2245,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         borders_need_refresh = true;
       }
 
+      window.set_text_input(screen == AppScreen::CountrySelect);
       const auto keys = window.consume_keys();
       const auto pointer = window.consume_pointer();
       const bool primary_down = pointer.primary_down;
@@ -2210,9 +2263,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (hit == main_menu.new_game) {
             screen = AppScreen::CountrySelect;
             country_page = 0;
+            country_query.clear();
+            country_matches = match_countries(country_choices, country_query);
             country_select =
                 build_country_select(window.width(), window.height());
-            refresh_country_page(country_select, country_choices, country_page);
+            refresh_country_page(country_select, country_choices, country_matches,
+                                 country_query, country_page);
             dirty = true;
           } else if (hit == main_menu.load_game) {
             try_load_game();
@@ -2222,8 +2278,37 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         dirty = true;
       } else if (screen == AppScreen::CountrySelect) {
-        if (keys.menu_back) {
+        // Typed letters filter the list. Backspace removes one, Enter starts
+        // the first match, and Escape clears the search before going back.
+        bool search_changed = false;
+        for (const char c : window.consume_typed_text()) {
+          if (c == '\b') {
+            if (!country_query.empty()) {
+              country_query.pop_back();
+              search_changed = true;
+            }
+          } else if (c == '\r') {
+            if (!country_matches.empty()) {
+              start_new_game_with_country(
+                  country_choices[country_matches.front()]);
+            }
+          } else if (country_query.size() < 20) {
+            country_query.push_back(c);
+            search_changed = true;
+          }
+        }
+        if (keys.menu_back && !country_query.empty()) {
+          country_query.clear();
+          search_changed = true;
+        } else if (keys.menu_back) {
           return_to_menu();
+        }
+        if (search_changed) {
+          country_matches = match_countries(country_choices, country_query);
+          country_page = 0;
+          refresh_country_page(country_select, country_choices, country_matches,
+                               country_query, country_page);
+          dirty = true;
         }
         gsg::ui::PointerInput pin{pointer.x, pointer.y, primary_down};
         country_select.ui.update(pin);
@@ -2231,18 +2316,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           const auto hit =
               country_select.ui.hit_test(pointer.click_x, pointer.click_y);
           const int page_count = std::max(
-              1, (static_cast<int>(country_choices.size()) +
+              1, (static_cast<int>(country_matches.size()) +
                   k_country_page_size - 1) /
                      k_country_page_size);
           if (hit == country_select.back) {
             return_to_menu();
           } else if (hit == country_select.prev) {
             country_page = std::max(0, country_page - 1);
-            refresh_country_page(country_select, country_choices, country_page);
+            refresh_country_page(country_select, country_choices, country_matches,
+                                 country_query, country_page);
             dirty = true;
           } else if (hit == country_select.next) {
             country_page = std::min(page_count - 1, country_page + 1);
-            refresh_country_page(country_select, country_choices, country_page);
+            refresh_country_page(country_select, country_choices, country_matches,
+                                 country_query, country_page);
             dirty = true;
           } else {
             for (std::size_t i = 0; i < country_select.country_buttons.size();
@@ -2252,9 +2339,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
               }
               const int idx = country_page * k_country_page_size +
                               static_cast<int>(i);
-              if (idx >= 0 && idx < static_cast<int>(country_choices.size())) {
+              if (idx >= 0 && idx < static_cast<int>(country_matches.size())) {
                 start_new_game_with_country(
-                    country_choices[static_cast<std::size_t>(idx)]);
+                    country_choices[country_matches[static_cast<std::size_t>(idx)]]);
               }
               break;
             }
