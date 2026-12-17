@@ -1059,7 +1059,7 @@ using DebtIndex = std::unordered_map<std::string, gsg::data::StatRow>;
   namespace fs = std::filesystem;
   DebtIndex index;
   const fs::path csv =
-      fs::path{GSG_DEFAULT_WORLD_DIR} / "statistics" / "indicators.csv";
+      fs::path{GSG_DEFAULT_WORLD_DIR}.parent_path() / "statistics" / "indicators.csv";
   std::ifstream in(csv, std::ios::binary);
   if (!in) {
     return index;
@@ -1761,6 +1761,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       cfg.start_paused = true;
       sim = gsg::Simulation{cfg};
       sim.load_world_data(roster);
+      {
+        // Sourced statistics seed the external sector (trade, exchange rate,
+        // reserves; economy stage 5). Optional: without the file, no country
+        // trades through that model.
+        std::string stats_error;
+        const auto stat_rows = gsg::data::load_statistics_file(
+            (std::filesystem::path{GSG_DEFAULT_WORLD_DIR}.parent_path() / "statistics" /
+             "indicators.csv")
+                .string(),
+            stats_error);
+        if (stats_error.empty()) {
+          (void)sim.world().seed_external_sector(stat_rows);
+        }
+      }
       if (!sim.world().set_player_country(choice.id)) {
         menu_status = "Could not set player country.";
         screen = AppScreen::MainMenu;

@@ -44,4 +44,9 @@ struct StatRow {
 [[nodiscard]] std::vector<StatRow> parse_statistics_csv(std::string_view text,
                                                         std::string& error);
 
+/// Reads and parses an indicators.csv file. Returns an empty result and sets
+/// `error` when the file cannot be read or does not parse.
+[[nodiscard]] std::vector<StatRow> load_statistics_file(const std::string& path,
+                                                        std::string& error);
+
 }  // namespace gsg::data

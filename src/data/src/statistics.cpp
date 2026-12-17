@@ -1,6 +1,8 @@
 #include "gsg/data/statistics.hpp"
 
 #include <charconv>
+#include <fstream>
+#include <sstream>
 #include <system_error>
 #include <cmath>
 #include <cstddef>
@@ -184,6 +186,17 @@ std::vector<StatRow> parse_statistics_csv(std::string_view text,
     rows.push_back(std::move(row));
   }
   return rows;
+}
+
+std::vector<StatRow> load_statistics_file(const std::string& path, std::string& error) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    error = "cannot open " + path;
+    return {};
+  }
+  std::ostringstream buffer;
+  buffer << in.rdbuf();
+  return parse_statistics_csv(buffer.str(), error);
 }
 
 }  // namespace gsg::data

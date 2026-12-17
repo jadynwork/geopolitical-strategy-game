@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <string_view>
+#include <unordered_map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -2062,7 +2065,13 @@ void WorldState::apply_inflation_day() noexcept {
     const double price_gap = price_index - 1.0;
     const double price_term =
         price_gap > 0.0 ? EconomyParams::k_inflation_price_weight * price_gap : 0.0;
-    const double target = clamp_inflation(expected + gap_term + spend_term + price_term);
+    // Stage 5: import prices from the real exchange rate (external.hpp).
+    const double import_term =
+        calibrated && country.external.active() ? country.external_explain.import_inflation
+                                                : 0.0;
+    const double target =
+        clamp_inflation(expected + gap_term + spend_term + price_term + import_term);
+    country.macro_explain.phillips_import = import_term;
     country.macro_explain.phillips_expected = expected;
     country.macro_explain.phillips_gap = gap_term;
     country.macro_explain.phillips_supply = price_term;
@@ -2162,6 +2171,7 @@ void WorldState::apply_gdp_day() noexcept {
     country.period.gdp_potential = 0.0;
     country.period.gdp_gap_closing = 0.0;
     country.period.gdp_employment = 0.0;
+    country.period.gdp_external = 0.0;
   }
 
   std::vector<double> national_gdp(countries_.size(), 0.0);
@@ -2333,9 +2343,18 @@ void WorldState::apply_gdp_day() noexcept {
                 MacroParams::k_days_per_year;
     }
 
+    // Stage 5: net exports are a demand line. Their change since yesterday
+    // (as a share of potential) moves output; the gap-closing term above
+    // brings it back to potential over time (external.hpp).
+    double d_external = 0.0;
+    if (owner != nullptr && owner->macro.calibrated() && owner->external.active()) {
+      d_external = base * owner->external_explain.net_exports_change;
+    }
+
     double next = base + d_infra + d_edu + d_edu_gap + d_unemp + d_unrest + d_unrest_gap +
                   d_infl + d_corrupt + d_health + d_crime + d_tax + d_spend + d_debt +
-                  d_program + d_sector + d_trend + d_potential + d_close + d_employ;
+                  d_program + d_sector + d_trend + d_potential + d_close + d_employ +
+                  d_external;
     double floor = 0.0;
     if (next < 0.0) {
       floor = -next;
@@ -2365,7 +2384,156 @@ void WorldState::apply_gdp_day() noexcept {
       owner->period.gdp_potential += d_potential;
       owner->period.gdp_gap_closing += d_close;
       owner->period.gdp_employment += d_employ;
+      owner->period.gdp_external += d_external;
     }
+  }
+}
+
+std::size_t WorldState::seed_external_sector(const std::vector<data::StatRow>& rows) {
+  // (iso3, indicator) -> value, only for rows that carry a number.
+  std::unordered_map<std::string, double> values;
+  values.reserve(rows.size());
+  for (const auto& row : rows) {
+    if (!row.value.has_value() || row.status == data::StatStatus::Missing ||
+        row.status == data::StatStatus::Unknown || !std::isfinite(*row.value)) {
+      continue;
+    }
+    values[row.iso3 + '|' + row.indicator] = *row.value;
+  }
+  const auto find = [&](const std::string& iso, std::string_view indicator) -> const double* {
+    const auto it = values.find(iso + '|' + std::string(indicator));
+    return it == values.end() ? nullptr : &it->second;
+  };
+
+  std::size_t active = 0;
+  for (auto& country : countries_) {
+    ExternalState x;
+    const double* exports = find(country.id, "exports_pct_gdp");
+    const double* imports = find(country.id, "imports_pct_gdp");
+    if (exports != nullptr && imports != nullptr && *exports > 0.0 && *imports > 0.0) {
+      x.export_share0 = *exports / 100.0;
+      x.import_share0 = *imports / 100.0;
+      const double* ca = find(country.id, "current_account_pct_gdp");
+      x.current_account0 = ca != nullptr ? *ca / 100.0 : x.export_share0 - x.import_share0;
+      x.income_share0 = x.current_account0 - (x.export_share0 - x.import_share0);
+      x.net_exports = x.export_share0 - x.import_share0;
+    }
+    const double* gdp_usd = find(country.id, "gdp_usd");
+    if (gdp_usd != nullptr && *gdp_usd > 0.0) {
+      x.world_weight = *gdp_usd;
+      const double* reserves = find(country.id, "reserves_usd");
+      if (reserves != nullptr && *reserves >= 0.0) {
+        x.reserves0 = *reserves / *gdp_usd;
+        x.reserves = x.reserves0;
+      }
+    }
+    const double* fx = find(country.id, "fx_lcu_per_usd");
+    if (fx != nullptr && *fx > 0.0) {
+      x.nominal_fx = *fx;
+    }
+    country.external = x;
+    country.external_explain = ExternalExplain{};
+    if (x.active()) {
+      ++active;
+    }
+  }
+  return active;
+}
+
+void WorldState::apply_external_day() noexcept {
+  using P = ExternalParams;
+  // World demand: output gaps of the calibrated trading countries, weighted
+  // by their sourced GDP in US dollars (game GDP is not comparable across
+  // countries). Read before any country moves, so the order does not matter.
+  double weight_sum = 0.0;
+  double weighted_gap = 0.0;
+  for (const auto& country : countries_) {
+    if (country.external.active() && country.macro.calibrated() &&
+        country.external.world_weight > 0.0) {
+      weight_sum += country.external.world_weight;
+      weighted_gap += country.external.world_weight * country.macro.output_gap;
+    }
+  }
+  const double dt = 1.0 / P::k_days_per_year;
+
+  for (auto& country : countries_) {
+    ExternalExplain e;
+    ExternalState& x = country.external;
+    if (!x.active() || !country.macro.calibrated()) {
+      country.external_explain = e;
+      continue;
+    }
+    const double national = national_gdp_of(regions_, country.id);
+    const double premium = country_premium(country, debt_ratio_of(country.debt, national));
+    // Real return a foreign saver earns: the rate, net of the default premium,
+    // less today's inflation. Today's inflation rather than the expected path,
+    // because expectations in high-inflation countries are anchored toward 2%
+    // faster than prices move, which would show a large real rate that no
+    // saver is paid.
+    const double real_rate =
+        clamp01(country.interest_rate) - premium - clamp_inflation(country.inflation);
+    if (!x.rates_set) {
+      // The start is an equilibrium: today's real rate and premium are the
+      // reference, so the currency only moves when they change.
+      x.real_rate0 = real_rate;
+      x.premium0 = premium;
+      x.rates_set = true;
+    }
+    const double gap = country.macro.output_gap;
+    // The rest of the world: every other trading country (a country's own
+    // boom is not foreign demand for its exports).
+    double world_gap = 0.0;
+    {
+      double w = weight_sum;
+      double wg = weighted_gap;
+      if (x.world_weight > 0.0) {
+        w -= x.world_weight;
+        wg -= x.world_weight * gap;
+      }
+      world_gap = w > 0.0 ? wg / w : 0.0;
+    }
+    e.exports = export_share(x.export_share0, x.real_fx, world_gap);
+    e.imports = import_share(x.import_share0, x.real_fx, gap);
+    e.net_exports = e.exports - e.imports;
+    e.current_account = e.net_exports + x.income_share0;
+    // Demand line for GDP: only the parts of net exports that domestic income
+    // does not set (relative prices and foreign demand). Imports that rise
+    // with the country's own output are a leak already inside that output;
+    // feeding them back as a separate demand shock would count them twice and,
+    // for economies that import more than 2/3 of GDP, make the gap explode.
+    const double demand_line =
+        e.exports - import_share(x.import_share0, x.real_fx, 0.0);
+
+    if (x.has_reserves()) {
+      e.reserve_months = reserve_months(x.reserves, e.imports);
+      const double start_months = reserve_months(x.reserves0, x.import_share0);
+      const double threshold = std::min(P::k_adequate_import_months, start_months);
+      e.reserve_stress = reserve_stress(e.reserve_months, threshold);
+    }
+
+    FxInputs in;
+    in.real_rate = real_rate;
+    in.real_rate0 = x.real_rate0;
+    in.premium = premium;
+    in.premium0 = x.premium0;
+    in.current_account = e.current_account;
+    in.current_account0 = x.current_account0;
+    in.reserve_stress = e.reserve_stress;
+    in.real_fx = x.real_fx;
+    const double change = real_fx_change(in, e);
+    x.real_fx = step_real_fx(x.real_fx, change, dt);
+    if (x.has_reserves()) {
+      x.reserves = std::max(0.0, x.reserves + (e.current_account - x.current_account0) * dt);
+    }
+    if (x.nominal_fx > 0.0) {
+      const double nominal =
+          change + clamp_inflation(country.inflation) - P::k_world_inflation;
+      x.nominal_fx *= std::exp(nominal * dt);
+    }
+    e.import_inflation = import_price_inflation(e.imports, change);
+    e.net_exports_change = demand_line - x.net_exports;
+    x.net_exports = demand_line;
+    country.external_explain = e;
   }
 }
 
@@ -3311,6 +3479,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_healthcare_day();
   apply_corruption_day();
   apply_approval_day();
+  apply_external_day();
   apply_inflation_day();
   apply_interest_rate_day();
   apply_crime_day();

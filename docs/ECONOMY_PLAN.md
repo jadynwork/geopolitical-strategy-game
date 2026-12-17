@@ -36,7 +36,7 @@ keeps the daily loop and the saves, and it adds deterministic simulation tests.
 | 3.1 | **Stability loop**: an empty treasury unsettles only through the risk premium, stable unrest recovers at least 1% of the gap to baseline a day (balance D-008), a country cannot secede from itself (a full-rebellion country changes government), and corruption unrest ramps in from 0.6 to 0.7, and regional GDP is apportioned by population. | Flat unrest recovery and the empty-treasury raise that ignored fiscal stress; a lone rebel region founding a new state every 90 days; equal regional GDP shares | PR 29 |
 | 3.2 | **Fiscal debt brake**: a settlement with debt/GDP above its starting ratio cuts non-military spending (gain 10, at most 10% a settlement). Below the start only the sliders raise spending. | Spending fixed at calibration, so rate rises pushed debt above its start in South Africa, Dominica, Saint Vincent and Sudan | PR 29 (see below) |
 | 4 | **Labor and wages**: participation, wage = marginal product `(1−α)Y/L`, real wages feed consumption and approval, and a wage-price spiral enters through expectations | Unemployment-only labor market | Planned |
-| 5 | **Trade and exchange rates**: gravity trade flows and a real exchange rate. Import prices become the Phillips supply term, and the current account and reserves are tracked. | Relation-gated goods trade and fixed trade prices | Planned (after the trade benchmark on `audit/trade-benchmark`) |
+| 5 | **Trade and exchange rates**: a real exchange rate driven by real rates, risk, the current account, reserves and PPP; trade volumes with price and income elasticities; import prices as a Phillips supply term; the current account and reserves tracked. Calibrated from the PR 16 statistics pack. | Nothing yet: the relation-gated resource trade and the sector goods trade stay as they are (see "Left open") | PR (stage 5, `econ/stage5-trade`) |
 | 6 | **Sectors and supply chains**: sector production functions, input-output coefficients, industrial capacity and capacity utilisation, and supply/demand prices for food, energy, metals, consumer goods and arms | Anchor sector shares and stock reserves | Planned |
 | 7 | **R&D and infrastructure capital**: a knowledge stock with diffusion and public infrastructure capital separate from private capital, each with its own depreciation | `research_level` and region `infrastructure` scalars | Planned |
 | 8 | **Calibration and validation**: once the data thread's sourced indicators land, a stylized-facts test suite checks growth, inflation, debt and unemployment distributions across the roster | Five-year bounds test as the only global check | Planned |
@@ -283,3 +283,90 @@ Known limits, not fixed here:
   second month, and its unemployment falls to zero. The five-year floor
   allows it (the lower of the start and 2%, less 2 points, clamped at zero). The
   cause is not traced yet.
+
+## Stage 5 in detail: external sector
+
+Code: `src/sim/include/gsg/sim/external.hpp`, `src/sim/src/external.cpp`,
+`WorldState::seed_external_sector` and `WorldState::apply_external_day` (runs
+daily, after approval and before inflation), tests in `tests/test_external.cpp`.
+
+Data, from `data/world/statistics/indicators.csv` (World Bank WDI, CC-BY-4.0),
+read at load time by the headless runner, the game and the five-year test:
+`exports_pct_gdp`, `imports_pct_gdp`, `current_account_pct_gdp`,
+`reserves_usd` / `gdp_usd`, `fx_lcu_per_usd`, and `gdp_usd` as the
+world-demand weight. `sourced` and `estimated` rows are used; `missing` rows
+are not filled. 170 of 195 countries have both exports and imports and get an
+external sector. The other 25 (AND BDI BRB DMA ERI GRD GUY JAM JOR KNA LAO LBR
+LCA LIE MCO MMR NGA PNG PRK SSD SUR TTO TUV VAT VCT) run without one until the
+data pipeline finds a source. Reserves are missing for 25, the current account
+for 5 (trade balance used, income balance 0).
+
+```
+q   real exchange rate, 1 at start (> 1 = depreciation)
+rr  = rate − premium − inflation              (what a foreign saver earns)
+d ln q/dt = −2.0·clamp(rr − rr0, ±0.05)        real-rate (UIP) channel
+            + 2.0·(premium − premium0)          default risk
+            − 1.0·(ca − ca0)                    current-account pressure
+            + 0.10·reserve stress               reserves below adequacy
+            − 0.15·ln q                         PPP reversion (half-life ≈ 4.6 years)
+x   = x0 · q^0.8 · (1 + world gap)^1.5          world gap: other countries, GDP-USD weighted
+m   = m0 · q^−0.6 · (1 + own gap)^min(1.5, 0.5/m0)
+ca  = x − m + income0,     income0 = ca0 − (x0 − m0)
+R'  = R + (ca − ca0)·dt                         the start's deficit was financed
+stress = 1 − months/min(3, start months)        months = 12·R/m
+GDP line (daily) = regional GDP · Δ[x − m(gap = 0)]
+Phillips import term = 0.6 · min(m, 0.5) · d ln q/dt     (capped at ±10%/year)
+nominal rate: d ln e/dt = d ln q/dt + π − 2%            (display; starts at the sourced rate)
+```
+
+Every coefficient is a labeled model parameter in `ExternalParams`. The start
+is an equilibrium: at q = 1, zero gaps, and the starting rate and premium,
+nothing moves.
+
+Cause chains the tests follow:
+- Debt above its start → premium → depreciation → more exports, fewer imports,
+  higher net exports (a GDP line) and dearer imports (`import_prices` in the
+  inflation target); the nominal rate weakens
+  (`external_rising_default_risk_weakens_the_currency_and_lifts_prices`).
+- Real rate above its start → appreciation → lower net exports
+  (`external_higher_real_rate_strengthens_the_currency`).
+- A foreign slump → negative world gap → fewer exports → lower GDP
+  (`external_foreign_recession_cuts_exports_and_output`).
+- A domestic boom → more imports → current account below its start → reserves
+  drawn (`external_a_domestic_boom_widens_the_deficit_and_draws_reserves`).
+
+Two design choices that came from the five-year roster run:
+- Only the part of net exports that domestic income does not set (relative
+  prices and foreign demand) is a GDP demand line. Imports that follow the
+  country's own output are a leak already inside that output; feeding them back
+  made the UAE's gap oscillate and grow.
+- The marginal propensity to import (ηm·m0) is capped at 0.5, and so is the
+  import share of the consumer basket. Luxembourg imports 159% of GDP, mostly
+  re-exports and export inputs; with the uncapped elasticity a boom widened the
+  deficit, the currency fell, exports rose and the gap ran away. The loop is
+  stable only while ηm·m0 stays below 1.
+- The real-rate term uses today's inflation, not expected inflation, and is
+  capped at ±5 points. Expectations in high-inflation countries anchor toward
+  2% faster than prices move, which showed Iran a real rate rise no saver is
+  paid and appreciated its currency by 30% in two years.
+
+Saves move to version 45 (the external state). Older saves load with the
+external sector off.
+
+Five-year roster run (`default_sliders_five_year_economy_stays_in_bounds`)
+with the external sector on for 170 countries: passes.
+
+Left open:
+- **Gravity and bilateral flows.** Trade is each country against the rest of
+  the world. A bilateral gravity matrix needs bilateral trade data (IMF DOTS or
+  UN Comtrade), which the statistics pack does not have yet.
+- **The two older trade systems.** The relation-gated resource trade (physical
+  food, energy, materials stocks, priced in treasury units) and the sector
+  goods trade (placeholder `k_net_export_rate`) still run. On the roster both
+  are near zero at default sliders. Stage 6 (sectors and supply chains) should
+  replace them; resource deals should then be priced with each side's real
+  exchange rate. Balance D-007 (trade payments in budget units) is still to be
+  checked then.
+- **Exchange-rate regimes.** Euro members and pegs float in the model. A
+  regime field needs a source (the IMF AREAER classification is not open).
+
