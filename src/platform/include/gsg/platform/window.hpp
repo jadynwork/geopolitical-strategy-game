@@ -97,6 +97,15 @@ public:
   /// Snapshot and clear key edges from `pump_events`.
   [[nodiscard]] KeyFrame consume_keys();
 
+  /// While on, the letter and digit hotkeys are off (so typing a search does
+  /// not toggle the game), and typed characters are collected for
+  /// consume_typed_text(). Escape still sets KeyFrame::menu_back.
+  void set_text_input(bool on) noexcept { text_input_ = on; }
+
+  /// Printable ASCII typed since the last call, with '\b' for Backspace and
+  /// '\r' for Enter. Only collected while set_text_input(true).
+  [[nodiscard]] std::string consume_typed_text();
+
   /// Ask the window to close (posts WM_CLOSE). Used by the X key.
   void request_close();
 
@@ -141,6 +150,8 @@ private:
   bool pending_toggle_decisions_ = false;
   bool pending_save_game_ = false;
   bool pending_menu_back_ = false;
+  bool text_input_ = false;
+  std::string typed_text_;
   bool pending_quit_ = false;
 };
 

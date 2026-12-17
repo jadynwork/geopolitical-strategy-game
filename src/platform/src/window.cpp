@@ -106,6 +106,12 @@ PointerFrame Window::consume_pointer() {
   return frame;
 }
 
+std::string Window::consume_typed_text() {
+  std::string out;
+  out.swap(typed_text_);
+  return out;
+}
+
 KeyFrame Window::consume_keys() {
   KeyFrame frame{};
   frame.had_input = key_event_;
@@ -228,9 +234,27 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       pointer_event_ = true;
       return 0;
     }
+    case WM_CHAR: {
+      // Only plain printable ASCII, Backspace and Enter reach the search box.
+      if (text_input_ && ((wparam >= 0x20 && wparam <= 0x7E) ||
+                          wparam == '\b' || wparam == '\r')) {
+        if (typed_text_.size() < 256) {
+          typed_text_.push_back(static_cast<char>(wparam));
+        }
+      }
+      return 0;
+    }
     case WM_KEYDOWN: {
       // Ignore auto-repeat so one physical press toggles once.
       if ((lparam & (1 << 30)) != 0) {
+        return 0;
+      }
+      if (text_input_) {
+        // Typing goes to WM_CHAR. Escape still goes back.
+        if (wparam == VK_ESCAPE) {
+          pending_menu_back_ = true;
+          key_event_ = true;
+        }
         return 0;
       }
       if (wparam == 'R' || wparam == 'r' || wparam == '1') {
