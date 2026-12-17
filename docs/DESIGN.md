@@ -28,15 +28,43 @@ Phase 0 Foundation · Phase 1 World data and globe · Phase 2 First playable sli
 
 **Slice 1 goals:** (1) start in the real 2026 world and pick a country; (2) panels for population, economy, budget, approval with graphs; (3) three levers: tax, social spending, security spending; (4) run the clock and see output, inflation, jobs, debt, regional mood respond via first-version models, other countries running simpler versions; (5) mismanage a region into protest and secession with reasons shown; (6) save/reload gives the identical result. Excludes war, diplomacy, tactical combat, sound.
 
-## Design map status vs current code (to reconcile)
-The design map's status table describes build 1.0 = `main` @ `598b4be` (Dec 15). `integration/playable-build` @ `f491736` (Dec 16) is 33 commits later. Commit titles and README suggest it already covers several "Next from here" items. Each row below is [PENDING] until the reconciliation task checks the code.
+## Design map status vs current code
+Checked 2026-12-17 against `integration/playable-build` @ `f491736` by reading the code (grep plus line ranges) and running the local build. The design map's own status table describes build 1.0 (`main` @ `598b4be`).
 
-| Design-map item | Map status (build 1.0) | Likely state on integration (from commit titles/README, unverified) |
+| Design-map item | Map status (build 1.0) | State on integration (evidence) |
 |---|---|---|
-| Real regions instead of one region per country | not done | "Group every country into at most 12 regions" (`36bf2a6`); 1,121 regions in roster |
-| Real population/economy/military figures | placeholders | "Replace roster placeholders with open demographic and economic data" (`4ca007d`), debt/inflation/tax (`93adbc3`), military seeds (`d61b1ef`, `43a5b60`) |
-| Economy toward first-version models | placeholder | tax split, budget balance, trade balance, sector GDP, inflation from prices, trend growth; not yet Cobb-Douglas / Taylor / debt-dynamics as specified |
-| Panels with graphs, why-a-number-changed | not yet | "dense country overview", inspector/policy/diplomacy panels; graphs and cause chain unknown |
-| Interface rework (flagged Dec 15 8:31 PM) | not specified | several panel/legend/contrast commits |
-| Save format | v40 | v41 (readiness) |
-| AI governments with budgets | not listed | `ad1b89d` exists on a side branch, not integrated |
+| Real regions instead of one region per country | not done | **Done (data).** `data/world/roster/regions.gsd` has 1,121 `[region]` entries across 195 countries, with 1 to 12 regions per country (14 countries have only 1). Regions carry only `unrest`, `population`, `gdp`, `unemployment` and `healthcare`. They have no terrain, ethnic makeup or industry fields yet. |
+| Real population/economy/military figures | placeholders | **Mostly real.** Regional population and GDP come from open data (`data/world/roster/SOURCES.md`). Countries have `debt`, `inflation`, `tax_revenue_share`, `corruption` (CPI, 179 of 195), `government`, `leader`, `active_personnel` and `military_gdp_share` (`countries.gsd` header, lines 1-24). `tax_revenue_share` is display-only; the sim `tax_rate` stays at 0.5. The sim constants are still labeled PLACEHOLDER (`src/sim/include/gsg/sim/world_state.hpp:14`, 21 PLACEHOLDER tags). |
+| Economy toward first-version models | placeholder | **Simplified, not the design equations.** There is no Cobb-Douglas, Taylor rule, Phillips curve, Okun, Gini or exchange rate (grep finds none). What exists: <br>• sector split agriculture/industry/services with anchor shares (`world_state.hpp:383-392`) <br>• bounded trend growth (`world_state.hpp:407-410`, `k_gdp_trend_cap`) <br>• interest rate drifting to 0.02 + inflation + 0.02·debt/GDP, which is a rule but not Taylor (`world_state.hpp:329-336`, `world_state.cpp:1676`) <br>• daily interest `debt·r/365` (`world_state.cpp:1197-1202`) rather than the `d' = d(1+r)/(1+g) − pb` law <br>• inflation from domestic prices (`world_state.cpp:1632`) <br>• tax split into income/production/consumption plus budget balance (`world_state.hpp:902-925`) <br>• goods trade balance and international trade gated by relations (`world_state.cpp:2411`) |
+| Time: economy settles monthly/quarterly | Proposal | **Not implemented.** Every system runs daily in `WorldState::advance_day` (`world_state.cpp:2672-2698`). There is no monthly pass on integration (the monthly AI pass in #7 is not integrated). |
+| Panels with graphs, why-a-number-changed | not yet | **Partial.** The panels exist: top bar, inspector, dense country overview (11 figures), policy (9 sliders) and diplomacy (`src/ui/include/gsg/ui/play_hud.hpp`, `blank_main.cpp:610-870`). There are **no graphs or time-series** anywhere in `src/ui` or `src/platform`. The sim records cause components each day (`EconomyPeriod`, `world_state.hpp:902`), but the UI does not show them. There is no cause-chain view. |
+| Interface rework | not specified | Several panel, legend and contrast commits on integration (`4bd1b5f`, `d6a3beb`, `3ec0b21`, `5c5b685`). Visual quality is [PENDING: manual check by Jadyn]. |
+| Rebellion / secession stages | grumbling → protests → strikes/riots → insurgency → civil war | **Simplified to 2 stages.** <br>• Unrest ≥ 0.75 for 30 days starts rebelling. <br>• 60 more rebelling days means secession into a breakaway country (`world_state.hpp:418-443`, `world_state.cpp:2052`). <br>• Rebelling regions lose their GDP share, spread unrest to sibling regions, lower approval and tie down army. <br>• There are no protest, strike or insurgency stages and no stated reasons. |
+| Diplomacy | Proposal | **Partial.** The API has bilateral relations, directed stance, alliances, conserved aid, sanctions that block trade, and mutual war/peace (`world_state.hpp:1176-1192`). The HUD has sanction/lift/aid/war/peace/alliance buttons (`play_hud.hpp:89-94`). There are no treaties, espionage, reputation or war justification. |
+| AI behavior | Proposal (goals, budget, memory, logged reasons) | **Minimal.** <br>• On integration, the only AI is army strength moving toward upkeep-affordable strength (`world_state.hpp:113`, `world_state.cpp:276-283`, `1152`). <br>• AI budgets (#7, `ad1b89d`) are not integrated. <br>• There is no diplomacy or war AI and no decision logging. |
+| Save format | v40 | v41 (`src/sim/src/save.cpp:15`). Supports loading back to v2. |
+| AI governments with budgets | not listed | On side branch `cursor/economy-contributions-45c6` only. Merges cleanly (`docs/audits/05-pr-reconciliation.md`). |
+
+## Feature maturity matrix (integration @ f491736)
+Status scale: complete / simplified / partial / placeholder / not implemented. "Tests" means tests in `tests/` that ran locally on 2026-12-17 (`gsg_tests`: 436 passed, 1 failed).
+
+| System | Status | Evidence | Tests |
+|---|---|---|---|
+| Time, clock, pause/speed, determinism | complete (daily only) | `src/ui/src/sim_time.cpp`, `world_state.cpp:2672` | `test_clock`, `test_determinism`, `test_rng` pass |
+| World data (195 countries, 1,121 regions) | complete for current fields | `data/world/roster/*.gsd`, `src/data` | `gsg_data_loader` passes. Standalone `src/data` ctest: see `PROJECT_STATUS.md` |
+| Real-world statistics | partial | Roster fields above. Sim constants marked PLACEHOLDER | n/a |
+| Economy (GDP, sectors, tax, budget, debt, interest, inflation) | simplified | `world_state.cpp:955`, `1632`, `1676`, `1721` | many pass. **`default_sliders_five_year_economy_stays_in_bounds` FAILS** (`tests/test_economy_horizon.cpp:48`, AFG treasury) |
+| Resources and trade | simplified | `world_state.cpp:2142`, `2411`, `2521` | `test_resources`, `test_trade`, `test_goods_trade` pass |
+| Investment (infrastructure, education, healthcare, research, welfare) | simplified | `world_state.hpp:1160-1175` setters | respective tests pass |
+| Population and demographics | placeholder | `world_state.cpp:2130`. There are no groups or inequality | `test_population` passes |
+| Government, laws, factions, elections | not implemented | `government`/`leader` are display-only (`countries.gsd` header) | none |
+| Stability, rebellion, secession | simplified | `world_state.cpp:1346`, `2052` | `test_stability`, `test_rebellion`, `test_secession` pass |
+| Diplomacy | partial | `world_state.hpp:1176-1192` | `test_relations`, `test_alliances`, `test_sanctions`, `test_aid`, `test_war` pass |
+| Military (strategic) | placeholder | army strength, readiness, deterrence (`world_state.hpp:105-125`) | `test_military` passes |
+| Tactical battles | not implemented | parked by decision (Dec 15) | none |
+| AI governments | minimal | army-only AI. Budget AI unmerged (#7) | none on integration |
+| Save/load | complete for current state | `save.cpp:15` v41 | `test_save_load` plus per-system round-trips pass |
+| Globe, borders, picking, highlight | partial | `src/globe`, `src/render`, `src/borders`. Neighbor graph, LOD and fills are unmerged (#5) | standalone libs: see `PROJECT_STATUS.md` |
+| UI panels | partial | `play_hud.hpp`, `blank_main.cpp` | compiled only. UI behavior is [PENDING manual check] |
+| Graphs, cause-chain, advisor/news | not implemented | grep finds none | none |
+| Modes (sandbox/scenario/victory) | not implemented | only New Game and Load in the menu (`blank_main.cpp:520-540`) | none |
