@@ -4,8 +4,16 @@ name: Windows platform + CPU libs
 # Root CMake is not used here — those targets are not in the root project yet.
 
 on:
+  # Branch pushes are covered by the pull_request run; only the long-lived
+  # branches build on push, so each PR update runs once instead of twice.
   push:
+    branches: [main, integration/playable-build]
   pull_request:
+
+# A newer push to the same PR cancels the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   windows-dx12-blank:

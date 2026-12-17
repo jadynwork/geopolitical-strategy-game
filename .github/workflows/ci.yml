@@ -5,6 +5,11 @@ on:
     branches: [main, integration/playable-build]
   pull_request:
 
+# A newer push to the same PR cancels the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   linux:
     name: Linux (CMake + g++)
