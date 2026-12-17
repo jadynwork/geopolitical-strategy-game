@@ -561,8 +561,10 @@ MainMenuUi build_main_menu(int width, int height) {
   const int card_w = 420;
   const int pad = 24;
   const int cell = gsg::text::cell_height();
-  // Title, then a rule under it: the same heading band as the play screen.
-  const int title_band = pad + cell + 6;
+  // Title, then a rule under it. Space above the title is kept close to the
+  // space under it, so the header does not sit against the card's top edge.
+  const int top_pad = 18;
+  const int title_band = top_pad + cell + 12;
   const int button_h = 40;
   const int pitch = button_h + 12;
   const int first_rel = title_band + 20;
@@ -571,7 +573,7 @@ MainMenuUi build_main_menu(int width, int height) {
   const int panel_x = std::max(pad, (width - card_w) / 2);
   const int panel_y = std::max(pad, (height - card_h) / 2);
   (void)menu.ui.add_panel({panel_x, panel_y, card_w, card_h}, 10, title_band);
-  menu.title = menu.ui.add_label(panel_x + pad, panel_y + pad,
+  menu.title = menu.ui.add_label(panel_x + pad, panel_y + top_pad,
                                  "Geopolitical Strategy Game", 11,
                                  gsg::ui::TextStyle::Heading);
   // Status doubles as the place for load or save messages.
