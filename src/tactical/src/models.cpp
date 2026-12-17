@@ -390,30 +390,66 @@ void wall_segment(Mesh& m, V3 a, V3 b, float h, float thick, Col col,
   if (len < 1e-3f) {
     return;
   }
-  const int pieces = std::max(1, static_cast<int>(len / 0.25f));
   const V3 dir = d * (1.f / len);
-  const V3 side = V3{-dir.z, 0, dir.x} * (thick * 0.5f);
-  for (int i = 0; i < pieces; ++i) {
-    const float t0 = static_cast<float>(i) / static_cast<float>(pieces);
-    const float t1 = static_cast<float>(i + 1) / static_cast<float>(pieces);
-    float ph = h;
-    if (broken) {
-      ph = h * (0.55f + 0.45f * frand(s));
+  const V3 perp{-dir.z, 0, dir.x};
+  auto slab = [&](V3 p0, V3 p1, float y0, float y1, float half_w, Col c, Mat mat) {
+    const V3 sd = perp * half_w;
+    const V3 lo{std::min(p0.x, p1.x) - std::fabs(sd.x), y0, std::min(p0.z, p1.z) - std::fabs(sd.z)};
+    const V3 hi{std::max(p0.x, p1.x) + std::fabs(sd.x), y1, std::max(p0.z, p1.z) + std::fabs(sd.z)};
+    m.box(lo, hi, c, c * 1.05f, mat);
+  };
+  const float half = thick * 0.5f;
+  // Darker stone plinth along the foot.
+  slab(a, b, 0.f, 0.1f, half + 0.025f, jitter(col * 0.82f, s, 0.03f), Mat::Concrete);
+  if (!broken) {
+    // One smooth plaster run with a cap ledge; the odd chunk knocked out of the top.
+    const bool notch = frand(s) < 0.3f;
+    const float n0 = 0.2f + 0.4f * frand(s);
+    const float n1 = std::min(1.f, n0 + 0.2f + 0.2f * frand(s));
+    if (!notch) {
+      slab(a, b, 0.1f, h, half, jitter(col, s, 0.02f), Mat::Plaster);
+      slab(a, b, h, h + 0.05f, half + 0.03f, col * 1.08f, Mat::Plaster);
     } else {
-      // Weathered top with the odd crumbled notch.
-      ph = h * (frand(s) < 0.2f ? 0.7f + 0.2f * frand(s) : 0.93f + 0.07f * frand(s));
+      const V3 pa = a + d * n0;
+      const V3 pb = a + d * n1;
+      const float nh = h * (0.55f + 0.2f * frand(s));
+      slab(a, pa, 0.1f, h, half, jitter(col, s, 0.02f), Mat::Plaster);
+      slab(a, pa, h, h + 0.05f, half + 0.03f, col * 1.08f, Mat::Plaster);
+      slab(pa, pb, 0.1f, nh, half, jitter(col, s, 0.02f), Mat::MudBrick);
+      slab(pb, b, 0.1f, h, half, jitter(col, s, 0.02f), Mat::Plaster);
+      slab(pb, b, h, h + 0.05f, half + 0.03f, col * 1.08f, Mat::Plaster);
+      // Rubble from the notch.
+      for (int k = 0; k < 3; ++k) {
+        const V3 c = (pa + pb) * 0.5f + perp * (half * (1.6f + frand(s)) * (frand(s) < 0.5f ? 1.f : -1.f)) +
+                     dir * (frand(s) - 0.5f) * 0.2f;
+        const float sz = 0.04f + 0.05f * frand(s);
+        m.box({c.x - sz, 0.f, c.z - sz * 0.7f}, {c.x + sz, sz * 1.2f, c.z + sz * 0.7f},
+              jitter(col, s, 0.08f) * 0.9f, Mat::MudBrick);
+      }
     }
-    const V3 p0 = a + d * t0;
-    const V3 p1 = a + d * t1;
-    const V3 lo{std::min(p0.x, p1.x) - std::fabs(side.x), 0.f,
-                std::min(p0.z, p1.z) - std::fabs(side.z)};
-    const V3 hi{std::max(p0.x, p1.x) + std::fabs(side.x), ph,
-                std::max(p0.z, p1.z) + std::fabs(side.z)};
-    m.box(lo, hi, jitter(col, s, 0.03f), col * 1.06f, Mat::MudBrick);
-    // Fallen bricks at the foot of the wall.
-    if (frand(s) < 0.35f) {
-      const V3 c = (p0 + p1) * 0.5f + V3{-dir.z, 0, dir.x} * (thick * (frand(s) < 0.5f ? 1.4f : -1.4f));
-      const float sz = 0.04f + 0.05f * frand(s);
+    // Square pillar where the run meets the tile centre.
+    const V3 pc = (std::fabs(a.x) + std::fabs(a.z) < 1e-3f) ? a : b;
+    slab(pc - dir * 0.09f, pc + dir * 0.09f, 0.f, h + 0.12f, half + 0.05f, jitter(col * 0.96f, s, 0.03f),
+         Mat::Plaster);
+    slab(pc - dir * 0.11f, pc + dir * 0.11f, h + 0.12f, h + 0.16f, half + 0.07f, col * 1.1f, Mat::Plaster);
+  } else {
+    // Ruined low wall: a solid base with broken mud-brick chunks on top.
+    const float base = h * 0.55f;
+    slab(a, b, 0.1f, base, half, jitter(col, s, 0.03f), Mat::MudBrick);
+    const int pieces = std::max(1, static_cast<int>(len / 0.17f));
+    for (int i = 0; i < pieces; ++i) {
+      if (frand(s) < 0.3f) {
+        continue;
+      }
+      const float t0 = static_cast<float>(i) / static_cast<float>(pieces);
+      const float t1 = static_cast<float>(i + 1) / static_cast<float>(pieces);
+      const float top = base + (h - base) * (0.3f + 0.7f * frand(s));
+      slab(a + d * t0, a + d * t1, base, top, half * (0.8f + 0.2f * frand(s)), jitter(col, s, 0.05f),
+           Mat::MudBrick);
+    }
+    if (frand(s) < 0.6f) {
+      const V3 c = (a + b) * 0.5f + perp * (thick * (frand(s) < 0.5f ? 1.5f : -1.5f));
+      const float sz = 0.05f + 0.05f * frand(s);
       m.box({c.x - sz, 0.f, c.z - sz * 0.7f}, {c.x + sz, sz, c.z + sz * 0.7f},
             jitter(col, s, 0.08f) * 0.92f, Mat::MudBrick);
     }
@@ -425,7 +461,6 @@ void wall_segment(Mesh& m, V3 a, V3 b, float h, float thick, Col col,
 void build_prop(Mesh& m, TileKind kind, std::uint8_t variant, int connect,
                 Terrain terrain) {
   std::uint32_t s = variant * 2246822519u + 3u;
-  const Col mud = rgb(184, 148, 104);
   const Col bagcol = terrain == Terrain::Forest ? rgb(120, 112, 80) : rgb(176, 156, 116);
   switch (kind) {
     case TileKind::Wall:
@@ -433,7 +468,7 @@ void build_prop(Mesh& m, TileKind kind, std::uint8_t variant, int connect,
       const bool low = kind == TileKind::LowWall;
       const float h = low ? 0.5f : 1.15f;
       const float th = low ? 0.26f : 0.22f;
-      const Col col = jitter(low ? rgb(178, 146, 106) : mud, s, 0.04f);
+      const Col col = jitter(low ? rgb(182, 150, 110) : rgb(198, 172, 134), s, 0.04f);
       // Centre post and arms toward connected neighbours.
       bool any = false;
       if (connect & 1) { wall_segment(m, {0, 0, 0}, {0.5f, 0, 0}, h, th, col, s, low); any = true; }
