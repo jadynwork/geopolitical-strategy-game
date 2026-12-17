@@ -406,6 +406,7 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.debt, "debt_repayment", -period.debt_repayment);
   push_if(out.debt, "trade", period.trade_borrowing);
   push_if(out.debt, "net_exports", period.net_exports_borrowing);
+  push_if(out.debt, "inflation", -period.debt_inflation_erosion);
 
   push_if(out.gdp, "infrastructure", period.gdp_infrastructure);
   push_if(out.gdp, "education", period.gdp_education);
@@ -428,6 +429,9 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.gdp, "energy_price", period.gdp_energy_price);
   push_if(out.gdp, "materials_price", period.gdp_materials_price);
   push_if(out.gdp, "floor", period.gdp_floor);
+  push_if(out.gdp, "potential", period.gdp_potential);
+  push_if(out.gdp, "gap_closing", period.gdp_gap_closing);
+  push_if(out.gdp, "employment", period.gdp_employment);
 
   // Cause chain of the macro targets (economy stage 1).
   const MacroExplain& e = country->macro_explain;

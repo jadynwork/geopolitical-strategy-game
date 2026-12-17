@@ -951,6 +951,8 @@ struct EconomyPeriod {
   double borrowing{0.0};
   double trade{0.0};
   double trade_borrowing{0.0};
+  /// Stage 2: real value of debt lost to inflation this day (debt is nominal).
+  double debt_inflation_erosion{0.0};
 
   double gdp_infrastructure{0.0};
   double gdp_education{0.0};
@@ -979,6 +981,10 @@ struct EconomyPeriod {
   double gdp_energy_price{0.0};
   double gdp_materials_price{0.0};
   double gdp_floor{0.0};
+  /// Stage 2: potential growth per person and the closing of the output gap.
+  double gdp_potential{0.0};
+  double gdp_gap_closing{0.0};
+  double gdp_employment{0.0};
 };
 
 /// Live country entity.
@@ -1113,6 +1119,19 @@ struct RegionState {
   double agriculture_output{0.0};
   double industry_output{0.0};
   double services_output{0.0};
+  /// Stage 2 (saved from v43): yesterday's structural output terms, set once
+  /// the owner is calibrated; GDP moves by their change (see macro.hpp).
+  StructureTerms structure{};
+  bool structure_set{false};
+  /// Stage 2 (saved from v43): unemployment target offset that makes the
+  /// calibrated start an equilibrium, so level terms act only as changes.
+  double unemployment_offset{0.0};
+  bool unemployment_offset_set{false};
+  /// Stage 2 (saved from v43): daily unrest from chronic conditions the
+  /// region already had at calibration (high corruption, crime or
+  /// inflation; low education, healthcare or approval). Those conditions
+  /// are its normal; only new or extra ones add unrest.
+  double chronic_unrest{0.0};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
@@ -1122,7 +1141,11 @@ struct RegionState {
            a.population == b.population && a.infrastructure == b.infrastructure &&
            a.unemployment == b.unemployment && a.food == b.food && a.energy == b.energy &&
            a.materials == b.materials && a.education == b.education &&
-           a.healthcare == b.healthcare && a.crime == b.crime && a.gdp == b.gdp;
+           a.healthcare == b.healthcare && a.crime == b.crime && a.gdp == b.gdp &&
+           a.structure == b.structure && a.structure_set == b.structure_set &&
+           a.unemployment_offset == b.unemployment_offset &&
+           a.unemployment_offset_set == b.unemployment_offset_set &&
+           a.chronic_unrest == b.chronic_unrest;
   }
 };
 

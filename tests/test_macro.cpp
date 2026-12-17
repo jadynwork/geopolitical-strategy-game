@@ -88,9 +88,9 @@ GSG_TEST(macro_calibrated_tfp_reproduces_output) {
 }
 
 GSG_TEST(macro_capital_is_steady_when_investment_matches_depreciation) {
-  // s·Y = δ·K at K/Y = s/δ = 3, the calibration ratio.
+  // s·Y = δ·K at K/Y = s/δ.
   const double y = 1000.0;
-  const double k = MacroParams::k_capital_output_ratio * y;
+  const double k = MacroParams::k_private_investment_share / MacroParams::k_depreciation * y;
   const double invest = MacroParams::k_private_investment_share * y;
   GSG_EXPECT(nearly_equal(gsg::accumulate_capital(k, invest, MacroParams::k_depreciation, 1.0),
                           k, 1e-9));
@@ -265,7 +265,7 @@ GSG_TEST(macro_state_survives_save_and_load) {
   }
   GSG_EXPECT(sim.world().countries()[0].macro.calibrated());
   const std::string text = gsg::serialize_simulation(sim);
-  GSG_EXPECT(text.find("version=42") != std::string::npos);
+  GSG_EXPECT(text.find("version=43") != std::string::npos);
   GSG_EXPECT(text.find("macro_capital") != std::string::npos);
   gsg::Simulation loaded{};
   gsg::deserialize_simulation(loaded, text);
@@ -287,4 +287,106 @@ GSG_TEST(macro_report_lists_the_new_figures) {
   const std::string text = gsg::format_country_report(*report);
   GSG_EXPECT(text.find("output_gap=") != std::string::npos);
   GSG_EXPECT(text.find("policy_rate=") != std::string::npos);
+}
+
+// --- Stage 2: supply side and calibrated levels --------------------------
+
+namespace {
+
+[[nodiscard]] double total_gdp(const gsg::WorldState& world) {
+  double g = 0.0;
+  for (const auto& r : world.regions()) {
+    g += r.gdp;
+  }
+  return g;
+}
+
+} // namespace
+
+GSG_TEST(macro_starting_interest_rate_is_the_rule_rate) {
+  auto world = make_world();
+  world.countries()[0].inflation = 0.06;
+  world.apply_macro_day();
+  // 0.02 + 0.06 + 0.5 · 0.04 = 0.10, no premium at zero debt.
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.10));
+}
+
+GSG_TEST(macro_structural_change_shifts_the_output_level_once) {
+  auto base = make_world();
+  auto corrupt = make_world();
+  run_days(base, 31);
+  run_days(corrupt, 31);
+  corrupt.countries()[0].corruption += 0.1; // level effect −0.4 · 0.1 = −4%
+  run_days(base, 1);
+  run_days(corrupt, 1);
+  const double drop = total_gdp(corrupt) / total_gdp(base) - 1.0;
+  GSG_EXPECT(drop < -0.035 && drop > -0.045);
+  const auto lines = gsg::make_period_contributions(corrupt, "aaa");
+  GSG_EXPECT(find_amount(lines->gdp, "corruption") < 0.0);
+  // The next day the corruption line is 0: a level shift, not a growth drag.
+  run_days(corrupt, 1);
+  const auto next = gsg::make_period_contributions(corrupt, "aaa");
+  GSG_EXPECT(find_amount(next->gdp, "corruption") == 0.0);
+}
+
+GSG_TEST(macro_output_gap_closes_toward_potential) {
+  auto world = make_world();
+  world.apply_macro_day();
+  for (auto& r : world.regions()) {
+    r.gdp *= 1.08;
+  }
+  run_days(world, 30);
+  const double early = world.countries()[0].macro.output_gap;
+  run_days(world, 365);
+  const double late = world.countries()[0].macro.output_gap;
+  GSG_EXPECT(early > 0.05);
+  GSG_EXPECT(late < early * 0.5);
+  const auto lines = gsg::make_period_contributions(world, "aaa");
+  GSG_EXPECT(find_amount(lines->gdp, "potential") > 0.0);
+}
+
+GSG_TEST(macro_real_starting_unemployment_is_an_equilibrium) {
+  auto world = make_world(0.12);
+  run_days(world, 200);
+  for (const auto& r : world.regions()) {
+    GSG_EXPECT(std::fabs(r.unemployment - 0.12) < 0.01);
+    GSG_EXPECT(r.unemployment_offset_set);
+  }
+}
+
+GSG_TEST(macro_chronic_conditions_are_normal_but_worsening_adds_unrest) {
+  auto steady = make_world();
+  auto worse = make_world();
+  for (auto* w : {&steady, &worse}) {
+    w->countries()[0].corruption = 0.8; // above the 0.6 high threshold from day one
+    for (auto& r : w->regions()) {
+      r.unrest = 0.1;
+      r.baseline_unrest = 0.1;
+    }
+  }
+  run_days(steady, 365);
+  for (const auto& r : steady.regions()) {
+    GSG_EXPECT(r.chronic_unrest > 0.0);
+    GSG_EXPECT(r.unrest < 0.2);
+    GSG_EXPECT(!r.rebelling);
+  }
+  // Inflation crossing its high threshold later is a new condition.
+  run_days(worse, 2);
+  worse.countries()[0].inflation = 0.5;
+  worse.countries()[0].macro.expected_inflation = 0.5;
+  run_days(worse, 60);
+  GSG_EXPECT(worse.regions()[0].unrest > steady.regions()[0].unrest);
+}
+
+GSG_TEST(macro_inflation_erodes_real_debt_once_calibrated) {
+  auto world = make_world();
+  world.countries()[0].debt = 500.0;
+  world.countries()[0].treasury = 1.0e6; // pays interest in cash
+  run_days(world, 2);
+  const auto lines = gsg::make_period_contributions(world, "aaa");
+  const double erosion = find_amount(lines->debt, "inflation");
+  GSG_EXPECT(erosion < 0.0);
+  GSG_EXPECT(nearly_equal(-erosion, world.countries()[0].debt * world.countries()[0].inflation /
+                                        365.0,
+                          1e-3));
 }

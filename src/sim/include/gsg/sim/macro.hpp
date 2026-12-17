@@ -37,7 +37,7 @@ struct MacroParams {
   /// Starting capital / yearly output. Used once to calibrate K, then A.
   static constexpr double k_capital_output_ratio = 3.0;
   /// Gross private investment as a share of output (s).
-  static constexpr double k_private_investment_share = 0.15;
+  static constexpr double k_private_investment_share = 0.20;
   /// Extra investment share at infrastructure investment slider 1.
   static constexpr double k_public_investment_share = 0.05;
   /// Yearly TFP growth per unit of research_level.
@@ -65,6 +65,26 @@ struct MacroParams {
   static constexpr double k_risk_premium_cap = 0.15;
   /// Yearly GDP growth lost per point of real policy rate above neutral.
   static constexpr double k_rate_demand_effect = 0.5;
+  // --- Stage 2: supply side ---------------------------------------------
+  /// Yearly share of the output gap that closes (demand returns to potential).
+  static constexpr double k_gap_closing = 1.2;
+  /// Log-level semi-elasticities of regional output to structural conditions.
+  /// Changes since calibration shift the output LEVEL once; they are not a
+  /// permanent growth drag. Model parameters, not statistics.
+  static constexpr double k_level_infrastructure = 0.3;
+  static constexpr double k_level_education = 0.5;
+  static constexpr double k_level_healthcare = 0.3;
+  static constexpr double k_level_corruption = -0.4;
+  static constexpr double k_level_crime = -0.2;
+  static constexpr double k_level_unrest = -0.3;
+  /// Extra disruption per point of unrest above k_level_unrest_threshold.
+  static constexpr double k_level_unrest_disruption = -0.5;
+  static constexpr double k_level_unrest_threshold = 0.5;
+  /// Per point of inflation above the target.
+  static constexpr double k_level_inflation = -0.3;
+  /// Per point of tax rate above the default rate.
+  static constexpr double k_level_tax = -0.2;
+
   /// Days between settlements (the design map settles the economy monthly).
   static constexpr std::uint32_t k_settle_days = 30;
   static constexpr double k_days_per_year = 365.0;
@@ -111,6 +131,28 @@ struct DebtDynamics {
   double primary{0.0};         ///< −pb: effect of the primary balance
   double next{0.0};            ///< resulting debt ratio
 };
+/// Structural terms of a region's log output level (stage 2). Each term is
+/// weight × condition; GDP moves by the change of their sum since yesterday.
+struct StructureTerms {
+  double infrastructure{0.0};
+  double education{0.0};
+  double healthcare{0.0};
+  double corruption{0.0};
+  double crime{0.0};
+  double unrest{0.0};
+  double inflation{0.0};
+  double tax{0.0};
+  double employment{0.0}; ///< (1−α)·ln(1 − u): labor input in Cobb-Douglas
+
+  [[nodiscard]] friend bool operator==(const StructureTerms&, const StructureTerms&) = default;
+};
+
+[[nodiscard]] StructureTerms structure_terms(double infrastructure, double education,
+                                             double healthcare, double corruption,
+                                             double crime, double unrest, double inflation,
+                                             double tax_rate, double default_tax_rate,
+                                             double unemployment) noexcept;
+
 [[nodiscard]] DebtDynamics debt_dynamics(double debt_ratio, double rate, double growth,
                                          double primary_balance_ratio) noexcept;
 
@@ -123,6 +165,8 @@ struct MacroState {
   double expected_inflation{0.0};
   double policy_rate{0.0};
   double output_gap{0.0};
+  /// Yearly growth of potential output per person at the last settle (stage 2).
+  double potential_growth{0.0};
   std::uint32_t days_since_settle{0};
 
   [[nodiscard]] bool calibrated() const noexcept { return capital > 0.0; }

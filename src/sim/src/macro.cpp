@@ -67,6 +67,27 @@ double risk_premium(double debt_ratio, double safe_ratio, double slope,
   return std::min(cap, slope * excess);
 }
 
+StructureTerms structure_terms(double infrastructure, double education, double healthcare,
+                               double corruption, double crime, double unrest,
+                               double inflation, double tax_rate, double default_tax_rate,
+                               double unemployment) noexcept {
+  using P = MacroParams;
+  StructureTerms t;
+  t.infrastructure = P::k_level_infrastructure * infrastructure;
+  t.education = P::k_level_education * education;
+  t.healthcare = P::k_level_healthcare * healthcare;
+  t.corruption = P::k_level_corruption * corruption;
+  t.crime = P::k_level_crime * crime;
+  t.unrest = P::k_level_unrest * unrest +
+             P::k_level_unrest_disruption *
+                 std::max(0.0, unrest - P::k_level_unrest_threshold);
+  t.inflation = P::k_level_inflation * std::max(0.0, inflation - P::k_inflation_target);
+  t.tax = P::k_level_tax * std::max(0.0, tax_rate - default_tax_rate);
+  const double employed = std::clamp(1.0 - unemployment, 0.01, 1.0);
+  t.employment = (1.0 - P::k_capital_share) * std::log(employed);
+  return t;
+}
+
 DebtDynamics debt_dynamics(double debt_ratio, double rate, double growth,
                            double primary_balance_ratio) noexcept {
   DebtDynamics out;
