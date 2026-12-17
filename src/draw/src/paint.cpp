@@ -1,6 +1,7 @@
 #include "gsg/draw/paint.hpp"
 
 #include "gsg/text/font.hpp"
+#include "gsg/text/icons.hpp"
 #include "gsg/text/raster.hpp"
 #include "gsg/ui/controls_legend.hpp"
 
@@ -66,6 +67,18 @@ void draw_text(Image& image, int x, int y, std::string_view text, Rgba color) {
                       coverage.pixels.data(), color);
 }
 
+void draw_icon(Image& image, int x, int y, gsg::text::Icon icon, int size,
+               Rgba color) {
+  const auto metrics = gsg::text::measure_icon(icon, size);
+  if (metrics.width <= 0 || metrics.height <= 0) {
+    return;
+  }
+  gsg::text::CoverageBuffer coverage(metrics.width, metrics.height, 0);
+  gsg::text::rasterize_icon(icon, size, coverage, 0, 0, 255);
+  image.blit_coverage(x, y, coverage.width, coverage.height,
+                      coverage.pixels.data(), color);
+}
+
 void paint_widget(Image& image, const gsg::ui::Widget& w,
                   const UiTheme& theme) {
   using gsg::ui::WidgetKind;
@@ -98,6 +111,13 @@ void paint_widget(Image& image, const gsg::ui::Widget& w,
       // without a second font size in the column.
       if (w.style == gsg::ui::TextStyle::Heading) {
         draw_text(image, w.bounds.x + 1, w.bounds.y, w.text, ink);
+      }
+      break;
+    }
+    case WidgetKind::Icon: {
+      if (w.bounds.height > 0) {
+        draw_icon(image, w.bounds.x, w.bounds.y, w.icon, w.bounds.height,
+                  label_color(w, theme));
       }
       break;
     }
