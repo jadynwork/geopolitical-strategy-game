@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gsg/data/types.hpp"
+#include "gsg/sim/macro.hpp"
 #include "gsg/sim/rng.hpp"
 
 #include <cstddef>
@@ -210,7 +211,8 @@ namespace gsg {
 ///   if treasury == 0: unrest += k_broke_unrest_raise
 ///   if treasury  > 0: unrest drifts toward baseline_unrest by ≤ k_stable_unrest_recover
 ///   debt_ratio = debt / national_gdp (or debt / k_inflation_debt_scale if GDP is 0)
-///   unrest += min(k_debt_unrest_cap, k_debt_unrest_rate * debt_ratio)
+///   unrest += min(k_debt_unrest_cap, k_debt_unrest_rate * risk_premium(debt_ratio))
+///     (economy stage 1: 0 below MacroParams::k_safe_debt_ratio; see macro.hpp)
 ///     (0 when debt is 0, so a solvent new game is unchanged)
 ///     rebelling regions do not drift unrest downward (recovery toward baseline)
 ///   unrest always clamped to [0, 1]
@@ -218,7 +220,12 @@ namespace gsg {
 /// Unemployment (after stability; PLACEHOLDER — not a measured jobless rate):
 ///   one regional value; default when .gsd omits it: k_default_unemployment
 ///   (welfare spending reduction is applied earlier in economy; see above)
-///   target starts at k_default_unemployment + k_unemployment_unrest_weight * unrest
+///   target starts at natural + okun + k_unemployment_unrest_weight * unrest_above
+///     natural = macro.natural_unemployment (calibrated from the starting
+///       figure), okun = −MacroParams::k_okun * macro.output_gap, and
+///       unrest_above = max(0, unrest − baseline_unrest) (stage 1). Before the
+///       country is calibrated: natural = k_default_unemployment, okun = 0,
+///       unrest_above = unrest.
 ///   then, still inside [0, 1]:
 ///     + min(k_unemployment_gdp_drop_cap, k_unemployment_gdp_drop_weight * gdp_drop)
 ///       gdp_drop is the previous day's fractional GDP fall (0 when GDP rose or held;
@@ -231,8 +238,8 @@ namespace gsg {
 ///     - k_unemployment_investment_relief * infrastructure_investment
 ///     - k_unemployment_spending_relief * max(0, spending_level - k_default_spending_level)
 ///   unemployment moves toward that target by ≤ k_unemployment_adjust_step
-///   if unemployment > k_default_unemployment:
-///     unrest += k_unemployment_unrest_pressure * (unemployment - k_default_unemployment)
+///   if unemployment > natural:
+///     unrest += k_unemployment_unrest_pressure * (unemployment - natural)
 ///   unrest still feeds the existing rebellion timer; this step does not start one
 ///   unemployment and unrest clamped to [0, 1]
 ///
@@ -278,7 +285,9 @@ namespace gsg {
 ///   else:
 ///     avg_unrest = mean unrest of owned regions
 ///     fiscal = (treasury == 0 ? k_approval_broke_penalty : 0)
-///              + min(k_approval_debt_penalty_cap, k_approval_debt_weight * debt_ratio)
+///              + min(k_approval_debt_penalty_cap,
+///                    k_approval_debt_weight * debt_ratio * interest_rate)
+///       (debt service, not the stock: stage 1)
 ///     unemployment_penalty = min(k_approval_unemployment_cap,
 ///         k_approval_unemployment_weight * mean of max(0, unemployment - default))
 ///     inflation_penalty = min(k_approval_inflation_cap,
@@ -313,8 +322,10 @@ namespace gsg {
 ///   price_term = k_inflation_price_weight * max(0, price_index - 1)
 ///     (prices at or below 1 add nothing, so easing drops the target back
 ///      toward the low baseline plus any debt or spending pressure)
-///   target = clamp(k_default_inflation
-///                  + k_inflation_debt_weight * max(0, debt_ratio)
+///   Economy stage 1 (Phillips curve, macro.hpp): debt no longer enters.
+///   expected = macro.expected_inflation (k_default_inflation before calibration)
+///   gap_term = MacroParams::k_phillips_slope * macro.output_gap
+///   target = clamp(expected + gap_term
 ///                  + k_inflation_spend_weight * max(0, S - k_default_spending_level)
 ///                  + price_term,
 ///                  k_inflation_min, k_inflation_max)
@@ -329,8 +340,9 @@ namespace gsg {
 ///   each country stores interest_rate in [0, 1] (default k_default_interest_rate)
 ///   optional .gsd field interest_rate
 ///   debt_ratio as in Stability (0 when debt is 0)
-///   target = clamp(k_interest_rate_base + inflation
-///                  + k_interest_debt_weight * debt_ratio, 0, 1)
+///   Economy stage 1 (Taylor rule + risk premium, macro.hpp):
+///   target = clamp(macro_policy_rate(C) + risk_premium(debt_ratio), 0, 1)
+///     macro_policy_rate = max(0, r* + π + 0.5(π − π*) + 0.5·gap)
 ///     (debt 0 and inflation at its default leave the target at the stored
 ///      default rate; easing both drops the extra terms back toward the base)
 ///   interest_rate moves toward target by ≤ k_interest_rate_adjust_step
@@ -376,8 +388,9 @@ namespace gsg {
 ///     if tax > k_default_tax_rate:
 ///       gdp -= gdp * k_gdp_tax_burden_rate * (tax - k_default_tax_rate)
 ///     gdp += gdp * k_gdp_budget_spend_rate * (S - k_default_spending_level)
-///     if national_gdp > 0 and debt > 0:
-///       gdp -= gdp * k_gdp_debt_ratio_rate * (debt / national_gdp)
+///     debt acts through the rate (stage 1; the "debt" contribution line):
+///       gdp -= gdp * k_rate_demand_effect / 365
+///              * (interest_rate − expected inflation − r*)
 ///     program = mean(infrastructure, education, healthcare, research, agriculture investment)
 ///     gdp += gdp * k_gdp_program_rate * program
 ///   sector output (ephemeral; not saved; sums to regional gdp):
@@ -403,10 +416,10 @@ namespace gsg {
 ///       and zero program sliders. Interest is omitted from the gap, so a
 ///       default-slider day with no debt adds 0. The gap is 0 before an
 ///       economy day, which leaves apply_gdp_day on its own unchanged.
-///     debt_load = debt / national_gdp when both are positive, else 0
+///     (stage 1: debt load left the trend; it acts through the interest rate.
+///      k_gdp_trend_debt is unused and kept only for reference)
 ///     trend = clamp(k_gdp_trend_investment * investment
-///                   + k_gdp_trend_fiscal * fiscal
-///                   - k_gdp_trend_debt * debt_load,
+///                   + k_gdp_trend_fiscal * fiscal,
 ///                   -k_gdp_trend_cap, k_gdp_trend_cap)
 ///     gdp += gdp * trend
 ///   gdp = max(0, gdp)
@@ -767,8 +780,9 @@ struct EconomyParams {
   /// Approval-target drop when the treasury is empty (0 when treasury > 0).
   static constexpr double k_approval_broke_penalty = 0.25;
   /// Approval-target drop per unit of debt/GDP, capped.
-  static constexpr double k_approval_debt_weight = 0.20;
-  static constexpr double k_approval_debt_penalty_cap = 0.30;
+  /// Approval lost per point of debt service (debt/GDP × interest rate).
+  static constexpr double k_approval_debt_weight = 1.0;
+  static constexpr double k_approval_debt_penalty_cap = 0.15;
   /// Approval-target shift per unit GDP per person sits away from the reference
   /// (default regional GDP / default population). Positive when people are
   /// richer than that reference. Capped; not a saved field.
@@ -1030,6 +1044,10 @@ struct CountryState {
   std::string seceded_from;
   /// Why treasury, debt, and GDP moved in the current period. Not saved.
   EconomyPeriod period{};
+  /// National macro core state (saved from v42; see macro.hpp).
+  MacroState macro{};
+  /// Cause chain of the last macro settle (ephemeral; not saved).
+  MacroExplain macro_explain{};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -1051,9 +1069,12 @@ struct CountryState {
            a.materials_spending == b.materials_spending &&
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate &&
-           a.seceded_from == b.seceded_from;
+           a.seceded_from == b.seceded_from && a.macro == b.macro;
   }
 };
+
+/// Taylor-rule policy rate for the country today (see macro.hpp).
+[[nodiscard]] double macro_policy_rate(const CountryState& country) noexcept;
 
 /// Homeland score: strength times readiness. Diplomacy can read this later.
 [[nodiscard]] double military_deterrence(const CountryState& country) noexcept;
@@ -1233,6 +1254,8 @@ public:
   }
   void set_regions(std::vector<RegionState> regions) { regions_ = std::move(regions); }
 
+  /// Macro core: calibrate new countries, settle every k_settle_days (macro.hpp).
+  void apply_macro_day() noexcept;
   void apply_economy_day() noexcept;
   void apply_stability_day() noexcept;
   void apply_unemployment_day() noexcept;

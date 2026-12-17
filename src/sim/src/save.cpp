@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 41;
+constexpr int k_format_version = 42;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -136,6 +136,16 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "military_spending") << '=' << c.military_spending << '\n';
     out << key_for("country", i, "army_strength") << '=' << c.army_strength << '\n';
     out << key_for("country", i, "readiness") << '=' << c.readiness << '\n';
+    out << key_for("country", i, "macro_capital") << '=' << c.macro.capital << '\n';
+    out << key_for("country", i, "macro_tfp") << '=' << c.macro.tfp << '\n';
+    out << key_for("country", i, "macro_natural_unemployment") << '='
+        << c.macro.natural_unemployment << '\n';
+    out << key_for("country", i, "macro_expected_inflation") << '='
+        << c.macro.expected_inflation << '\n';
+    out << key_for("country", i, "macro_policy_rate") << '=' << c.macro.policy_rate << '\n';
+    out << key_for("country", i, "macro_output_gap") << '=' << c.macro.output_gap << '\n';
+    out << key_for("country", i, "macro_days_since_settle") << '='
+        << c.macro.days_since_settle << '\n';
     out << key_for("country", i, "infrastructure_investment") << '='
         << c.infrastructure_investment << '\n';
     out << key_for("country", i, "education_investment") << '='
@@ -382,6 +392,26 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       c.readiness = EconomyParams::k_default_readiness;
+    }
+    if (version >= 42) {
+      // Macro core (economy stage 1). Older saves recalibrate on the next day.
+      const auto f64 = [&](const char* name) {
+        const auto key = key_for("country", idx, name);
+        return parse_f64(require_key(map, key), key.c_str());
+      };
+      c.macro.capital = f64("macro_capital");
+      c.macro.tfp = f64("macro_tfp");
+      c.macro.natural_unemployment = f64("macro_natural_unemployment");
+      c.macro.expected_inflation = f64("macro_expected_inflation");
+      c.macro.policy_rate = f64("macro_policy_rate");
+      c.macro.output_gap = f64("macro_output_gap");
+      const auto days_key = key_for("country", idx, "macro_days_since_settle");
+      c.macro.days_since_settle = static_cast<std::uint32_t>(
+          parse_u64(require_key(map, days_key), days_key.c_str()));
+      if (c.macro.capital < 0.0 || c.macro.tfp < 0.0 ||
+          c.macro.natural_unemployment < 0.0 || c.macro.natural_unemployment > 1.0) {
+        throw SaveError("country macro state out of range");
+      }
     }
     if (version >= 11) {
       const auto invest_key = key_for("country", idx, "infrastructure_investment");

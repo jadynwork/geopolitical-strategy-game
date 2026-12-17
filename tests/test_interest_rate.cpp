@@ -113,8 +113,9 @@ GSG_TEST(interest_rate_day_does_not_accrue_debt) {
   const double treasury_before = world.countries()[0].treasury;
   const double inflation_before = world.countries()[0].inflation;
   world.apply_interest_rate_day();
-  // debt/GDP = 365/1000; target = 0.04 + 0.02*0.365, one step up. Debt itself unchanged.
-  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.0402));
+  // Taylor rule at inflation 0.02 and gap 0: 0.02 + 0.02 = 0.04. debt/GDP
+  // 0.365 is under the safe ratio, so no premium: the rate holds. Debt unchanged.
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.04));
   GSG_EXPECT(nearly_equal(world.countries()[0].debt, 365.0));
   GSG_EXPECT(nearly_equal(world.countries()[0].treasury, treasury_before));
   GSG_EXPECT(nearly_equal(world.countries()[0].inflation, inflation_before));
@@ -142,9 +143,9 @@ GSG_TEST(interest_charged_once_via_economy_not_rate_day) {
 
   world.apply_interest_rate_day();
   GSG_EXPECT(nearly_equal(world.countries()[0].debt, 365.04));
-  // No GDP, so the ratio uses the 1000 scale: 365.04/1000. One step above 0.04.
-  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate,
-                          0.04 + gsg::EconomyParams::k_interest_rate_adjust_step));
+  // No GDP, so the ratio uses the 1000 scale: 365.04/1000, under the safe
+  // ratio. The Taylor rate is 0.04, so the rate holds.
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.04));
 }
 
 GSG_TEST(interest_rate_no_interest_when_debt_is_zero) {
@@ -242,7 +243,7 @@ region0_healthcare=0x1.999999999999ap-2
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].interest_rate, 0.04));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=42") != std::string::npos);
   GSG_EXPECT(text.find("interest_rate") != std::string::npos);
 }
 
@@ -252,10 +253,33 @@ GSG_TEST(interest_rate_save_load_preserves_value) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=42") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);
   GSG_EXPECT(restored == original);
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].interest_rate, 0.065));
+}
+
+GSG_TEST(interest_rate_adds_risk_premium_above_safe_debt_ratio) {
+  // debt/GDP 2.0 (GDP 1000) is 1.1 above the safe ratio 0.9:
+  // premium = 0.03 * 1.1 = 0.033 → target 0.073; one day moves one step up.
+  auto world = make_ir_world(0.04, 0.02, 2000.0, 50.0);
+  world.apply_interest_rate_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate,
+                          0.04 + gsg::EconomyParams::k_interest_rate_adjust_step));
+  for (int day = 0; day < 400; ++day) {
+    world.apply_interest_rate_day();
+  }
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.04 + 0.033));
+  GSG_EXPECT(nearly_equal(world.countries()[0].macro_explain.risk_premium, 0.033));
+}
+
+GSG_TEST(interest_rate_follows_taylor_rule_on_inflation) {
+  // Inflation 0.06, gap 0: 0.02 + 0.06 + 0.5 * (0.06 - 0.02) = 0.10.
+  auto world = make_ir_world(0.04, 0.06, 0.0, 50.0);
+  for (int day = 0; day < 400; ++day) {
+    world.apply_interest_rate_day();
+  }
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.10));
 }

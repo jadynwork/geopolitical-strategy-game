@@ -1,0 +1,100 @@
+# Economy plan: from placeholder drifts to the design-map models
+
+The design map (`docs/DESIGN.md` on `audit/claude-infra`) asks for Cobb-Douglas
+output, supply chains, a Phillips curve, a Taylor rule, Okun's law, the debt law
+`d' = d(1+r)/(1+g) − pb`, gravity trade with exchange rates, and a cause chain the
+player can always see.
+
+The current daily economy in `src/sim/src/world_state.cpp` has many step-limited
+drifts with PLACEHOLDER constants. We build on that code and do not replace it in
+one go. Each stage swaps one group of drifts for a real model relationship. It
+keeps the daily loop and the saves, and it adds deterministic simulation tests.
+
+## Rules for every stage
+
+- **No invented statistics.** Real figures (population, regional GDP index,
+  unemployment, inflation, debt, military share) come from the roster data owned
+  by the data pipeline. The constants added here are model parameters: textbook
+  calibrations of how figures respond to each other. They are labeled in
+  `MacroParams` (`src/sim/include/gsg/sim/macro.hpp`).
+- **Calibrate, then move.** Each country's model is calibrated from its real
+  starting figures, so day one reproduces the data. After that, values only move
+  for a named reason.
+- **Every change is traceable.** Each target is a sum of named terms. The terms
+  are exposed in `MacroExplain` and in `make_period_contributions`
+  (`inflation_target`, `interest_target`) and `--report`.
+- **Deterministic.** The functions are pure, the order is fixed, the state is
+  saved, and a save/load round trip continues the same run.
+
+## Stages
+
+| # | Stage | Replaces | Status |
+|---|---|---|---|
+| 1 | **National macro core**: Cobb-Douglas potential, capital accumulation, output gap, Okun, Phillips with anchored expectations, Taylor rule, sovereign risk premium, debt-law decomposition. Settles every 30 days. | Ad-hoc inflation and interest targets, debt-stock drags on GDP, unrest and approval, and the 5% unemployment anchor | **This PR** |
+| 2 | **Supply side and structural levels**: regional GDP follows potential (`Y = Y*(1+gap)`, gap closes over time). Education, healthcare, corruption, crime and infrastructure become TFP *level* effects relative to calibration, not permanent daily growth drags. Structural unemployment terms are also measured relative to calibration. | Daily GDP penalty drifts and level-based unemployment reliefs | Next |
+| 3 | **Fiscal accounts in GDP units**: revenue = effective tax rate × tax base, seeded from the real `tax_revenue_share`. Spending lines become shares of GDP, and the starting treasury is a share of GDP. The primary balance feeds the debt law exactly, and a fiscal multiplier feeds the gap. | Per-region placeholder costs and income (`k_placeholder_*_per_region`, fixed treasury 100) | Planned |
+| 4 | **Labor and wages**: participation, wage = marginal product `(1−α)Y/L`, real wages feed consumption and approval, and a wage-price spiral enters through expectations | Unemployment-only labor market | Planned |
+| 5 | **Trade and exchange rates**: gravity trade flows and a real exchange rate. Import prices become the Phillips supply term, and the current account and reserves are tracked. | Relation-gated goods trade and fixed trade prices | Planned (after the trade benchmark on `audit/trade-benchmark`) |
+| 6 | **Sectors and supply chains**: sector production functions, input-output coefficients, industrial capacity and capacity utilisation, and supply/demand prices for food, energy, metals, consumer goods and arms | Anchor sector shares and stock reserves | Planned |
+| 7 | **R&D and infrastructure capital**: a knowledge stock with diffusion and public infrastructure capital separate from private capital, each with its own depreciation | `research_level` and region `infrastructure` scalars | Planned |
+| 8 | **Calibration and validation**: once the data thread's sourced indicators land, a stylized-facts test suite checks growth, inflation, debt and unemployment distributions across the roster | Five-year bounds test as the only global check | Planned |
+
+## Stage 1 in detail
+
+Code: `src/sim/include/gsg/sim/macro.hpp`, `src/sim/src/macro.cpp`,
+`WorldState::apply_macro_day` (runs first each day), tests in `tests/test_macro.cpp`.
+
+```
+L*  = Σ population · (1 − u*)            u* = starting unemployment (real data)
+Y   = Σ population · gdp_index / 1000      (regional gdp is a per-person index)
+K0  = 3 · Y0,   A0 so that A0·K0^α·L*^(1−α) = Y0      → starting gap is 0
+K' = K + ((0.15 + 0.05·infra slider)·Y − 0.05·K)·Δt
+A' = A · (1 + 0.02·research_level·Δt)
+gap = Y / (A·K^α·L*^(1−α)) − 1
+unemployment target = u* − 0.5·gap + 0.25·(unrest above baseline) + existing terms
+inflation target    = π_e + 0.3·gap + domestic price shock + fiscal impulse
+π_e' = π_e + 0.6Δt(π − π_e) + 0.3Δt(0.02 − π_e)
+rate target         = max(0, 0.02 + π + 0.5(π − 0.02) + 0.5·gap) + premium
+premium             = min(0.15, 0.03 · max(0, debt/GDP − 0.9))
+GDP demand line     = −0.5 · (rate − π_e − 0.02) per year      ("debt" line)
+approval debt term  = min(0.15, debt/GDP · rate)                (debt service)
+debt unrest         = 0.01 · premium per day
+```
+
+Cause chains the tests follow:
+
+- GDP above potential → positive gap → lower unemployment target (Okun) and a
+  higher inflation target (Phillips) → higher Taylor rate → higher real rate →
+  negative GDP demand line (`macro_output_above_potential_raises_inflation_and_rates_and_cuts_jobs`).
+- High debt → risk premium → higher rate → slower GDP, more approval cost and,
+  only near the premium cap, more unrest
+  (`macro_high_debt_raises_the_rate_through_the_risk_premium`,
+  `debt_acts_on_gdp_through_the_interest_rate_not_the_trend`).
+- Infrastructure investment → more capital → higher potential. Research raises
+  technology (A).
+
+Saves move to version 42 and store the macro state. Older saves recalibrate on
+their next day.
+
+### What stage 1 changed in the five-year roster run
+
+The real roster used to break apart in year one. Debt-stock penalties pushed
+unrest up by up to 0.02 a day against a recovery of 0.0005, and approval took up
+to −0.30, so 195 countries became about 1,600 through secession. With stage 1
+and the living-standard fix from `fix/economy-bounds-test`, year one ends with
+227 countries and runs about 10× faster, because far fewer breakaway countries
+exist.
+
+`default_sliders_five_year_economy_stays_in_bounds` still fails. Year-one
+violations across the 195 roster countries: approval 59, unemployment 55,
+growth 19, debt 18, treasury 14, inflation 11. The causes, and the stage that
+fixes each:
+
+- Unemployment drifts to 0 or past 25%, and GDP declines for good (AFG −2.4% a
+  year). Level-based reliefs and penalties (education, corruption, healthcare,
+  crime) act as permanent daily flows measured against placeholder defaults
+  instead of each country's calibrated start. → **Stage 2**.
+- Treasury runaway, very fast debt paydown, and collapse. Income and costs are
+  per-region placeholder flows that are not a share of GDP, and the starting
+  treasury is 100 everywhere. → **Stage 3**.
+- The low approval that remains follows from the two items above.
