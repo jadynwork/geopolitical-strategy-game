@@ -84,6 +84,20 @@ def target_count(n: int, area_km2: float) -> int:
     return k
 
 
+def repair_mojibake(text: str) -> str:
+    """Undo UTF-8 that was decoded as Latin-1 upstream ("RegiÃ³n" -> "Región").
+
+    Genuine Latin-1 text such as "São" is not valid UTF-8 once re-encoded,
+    so it is returned unchanged.
+    """
+    if text.isascii():
+        return text
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
 def slugify(name: str) -> str:
     text = unicodedata.normalize("NFKD", name)
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
@@ -265,13 +279,30 @@ def _split_dateline(ring: list[tuple[float, float]]) -> list[list[list[float]]]:
     return out
 
 
-def load_adm1(borders_dir: Path) -> dict[str, list[dict]]:
+def load_adm1(borders_dir: Path, apply_overrides: bool = True) -> dict[str, list[dict]]:
+    """ADM1 units by ISO. Units that share a shapeID are merged.
+
+    An `override` pack in the manifest replaces every ADM1 unit of the ISOs it
+    lists (same rule as the C++ loader). Pass apply_overrides=False to read the
+    regular packs only.
+    """
     manifest = (borders_dir / "manifest.gsgbm").read_text(encoding="utf-8").splitlines()
     packs = []
+    overrides = []
     base = borders_dir
     for line in manifest:
         if line.startswith("pack "):
             packs.append(base / line.split(None, 1)[1].strip())
+        elif line.startswith("override ") and apply_overrides:
+            overrides.append(base / line.split(None, 1)[1].strip())
+    result = _read_adm1_packs(packs)
+    for path in overrides:
+        for iso, units in _read_adm1_packs([path]).items():
+            result[iso] = units
+    return result
+
+
+def _read_adm1_packs(packs: list[Path]) -> dict[str, list[dict]]:
     by_iso: dict[str, dict[str, dict]] = defaultdict(dict)
     for pack in packs:
         print(f"reading {pack.name}", flush=True)
@@ -1298,7 +1329,9 @@ def main() -> None:
             region_lines.append("[region]")
             region_lines.append(f"id = {region['id']}")
             region_lines.append(f"country = {iso}")
-            region_lines.append(f"name = {region['name']}")
+            # Display name only: ids stay derived from the raw upstream name
+            # so saved games and capital_region references keep resolving.
+            region_lines.append(f"name = {repair_mojibake(region['name'])}")
             region_lines.append("unrest = 0.10")
             if region["population"] is not None:
                 region_lines.append(f"population = {region['population']}")

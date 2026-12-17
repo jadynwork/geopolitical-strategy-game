@@ -60,7 +60,7 @@
       "WSM"
     ]
   },
-  "region_count": 1121,
+  "region_count": 3329,
   "allocated_people": 8164849234,
   "ghsl_cell_sum": 8191986080.480398,
   "economy": {
@@ -166,5 +166,16 @@
       "TUN",
       "VCT"
     ]
-  }
+  },
+  "population_within_old_region": [
+    "AZE",
+    "ETH",
+    "GRC",
+    "ITA",
+    "MKD",
+    "MMR",
+    "NIC",
+    "PSE",
+    "STP"
+  ]
 }

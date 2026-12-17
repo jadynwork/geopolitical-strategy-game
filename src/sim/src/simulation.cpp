@@ -17,8 +17,12 @@ void Simulation::load_world_data(const data::WorldData& data) {
 }
 
 void Simulation::tick_one_day() noexcept {
+  const std::uint8_t month = clock_.current_date().month;
   clock_.tick_one_day();
   world_.advance_day(rng_);
+  if (clock_.current_date().month != month) {
+    world_.apply_ai_governments();
+  }
 }
 
 std::uint32_t Simulation::advance_step() noexcept {

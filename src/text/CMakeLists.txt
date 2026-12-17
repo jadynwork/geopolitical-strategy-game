@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(gsg_text
   src/font.cpp
   src/raster.cpp
+  src/utf8.cpp
 )
 add_library(gsg::text ALIAS gsg_text)
 

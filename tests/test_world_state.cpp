@@ -121,7 +121,7 @@ GSG_TEST(world_state_save_load_round_trip_continues_identically) {
   }
 
   const auto text = gsg::serialize_simulation(checkpointed);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=44") != std::string::npos);
   GSG_EXPECT(text.find("country_count=4") != std::string::npos);
   GSG_EXPECT(text.find("region_count=8") != std::string::npos);
 
@@ -147,7 +147,7 @@ GSG_TEST(roster_world_ticks_and_saves_deterministically) {
   GSG_EXPECT(result.world.has_value());
   const auto& data = *result.world;
   GSG_EXPECT(data.countries.size() == 195);
-  GSG_EXPECT(data.regions.size() == 1121);
+  GSG_EXPECT(data.regions.size() == 3329);
 
   gsg::SimulationConfig cfg{};
   cfg.rng_seed = 1;
@@ -216,9 +216,9 @@ GSG_TEST(roster_world_ticks_and_saves_deterministically) {
   }
 
   const auto text = gsg::serialize_simulation(a);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=44") != std::string::npos);
   GSG_EXPECT(text.find("country_count=195") != std::string::npos);
-  GSG_EXPECT(text.find("region_count=1121") != std::string::npos);
+  GSG_EXPECT(text.find("region_count=3329") != std::string::npos);
 
   gsg::Simulation restored{cfg};
   restored.rng().set_state(1);
