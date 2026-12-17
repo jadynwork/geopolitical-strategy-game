@@ -1576,21 +1576,25 @@ void WorldState::apply_approval_day() noexcept {
         inflation_penalty = EconomyParams::k_approval_inflation_cap;
       }
     }
-    // Output per person against the reference economy. Rebelling regions are
-    // already out of national GDP; leave them out of the headcount too.
+    // Output per person against the reference economy. Region gdp is already
+    // a per-person index (k_default_region_gdp is the reference; see the
+    // roster SOURCES.md), so take its population-weighted mean rather than
+    // dividing summed GDP by headcount again. Rebelling regions are already
+    // out of national GDP; leave them out of the headcount too.
     double living = 0.0;
     double living_population = 0.0;
+    double living_output = 0.0;
     for (const auto& region : regions_) {
       if (region.country != country.id || region.rebelling) {
         continue;
       }
-      living_population += clamp_low_zero(region.population);
+      const double people = clamp_low_zero(region.population);
+      living_population += people;
+      living_output += clamp_low_zero(region.gdp) * people;
     }
     if (living_population > 0.0) {
-      const double reference = EconomyParams::k_default_region_gdp /
-                               EconomyParams::k_default_region_population;
       const double ratio =
-          (national_gdp_of(regions_, country.id) / living_population) / reference;
+          (living_output / living_population) / EconomyParams::k_default_region_gdp;
       living = EconomyParams::k_approval_living_weight * (ratio - 1.0);
       const double cap = EconomyParams::k_approval_living_cap;
       if (living > cap) {
