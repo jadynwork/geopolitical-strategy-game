@@ -37,7 +37,7 @@ keeps the daily loop and the saves, and it adds deterministic simulation tests.
 | 3.2 | **Fiscal debt brake**: a settlement with debt/GDP above its starting ratio cuts non-military spending (gain 10, at most 10% a settlement). Below the start only the sliders raise spending. | Spending fixed at calibration, so rate rises pushed debt above its start in South Africa, Dominica, Saint Vincent and Sudan | PR 29 (see below) |
 | 4 | **Labor and wages**: participation, wage = marginal product `(1−α)Y/L`, real wages feed consumption and approval, and a wage-price spiral enters through expectations | Unemployment-only labor market | Planned |
 | 5 | **Trade and exchange rates**: a real exchange rate driven by real rates, risk, the current account, reserves and PPP; trade volumes with price and income elasticities; import prices as a Phillips supply term; the current account and reserves tracked. Calibrated from the PR 16 statistics pack. | Nothing yet: the relation-gated resource trade and the sector goods trade stay as they are (see "Left open") | PR (stage 5, `econ/stage5-trade`) |
-| 6 | **Sectors and supply chains**: sector production functions, input-output coefficients, industrial capacity and capacity utilisation, and supply/demand prices for food, energy, metals, consumer goods and arms | Anchor sector shares and stock reserves | Planned |
+| 6 | **Sectors and supply chains**: five sector accounts from sourced value-added shares, a stylized input-output structure, imported inputs cut by blocked partners (sanctions, war, hostility) with domestic propagation and adaptation over time. Stage 6a. Stage 6b adds capacity and sector prices. | Anchor sector shares; the placeholder resource and goods trade | PR (stage 6a, `econ/stage6-supply-chains`, stacked on PR 32) |
 | 7 | **R&D and infrastructure capital**: a knowledge stock with diffusion and public infrastructure capital separate from private capital, each with its own depreciation | `research_level` and region `infrastructure` scalars | Planned |
 | 8 | **Calibration and validation**: once the data thread's sourced indicators land, a stylized-facts test suite checks growth, inflation, debt and unemployment distributions across the roster | Five-year bounds test as the only global check | Planned |
 
@@ -369,4 +369,62 @@ Left open:
   checked then.
 - **Exchange-rate regimes.** Euro members and pegs float in the model. A
   regime field needs a source (the IMF AREAER classification is not open).
+
+## Stage 6a in detail: sector accounts and supply chains
+
+Code: `src/sim/include/gsg/sim/industry.hpp`, `src/sim/src/industry.cpp`,
+`WorldState::apply_industry_day` (runs daily, before the external day), the
+seeding in `seed_external_sector`, tests in `tests/test_industry.cpp`.
+
+Data, from the statistics pack: `agriculture_va_pct_gdp`, `industry_va_pct_gdp`,
+`manufacturing_va_pct_gdp`, and `natural_resource_rents_pct_gdp` (stands in for
+extraction, because the pack has no mining value added). The services share is
+the residual. Missing manufacturing puts the rest of industry in "other".
+Sector accounts are off when agriculture or industry is missing (9 and 8
+countries respectively).
+
+```
+sectors  agriculture | extraction | manufacturing | other industry | services
+blocked  = share of world trade (GDP-USD weighted) the country cannot trade
+           with: sanctions either way, war, or hostile relation
+shock    = max(0, blocked − blocked at the start)
+missing  = (1 − 0.5) · max(0, shock − adapted)       half is re-routed at once
+adapted' = adapted + 0.5 · (shock − adapted) · dt     firms find new suppliers
+loss_j   = 0.45..0.70 · p · missing + propagation    p = m0 / (1 − x0 + m0)
+           (4 rounds through a stylized input-output table)
+F        = 1 − Σ share_j · loss_j                     supply factor
+potential × F;  GDP line = Δ F (a level line);  export and import volumes × (1 − missing)
+inflation target += 1.0 · (1 − F)                     input scarcity
+```
+
+Cause chains the tests follow:
+- A block on a partner → missing imported inputs → manufacturing loses the most
+  → potential and GDP fall by the supply factor → higher inflation
+  (`industry_sanctions_cut_inputs_output_and_raise_prices`).
+- The output gap does not count the supply loss as weak demand; only the lost
+  export markets show in the gap (`industry_supply_loss_lowers_potential_by_the_supply_factor`).
+- Firms adapt, so the loss shrinks over years (`industry_firms_recover_as_they_find_other_suppliers`).
+- A block that was in place at the start is priced in (`industry_a_block_present_at_the_start_is_priced_in`).
+
+Real-roster check (sanction in both directions, from day 30 of the default run;
+not a test): USA–China mutual sanction makes China's GDP 5.2% lower than the
+unsanctioned run after a month, 1.9% lower after a year and 1.1% after two.
+The US is 2.2%, 0.9% and 0.5% lower. Inflation runs about one point higher in
+both. Germany–Russia, with little trade between them, costs under 1%.
+
+Saves move to version 46 (sector accounts and supply-chain state). Older saves
+load with it off.
+
+Left open for 6b:
+- **Capacity and utilisation.** Industrial capacity stocks, the utilisation
+  rate and its effect on investment are not modelled yet. The factor here is a
+  flow shock with adaptation, not a stock that is run down.
+- **Sector prices and stocks.** Food, energy, metals, consumer goods and arms
+  prices still come from the placeholder resource stocks. 6b should price them
+  from sector supply and demand.
+- **Arms.** There is no arms sector. The statistics pack has military
+  expenditure, but not arms output or trade.
+- **Input-output table.** The coefficients are stylized (labeled in
+  `IndustryParams`). A table from the OECD or the national statistics offices
+  would replace them; the open-license sources are not in the pack yet.
 

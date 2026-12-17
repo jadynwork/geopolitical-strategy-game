@@ -95,6 +95,15 @@ struct CountryReport {
   double imports_share{0.0};
   double current_account_share{0.0};
   double reserve_months{0.0};      ///< months of imports; 0 if unknown
+  // Sector accounts and supply chains (stage 6a; see industry.hpp). Shares
+  // are all 0 when the statistics pack lacks value-added data.
+  double agriculture_share{0.0};
+  double extraction_share{0.0};
+  double manufacturing_share{0.0};
+  double other_industry_share{0.0};
+  double services_share{0.0};
+  double supply_factor{1.0};       ///< 1 = no imported inputs missing
+  double trade_blocked_share{0.0}; ///< share of world trade blocked (GDP-weighted)
   double military{0.0};  // military_spending
   double army_strength{0.0};
   double army_tied_down{0.0}; // army reduced by rebelling regions on the last rebellion day

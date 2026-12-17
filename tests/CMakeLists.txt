@@ -53,6 +53,7 @@ add_executable(gsg_tests
   test_economy_horizon.cpp
   test_macro.cpp
   test_external.cpp
+  test_industry.cpp
   test_report.cpp
   test_laws.cpp
   test_ai_government.cpp

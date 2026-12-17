@@ -210,7 +210,7 @@ region0_healthcare=0x1.999999999999ap-2
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].inflation, 0.02));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=45") != std::string::npos);
+  GSG_EXPECT(text.find("version=46") != std::string::npos);
   GSG_EXPECT(text.find("inflation") != std::string::npos);
 }
 
@@ -220,7 +220,7 @@ GSG_TEST(inflation_save_load_preserves_value) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=45") != std::string::npos);
+  GSG_EXPECT(text.find("version=46") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);

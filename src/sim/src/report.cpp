@@ -111,6 +111,16 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   report.potential_output = country->macro_explain.potential;
   report.natural_unemployment = country->macro.natural_unemployment;
   report.capital = country->macro.capital;
+  if (country->industry.active()) {
+    const SectorArray& sh = country->industry.shares;
+    report.agriculture_share = sh[static_cast<std::size_t>(Sector::agriculture)];
+    report.extraction_share = sh[static_cast<std::size_t>(Sector::extraction)];
+    report.manufacturing_share = sh[static_cast<std::size_t>(Sector::manufacturing)];
+    report.other_industry_share = sh[static_cast<std::size_t>(Sector::other_industry)];
+    report.services_share = sh[static_cast<std::size_t>(Sector::services)];
+  }
+  report.supply_factor = country->industry.supply_factor;
+  report.trade_blocked_share = country->industry_explain.blocked;
   report.trade_active = country->external.active();
   if (report.trade_active) {
     report.real_exchange_rate = country->external.real_fx;
@@ -285,6 +295,11 @@ std::string format_country_report(const CountryReport& report) {
       << "  imports_share=" << report.imports_share << '\n'
       << "  current_account_share=" << report.current_account_share << '\n'
       << "  reserve_months=" << report.reserve_months << '\n'
+      << "  sector_shares=" << report.agriculture_share << ',' << report.extraction_share
+      << ',' << report.manufacturing_share << ',' << report.other_industry_share << ','
+      << report.services_share << " (agri,extr,manu,other,serv)\n"
+      << "  supply_factor=" << report.supply_factor << '\n'
+      << "  trade_blocked_share=" << report.trade_blocked_share << '\n'
       << "  military=" << report.military << '\n'
       << "  army_strength=" << report.army_strength << '\n'
       << "  army_tied_down=" << report.army_tied_down << '\n'
@@ -449,6 +464,7 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.gdp, "gap_closing", period.gdp_gap_closing);
   push_if(out.gdp, "employment", period.gdp_employment);
   push_if(out.gdp, "external_trade", period.gdp_external);
+  push_if(out.gdp, "supply_chain", period.gdp_supply_chain);
 
   // Cause chain of the macro targets (economy stage 1).
   const MacroExplain& e = country->macro_explain;
@@ -457,6 +473,7 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.inflation_target, "prices", e.phillips_supply);
   push_if(out.inflation_target, "public_spending", e.phillips_fiscal);
   push_if(out.inflation_target, "import_prices", e.phillips_import);
+  push_if(out.inflation_target, "input_scarcity", e.phillips_scarcity);
   const double inflation = country->inflation;
   const double gap = country->macro.calibrated() ? country->macro.output_gap : 0.0;
   push_if(out.interest_target, "neutral", MacroParams::k_neutral_real_rate + inflation);
