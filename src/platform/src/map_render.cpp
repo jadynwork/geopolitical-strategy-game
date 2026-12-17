@@ -270,6 +270,9 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
         at = {(p.lat + q.lat) * 0.5, mid};
       }
     }
+    // Sit the tag just outside the frame so it never covers the label.
+    const double out = (theater.east - theater.west) * 0.045;
+    at.lon += col == 'A' ? -out : out;
     if (globe::project_lat_lon(camera, image.width(), image.height(), at.lat,
                                at.lon, px, py, height)) {
       std::string t = "SECTOR " + s.name;

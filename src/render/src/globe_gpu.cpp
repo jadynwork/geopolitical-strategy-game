@@ -244,6 +244,42 @@ float3 reliefNormal(float2 ll, float lod, float stepDeg, float exag) {
   return normalize(float3(-dx, -dy, 1.0));
 }
 
+// Value noise for ground texture where the world data is coarse (5-10 km
+// texels seen from a few hundred km). Breaks the smooth bilinear look.
+float hash2(float2 p) {
+  p = frac(p * float2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return frac(p.x * p.y);
+}
+
+float vnoise(float2 p) {
+  float2 i = floor(p);
+  float2 f = frac(p);
+  float2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash2(i);
+  float b = hash2(i + float2(1.0, 0.0));
+  float c = hash2(i + float2(0.0, 1.0));
+  float d = hash2(i + float2(1.0, 1.0));
+  return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+// Detail around 1, faded with screen size so it never shimmers.
+float groundDetail(float2 ll) {
+  float2 p = float2(ll.y * cos(radians(ll.x)), ll.x) * 40.0;  // ~2.8 km cells
+  float v = 0.0;
+  float amp = 0.5;
+  float total = 0.0;
+  [unroll] for (int k = 0; k < 4; ++k) {
+    float fw = length(fwidth(p));
+    float keep = 1.0 - smoothstep(0.25, 0.6, fw);
+    v += (vnoise(p) - 0.5) * amp * keep;
+    total += amp;
+    p = p * 2.03 + 17.0;
+    amp *= 0.55;
+  }
+  return 1.0 + v / total * 0.55;
+}
+
 float3 gradeTheater(float3 c) {
   // Sentinel-2 true colour is hot; pull it toward the muted operational-map
   // palette (desaturated ochre, olive river banks).
@@ -303,6 +339,8 @@ float4 shadeGround(VSOut i) {
   float tstep = (theaterRect.w - theaterRect.y) / 1024.0;
   stepDeg = lerp(stepDeg, max(tstep, stepDeg * 0.25), tw);
   water *= 1.0 - tw;  // imagery shows the real river
+  // Fine ground variation where only coarse world data exists.
+  land *= lerp(1.0, groundDetail(ll), smoothstep(0.2, 0.6, detail) * (1.0 - tw));
   float3 nl = reliefNormal(ll, max(lod - 0.5, 0.0), stepDeg, terrainA.w);
   float3 east, north;
   enuFrame(n, east, north);
@@ -342,10 +380,14 @@ float4 shadeGround(VSOut i) {
   float grid = 1.0 - smoothstep(0.0, 1.2, min((1.0 - g.x) / gw.x, (1.0 - g.y) / gw.y) * 0.5);
   float plate = smoothstep(0.55, 0.85, detail) * step(0.5, misc.x);
   float2 q = abs(ll - plateC) / plateExt;
-  float outside = smoothstep(1.0, 1.06, max(q.x, q.y));
+  float qm = max(q.x, q.y);
+  float outside = smoothstep(1.0, 1.012, qm);
+  // Thin shadow just outside the frame so the plate reads as raised.
+  float lip = (1.0 - smoothstep(1.012, 1.05, qm)) * outside;
   float lumC = dot(col, float3(0.3, 0.59, 0.11));
   float3 dark = lerp(float3(lumC, lumC, lumC), col, 0.3) * 0.36 + float3(0.035, 0.075, 0.095);
   dark += grid * float3(0.07, 0.14, 0.17);
+  dark *= 1.0 - 0.35 * lip;
   col = lerp(col, dark, outside * plate);
 
   // Limb atmosphere at globe scale.
@@ -1751,9 +1793,11 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   write_slot(3, region);
   // Up close the tints would wash over the imagery: keep outlines, fade fills.
   // Fill fades from country zoom on; outlines thin out toward sector zoom.
-  const float fd = std::clamp((constants.detail - 0.12f) / 0.4f, 0.f, 1.f);
-  const float fill_keep = 1.f - 0.85f * fd * fd * (3.f - 2.f * fd);
-  const float line_keep = 1.f - 0.6f * fd * fd * (3.f - 2.f * fd);
+  // (The ribbon is ~50 km wide, right for the globe and too heavy below.)
+  const float fd = std::clamp((constants.detail - 0.05f) / 0.3f, 0.f, 1.f);
+  const float fd_s = fd * fd * (3.f - 2.f * fd);
+  const float fill_keep = 1.f - 0.9f * fd_s;
+  const float line_keep = 1.f - fd_s;
   float country_fill_k[4] = {country_fill[0], country_fill[1], country_fill[2],
                              country_fill[3] * fill_keep};
   float region_fill_k[4] = {region_fill[0], region_fill[1], region_fill[2],
