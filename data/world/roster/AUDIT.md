@@ -68,6 +68,17 @@ old shapes covered only about a third of the country, so its national
 population still sits in 2 sim regions until GHS-POP weights are recomputed for
 the new units (their `pop_weight` is blank in `observed/region_members.csv`).
 
+**Fixed (gbOpen ADM2 as the first level):** Italy (20 regions), Greece (13
+regions + Mount Athos), Azerbaijan (79 districts and cities), Palestine (16
+governorates), São Tomé and Príncipe (7). Each new unit sits in the old sim
+group that contains it, so sim regions and populations are unchanged; group
+names such as Italy's "Centro" and "West Bank" are kept.
+
+Still open: Slovenia (gbOpen has 2 cohesion regions or 213 municipalities, not
+the 12 statistical regions), Algeria (48 provinces, pre-2019), Kazakhstan (pre-2022),
+Kyrgyzstan, Mali, Oman, Niger (older or merged layers). No open replacement was
+found in gbOpen for these.
+
 Not fixable from gbOpen: Hungary has no Budapest unit and Turkmenistan has no
 Ashgabat unit in the source layer (the metadata counts one more unit than the
 file holds).

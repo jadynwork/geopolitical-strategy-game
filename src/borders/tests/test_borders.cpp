@@ -65,7 +65,7 @@ int main() {
     for (const auto& c : dataset.countries) {
       regions += c.regions.size();
     }
-    expect(regions == 3261, "ADM1 region count is 3261 (3243 + adm1_overrides)");
+    expect(regions == 3378, "ADM1 region count is 3378 (after adm1_overrides)");
     std::cout << "info: countries=" << dataset.countries.size()
               << " regions=" << regions
               << " snapshot=" << dataset.snapshot << '\n';
@@ -147,6 +147,12 @@ int main() {
           {22.0, 93.5, "MMR", "Chin"},
           {19.3, 97.2, "MMR", "Kayah"},
           {11.2, -84.6, "NIC", "Rio San Juan"},
+          // gbOpen ADM2 used where gbOpen ADM1 is a statistical grouping.
+          {41.9, 12.5, "ITA", "Lazio"},
+          {45.5, 9.2, "ITA", "Lombardia"},
+          {37.98, 23.73, "GRC", "Attikis"},
+          {40.41, 49.87, "AZE", "Baku City"},
+          {31.53, 35.1, "PSE", "Hebron"},
       };
       for (const auto& f : fixed) {
         const auto hit = index.query(f.lat, f.lon);
@@ -158,6 +164,8 @@ int main() {
       const auto* eth = gsg::borders::find_country(dataset, "ETH");
       expect(eth != nullptr && eth->regions.size() == 11 && !eth->rings.empty(),
              "ETH has 11 ADM1 regions from the override and keeps ADM0 rings");
+      const auto* ita = gsg::borders::find_country(dataset, "ITA");
+      expect(ita != nullptr && ita->regions.size() == 20, "ITA has its 20 regions");
     }
 
     // Open ocean (mid-Pacific).

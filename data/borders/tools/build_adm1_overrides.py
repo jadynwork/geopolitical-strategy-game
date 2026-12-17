@@ -17,7 +17,10 @@ Source: the geoBoundaries GitHub release mirror (releaseData/gbOpen), because
 the geoboundaries.org API is not reachable from every build machine.
 
     python3 data/borders/tools/build_adm1_overrides.py --raw-dir /tmp/gb_override \\
-        --iso ETH MKD MMR NIC HUN TKM
+        --iso ETH MKD MMR NIC ITA:ADM2 GRC:ADM2 AZE:ADM2 PSE:ADM2 STP:ADM2
+
+ISO:ADM2 is for countries whose gbOpen ADM1 is a statistical grouping and whose
+gbOpen ADM2 is the real first level (Italy's 20 regions under 5 NUTS-1 areas).
 """
 from __future__ import annotations
 
@@ -33,7 +36,7 @@ BORDERS = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 import download_and_convert as dc  # noqa: E402
 
-MIRROR = "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/{iso}/ADM1/"
+MIRROR = "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/{iso}/{level}/"
 PACK_NAME = "adm1_overrides.gsgb"
 
 
@@ -94,19 +97,29 @@ def skip_ring(buf: bytes, pos: int, br) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw-dir", type=Path, required=True)
-    ap.add_argument("--iso", nargs="+", required=True)
+    ap.add_argument(
+        "--iso",
+        nargs="+",
+        required=True,
+        help="ISO3, or ISO3:ADM2 where gbOpen's ADM2 layer is the country's real first-level division",
+    )
     args = ap.parse_args()
     args.raw_dir.mkdir(parents=True, exist_ok=True)
-    isos = sorted(set(args.iso))
+    wanted = {}
+    for item in args.iso:
+        iso, _, level = item.partition(":")
+        wanted[iso] = level or "ADM1"
+    isos = sorted(wanted)
 
     countries: list[dc.CountryData] = []
     sources = []
     for iso in isos:
-        base = MIRROR.format(iso=iso)
-        meta_path = args.raw_dir / f"{iso}-ADM1-metaData.json"
-        gj_path = args.raw_dir / f"{iso}-ADM1.geojson"
-        fetch(base + f"geoBoundaries-{iso}-ADM1-metaData.json", meta_path)
-        fetch(base + f"geoBoundaries-{iso}-ADM1.geojson", gj_path)
+        level = wanted[iso]
+        base = MIRROR.format(iso=iso, level=level)
+        meta_path = args.raw_dir / f"{iso}-{level}-metaData.json"
+        gj_path = args.raw_dir / f"{iso}-{level}.geojson"
+        fetch(base + f"geoBoundaries-{iso}-{level}-metaData.json", meta_path)
+        fetch(base + f"geoBoundaries-{iso}-{level}.geojson", gj_path)
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         gj = json.loads(gj_path.read_bytes())
         regions = []
@@ -127,16 +140,17 @@ def main() -> int:
         sources.append(
             {
                 "iso": iso,
+                "level": level,
                 "units": len(regions),
                 "source": meta.get("boundarySource", ""),
                 "license": meta.get("boundaryLicense", ""),
                 "license_source": meta.get("licenseSource", ""),
                 "build_date": meta.get("buildDate", ""),
                 "boundary_id": meta.get("boundaryID", ""),
-                "url": base + f"geoBoundaries-{iso}-ADM1.geojson",
+                "url": base + f"geoBoundaries-{iso}-{level}.geojson",
             }
         )
-        print(f"{iso}: {len(regions)} ADM1 units")
+        print(f"{iso}: {len(regions)} units from gbOpen {level}")
 
     info = dc.write_pack(BORDERS / "packs" / PACK_NAME, countries)
     print(f"wrote packs/{PACK_NAME}: {info['bytes']} bytes")
@@ -163,7 +177,10 @@ def main() -> int:
         "path": PACK_NAME,
         "bytes": info["bytes"],
         "retrieved": dt.date.today().isoformat(),
-        "reason": "Snapshot features with repeated shapeIDs merged separate ADM1 units; replaced from the gbOpen release mirror.",
+        "reason": (
+            "level ADM1: snapshot features merged separate first-level units under one label. "
+            "level ADM2: gbOpen ADM1 for that country is a statistical grouping, and gbOpen ADM2 is the real first-level division."
+        ),
         "countries": sources,
     }
     jpath.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
