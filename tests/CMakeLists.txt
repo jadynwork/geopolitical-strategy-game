@@ -72,3 +72,16 @@ endif()
 set_tests_properties(gsg_tests PROPERTIES
   ENVIRONMENT "GSG_DATA_ROOT=${GSG_DATA_ROOT}"
 )
+
+# KI-006 trade benchmark (not a ctest test; run by hand, see docs/audits/trade-benchmark.md).
+add_executable(gsg_bench_trade bench_trade.cpp)
+target_link_libraries(gsg_bench_trade PRIVATE gsg::sim gsg::data)
+target_compile_features(gsg_bench_trade PRIVATE cxx_std_20)
+target_compile_definitions(gsg_bench_trade PRIVATE
+  "GSG_BENCH_WORLD_DIR=\"${GSG_DATA_ROOT}/world/roster\""
+)
+if(MSVC)
+  target_compile_options(gsg_bench_trade PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_bench_trade PRIVATE -Wall -Wextra -Wpedantic)
+endif()
