@@ -162,7 +162,7 @@ GSG_TEST(energy_save_load_preserves_level) {
   GSG_EXPECT(original.world().set_energy_spending("gbr", 0.55));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=42") != std::string::npos);
   GSG_EXPECT(text.find("energy_spending") != std::string::npos);
 
   gsg::Simulation restored{};

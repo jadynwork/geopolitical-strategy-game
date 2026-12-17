@@ -6,6 +6,7 @@ add_library(gsg_sim
   src/save.cpp
   src/simulation.cpp
   src/world_state.cpp
+  src/macro.cpp
 )
 
 add_library(gsg::sim ALIAS gsg_sim)
