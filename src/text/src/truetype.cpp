@@ -42,9 +42,11 @@ struct Face {
 };
 
 Face& face(FaceSlot slot) noexcept {
-  static Face faces[2];
+  static Face faces[4];
   return faces[static_cast<std::size_t>(slot)];
 }
+
+FaceSlot g_active_text = FaceSlot::Text;
 
 // Rasterizes one glyph at `scale` pixels per font unit. Shared by the text and
 // icon faces, so both report offsets and advances the same way.
@@ -87,6 +89,9 @@ bool render_glyph(const Face& f, char32_t cp, float scale,
 }
 
 }  // namespace
+
+FaceSlot active_text_slot() noexcept { return g_active_text; }
+void set_active_text_slot(FaceSlot slot) noexcept { g_active_text = slot; }
 
 bool tt_load(const char* path, FaceSlot slot) noexcept {
   Face next;
@@ -181,7 +186,7 @@ int tt_icon_ascent(float pixel_height) noexcept {
 }
 
 TrueTypeMetrics tt_metrics_at(float pixel_height) noexcept {
-  const Face& f = face(FaceSlot::Text);
+  const Face& f = face(active_text_slot());
   TrueTypeMetrics m{};
   if (!f.ready || pixel_height <= 0.f) {
     return m;
@@ -200,7 +205,7 @@ TrueTypeMetrics tt_metrics_at(float pixel_height) noexcept {
 }
 
 float tt_advance_width_at(std::string_view text, float pixel_height) noexcept {
-  const Face& f = face(FaceSlot::Text);
+  const Face& f = face(active_text_slot());
   if (!f.ready || pixel_height <= 0.f) {
     return 0.f;
   }
@@ -218,7 +223,7 @@ float tt_advance_width_at(std::string_view text, float pixel_height) noexcept {
 }
 
 bool tt_render_text_codepoint(char32_t cp, float pixel_height, TtGlyph& out) noexcept {
-  const Face& f = face(FaceSlot::Text);
+  const Face& f = face(active_text_slot());
   if (!f.ready || pixel_height <= 0.f) {
     out = TtGlyph{};
     return false;

@@ -1,0 +1,127 @@
+#pragma once
+
+// The strategic military layer on the world map: shows companies, move
+// orders and battles from the simulation through the tacmap overlay, and
+// turns clicks into purchases, move orders and engagement choices.
+// Platform-neutral: the window layer passes pointer events, the region under
+// the cursor, and a projection from latitude/longitude to the screen.
+
+#include "gsg/sim/forces.hpp"
+#include "gsg/sim/world_state.hpp"
+#include "gsg/tacmap/overlay.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace gsg::warroom {
+
+struct MapProjector {
+  /// Latitude / longitude in degrees to a screen pixel. False when the point
+  /// is behind the globe or off screen.
+  std::function<bool(double lat, double lon, float& x, float& y)> project;
+  /// Optional: screen-space outline of a region (for contested ground).
+  std::function<std::vector<std::vector<tacmap::Pt>>(const std::string& region)> region_outline;
+  /// 0 = whole globe, 1 = closest zoom.
+  float detail = 1.f;
+};
+
+enum class Command : std::uint8_t {
+  Move = 0,
+  Defend,
+  Retreat,
+  Reinforce,
+  Waypoint,
+  Raise,
+  Resources,
+  Count
+};
+
+/// What the last click did, for the caller (status line / sounds).
+struct ClickResult {
+  bool consumed = false;       // the map should not treat it as a selection
+  std::string message;         // short status, empty = none
+};
+
+class WarRoom {
+public:
+  WarRoom();
+
+  void reset();
+
+  /// Pointer moved. `region` = sim region id under the cursor ("" if none).
+  void on_pointer_move(int x, int y, const std::string& region);
+  /// Left click. `region` = sim region under the cursor ("" if none).
+  ClickResult on_click(WorldState& world, int x, int y, const std::string& region);
+  /// Right click on the map: move the selected company there.
+  ClickResult on_right_click(WorldState& world, const std::string& region);
+  /// Keys: M move, F defend, R retreat, E reinforce, W waypoint, B raise,
+  /// G resources (G for "ground"), Escape cancels. Returns true if used.
+  bool on_key(WorldState& world, char key);
+
+  /// Draws the map overlay and panels for the player's country.
+  void paint(draw::Image& image, const WorldState& world, const MapProjector& projector,
+             float time_s);
+
+  /// True while a player engagement waits for Fight / Auto-resolve: the
+  /// game should pause.
+  [[nodiscard]] bool wants_pause(const WorldState& world) const;
+
+  /// The player chose "Fight manually" for this engagement. The caller runs
+  /// the tactical battle and then calls gsg::resolve_engagement. Cleared by
+  /// reading it.
+  [[nodiscard]] std::optional<std::uint32_t> take_manual_battle();
+  /// Whether "Fight manually" can be offered (the tactical layer is present).
+  void set_manual_available(bool on) noexcept { manual_available_ = on; }
+
+  [[nodiscard]] std::uint32_t selected_company() const noexcept { return selected_; }
+  void select_company(std::uint32_t id) noexcept { selected_ = id; }
+  /// Region the player picked for buying / building (their own region).
+  void set_focus_region(const std::string& region) { focus_region_ = region; }
+  [[nodiscard]] const std::string& focus_region() const noexcept { return focus_region_; }
+  [[nodiscard]] const std::string& status() const noexcept { return status_; }
+
+  /// Card visibility (the buy and resource panels).
+  [[nodiscard]] bool raise_open() const noexcept { return raise_open_; }
+  [[nodiscard]] bool resources_open() const noexcept { return resources_open_; }
+
+  /// Fraction of the screen the right-hand engagement card uses (so the
+  /// caller can keep other HUD panels out of it). 0 when hidden.
+  [[nodiscard]] tacmap::RectF engagement_rect() const noexcept { return engagement_rect_; }
+
+private:
+  struct Hit {
+    int id;
+    tacmap::RectF rect;
+  };
+  void run_command(WorldState& world, Command c);
+  [[nodiscard]] std::string buy_region(const WorldState& world) const;
+  void paint_raise(draw::Image& image, const WorldState& world);
+  void paint_resources(draw::Image& image, const WorldState& world);
+  void paint_reports(draw::Image& image, const WorldState& world);
+
+  std::uint32_t selected_ = 0;
+  int pointer_x_ = 0;
+  int pointer_y_ = 0;
+  std::string hovered_region_;
+  std::string focus_region_;
+  std::optional<Command> armed_;   // waiting for a map click (move / waypoint)
+  bool raise_open_ = false;
+  bool resources_open_ = false;
+  bool reinforce_mode_ = false;
+  UnitCounts basket_{};
+  bool manual_available_ = false;
+  std::optional<std::uint32_t> manual_request_;
+  std::string status_;
+
+  // Hit areas from the last paint.
+  std::vector<tacmap::MarkerHit> marker_hits_;
+  std::vector<Hit> button_hits_;   // ids: see warroom.cpp
+  int hovered_id_ = 0;
+  tacmap::RectF engagement_rect_{};
+  std::vector<tacmap::RectF> panel_rects_;
+};
+
+} // namespace gsg::warroom

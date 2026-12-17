@@ -1,0 +1,332 @@
+#include "gsg/data/loader.hpp"
+#include "gsg/sim/forces.hpp"
+#include "gsg/sim/save.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "gsg/sim/world_state.hpp"
+#include "test_harness.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// aaa_cap - aaa_2 - bbb_2 - bbb_cap ; ccc_cap touches aaa_2.
+constexpr const char* k_map_csv =
+    "# test map\n"
+    "region_id,lat,lon,area_km2,terrain,neighbors,oil,gas,minerals,farmland,timber\n"
+    "aaa_cap,10.0,10.0,20000,plains,aaa_2,0.8,0,0,0.5,0\n"
+    "aaa_2,10.0,10.5,20000,plains,aaa_cap;bbb_2;ccc_cap,0,0,0,0,0\n"
+    "bbb_2,10.0,11.0,20000,plains,aaa_2;bbb_cap,0,0,0,0,0\n"
+    "bbb_cap,10.0,11.5,20000,urban,bbb_2,0,0,0,0,0\n"
+    "ccc_cap,10.5,10.5,20000,mountain,aaa_2,0,0,0,0,0\n";
+
+gsg::UnitCounts units(int rifle, int mech = 0, int tank = 0) {
+  gsg::UnitCounts u{};
+  u[static_cast<std::size_t>(gsg::UnitKind::Rifle)] = static_cast<std::uint16_t>(rifle);
+  u[static_cast<std::size_t>(gsg::UnitKind::Mechanized)] = static_cast<std::uint16_t>(mech);
+  u[static_cast<std::size_t>(gsg::UnitKind::Tank)] = static_cast<std::uint16_t>(tank);
+  return u;
+}
+
+gsg::WorldState make_world() {
+  gsg::WorldState world;
+  auto country = [](const char* id, const char* cap) {
+    gsg::CountryState c;
+    c.id = id;
+    c.name = id;
+    c.iso2 = std::string(id).substr(0, 2);
+    c.capital_region = cap;
+    c.treasury = 100.0;
+    c.army_strength = 2.0;
+    c.readiness = 0.6;
+    return c;
+  };
+  auto region = [](const char* id, const char* owner) {
+    gsg::RegionState r;
+    r.id = id;
+    r.country = owner;
+    r.name = id;
+    r.population = 1.0e6;
+    r.infrastructure = 0.5;
+    return r;
+  };
+  world.set_countries({country("aaa", "aaa_cap"), country("bbb", "bbb_cap"),
+                       country("ccc", "ccc_cap")});
+  world.set_regions({region("aaa_cap", "aaa"), region("aaa_2", "aaa"), region("bbb_2", "bbb"),
+                     region("bbb_cap", "bbb"), region("ccc_cap", "ccc")});
+  world.forces().set_map(gsg::parse_region_map(k_map_csv));
+  world.set_player_country("aaa");
+  return world;
+}
+
+const gsg::RegionState* region(const gsg::WorldState& w, const char* id) {
+  for (const auto& r : w.regions()) {
+    if (r.id == id) return &r;
+  }
+  return nullptr;
+}
+
+void run_days(gsg::WorldState& w, int days) {
+  for (int i = 0; i < days; ++i) gsg::apply_forces_day(w);
+}
+
+} // namespace
+
+GSG_TEST(forces_region_map_parses_neighbors_and_deposits) {
+  const auto map = gsg::parse_region_map(k_map_csv);
+  GSG_EXPECT(map->regions.size() == 5);
+  const auto* a2 = map->find("aaa_2");
+  GSG_EXPECT(a2 != nullptr);
+  GSG_EXPECT(a2->neighbors.size() == 3);
+  GSG_EXPECT(map->find("bbb_cap")->terrain == gsg::Terrain::Urban);
+  GSG_EXPECT(map->find("aaa_cap")->deposits[0] > 0.79);
+  const double km = gsg::region_distance_km(*map->find("aaa_cap"), *a2);
+  GSG_EXPECT(km > 50.0 && km < 60.0);
+}
+
+GSG_TEST(forces_purchase_pays_and_creates_company) {
+  auto w = make_world();
+  const double before = w.find_country("aaa")->treasury;
+  const auto r = gsg::purchase_company(w, "aaa", "aaa_cap", units(3, 1));
+  GSG_EXPECT(r.error == gsg::ForcesError::None);
+  GSG_EXPECT(r.cost_money > 0.0);
+  GSG_EXPECT(w.find_country("aaa")->treasury < before);
+  const auto* c = w.forces().find_company(r.company);
+  GSG_EXPECT(c != nullptr);
+  GSG_EXPECT(c->troops == 120);
+  GSG_EXPECT(c->vehicles == 4);
+  GSG_EXPECT(c->name == "1st Infantry Company");
+  GSG_EXPECT(c->training_days == 30);
+  // Second infantry company gets the next ordinal.
+  const auto r2 = gsg::purchase_company(w, "aaa", "aaa_2", units(4));
+  GSG_EXPECT(w.forces().find_company(r2.company)->name == "2nd Infantry Company");
+}
+
+GSG_TEST(forces_purchase_refusals) {
+  auto w = make_world();
+  GSG_EXPECT(gsg::purchase_company(w, "aaa", "bbb_cap", units(1)).error ==
+             gsg::ForcesError::NotOwnRegion);
+  GSG_EXPECT(gsg::purchase_company(w, "aaa", "aaa_cap", units(0)).error ==
+             gsg::ForcesError::NoUnits);
+  GSG_EXPECT(gsg::purchase_company(w, "aaa", "aaa_cap", units(9)).error ==
+             gsg::ForcesError::TooManyUnits);
+  w.find_country("aaa")->treasury = 0.0;
+  GSG_EXPECT(gsg::purchase_company(w, "aaa", "aaa_cap", units(1)).error ==
+             gsg::ForcesError::NotEnoughMoney);
+  GSG_EXPECT(w.forces().companies().empty());
+}
+
+GSG_TEST(forces_move_only_through_allowed_regions) {
+  auto w = make_world();
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_cap", units(3)).company;
+  GSG_EXPECT(gsg::order_move(w, id, "aaa_2") == gsg::ForcesError::Training);
+  w.forces().find_company(id)->training_days = 0;
+  // Peace: foreign regions are closed.
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_cap") == gsg::ForcesError::NoPath);
+  GSG_EXPECT(gsg::order_move(w, id, "aaa_2") == gsg::ForcesError::None);
+  run_days(w, 6);
+  GSG_EXPECT(w.forces().find_company(id)->region == "aaa_2");
+  GSG_EXPECT(w.forces().find_company(id)->order == gsg::CompanyOrder::Hold);
+  // War opens the enemy's regions.
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  std::vector<std::string> path;
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_cap", &path) == gsg::ForcesError::None);
+  GSG_EXPECT(path.size() == 2);
+  GSG_EXPECT(path[0] == "bbb_2");
+}
+
+GSG_TEST(forces_invasion_engages_garrison_and_captures) {
+  auto w = make_world();
+  w.find_country("aaa")->treasury = 1.0e6;
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_2", units(0, 2, 4)).company;
+  w.forces().find_company(id)->training_days = 0;
+  w.find_country("bbb")->army_strength = 0.5;
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_2") == gsg::ForcesError::None);
+  run_days(w, 5);
+  GSG_EXPECT(region(w, "bbb_2")->country == "aaa");
+  GSG_EXPECT(!w.forces().recent_reports().empty());
+  const auto& rep = w.forces().recent_reports().back();
+  GSG_EXPECT(rep.region_captured);
+  GSG_EXPECT(rep.outcome.winner == gsg::EngagementWinner::Attacker);
+  GSG_EXPECT(rep.outcome.defender_killed > 0);
+  GSG_EXPECT(region(w, "bbb_2")->unrest > 0.2);
+}
+
+GSG_TEST(forces_player_engagement_waits_for_choice) {
+  auto w = make_world();
+  w.forces().set_auto_resolve_player(false);
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_2", units(3)).company;
+  w.forces().find_company(id)->training_days = 0;
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_2") == gsg::ForcesError::None);
+  run_days(w, 5);
+  GSG_EXPECT(w.forces().engagements().size() == 1);
+  const auto e = w.forces().engagements().front();
+  GSG_EXPECT(e.awaiting_player);
+  GSG_EXPECT(e.defender == 0);
+  GSG_EXPECT(e.garrison_troops > 0);
+  const auto in = gsg::engagement_input(w, e);
+  GSG_EXPECT(in.player_is_attacker);
+  GSG_EXPECT(in.attacker.troops == 90);
+  // Nothing happens while it waits.
+  run_days(w, 3);
+  GSG_EXPECT(w.forces().engagements().size() == 1);
+  GSG_EXPECT(gsg::auto_resolve_pending(w, e.id));
+  GSG_EXPECT(w.forces().engagements().empty());
+  GSG_EXPECT(w.forces().recent_reports().size() == 1);
+}
+
+GSG_TEST(forces_companies_meet_and_fight) {
+  auto w = make_world();
+  w.find_country("bbb")->treasury = 1.0e6;
+  const auto a = gsg::purchase_company(w, "aaa", "aaa_2", units(4)).company;
+  const auto b = gsg::purchase_company(w, "bbb", "bbb_2", units(0, 0, 4)).company;
+  w.forces().find_company(a)->training_days = 0;
+  w.forces().find_company(b)->training_days = 0;
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  GSG_EXPECT(gsg::order_move(w, b, "aaa_2") == gsg::ForcesError::None);
+  run_days(w, 4);
+  bool fought = false;
+  for (const auto& r : w.forces().recent_reports()) {
+    if (r.region == "aaa_2" && r.attacker_country == "bbb") fought = true;
+  }
+  GSG_EXPECT(fought);
+}
+
+GSG_TEST(forces_resolver_hook_is_used) {
+  auto w = make_world();
+  int calls = 0;
+  w.forces().set_resolver([&](const gsg::EngagementInput& in) {
+    ++calls;
+    gsg::EngagementOutcome o;
+    o.winner = gsg::EngagementWinner::Defender;
+    o.attacker_killed = in.attacker.troops / 10;
+    return o;
+  });
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_2", units(3)).company;
+  w.forces().find_company(id)->training_days = 0;
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_2") == gsg::ForcesError::None);
+  run_days(w, 5);
+  GSG_EXPECT(calls >= 1);
+  GSG_EXPECT(region(w, "bbb_2")->country == "bbb");
+  // Beaten attacker fell back to its own ground.
+  GSG_EXPECT(w.forces().find_company(id)->region == "aaa_2");
+  GSG_EXPECT(w.forces().find_company(id)->troops == 90 - 9);
+}
+
+GSG_TEST(forces_auto_resolve_is_deterministic_and_terrain_helps_defender) {
+  gsg::EngagementInput in;
+  in.seed = 42;
+  in.attacker.troops = 120;
+  in.attacker.attack = 4.0;
+  in.attacker.defense = 4.0;
+  in.defender.troops = 120;
+  in.defender.attack = 4.0;
+  in.defender.defense = 4.0;
+  const auto o1 = gsg::auto_resolve_engagement(in);
+  const auto o2 = gsg::auto_resolve_engagement(in);
+  GSG_EXPECT(o1.attacker_killed == o2.attacker_killed);
+  GSG_EXPECT(o1.territory_secured01 == o2.territory_secured01);
+  in.terrain = gsg::Terrain::Mountain;
+  const auto o3 = gsg::auto_resolve_engagement(in);
+  GSG_EXPECT(o3.territory_secured01 < o1.territory_secured01);
+  GSG_EXPECT(o3.attacker_killed + o3.attacker_wounded >= o1.attacker_killed + o1.attacker_wounded);
+}
+
+GSG_TEST(forces_resource_site_pays_owner) {
+  auto w = make_world();
+  w.find_country("aaa")->treasury = 1.0e6;
+  GSG_EXPECT(gsg::develop_site(w, "aaa", "aaa_2", gsg::ResourceKind::Oil).error ==
+             gsg::ForcesError::NoDeposit);
+  const auto r = gsg::develop_site(w, "aaa", "aaa_cap", gsg::ResourceKind::Oil);
+  GSG_EXPECT(r.error == gsg::ForcesError::None);
+  GSG_EXPECT(w.forces().sites().at("aaa_cap")[0] == 1);
+  const double before = w.find_country("aaa")->treasury;
+  gsg::apply_forces_day(w);
+  const double gained = w.find_country("aaa")->treasury - before;
+  GSG_EXPECT(gained > 0.0);
+  GSG_EXPECT(w.forces().summary_of("aaa").resource_revenue_musd_year > 0.0);
+  // Captured: the new owner collects.
+  for (auto& reg : w.regions()) {
+    if (reg.id == "aaa_cap") reg.country = "bbb";
+  }
+  const double b_before = w.find_country("bbb")->treasury;
+  gsg::apply_forces_day(w);
+  GSG_EXPECT(w.find_country("bbb")->treasury > b_before);
+  // Highest level stops further building.
+  for (auto& reg : w.regions()) {
+    if (reg.id == "aaa_cap") reg.country = "aaa";
+  }
+  GSG_EXPECT(gsg::develop_site(w, "aaa", "aaa_cap", gsg::ResourceKind::Oil).error ==
+             gsg::ForcesError::None);
+  GSG_EXPECT(gsg::develop_site(w, "aaa", "aaa_cap", gsg::ResourceKind::Oil).error ==
+             gsg::ForcesError::None);
+  GSG_EXPECT(gsg::develop_site(w, "aaa", "aaa_cap", gsg::ResourceKind::Oil).error ==
+             gsg::ForcesError::MaxLevel);
+}
+
+GSG_TEST(forces_upkeep_is_charged_daily) {
+  auto w = make_world();
+  (void)gsg::purchase_company(w, "aaa", "aaa_cap", units(4));
+  const double before = w.find_country("aaa")->treasury;
+  gsg::apply_forces_day(w);
+  GSG_EXPECT(w.find_country("aaa")->treasury < before);
+  GSG_EXPECT(w.forces().summary_of("aaa").companies == 1);
+  GSG_EXPECT(w.forces().summary_of("aaa").troops == 120);
+}
+
+GSG_TEST(forces_save_load_round_trip) {
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    const fs::path root = fs::path(env) / "world" / "example";
+    const auto result = gsg::data::load_world((root / "countries.gsd").string(),
+                                              (root / "regions.gsd").string());
+    GSG_EXPECT(result.ok());
+    gsg::Simulation sim{};
+    sim.load_world_data(*result.world);
+    auto& w = sim.world();
+    gsg::seed_starting_forces(w);
+    GSG_EXPECT(!w.forces().companies().empty());
+    auto& first = w.forces().companies().front();
+    first.path = {"x", "y"};
+    first.progress_km = 3.5;
+    w.forces().sites()[w.regions().front().id] = gsg::SiteLevels{1, 0, 2, 0, 0};
+    for (int i = 0; i < 3; ++i) sim.tick_one_day();
+    const auto text = gsg::serialize_simulation(sim);
+    GSG_EXPECT(text.find("version=47") != std::string::npos);
+    gsg::Simulation loaded{};
+    gsg::deserialize_simulation(loaded, text);
+    GSG_EXPECT(loaded.world().forces() == sim.world().forces());
+    GSG_EXPECT(loaded == sim);
+    sim.tick_one_day();
+    loaded.tick_one_day();
+    GSG_EXPECT(loaded == sim);
+  }
+}
+
+GSG_TEST(forces_roster_region_map_covers_roster) {
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    const fs::path root = fs::path(env) / "world" / "roster";
+    const auto map = gsg::load_region_map((root / "region_geo.csv").string());
+    GSG_EXPECT(map->regions.size() > 3000);
+    std::size_t isolated = 0;
+    for (const auto& g : map->regions) {
+      if (g.neighbors.empty()) ++isolated;
+      GSG_EXPECT(g.lat >= -90.0 && g.lat <= 90.0);
+    }
+    GSG_EXPECT(isolated == 0);
+    // Land border across countries: France touches Germany somewhere.
+    bool fr_de = false;
+    for (const auto& g : map->regions) {
+      if (g.id.rfind("FRA_", 0) != 0) continue;
+      for (const auto n : g.neighbors) {
+        if (map->regions[n].id.rfind("DEU_", 0) == 0) fr_de = true;
+      }
+    }
+    GSG_EXPECT(fr_de);
+  }
+}

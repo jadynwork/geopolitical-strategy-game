@@ -19,6 +19,28 @@ struct TextMetrics {
 /// be read or parsed. Safe to call again to switch files.
 [[nodiscard]] bool load_font_file(const char* path) noexcept;
 
+/// Extra text faces. Ui is the face load_font_file loads; Mono and MonoBold
+/// are the monospaced faces of the military map (JetBrains Mono, OFL).
+enum class Face : int { Ui = 0, Mono = 2, MonoBold = 3 };
+
+/// Load a face from a file. Ui is the same as load_font_file.
+[[nodiscard]] bool load_face_file(Face face, const char* path) noexcept;
+[[nodiscard]] bool face_loaded(Face face) noexcept;
+
+/// Makes measure / rasterize / cell_height use `face` until destroyed, when
+/// that face is loaded (else the current face stays). Not thread-safe: text
+/// state is global, like load_font_file.
+class ScopedFace {
+public:
+  explicit ScopedFace(Face face) noexcept;
+  ~ScopedFace();
+  ScopedFace(const ScopedFace&) = delete;
+  ScopedFace& operator=(const ScopedFace&) = delete;
+
+private:
+  int previous_;
+};
+
 /// True when a TrueType face is active (see load_font_file).
 [[nodiscard]] bool truetype_enabled() noexcept;
 
