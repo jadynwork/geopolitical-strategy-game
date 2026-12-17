@@ -53,6 +53,7 @@ add_executable(gsg_tests
   test_economy_horizon.cpp
   test_macro.cpp
   test_report.cpp
+  test_ai_government.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
