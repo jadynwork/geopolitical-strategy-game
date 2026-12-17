@@ -2457,15 +2457,33 @@ void WorldState::apply_international_trade_day() noexcept {
     seller.last_trade_balance += payment;
   };
 
-  auto trade_one = [this, &pay](double RegionState::*stock_member, double consumption,
-                                double base_price, double CountryState::*exported_member,
-                                double CountryState::*imported_member) {
+  // Regions of each country, in region order. Ownership does not change
+  // during trade, so this replaces the full region scans (string compares)
+  // that ran for every buyer and every candidate seller (KI-006). Visiting
+  // order is unchanged, so results are identical.
+  std::unordered_map<std::string_view, std::vector<std::size_t>> regions_of_id;
+  regions_of_id.reserve(countries_.size());
+  for (std::size_t r = 0; r < regions_.size(); ++r) {
+    regions_of_id[regions_[r].country].push_back(r);
+  }
+  const std::vector<std::size_t> no_regions;
+  std::vector<const std::vector<std::size_t>*> regions_of(countries_.size(), &no_regions);
+  for (std::size_t c = 0; c < countries_.size(); ++c) {
+    if (const auto it = regions_of_id.find(countries_[c].id); it != regions_of_id.end()) {
+      regions_of[c] = &it->second;
+    }
+  }
+
+  auto trade_one = [this, &pay, &regions_of](
+                       double RegionState::*stock_member, double consumption,
+                       double base_price, double CountryState::*exported_member,
+                       double CountryState::*imported_member) {
     const auto use_of = [consumption](const RegionState& region) {
       return region.population * consumption;
     };
     for (std::size_t bi = 0; bi < countries_.size(); ++bi) {
-      for (std::size_t ri = 0; ri < regions_.size(); ++ri) {
-        if (regions_[ri].country != countries_[bi].id || regions_[ri].rebelling) {
+      for (const std::size_t ri : *regions_of[bi]) {
+        if (regions_[ri].rebelling) {
           continue;
         }
         const double reserve =
@@ -2481,9 +2499,8 @@ void WorldState::apply_international_trade_day() noexcept {
           if (trade_blocked_between(bi, si)) {
             continue;
           }
-          for (std::size_t di = 0; di < regions_.size(); ++di) {
-            if (regions_[di].country != countries_[si].id ||
-                regions_[di].rebelling) {
+          for (const std::size_t di : *regions_of[si]) {
+            if (regions_[di].rebelling) {
               continue;
             }
             const double don_reserve =
