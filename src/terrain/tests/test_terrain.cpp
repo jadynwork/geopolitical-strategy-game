@@ -107,6 +107,7 @@ void test_repo_data() {
     return;
   }
   expect(set.world_color().width == 8192, "world colour 8192 wide");
+  expect(set.world_terrain().width == 8192, "world terrain 8192 wide");
   expect(set.height_m(27.99, 86.93) > 6000.f, "Everest area is high");
   expect(set.height_m(11.35, 142.2) < -6000.f, "Mariana trench is deep");
   expect(set.water(0.0, -30.0) > 0.9f, "mid Atlantic is water");

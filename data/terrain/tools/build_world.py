@@ -187,9 +187,16 @@ def grade(c: np.ndarray, ne: np.ndarray) -> np.ndarray:
     x = np.clip(c, 0, None) / 255.0
     c = np.tanh(x * 1.25) / np.tanh(1.25) * 0.86 * 255.0
     nef = ne.astype(np.float32)
-    ice = (nef[..., 2] > nef[..., 0] + 4) & (nef.min(-1) > 200)
+    h, w = nef.shape[:2]
+    lat = 90.0 - (np.arange(h, dtype=np.float32) + 0.5) / h * 180.0
+    polar = np.clip((np.abs(lat) - 56.0) / 6.0, 0.0, 1.0)[:, None]
+    # NE1 draws ice pale blue-white; mountains (Tibet) pale grey. Only call
+    # it ice toward the poles, and blend softly (no hard mask edges).
+    blue = np.clip((nef[..., 2] - nef[..., 0] - 2.0) / 10.0, 0.0, 1.0)
+    bright = np.clip((nef.min(-1) - 190.0) / 30.0, 0.0, 1.0)
+    ice = (blue * bright * polar)[..., None]
     icec = np.array([236, 241, 246], np.float32) * (nef.mean(-1, keepdims=True) / 245.0)
-    c = np.where(ice[..., None], icec, c)
+    c = c * (1.0 - ice) + icec * ice
     return c
 
 

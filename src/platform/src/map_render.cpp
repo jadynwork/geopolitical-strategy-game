@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <string>
 #include <utility>
 
 namespace gsg::app {
@@ -151,14 +152,44 @@ void apply_map_constants(render::GlobeGpuConstants& c,
       c.patch_on = false;
     }
   }
-  c.sector_alpha = std::clamp((detail - 0.6f) / 0.2f, 0.f, 1.f);
+  c.sector_alpha = std::clamp((detail - 0.7f) / 0.12f, 0.f, 1.f);
   c.sector_line_px = 2.5f;
 }
 
 namespace {
 
+/// Blend over an opaque scene (snapshots) or write straight into the
+/// transparent UI overlay (game), so both look the same once composited.
+void put(draw::Image& image, int x, int y, draw::Rgba c) {
+  if (x < 0 || y < 0 || x >= image.width() || y >= image.height()) {
+    return;
+  }
+  std::uint8_t* p = image.bytes().data() + (static_cast<std::size_t>(y) * image.width() + x) * 4;
+  if (p[3] == 255) {
+    const int a = c.a;
+    p[0] = static_cast<std::uint8_t>((c.r * a + p[0] * (255 - a)) / 255);
+    p[1] = static_cast<std::uint8_t>((c.g * a + p[1] * (255 - a)) / 255);
+    p[2] = static_cast<std::uint8_t>((c.b * a + p[2] * (255 - a)) / 255);
+  } else {
+    p[0] = c.r;
+    p[1] = c.g;
+    p[2] = c.b;
+    p[3] = c.a;
+  }
+}
+
+void box(draw::Image& image, int x, int y, int w, int h, draw::Rgba fill,
+         draw::Rgba edge) {
+  for (int yy = y; yy < y + h; ++yy) {
+    for (int xx = x; xx < x + w; ++xx) {
+      const bool border = yy == y || yy == y + h - 1 || xx == x || xx == x + w - 1;
+      put(image, xx, yy, border ? edge : fill);
+    }
+  }
+}
+
 void label(draw::Image& image, int x, int y, std::string_view text, int size,
-           draw::Rgba color) {
+           draw::Rgba color, bool halo = true) {
   const auto m = text::measure(text, size);
   if (m.width <= 0 || m.height <= 0) {
     return;
@@ -167,14 +198,31 @@ void label(draw::Image& image, int x, int y, std::string_view text, int size,
   text::rasterize(text, cov, 0, 0, 255, size);
   const int x0 = x - m.width / 2;
   const int y0 = y - m.height / 2;
-  // Soft dark halo so labels read on bright sand and on the dark surround.
-  const draw::Rgba shadow{6, 10, 14, static_cast<std::uint8_t>(color.a * 0.75f)};
-  for (const auto& d : {std::pair{1, 1}, std::pair{-1, 1}, std::pair{1, -1},
-                        std::pair{-1, -1}, std::pair{0, 2}}) {
-    image.blit_coverage(x0 + d.first, y0 + d.second, cov.width, cov.height,
-                        cov.pixels.data(), shadow);
+  if (halo) {
+    // Soft dark halo so labels read on bright sand and on the dark surround.
+    const draw::Rgba shadow{6, 10, 14, static_cast<std::uint8_t>(color.a * 0.55f)};
+    for (const auto& d : {std::pair{1, 1}, std::pair{-1, 1}, std::pair{1, -1},
+                          std::pair{-1, -1}, std::pair{0, 2}, std::pair{2, 0},
+                          std::pair{-2, 0}, std::pair{0, -2}}) {
+      image.blit_coverage(x0 + d.first, y0 + d.second, cov.width, cov.height,
+                          cov.pixels.data(), shadow);
+    }
   }
   image.blit_coverage(x0, y0, cov.width, cov.height, cov.pixels.data(), color);
+  // Second pass one pixel right: a heavier, map-label weight.
+  image.blit_coverage(x0 + 1, y0, cov.width, cov.height, cov.pixels.data(), color);
+}
+
+/// "SECTOR A-1" tag on a dark plate, like the edge tags of the reference map.
+void tag(draw::Image& image, int x, int y, std::string_view text, std::uint8_t a) {
+  const int size = 18;
+  const auto m = text::measure(text, size);
+  const int w = m.width + 26;
+  const int h = m.height + 10;
+  box(image, x - w / 2, y - h / 2, w, h,
+      draw::Rgba{16, 30, 40, static_cast<std::uint8_t>(a * 0.86f)},
+      draw::Rgba{120, 160, 176, static_cast<std::uint8_t>(a * 0.9f)});
+  label(image, x, y, text, size, draw::Rgba{232, 238, 240, a}, false);
 }
 
 }  // namespace
@@ -189,15 +237,44 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
     return terrain.displacement_units(la, lo, ex);
   };
   const auto a = static_cast<std::uint8_t>(std::clamp(alpha, 0.f, 1.f) * 255.f);
+  // Label size follows the on-screen size of a sector.
+  const float detail = globe::map_detail(camera);
+  const int size = static_cast<int>(std::lround(15.f + 10.f * std::clamp((detail - 0.75f) / 0.2f, 0.f, 1.f)));
+  char last_col = 'A';
+  for (const auto& s : theater.sectors) {
+    last_col = std::max(last_col, s.name.empty() ? 'A' : s.name[0]);
+  }
   for (const auto& s : theater.sectors) {
     float px = 0;
     float py = 0;
-    if (!globe::project_lat_lon(camera, image.width(), image.height(),
-                                s.label.lat, s.label.lon, px, py, height)) {
+    if (globe::project_lat_lon(camera, image.width(), image.height(),
+                               s.label.lat, s.label.lon, px, py, height)) {
+      label(image, static_cast<int>(px), static_cast<int>(py), "Sector " + s.name,
+            size, draw::Rgba{240, 243, 244, a});
+    }
+    // Edge tags on the outer columns, at the sector's outer frame edge.
+    const char col = s.name.empty() ? ' ' : s.name[0];
+    if (col != 'A' && col != last_col) {
       continue;
     }
-    label(image, static_cast<int>(px), static_cast<int>(py),
-          "Sector " + s.name, 17, draw::Rgba{238, 242, 244, a});
+    const auto& ring = s.ring;
+    double best = col == 'A' ? 1e9 : -1e9;
+    terrain::LatLon at = s.label;
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+      const auto& p = ring[i];
+      const auto& q = ring[(i + 1) % ring.size()];
+      const double mid = (p.lon + q.lon) * 0.5;
+      // Frame edges are the vertical ones at the extreme longitude.
+      if (std::abs(p.lon - q.lon) < 1e-9 && ((col == 'A' && mid < best) || (col != 'A' && mid > best))) {
+        best = mid;
+        at = {(p.lat + q.lat) * 0.5, mid};
+      }
+    }
+    if (globe::project_lat_lon(camera, image.width(), image.height(), at.lat,
+                               at.lon, px, py, height)) {
+      std::string t = "SECTOR " + s.name;
+      tag(image, static_cast<int>(px), static_cast<int>(py), t, a);
+    }
   }
 }
 

@@ -52,9 +52,9 @@ constexpr View k_views[] = {
     {"03_continent_europe", 47.0, 12.0, 0.35f},
     {"04_himalaya_relief", 29.5, 85.0, 0.08f},
     {"05_country_mali", 16.0, -1.5, 0.12f},
-    {"06_theater_approach", 16.1, -0.06, 0.02f},
-    {"07_gao_operational", 16.18, -0.03, 0.0042f},
-    {"08_gao_close", 16.23, -0.02, 0.0024f},
+    {"06_theater_approach", 16.2, -0.04, 0.02f},
+    {"07_gao_operational", 16.24, -0.04, 0.0058f},
+    {"08_gao_close", 16.25, -0.01, 0.0026f},
 };
 
 constexpr int k_width = 1600;

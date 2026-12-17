@@ -9,14 +9,14 @@
   "terrain": {
     "file": "terrain.dds",
     "format": "BC5",
-    "width": 4096,
-    "height": 2048,
+    "width": 8192,
+    "height": 4096,
     "r": "elevation code: h>=0 -> 128+127*sqrt(h/8850); h<0 -> 127-127*sqrt(-h/11000)",
     "g": "water fraction 0..1"
   },
   "elevation_range_m": [
-    -10539.392578125,
-    6533.1630859375
+    -10590.9990234375,
+    7110.81201171875
   ],
   "colour_fit": {
     "pairs": 18295,
