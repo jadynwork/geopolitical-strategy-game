@@ -1,6 +1,8 @@
 #include "gsg/tacmap/canvas.hpp"
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 #include <cmath>
 #include <string>
 

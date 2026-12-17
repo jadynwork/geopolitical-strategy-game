@@ -7,6 +7,8 @@
 #include "gsg/text/raster.hpp"
 
 #include <cmath>
+#include <cstdint>
+#include <vector>
 #include <cstdio>
 #include <fstream>
 #include <iostream>

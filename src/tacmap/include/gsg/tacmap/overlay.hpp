@@ -8,7 +8,9 @@
 #include "gsg/tacmap/canvas.hpp"
 #include "gsg/tacmap/icons.hpp"
 
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace gsg::tacmap {

@@ -8,6 +8,8 @@
 #include "gsg/draw/image.hpp"
 #include "gsg/text/raster.hpp"
 
+#include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 

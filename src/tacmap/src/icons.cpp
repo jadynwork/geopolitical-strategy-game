@@ -1,6 +1,9 @@
 #include "gsg/tacmap/icons.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <utility>
+#include <vector>
 #include <cmath>
 
 namespace gsg::tacmap {

@@ -1,6 +1,11 @@
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
+#include <array>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 #include <cmath>
 #include <cstdio>
 #include <unordered_map>

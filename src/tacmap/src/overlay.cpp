@@ -1,6 +1,8 @@
 #include "gsg/tacmap/overlay.hpp"
 
 #include <algorithm>
+#include <string>
+#include <vector>
 #include <cmath>
 
 namespace gsg::tacmap {
