@@ -1,0 +1,23 @@
+# Known issues
+
+Status values: `confirmed (code)` = seen in source, not yet reproduced by a test · `confirmed (test)` · `risk` · `pending` · `not reproduced` · `fixed`.
+"Checked" items were read from the public repo at `integration/playable-build` = `f491736` on 2026-12-17. Nothing was built or run.
+
+| ID | Priority (proposed) | Status | Issue | Evidence | Next step |
+|---|---|---|---|---|---|
+| KI-001 | P1 | confirmed (code) | `parse_double` accepts NaN/Inf: `std::from_chars` + full-consumption check only, no `std::isfinite`. Range checks like `parsed < 0.0` let NaN through. | `src/data/src/loader.cpp:98-103`, e.g. `:211-219` | Failing test with `nan`/`inf`/`-inf` fixtures (`data-validation`). P1 not P0: shipped data is repo-controlled; becomes worse if users load modded data. |
+| KI-002 | P1 | confirmed (code) | Loader and save/load disagree: save parsing rejects non-finite, loader doesn't. | `src/sim/src/save.cpp:85` vs KI-001 | Fix together with KI-001. Note: save.cpp lives in `src/sim`, not `src/data` as the prior audit said. |
+| KI-003 | P3 | confirmed (code) | README mixes versions: v41 at lines 22, 302, 305; stale "save version stays v40" at lines 125, 137, 265, 299, 300. Code writes 41, loads v2–v41. | `README.md`, `src/sim/src/save.cpp:15-16` | Doc fix. |
+| KI-004 | P1 | confirmed (git) | AI government budgets commit `ad1b89d` is not in integration; `apply_ai_governments` absent there. It is the head of `cursor/economy-contributions-45c6` (6 files, +639), added after that branch was merged twice. | `git merge-base --is-ancestor` false; `git grep` | `integrate-branch`; conflicts likely in `world_state.*` and `blank_main.cpp`. PR number (#7) [PENDING]. |
+| KI-005 | P1 | confirmed (config) | Root CI (sim + data + headless) runs on push to `main` and on PRs only. Direct pushes to `integration/playable-build` run only the Windows platform workflow (gsg_blank build + text/ui/draw/globe tests). | `.github/workflows/ci.yml:3-6`, `windows-platform.yml:6-8` | Add `integration/**` to ci.yml push branches (qa-engineer, owner approves). |
+| KI-013 | P2 | confirmed (config) | `gsg_borders_tests` is defined but no workflow runs it. | `src/borders/CMakeLists.txt:55`; no "borders" in workflows | Add a step to windows-platform.yml. |
+| KI-006 | P2 (until measured) | confirmed structure, cost unmeasured | Trade: 3 resources × buyer countries × all regions, and per needy region × seller countries × all regions, with country-id filtering inside loops. ≈218,600 inner checks per needy region per resource. "48 billion" is the all-needy upper bound, not a measurement. | `src/sim/src/world_state.cpp:2411-2520` | Benchmark + fingerprint first (`performance-investigation`). |
+| KI-007 | P2 | confirmed (size) | Large files: `world_state.cpp` 104,727 B / 2,700 lines; `world_state.hpp` 76,236 B / 1,284; `blank_main.cpp` 75,081 B / 1,930; `globe_gpu.cpp` 45,335 B / 1,163. | `wc` | Staged split proposal (architect); no refactor for size alone. |
+| KI-014 | P2 | risk | Save writes straight to the target with `std::ofstream`; a crash mid-write can leave a truncated save (no temp file + rename). | `src/sim/src/save.cpp:803-812` | Confirm in audit; fix is small if wanted. |
+| KI-015 | P3 | risk | `gsg_globe_tests` reads render/platform `.cpp` files as text; source-scanning tests break on refactors. | `src/globe/CMakeLists.txt:61-64`, `test_globe.cpp:1090` | Review what they assert. |
+| KI-016 | info | confirmed (git) | `main` (`598b4be`) is 33 commits behind integration. GitHub default branch is main, so tools that branch from "default" start from stale code. | `git rev-list --count` | Owner decision: keep, or later fast-forward main after review. |
+| KI-008 | P2 | pending | DX12 lifetime / fence / descriptor / resize / device-removal review not done. | `src/render`, `src/platform` | Graphics lane. |
+| KI-009 | info | partly checked | Data limits: personnel 2018–2020 and spending 2018–2025 confirmed in SOURCES.md; static snapshot confirmed; population mismatch claim contradicted by SOURCES.md text, [PENDING] data check. | `data/world/roster/SOURCES.md` | Data lane. |
+| KI-010 | info | checked | Selection highlighting exists: `src/globe/include/gsg/globe/highlight.hpp`; globe tests mention highlight 84 times. Completeness [PENDING]. | file listing | Graphics lane. |
+| KI-011 | P1 (owner) | pending | Usage/context spikes from earlier AI tools; integration commits are authored "Cursor Agent" (72 of 74). | `git log --format=%an` | Owner supplies usage CSV. |
+| KI-012 | P2 | pending | No recorded interactive Windows smoke test. | – | Owner runs the `release-readiness` manual list. |

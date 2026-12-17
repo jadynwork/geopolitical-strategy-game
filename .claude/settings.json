@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push --force-with-lease *)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(git filter-branch *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh pr close *)",
+      "PowerShell(git push --force *)",
+      "PowerShell(git push -f *)",
+      "PowerShell(git push --force-with-lease *)",
+      "PowerShell(git reset --hard *)",
+      "PowerShell(git clean *)",
+      "PowerShell(git filter-branch *)",
+      "PowerShell(gh pr merge *)",
+      "PowerShell(gh pr close *)",
+      "Read(./data/borders/packs/**)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(git merge *)",
+      "Bash(git rebase *)",
+      "Bash(git checkout -- *)",
+      "Bash(git restore *)",
+      "Bash(git stash drop *)",
+      "Bash(git branch -D *)",
+      "Bash(git worktree remove *)",
+      "Bash(gh pr create *)",
+      "PowerShell(git push *)",
+      "PowerShell(git merge *)",
+      "PowerShell(git rebase *)",
+      "PowerShell(git checkout -- *)",
+      "PowerShell(git restore *)",
+      "PowerShell(git stash drop *)",
+      "PowerShell(git branch -D *)",
+      "PowerShell(git worktree remove *)",
+      "PowerShell(gh pr create *)",
+      "PowerShell(Remove-Item *)"
+    ],
+    "allow": [
+      "Bash(cmake *)",
+      "Bash(ctest *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git fetch *)",
+      "PowerShell(cmake *)",
+      "PowerShell(ctest *)",
+      "PowerShell(git status *)",
+      "PowerShell(git diff *)",
+      "PowerShell(git log *)",
+      "PowerShell(git show *)",
+      "PowerShell(git fetch *)"
+    ]
+  }
+}
