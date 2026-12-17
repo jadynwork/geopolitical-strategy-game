@@ -1429,8 +1429,33 @@ void refresh_player_badge(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   }
   std::string text = name + "  [" + player->id + "]";
   text.resize(gsg::text::prefix_bytes(text, 40));
-  const auto rgb = country_swatch_rgb(player->id);
-  gsg::ui::set_player_badge(hud, text, rgb[0], rgb[1], rgb[2]);
+  // Green marks the player's own country everywhere, as on the globe.
+  gsg::ui::set_player_badge(hud, text, 120, 230, 150);
+}
+
+// Banner over the country card when it shows a country other than the
+// player's, with a way back. The card's swatch is green for the player.
+void refresh_viewing_banner(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                            const std::optional<PlaceSelection>& selection) {
+  const auto* player = world.find_country(world.player_country());
+  if (!player || !selection || !selection->place.found ||
+      selection->place.iso.empty()) {
+    gsg::ui::set_overview_banner(hud, false, "", "");
+    return;
+  }
+  if (selection->place.iso == player->id) {
+    gsg::ui::set_overview_banner(hud, false, "", "");
+    (void)hud.ui.set_fill(hud.overview_swatch, 120, 230, 150, 255);
+    return;
+  }
+  const auto* target = find_sim_country(world, selection->place.iso);
+  const std::string target_name =
+      (target && !target->name.empty()) ? target->name : selection->place.iso;
+  const std::string player_name =
+      player->name.empty() ? player->id : player->name;
+  gsg::ui::set_overview_banner(hud, true,
+                               "Viewing: " + target_name + " (not your country)",
+                               "Back to " + player_name);
 }
 
 // Military and trade pages: the player's latest figures, per day for flows.
@@ -1939,6 +1964,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       refresh_inspector(hud, sim.world(), sim_time, selection, roster,
                         debt_index);
       refresh_player_badge(hud, sim.world());
+      refresh_viewing_banner(hud, sim.world(), selection);
       refresh_policy_rows(hud, sim.world());
       refresh_diplomacy(hud, sim.world(), selection);
       refresh_info_cards(hud, sim.world());
@@ -2263,6 +2289,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
               gsg::ui::set_play_tab(hud, *tab);
               gsg::ui::layout_play_hud(hud, window.width(), window.height());
               dirty = true;
+            } else if (hit == hud.back_to_player_btn) {
+              // Back to the player's country, which keeps its green layer.
+              const auto& player_id = sim.world().player_country();
+              if (const auto center = country_center_direction(dataset, player_id)) {
+                point_camera_at(camera, *center);
+                selection = player_selection(*center, player_id, sim.world());
+              }
+              clear_highlights();
+              dirty = true;
+              borders_need_refresh = true;
             } else if (hit == hud.pause_btn) {
               sim_time.toggle_pause();
               dirty = true;
