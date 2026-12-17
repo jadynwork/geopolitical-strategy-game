@@ -299,7 +299,8 @@ namespace gsg {
 ///     approval moves toward target by ≤ k_approval_adjust_step
 ///   if approval < k_approval_low_threshold:
 ///     each owned region: unrest += k_approval_low_unrest
-///   (rebellion later subtracts k_rebellion_approval_penalty per rebelling region)
+///   (rebellion later subtracts k_rebellion_approval_penalty_share times the
+///    rebelling population share)
 ///   low approval reduces that day's tax income (see Tax); does not change
 ///   spending, corruption, education, healthcare, population, or resource stocks
 ///
@@ -422,10 +423,13 @@ namespace gsg {
 ///     rebelling = false; rebelling_days = 0
 ///   while rebelling: region GDP is excluded from national_gdp; unrest does not
 ///     drift down in the stability step; rebelling_days += 1 each day
-///   after flags update: each rebelling region adds k_rebellion_spread_unrest
+///   Rebellion effects scale with the rebelling population share of the
+///   owner (population-weighted; equal shares by count if population is 0),
+///   so splitting a region into smaller ones does not multiply them.
+///   after flags update: siblings gain k_rebellion_spread_unrest_share * share
 ///     to every other region with the same country id (not across countries);
 ///     unrest clamped to [0, 1]
-///   each country: approval -= k_rebellion_approval_penalty * (owned rebelling
+///   each country: approval -= k_rebellion_approval_penalty_share * share (was per
 ///     region count); clamp to [0, 1]; no rebelling regions → unchanged
 ///   secession (deterministic region order; no battles):
 ///     if rebelling_days >= k_secession_rebelling_days_required (60):
@@ -440,7 +444,7 @@ namespace gsg {
 ///       region clears rebelling / rebelling_days / high_unrest_days
 ///       completed secession is not reversed if unrest later falls
 ///   each owned rebelling region (before same-day secession) ties down
-///     k_rebellion_army_tie_down_per_region army from the owner (clamp ≥ 0);
+///     k_rebellion_army_tie_down_share * share army from the owner (clamp ≥ 0);
 ///     last_army_tied_down records that day's total (ephemeral; --report)
 ///
 /// Population (after rebellion; PLACEHOLDER — not real statistics):
@@ -647,10 +651,14 @@ struct EconomyParams {
   /// Further consecutive days spent rebelling before secession (after the
   /// 30-day start threshold has already made the region rebelling).
   static constexpr std::uint32_t k_secession_rebelling_days_required = 60;
-  static constexpr double k_rebellion_spread_unrest = 0.002;
-  static constexpr double k_rebellion_approval_penalty = 0.001;
+  /// Daily unrest added to every sibling region when the whole population
+  /// rebels; scaled by the rebelling population share (not region count).
+  static constexpr double k_rebellion_spread_unrest_share = 0.01;
+  /// Daily approval lost when the whole population rebels (population share).
+  static constexpr double k_rebellion_approval_penalty_share = 0.005;
   /// PLACEHOLDER army tied down per owned rebelling region each day.
-  static constexpr double k_rebellion_army_tie_down_per_region = 0.05;
+  /// Daily army strength tied down when the whole population rebels.
+  static constexpr double k_rebellion_army_tie_down_share = 0.25;
   static constexpr double k_default_region_population = 1000000.0;
   static constexpr double k_population_growth_rate = 0.00005;
   static constexpr double k_default_infrastructure = 0.5;

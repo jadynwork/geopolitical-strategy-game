@@ -2068,32 +2068,57 @@ void WorldState::apply_rebellion_day() noexcept {
     }
   }
 
-  // Same-country spread: each rebelling region raises unrest in every other
-  // owned sibling (deterministic order; no cross-country effect).
-  for (std::size_t i = 0; i < regions_.size(); ++i) {
-    if (!regions_[i].rebelling) {
-      continue;
-    }
-    for (std::size_t j = 0; j < regions_.size(); ++j) {
-      if (i == j || regions_[j].country != regions_[i].country) {
-        continue;
-      }
-      regions_[j].unrest =
-          clamp01(regions_[j].unrest + EconomyParams::k_rebellion_spread_unrest);
-    }
-  }
-
-  // Approval hit + army tied down by rebelling regions (before same-day secession).
+  // Rebellion effects scale with the share of the owner's population that is
+  // rebelling, not with how many regions the map happens to split it into.
+  // Equal shares by region count when the country has no population.
   for (auto& country : countries_) {
+    double population = 0.0;
+    double rebel_population = 0.0;
+    std::size_t owned = 0;
     std::size_t rebelling = 0;
     for (const auto& region : regions_) {
-      if (region.country == country.id && region.rebelling) {
+      if (region.country != country.id) {
+        continue;
+      }
+      ++owned;
+      const double people = clamp_low_zero(region.population);
+      population += people;
+      if (region.rebelling) {
         ++rebelling;
+        rebel_population += people;
       }
     }
-    const double tied =
-        EconomyParams::k_rebellion_army_tie_down_per_region *
-        static_cast<double>(rebelling);
+    double share = 0.0;
+    if (population > 0.0) {
+      share = rebel_population / population;
+    } else if (owned > 0) {
+      share = static_cast<double>(rebelling) / static_cast<double>(owned);
+    }
+
+    // Same-country spread to every owned region that is not itself the
+    // source; a rebelling region does not spread onto itself, so it only
+    // takes the other rebels' share (deterministic; no cross-country effect).
+    if (rebelling > 0) {
+      for (auto& region : regions_) {
+        if (region.country != country.id) {
+          continue;
+        }
+        double sibling_share = share;
+        if (region.rebelling) {
+          const double own = population > 0.0
+                                 ? clamp_low_zero(region.population) / population
+                                 : 1.0 / static_cast<double>(owned);
+          sibling_share -= own;
+        }
+        if (sibling_share > 0.0) {
+          region.unrest = clamp01(
+              region.unrest + EconomyParams::k_rebellion_spread_unrest_share * sibling_share);
+        }
+      }
+    }
+
+    // Approval hit + army tied down (before same-day secession).
+    const double tied = EconomyParams::k_rebellion_army_tie_down_share * share;
     country.last_army_tied_down = tied;
     if (tied > 0.0) {
       country.army_strength = clamp_low_zero(country.army_strength - tied);
@@ -2102,8 +2127,7 @@ void WorldState::apply_rebellion_day() noexcept {
       continue;
     }
     country.approval = clamp01(
-        country.approval -
-        EconomyParams::k_rebellion_approval_penalty * static_cast<double>(rebelling));
+        country.approval - EconomyParams::k_rebellion_approval_penalty_share * share);
   }
 
   // Secession after sustained rebellion (deterministic region order). Collect

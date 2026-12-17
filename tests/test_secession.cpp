@@ -125,7 +125,7 @@ GSG_TEST(secession_conserves_treasury_debt_and_army) {
   world.regions()[1].unrest = 0.80;
   // Same-day tie-down happens before the split.
   const double army_after_tie =
-      20.0 - gsg::EconomyParams::k_rebellion_army_tie_down_per_region;
+      20.0 - 0.5 * gsg::EconomyParams::k_rebellion_army_tie_down_share;
   world.apply_rebellion_day();
 
   GSG_EXPECT(world.country_count() == 2);
@@ -190,7 +190,7 @@ GSG_TEST(secession_two_same_day_conserves_army) {
                   gsg::EconomyParams::k_secession_rebelling_days_required - 1);
 
   const double army_after_tie =
-      30.0 - 2.0 * gsg::EconomyParams::k_rebellion_army_tie_down_per_region;
+      30.0 - (2.0 / 3.0) * gsg::EconomyParams::k_rebellion_army_tie_down_share;
   world.apply_rebellion_day();
   GSG_EXPECT(world.country_count() == 3);
   double army_sum = 0.0;
@@ -215,9 +215,9 @@ GSG_TEST(rebellion_ties_down_army_calm_unchanged) {
   rebel.regions()[1].unrest = 0.80;
   rebel.apply_rebellion_day();
   GSG_EXPECT(nearly_equal(rebel.countries()[0].last_army_tied_down,
-                          gsg::EconomyParams::k_rebellion_army_tie_down_per_region));
+                          0.5 * gsg::EconomyParams::k_rebellion_army_tie_down_share));
   GSG_EXPECT(nearly_equal(rebel.countries()[0].army_strength,
-                          10.0 - gsg::EconomyParams::k_rebellion_army_tie_down_per_region));
+                          10.0 - 0.5 * gsg::EconomyParams::k_rebellion_army_tie_down_share));
   // Floored at zero.
   auto tiny = make_two_region_parent();
   tiny.countries()[0].army_strength = 0.01;
