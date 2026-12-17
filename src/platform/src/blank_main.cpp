@@ -1096,13 +1096,15 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
 }
 
 // Population in a short form, so a large count does not run into the next
-// column: 1.46 bn, 42.6 m, or the whole number below a million.
+// column: 1.46 bn, 42.6 m, 384 k, or the whole number below a thousand.
 [[nodiscard]] std::string format_people(double n) {
   char buf[32];
   if (n >= 1e9) {
     std::snprintf(buf, sizeof(buf), "%.2f bn", n / 1e9);
   } else if (n >= 1e6) {
     std::snprintf(buf, sizeof(buf), "%.1f m", n / 1e6);
+  } else if (n >= 1e3) {
+    std::snprintf(buf, sizeof(buf), "%.0f k", n / 1e3);
   } else {
     std::snprintf(buf, sizeof(buf), "%.0f", n);
   }
