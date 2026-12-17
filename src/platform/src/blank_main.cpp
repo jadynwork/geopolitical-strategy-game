@@ -21,6 +21,8 @@
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "gsg/tactical/engagement.hpp"
+#include "gsg/tactical/screen.hpp"
 #include "gsg/text/utf8.hpp"
 #include "gsg/data/statistics.hpp"
 #include "gsg/ui/cause_list.hpp"
@@ -34,6 +36,7 @@
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -63,6 +66,12 @@
 #error "GSG_BORDERS_MANIFEST must be set to the border manifest path"
 #endif
 
+#ifndef GSG_BATTLE_FONT_PATH
+#define GSG_BATTLE_FONT_PATH "data/fonts/JetBrainsMono-Medium.ttf"
+#endif
+#ifndef GSG_BATTLE_FONT_BOLD_PATH
+#define GSG_BATTLE_FONT_BOLD_PATH "data/fonts/JetBrainsMono-Bold.ttf"
+#endif
 #ifndef GSG_UI_FONT_PATH
 #define GSG_UI_FONT_PATH "data/fonts/Inter-Variable.ttf"
 #define GSG_ICON_FONT_PATH "data/fonts/tabler-icons-subset.ttf"
@@ -109,6 +118,60 @@ constexpr const char* k_empty_place = "-";
 /// past radius^2 * 1.0002, which discarded the old 1.003/1.004 outlines.
 /// Highlights are triangle meshes from build_selection_highlight.
 constexpr float k_gpu_border_radius = 1.0f;
+
+// Strategic engagement -> tactical battle setup (the manual fight).
+gsg::tactical::ForceDesc to_force_desc(const gsg::ForceSide& side) {
+  gsg::tactical::ForceDesc f;
+  f.company_id = side.company != 0 ? std::to_string(side.company) : std::string{};
+  f.country_id = side.country;
+  f.display_name = side.name;
+  f.troops = std::max(1, side.troops);
+  f.vehicles = std::max(0, side.vehicles);
+  f.quality01 = static_cast<float>(std::clamp(side.quality01, 0.0, 1.0));
+  f.morale01 = static_cast<float>(std::clamp(side.morale01, 0.0, 1.0));
+  return f;
+}
+
+gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in) {
+  gsg::tactical::EngagementSetup s;
+  s.engagement_id = std::to_string(in.id);
+  s.region_id = in.region;
+  std::string sector = in.region_name.empty() ? in.region : in.region_name;
+  std::transform(sector.begin(), sector.end(), sector.begin(), [](unsigned char ch) {
+    return static_cast<char>(std::toupper(ch));
+  });
+  s.sector_name = sector + " // SECTOR " + std::to_string(in.id % 9 + 1);
+  switch (in.terrain) {
+  case gsg::Terrain::Urban: s.terrain = gsg::tactical::Terrain::Urban; break;
+  case gsg::Terrain::Desert: s.terrain = gsg::tactical::Terrain::Desert; break;
+  case gsg::Terrain::Forest: s.terrain = gsg::tactical::Terrain::Forest; break;
+  case gsg::Terrain::Mountain: s.terrain = gsg::tactical::Terrain::Mountain; break;
+  default: s.terrain = gsg::tactical::Terrain::Plains; break;
+  }
+  s.seed = in.seed != 0 ? in.seed : 1;
+  s.attacker = to_force_desc(in.attacker);
+  s.defender = to_force_desc(in.defender);
+  s.player_is_attacker = in.player_is_attacker;
+  return s;
+}
+
+gsg::EngagementOutcome to_outcome(const gsg::tactical::EngagementResult& r) {
+  gsg::EngagementOutcome o;
+  switch (r.outcome) {
+  case gsg::tactical::Outcome::AttackerWon: o.winner = gsg::EngagementWinner::Attacker; break;
+  case gsg::tactical::Outcome::DefenderWon: o.winner = gsg::EngagementWinner::Defender; break;
+  default: o.winner = gsg::EngagementWinner::Inconclusive; break;
+  }
+  o.attacker_killed = r.attacker_killed;
+  o.attacker_wounded = r.attacker_wounded;
+  o.defender_killed = r.defender_killed;
+  o.defender_wounded = r.defender_wounded;
+  o.attacker_vehicles_lost = r.attacker_vehicles_lost;
+  o.defender_vehicles_lost = r.defender_vehicles_lost;
+  o.territory_secured01 = static_cast<double>(r.territory_secured01);
+  o.played_manually = true;
+  return o;
+}
 
 void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
   // Match the globe build: large Earth from +X (Africa / lon 0), sun upper-left.
@@ -1929,6 +1992,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                    window.height());
     // TrueType UI face; without it the 5x7 bitmap face stays in use.
     (void)gsg::text::load_font_file(GSG_UI_FONT_PATH);
+    // Tactical battle HUD face; the battle screen falls back to gsg::text.
+    (void)gsg::tactical::load_battle_fonts(GSG_BATTLE_FONT_PATH,
+                                           GSG_BATTLE_FONT_BOLD_PATH);
     (void)gsg::text::load_icon_font_file(GSG_ICON_FONT_PATH);
     // Monospace faces for the war-room map labels and cards.
     (void)gsg::text::load_face_file(gsg::text::Face::Mono, GSG_MONO_FONT_PATH);
@@ -2181,9 +2247,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Globe);
       reset_player_graphs(player_graphs, sim.world());
       warroom.reset();
-      // Fight manually needs the tactical battle layer; until it is in this
-      // build the card offers auto-resolve only.
-      warroom.set_manual_available(false);
+      // Fight manually opens the tactical battle layer.
+      warroom.set_manual_available(true);
       hover_region.clear();
       // Start on the player's country, with sun + planets visible.
       reset_default_camera(camera);
@@ -2395,6 +2460,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     using clock = std::chrono::steady_clock;
     auto last_tick = clock::now();
 
+    // Tactical battle layer (second rendering layer). `last_battle_result`
+    // holds the outcome of the latest fight until the strategic side applies it.
+    std::unique_ptr<gsg::tactical::BattleScreen> battle;
+    std::optional<gsg::tactical::EngagementResult> last_battle_result;
+    std::uint64_t battle_counter = 0;
+    // Engagement the open battle was started for (0 = sample battle).
+    std::uint32_t battle_engagement = 0;
+    auto battle_options = [&] {
+      gsg::tactical::BattleScreenOptions bopt;
+      const auto* pc = sim.world().find_country(sim.world().player_country());
+      std::string label = pc ? (pc->name.empty() ? pc->id : pc->name) : "PLAYER";
+      std::transform(label.begin(), label.end(), label.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::toupper(ch));
+      });
+      if (pc) {
+        label += " [" + pc->id + "]";
+      }
+      bopt.player_label = label;
+      bopt.build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
+      return bopt;
+    };
+
     while (window.pump_events()) {
       const auto now = clock::now();
       const double dt =
@@ -2424,8 +2511,50 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       const auto pointer = window.consume_pointer();
       const bool primary_down = pointer.primary_down;
 
-      if (keys.had_input && keys.quit) {
+      if (keys.had_input && keys.quit && !battle) {
         window.request_close();
+      }
+
+      // Tactical battle layer: while a battle is open it owns input and the
+      // whole frame, and strategic time stands still.
+      if (battle) {
+        gsg::tactical::BattleInput bin;
+        bin.mouse_x = pointer.x;
+        bin.mouse_y = pointer.y;
+        bin.click = pointer.click;
+        bin.dragging = pointer.dragging;
+        bin.drag_dx = pointer.dragging ? pointer.dx : 0.f;
+        bin.drag_dy = pointer.dragging ? pointer.dy : 0.f;
+        bin.wheel = pointer.wheel_delta;
+        bin.keys = keys.pressed;
+        battle->update(bin, dt);
+        if (battle->done()) {
+          last_battle_result = battle->result();
+          const auto& r = *last_battle_result;
+          std::cerr << "Battle " << r.engagement_id << " over after " << r.turns
+                    << " turns: attacker " << r.attacker_killed << " KIA / "
+                    << r.attacker_wounded << " WIA, defender " << r.defender_killed
+                    << " KIA / " << r.defender_wounded << " WIA, territory "
+                    << r.territory_secured01 << '\n';
+          battle.reset();
+          // A company engagement: the result goes back to the strategic map.
+          if (battle_engagement != 0 &&
+              r.engagement_id == std::to_string(battle_engagement)) {
+            (void)gsg::resolve_engagement(sim.world(), battle_engagement,
+                                          to_outcome(r));
+          }
+          battle_engagement = 0;
+          dirty = true;
+          borders_need_refresh = true;
+          last_tick = clock::now();
+          continue;
+        }
+        if (!window.is_minimized()) {
+          battle->render(framebuffer);
+          renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
+                                framebuffer.height());
+        }
+        continue;
       }
 
       if (screen == AppScreen::MainMenu) {
@@ -2547,6 +2676,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         sim.clock().set_paused(sim_time.clock().paused());
         sim.clock().set_speed(sim_time.clock().speed());
 
+        // B starts a sample engagement (debug entry until the companies
+        // layer raises real ones).
+        if (keys.had_input && keys.pressed.find('B') != std::string::npos) {
+          const auto bopt = battle_options();
+          ++battle_counter;
+          auto setup = gsg::tactical::make_sample_setup(
+              static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
+          battle = std::make_unique<gsg::tactical::BattleScreen>(setup, bopt);
+          battle_engagement = 0;
+          continue;
+        }
+
         if (keys.had_input) {
           if (keys.toggle_legend) {
             (void)gsg::ui::toggle_controls_legend(hud.ui, legend);
@@ -2627,10 +2768,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           (void)r;  // the war room shows its own status line
           dirty = true;
         }
-        if (const auto battle = warroom.take_manual_battle()) {
-          // No tactical layer in this build yet: settle it on the map.
-          (void)gsg::auto_resolve_pending(sim.world(), *battle);
-          dirty = true;
+        // Fight manually: open the tactical layer on this engagement. The
+        // result is applied when the battle screen closes.
+        if (const auto manual = warroom.take_manual_battle()) {
+          if (const auto* e = sim.world().forces().find_engagement(*manual)) {
+            const auto setup =
+                to_battle_setup(gsg::engagement_input(sim.world(), *e));
+            battle = std::make_unique<gsg::tactical::BattleScreen>(
+                setup, battle_options());
+            battle_engagement = *manual;
+            last_tick = clock::now();
+            continue;
+          }
         }
 
         gsg::ui::PointerInput pin{pointer.x, pointer.y, primary_down};
