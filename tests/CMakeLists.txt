@@ -54,6 +54,7 @@ add_executable(gsg_tests
   test_macro.cpp
   test_report.cpp
   test_ai_government.cpp
+  data/test_statistics.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
