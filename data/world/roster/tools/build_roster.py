@@ -265,13 +265,30 @@ def _split_dateline(ring: list[tuple[float, float]]) -> list[list[list[float]]]:
     return out
 
 
-def load_adm1(borders_dir: Path) -> dict[str, list[dict]]:
+def load_adm1(borders_dir: Path, apply_overrides: bool = True) -> dict[str, list[dict]]:
+    """ADM1 units by ISO. Units that share a shapeID are merged.
+
+    An `override` pack in the manifest replaces every ADM1 unit of the ISOs it
+    lists (same rule as the C++ loader). Pass apply_overrides=False to read the
+    regular packs only.
+    """
     manifest = (borders_dir / "manifest.gsgbm").read_text(encoding="utf-8").splitlines()
     packs = []
+    overrides = []
     base = borders_dir
     for line in manifest:
         if line.startswith("pack "):
             packs.append(base / line.split(None, 1)[1].strip())
+        elif line.startswith("override ") and apply_overrides:
+            overrides.append(base / line.split(None, 1)[1].strip())
+    result = _read_adm1_packs(packs)
+    for path in overrides:
+        for iso, units in _read_adm1_packs([path]).items():
+            result[iso] = units
+    return result
+
+
+def _read_adm1_packs(packs: list[Path]) -> dict[str, list[dict]]:
     by_iso: dict[str, dict[str, dict]] = defaultdict(dict)
     for pack in packs:
         print(f"reading {pack.name}", flush=True)

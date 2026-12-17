@@ -476,3 +476,14 @@ must respect share-alike / ODbL terms):**
 | ZWE | ADM0 | Zimbabwe National Statistics Agency (ZIMSTAT www.zimstat.co.zw) Central Statistics Office, OCHA ROSEA | Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO) | https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/ZWE/ADM0/geoBoundaries-ZWE-ADM0.geojson |
 | ZWE | ADM1 | Zimbabwe National Statistics Agency (ZIMSTAT www.zimstat.co.zw) Central Statistics Office, OCHA ROSEA | Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO) | https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/ZWE/ADM1/geoBoundaries-ZWE-ADM1.geojson |
 
+## ADM1 overrides (`packs/adm1_overrides.gsgb`)
+
+Retrieved 2026-12-17 from the geoBoundaries gbOpen release mirror on GitHub
+(`wmgeolab/geoBoundaries`, `releaseData/gbOpen`). These replace the ADM1 rows above for the same ISO.
+
+| ISO | Level | Source | License | URL |
+| --- | --- | --- | --- | --- |
+| ETH | ADM1 (override) | Open Africa, Code for Ethiopia | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/ETH/ADM1/geoBoundaries-ETH-ADM1.geojson |
+| MKD | ADM1 (override) | EuroGeographics and NTES (Nomenclature of Territorial Units for Statistics - Republic of Macedonia State Statistical Office), Regional IM Working Group - Europe | Creative Commons Attribution 4.0 International (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MKD/ADM1/geoBoundaries-MKD-ADM1.geojson |
+| MMR | ADM1 (override) | Myanmar Analytics Project, geoBoundaries | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson |
+| NIC | ADM1 (override) | OpenStreetMap, Wambacher | Open Data Commons Open Database License 1.0 | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/NIC/ADM1/geoBoundaries-NIC-ADM1.geojson |
