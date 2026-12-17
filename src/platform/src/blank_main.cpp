@@ -18,6 +18,7 @@
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/text/utf8.hpp"
+#include "gsg/ui/cause_list.hpp"
 #include "gsg/ui/controls_legend.hpp"
 #include "gsg/ui/line_graph.hpp"
 #include "gsg/ui/play_hud.hpp"
@@ -845,6 +846,81 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
   }
 }
 
+// "Why did this change": the largest cash flows of the player country's last
+// economy day, signed (money in +, money out -). Sits under the graphs. The
+// lines are read from EconomyPeriod, which is ephemeral, so this is not saved.
+constexpr int k_cause_rows = 6;
+constexpr int k_cause_row_h = 18;
+constexpr int k_cause_h = 34 + k_cause_rows * k_cause_row_h;
+
+struct CauseUi {
+  gsg::ui::WidgetId panel = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId heading = gsg::ui::k_invalid_id;
+  std::array<gsg::ui::WidgetId, k_cause_rows> rows{};
+};
+
+// Every treasury cash line of EconomyPeriod, signed. Costs are stored as
+// positive magnitudes in the period, so they are negated here. Trade and net
+// goods exports are already signed (seller or exporter positive).
+[[nodiscard]] std::vector<gsg::ui::CauseLine> treasury_cash_lines(
+    const gsg::EconomyPeriod& p) {
+  return {
+      {"Income tax", p.income_tax},
+      {"Production tax", p.production_tax},
+      {"Consumption tax", p.consumption_tax},
+      {"Borrowing", p.borrowing},
+      {"Trade", p.trade},
+      {"Net goods exports", p.net_exports},
+      {"Upkeep", -p.upkeep},
+      {"Public spending", -p.public_spending},
+      {"Military", -p.military_spending},
+      {"Army upkeep", -p.army_upkeep},
+      {"Infrastructure", -p.infrastructure},
+      {"Education", -p.education},
+      {"Healthcare", -p.healthcare},
+      {"Anti-corruption", -p.anti_corruption},
+      {"Policing", -p.policing},
+      {"Welfare", -p.welfare},
+      {"Research", -p.research},
+      {"Stability", -p.stability},
+      {"Agriculture", -p.agriculture},
+      {"Energy", -p.energy},
+      {"Materials", -p.materials},
+      {"Interest paid", -p.interest_paid},
+      {"Debt repayment", -p.debt_repayment},
+  };
+}
+
+void place_cause_panel(CauseUi& cause, gsg::ui::Ui& ui, int width) {
+  const gsg::ui::Rect box{
+      width - k_graph_margin - k_graph_w,
+      k_graph_top + static_cast<int>(k_graph_count) * (k_graph_h + k_graph_gap),
+      k_graph_w, k_cause_h};
+  (void)ui.set_bounds(cause.panel, box);
+  (void)ui.set_bounds(cause.heading, {box.x + 8, box.y + 6, 0, 0});
+  for (std::size_t i = 0; i < cause.rows.size(); ++i) {
+    (void)ui.set_bounds(
+        cause.rows[i],
+        {box.x + 8, box.y + 30 + static_cast<int>(i) * k_cause_row_h, 0, 0});
+  }
+}
+
+void refresh_cause_panel(CauseUi& cause, gsg::ui::Ui& ui,
+                         const gsg::WorldState& world) {
+  const auto* player = world.find_country(world.player_country());
+  std::vector<gsg::ui::CauseLine> lines;
+  if (player) {
+    lines = gsg::ui::largest_causes(treasury_cash_lines(player->period),
+                                    cause.rows.size());
+  }
+  (void)ui.set_label_text(cause.heading, "Cash flows, last day");
+  for (std::size_t i = 0; i < cause.rows.size(); ++i) {
+    const std::string text =
+        i < lines.size() ? gsg::ui::format_cause(lines[i], 1) : std::string{};
+    (void)ui.set_label_text(cause.rows[i], text);
+  }
+}
+
 void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
   if (auto* widget = ui.find(id)) {
     widget->text = text;
@@ -1482,6 +1558,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       graph.label =
           hud.ui.add_label(0, 0, graph.name, 21, gsg::ui::TextStyle::Muted);
     }
+    CauseUi cause_panel;
+    cause_panel.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
+    cause_panel.heading = hud.ui.add_label(0, 0, "Cash flows, last day", 21,
+                                           gsg::ui::TextStyle::Muted);
+    for (auto& row : cause_panel.rows) {
+      row = hud.ui.add_label(0, 0, "", 21);
+    }
 
     std::optional<PlaceSelection> selection;
 
@@ -1571,6 +1654,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       // time cannot sit on top of Regions or the Save button.
       gsg::ui::layout_play_hud(hud, window.width(), window.height());
       place_player_graphs(player_graphs, hud.ui, window.width());
+      place_cause_panel(cause_panel, hud.ui, window.width());
+      refresh_cause_panel(cause_panel, hud.ui, sim.world());
     };
 
     auto enter_playing = [&] {
