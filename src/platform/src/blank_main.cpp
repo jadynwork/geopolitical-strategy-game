@@ -16,6 +16,7 @@
 #include "gsg/platform/window.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/sim/macro.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
@@ -872,7 +873,10 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
 }
 
 // One sample of each metric for the player country, once per simulated day.
-void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
+// `economy_ran` is false at the start, before any day has settled: the period
+// flows are then unset, and a sample would plot a fake zero.
+void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
+                          bool economy_ran) {
   const auto* player = world.find_country(world.player_country());
   if (!player) {
     return;
@@ -885,7 +889,10 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
   }
   graphs[k_graph_treasury].history.push(player->treasury);
   graphs[k_graph_population].history.push(population);
-  graphs[k_graph_budget].history.push(player->period.budget_balance);
+  if (economy_ran) {
+    graphs[k_graph_budget].history.push(player->period.budget_balance *
+                                        gsg::MacroParams::k_days_per_year);
+  }
   graphs[k_graph_approval].history.push(player->approval);
 }
 
@@ -893,7 +900,7 @@ void reset_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
   for (auto& graph : graphs) {
     graph.history.clear();
   }
-  sample_player_graphs(graphs, world);
+  sample_player_graphs(graphs, world, false);
 }
 
 void place_player_graphs(PlayerGraphs& graphs, gsg::ui::Ui& ui, int width) {
@@ -1228,14 +1235,15 @@ void set_overview_politics(gsg::ui::PlayHud& hud, const gsg::data::Country* fact
   }
 }
 
-// Sourced debt figure per country, from data/world/statistics/indicators.csv
-// (PR #16 pack). Optional at runtime: a missing or malformed file leaves the
-// Debt row without a tag rather than stopping the game.
-using DebtIndex = std::unordered_map<std::string, gsg::data::StatRow>;
+// Sourced figures per country for one indicator, from
+// data/world/statistics/indicators.csv (PR #16 pack), keyed by ISO3. Optional
+// at runtime: a missing or malformed file leaves the tags off rather than
+// stopping the game.
+using StatIndex = std::unordered_map<std::string, gsg::data::StatRow>;
 
-[[nodiscard]] DebtIndex load_debt_index() {
+[[nodiscard]] StatIndex load_stat_index(const std::string& indicator) {
   namespace fs = std::filesystem;
-  DebtIndex index;
+  StatIndex index;
   const fs::path csv =
       fs::path{GSG_DEFAULT_WORLD_DIR}.parent_path() / "statistics" / "indicators.csv";
   std::ifstream in(csv, std::ios::binary);
@@ -1246,7 +1254,7 @@ using DebtIndex = std::unordered_map<std::string, gsg::data::StatRow>;
   buffer << in.rdbuf();
   std::string error;
   for (auto& row : gsg::data::parse_statistics_csv(buffer.str(), error)) {
-    if (row.indicator == "gov_gross_debt_pct_gdp") {
+    if (row.indicator == indicator) {
       index.emplace(row.iso3, std::move(row));
     }
   }
@@ -1256,7 +1264,7 @@ using DebtIndex = std::unordered_map<std::string, gsg::data::StatRow>;
 // Debt row value: the game's own debt, then the sourced reference value. The
 // year and source are not shown here, so the value fits its column.
 [[nodiscard]] std::string debt_value_text(double sim_debt,
-                                          const DebtIndex& index,
+                                          const StatIndex& index,
                                           const std::string& iso3) {
   std::string text = format_fixed(sim_debt, 1);
   const auto it = index.find(iso3);
@@ -1266,6 +1274,23 @@ using DebtIndex = std::unordered_map<std::string, gsg::data::StatRow>;
   text += "  ref ";
   text += format_fixed(*it->second.value, 1);
   return text;
+}
+
+// GDP per person in current US dollars, from the PR 16 pack, with its status
+// tag. The game's own GDP is an index in game units, not money, so dividing it
+// by population gives a number that means nothing. Without a sourced row the
+// line says unavailable.
+[[nodiscard]] std::string gdp_per_person_text(const StatIndex& index,
+                                              const std::string& iso3) {
+  const auto it = index.find(iso3);
+  if (it == index.end() || !it->second.value) {
+    return k_unavailable;
+  }
+  const auto& row = it->second;
+  const gsg::ui::StatDisplay stat{
+      "GDP/person", row.value, row.unit, row.year,
+      gsg::data::stat_status_word(row.status)};
+  return format_fixed(*row.value, 0) + "  " + gsg::ui::format_stat_tag(stat, 0);
 }
 
 void clear_overview(gsg::ui::PlayHud& hud) {
@@ -1291,7 +1316,8 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const gsg::ui::SimTimeController& sim_time,
                        const std::optional<PlaceSelection>& selection,
                        const gsg::data::WorldData& roster,
-                       const DebtIndex& debt_index) {
+                       const StatIndex& debt_index,
+                       const StatIndex& gdp_pc_index) {
   if (!selection) {
     set_hud_line(hud.ui, hud.insp_name, "Name", k_unavailable);
     set_hud_line(hud.ui, hud.insp_iso, "ISO", k_unavailable);
@@ -1369,12 +1395,8 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   set_overview_value(hud, hud.overview_pop_value,
                      format_people(report->population));
   set_overview_value(hud, hud.overview_gdp_value, format_fixed(report->gdp, 1));
-  if (report->population > 0.0) {
-    set_overview_value(hud, hud.overview_per_value,
-                       format_fixed(report->gdp / report->population, 2));
-  } else {
-    set_overview_value(hud, hud.overview_per_value, k_unavailable);
-  }
+  set_overview_value(hud, hud.overview_per_value,
+                     gdp_per_person_text(gdp_pc_index, country->id));
   set_overview_value(hud, hud.overview_treasury_value,
                      format_fixed(report->treasury, 1));
   set_overview_value(hud, hud.overview_approval_value,
@@ -1386,8 +1408,9 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   set_overview_value(hud, hud.overview_army_value,
                      format_fixed(report->army_strength, 1) + " rdy " +
                          format_fixed(report->readiness, 2));
+  // Period costs are per simulated day; the overview shows per year.
   set_overview_value(hud, hud.overview_upkeep_value,
-                     format_fixed(report->army_upkeep, 1));
+                     format_fixed(report->army_upkeep * gsg::MacroParams::k_days_per_year, 1));
   // Mean unrest, plus the worst stage any region has reached (five stages:
   // grumbling, protests, strikes and riots, insurgency, civil war).
   std::string unrest_text = format_fixed(report->unrest, 3);
@@ -1866,7 +1889,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const auto& roster = startup->roster;
     const auto& country_choices = startup->country_choices;
-    const auto debt_index = load_debt_index();
+    const auto debt_index = load_stat_index("gov_gross_debt_pct_gdp");
+    const auto gdp_pc_index = load_stat_index("gdp_per_capita_usd");
 
     gsg::SimulationConfig sim_config{};
     sim_config.start_paused = true;
@@ -1988,7 +2012,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     auto refresh_playing_labels = [&](const char* frame_text) {
       refresh_top_bar(hud, sim_time, show_adm1, frame_text);
       refresh_inspector(hud, sim.world(), sim_time, selection, roster,
-                        debt_index);
+                        debt_index, gdp_pc_index);
       refresh_player_badge(hud, sim.world());
       refresh_viewing_banner(hud, sim.world(), selection);
       refresh_policy_rows(hud, sim.world());
@@ -2232,7 +2256,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         while (sim.clock().day_index() < sim_time.clock().day_index()) {
           const auto month = sim.clock().current_date().month;
           sim.world().advance_day(sim.rng());
-          sample_player_graphs(player_graphs, sim.world());
+          sample_player_graphs(player_graphs, sim.world(), true);
           sim.clock().tick_one_day();
           if (sim.clock().current_date().month != month) {
             sim.world().apply_ai_governments();

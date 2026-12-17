@@ -453,3 +453,19 @@ GSG_TEST(fiscal_reply_is_absent_for_a_debt_free_start) {
   run_days(world, static_cast<int>(gsg::MacroParams::k_settle_days));
   GSG_EXPECT(world.countries()[0].macro.cost_scale == before);
 }
+
+// The day-one army upkeep shown before the first economy day must match the
+// figure after it: calibration applies the same military scale that the
+// pre-calibration formula uses.
+GSG_TEST(army_upkeep_before_the_first_day_matches_the_first_day) {
+  auto world = make_world();
+  for (auto& r : world.regions()) {
+    r.gdp = 1000.0;
+  }
+  const double before = world.army_upkeep_of(world.countries()[0]);
+  GSG_EXPECT(before > 0.0);
+  run_days(world, 1);
+  GSG_EXPECT(world.countries()[0].macro.fiscal_calibrated());
+  const double after = world.army_upkeep_of(world.countries()[0]);
+  GSG_EXPECT(nearly_equal(before, after, 0.02 * before));
+}
