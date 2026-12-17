@@ -37,6 +37,13 @@ if(_gsg_platform_standalone)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../globe" gsg_globe_build)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../render" gsg_render_build)
 endif()
+# Companies on the map (tactical overlay + war room); both need the libraries above.
+if(NOT TARGET gsg::tacmap)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tacmap" gsg_tacmap_build)
+endif()
+if(NOT TARGET gsg::warroom)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../warroom" gsg_warroom_build)
+endif()
 
 add_library(gsg_platform
   src/window.cpp
@@ -73,7 +80,8 @@ add_executable(gsg_blank WIN32
   src/blank_main.cpp
 )
 target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render gsg::globe
-                      gsg::borders gsg::sim gsg::data gsg::ui gsg::draw)
+                      gsg::borders gsg::sim gsg::data gsg::ui gsg::draw
+                      gsg::text gsg::tacmap gsg::warroom)
 target_compile_features(gsg_blank PRIVATE cxx_std_20)
 if(MSVC)
   target_compile_options(gsg_blank PRIVATE /W4 /permissive- /Zc:__cplusplus)
@@ -93,4 +101,6 @@ target_compile_definitions(gsg_blank
     GSG_DEFAULT_WORLD_DIR="${GSG_DATA_ROOT}/world/roster"
     GSG_UI_FONT_PATH="${GSG_DATA_ROOT}/fonts/Inter-Variable.ttf"
     GSG_ICON_FONT_PATH="${GSG_DATA_ROOT}/fonts/tabler-icons-subset.ttf"
+    GSG_MONO_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Regular.ttf"
+    GSG_MONO_BOLD_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Bold.ttf"
 )

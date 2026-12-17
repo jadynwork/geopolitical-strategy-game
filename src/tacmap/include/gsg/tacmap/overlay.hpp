@@ -123,6 +123,9 @@ struct EngagementPanelView {
 inline constexpr int k_button_fight = 1;
 inline constexpr int k_button_auto = 2;
 
+/// Height the engagement card needs (the card is never taller than `area`).
+[[nodiscard]] float engagement_panel_height(const EngagementPanelView& view);
+
 /// Right-hand engagement card. Returns the two button rectangles.
 std::vector<ButtonHit> paint_engagement_panel(draw::Image& image, RectF area,
                                               const EngagementPanelView& view);

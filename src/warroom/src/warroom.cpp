@@ -258,10 +258,10 @@ bool WarRoom::on_key(WorldState& world, char key) {
   switch (key) {
   case 'M': case 'm': run_command(world, Command::Move); return true;
   case 'F': case 'f': run_command(world, Command::Defend); return true;
-  case 'R': case 'r': run_command(world, Command::Retreat); return true;
+  case 'T': case 't': run_command(world, Command::Retreat); return true;
   case 'E': case 'e': run_command(world, Command::Reinforce); return true;
   case 'W': case 'w': run_command(world, Command::Waypoint); return true;
-  case 'B': case 'b': run_command(world, Command::Raise); return true;
+  case 'C': case 'c': run_command(world, Command::Raise); return true;
   case 'G': case 'g': run_command(world, Command::Resources); return true;
   case 27:
     if (armed_ || raise_open_ || resources_open_ || selected_ != 0) {
@@ -404,6 +404,12 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
 
 void WarRoom::paint(draw::Image& image, const WorldState& world, const MapProjector& proj,
                     float time_s) {
+  paint_map(image, world, proj, time_s);
+  paint_panels(image, world);
+}
+
+void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapProjector& proj,
+                        float time_s) {
   // Hover from the previous frame's buttons (layout is stable frame to frame).
   hovered_id_ = 0;
   for (const auto& h : button_hits_) {
@@ -419,6 +425,7 @@ void WarRoom::paint(draw::Image& image, const WorldState& world, const MapProjec
     marker_hits_.clear();
     return;
   }
+  panels_ready_ = true;
   if (selected_ != 0 && !f.find_company(selected_)) selected_ = 0;
 
   std::unordered_map<std::string_view, const RegionState*> regions;
@@ -630,7 +637,16 @@ void WarRoom::paint(draw::Image& image, const WorldState& world, const MapProjec
   }
 
   marker_hits_ = tacmap::paint_overlay(image, scene);
+}
 
+void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
+  if (!panels_ready_) return;
+  panels_ready_ = false;
+  const auto& player = world.player_country();
+  const auto& f = world.forces();
+  const auto& map = f.map();
+  const float W = static_cast<float>(image.width());
+  const float H = static_cast<float>(image.height());
   // ------------------------------------------------------------ panels
   const float right_w = std::min(480.f, W * 0.30f);
   const float right_x = W - right_w - 16.f;
@@ -702,8 +718,8 @@ void WarRoom::paint(draw::Image& image, const WorldState& world, const MapProjec
     for (const auto& h : hits) {
       button_hits_.push_back({h.id == tacmap::k_button_fight ? k_fight : k_auto, h.rect});
     }
-    engagement_rect_ = area;
-    panel_rects_.push_back(area);
+    engagement_rect_ = {area.x, area.y, area.w, std::min(area.h, tacmap::engagement_panel_height(v))};
+    panel_rects_.push_back(engagement_rect_);
   } else if (raise_open_) {
     paint_raise(image, world);
   } else if (resources_open_) {

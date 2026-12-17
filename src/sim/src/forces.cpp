@@ -78,12 +78,12 @@ constexpr double k_earth_km = 6371.0;
 }
 
 constexpr std::array<UnitSpec, k_unit_kind_count> k_specs{{
-    {"Rifle platoon", "Rifle", 30, 0, 6.0, 3.0, 1.0, 1.2, 25.0, 14},
-    {"Mechanized platoon", "Mech", 30, 4, 40.0, 8.0, 2.2, 2.0, 60.0, 30},
-    {"Tank platoon", "Tank", 16, 4, 50.0, 10.0, 3.5, 2.5, 50.0, 45},
-    {"Recon section", "Recon", 12, 2, 10.0, 3.0, 0.8, 0.6, 80.0, 14},
-    {"Artillery battery", "Arty", 40, 4, 35.0, 7.0, 3.0, 0.8, 35.0, 40},
-    {"Anti-tank team", "AT", 10, 0, 4.0, 1.5, 1.2, 1.5, 25.0, 10},
+    {"Rifle platoon", "Rifle", 30, 0, 6.0, 3.0, 1.0, 1.2, 60.0, 14},
+    {"Mechanized platoon", "Mech", 30, 4, 40.0, 8.0, 2.2, 2.0, 90.0, 30},
+    {"Tank platoon", "Tank", 16, 4, 50.0, 10.0, 3.5, 2.5, 70.0, 45},
+    {"Recon section", "Recon", 12, 2, 10.0, 3.0, 0.8, 0.6, 120.0, 14},
+    {"Artillery battery", "Arty", 40, 4, 35.0, 7.0, 3.0, 0.8, 60.0, 40},
+    {"Anti-tank team", "AT", 10, 0, 4.0, 1.5, 1.2, 1.5, 60.0, 10},
 }};
 
 struct SiteEconomy {
@@ -895,7 +895,7 @@ double company_speed_km_day(const WorldState& world, const Company& c) noexcept 
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
     if (c.units[k] > 0) speed = std::min(speed, k_specs[k].speed_km_day);
   }
-  if (speed > 1e8) speed = 25.0;
+  if (speed > 1e8) speed = 60.0;
   const auto* r = region_by_id(world, c.region);
   const double infra = r ? clamp01(r->infrastructure) : 0.5;
   return speed * (0.6 + 0.8 * infra);

@@ -321,10 +321,22 @@ std::vector<std::string> wrap_text(std::string_view text, float width, int px) {
   return lines;
 }
 
+float engagement_panel_height(const EngagementPanelView& v) {
+  const float lh1 = Canvas::line_height(24) - 2.f;
+  const float lb = Canvas::line_height(k_body_px, text::Face::Mono) - 1.f;
+  float h = 18.f + lh1 * 2.f + 24.f + 62.f + 16.f + 62.f + 16.f;
+  h += v.intro.size() * (lb + 1.f) + 12.f;
+  h += 50.f + v.fight_lines.size() * (lb + 1.f) + 14.f;
+  h += 50.f + v.auto_lines.size() * (lb + 1.f) + 14.f;
+  h += 18.f + v.feedback_lines.size() * lb + 16.f;
+  return h;
+}
+
 std::vector<ButtonHit> paint_engagement_panel(draw::Image& image, RectF a,
                                               const EngagementPanelView& v) {
   Canvas cv(image);
   std::vector<ButtonHit> hits;
+  a.h = std::min(a.h, engagement_panel_height(v));
   cv.panel(a, Rgba{12, 22, 30, 236}, Rgba{70, 104, 120, 230}, 3.f);
   const float pad = 20.f;
   float y = a.y + 18.f;

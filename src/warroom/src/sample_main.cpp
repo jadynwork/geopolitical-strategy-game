@@ -104,9 +104,19 @@ int main(int argc, char** argv) {
   // A second company heading out, so a dashed order shows.
   for (auto& c : world.forces().companies()) {
     if (c.owner == player && c.id != lead && c.engagement == 0 && c.path.empty()) {
+      std::string best_id;
+      double best_d = 1e18;
+      const auto* g0 = map.find(c.region);
       for (const auto& r : world.regions()) {
-        if (r.country == enemy && gsg::order_move(world, c.id, r.id) == gsg::ForcesError::None) break;
+        const auto* g1 = map.find(r.id);
+        if (r.country != enemy || !g0 || !g1) continue;
+        const double d = gsg::region_distance_km(*g0, *g1);
+        if (d < best_d) {
+          best_d = d;
+          best_id = r.id;
+        }
       }
+      if (!best_id.empty()) (void)gsg::order_move(world, c.id, best_id);
       if (!c.path.empty()) {
         lead = c.id;
         break;
@@ -122,7 +132,7 @@ int main(int argc, char** argv) {
   const auto dir = gsg::globe::lat_lon_to_unit(static_cast<float>(focus->lat), static_cast<float>(focus->lon));
   camera.pitch_radians = std::asin(std::clamp(dir.y, -1.f, 1.f)) - 0.02f;
   camera.yaw_radians = std::atan2(dir.x, dir.z);
-  camera.distance = 1.16f;
+  camera.distance = 1.22f;
   camera.z_near = 0.01f;
   const float aspect = static_cast<float>(W) / static_cast<float>(H);
   const auto vp = camera.view_projection_matrix(aspect);

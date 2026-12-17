@@ -57,13 +57,18 @@ public:
   ClickResult on_click(WorldState& world, int x, int y, const std::string& region);
   /// Right click on the map: move the selected company there.
   ClickResult on_right_click(WorldState& world, const std::string& region);
-  /// Keys: M move, F defend, R retreat, E reinforce, W waypoint, B raise,
-  /// G resources (G for "ground"), Escape cancels. Returns true if used.
+  /// Keys: M move, F defend, T retreat, E reinforce, W waypoint, C raise
+  /// company, G resources, Escape (27) cancels. Returns true if used.
   bool on_key(WorldState& world, char key);
 
   /// Draws the map overlay and panels for the player's country.
   void paint(draw::Image& image, const WorldState& world, const MapProjector& projector,
              float time_s);
+  /// The same in two layers, so the game HUD can sit between them: map
+  /// markers under the HUD, cards and the command bar over it.
+  void paint_map(draw::Image& image, const WorldState& world, const MapProjector& projector,
+                 float time_s);
+  void paint_panels(draw::Image& image, const WorldState& world);
 
   /// True while a player engagement waits for Fight / Auto-resolve: the
   /// game should pause.
@@ -120,6 +125,7 @@ private:
   std::vector<tacmap::MarkerHit> marker_hits_;
   std::vector<Hit> button_hits_;   // ids: see warroom.cpp
   int hovered_id_ = 0;
+  bool panels_ready_ = false;
   tacmap::RectF engagement_rect_{};
   std::vector<tacmap::RectF> panel_rects_;
 };

@@ -114,7 +114,7 @@ void test_right_click_orders_move() {
 void test_raise_card_buys_a_company() {
   auto w = make_world();
   gsg::warroom::WarRoom room;
-  EXPECT(room.on_key(w, 'B'));
+  EXPECT(room.on_key(w, 'C'));
   EXPECT(room.raise_open());
   gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
   const auto before = w.forces().companies().size();
