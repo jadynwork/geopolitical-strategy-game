@@ -49,6 +49,29 @@ See `manifest.json` for authoritative numbers. At conversion time:
 - Pack files: **9** under `packs/`
 - Total stored pack size: about **322 MiB** (under GitHub’s 100 MiB/file limit)
 
+## ADM1 overrides
+
+`packs/adm1_overrides.gsgb` (3.6 MB) replaces the ADM1 layer of nine countries.
+
+Italy, Greece, Azerbaijan, Palestine, and São Tomé and Príncipe use gbOpen
+**ADM2**, because their gbOpen ADM1 is a statistical grouping and ADM2 is the
+real first-level division: Italy's 20 regions (not 5 NUTS-1 areas), Greece's 13
+regions and Mount Athos (not 8 pre-2011 groupings), Azerbaijan's 79 districts and
+cities (not 2 parts), Palestine's 16 governorates, and São Tomé and Príncipe's 6
+districts and Príncipe.
+
+Ethiopia, North Macedonia, Myanmar, and Nicaragua use gbOpen ADM1. In the snapshot above those countries'
+first-level units came through merged under one label (Ethiopia's "Oromia"
+covered Afar, SNNPR, Gambela, and more; North Macedonia had 2 of 8 regions;
+Myanmar was missing Chin and Kayah; Nicaragua had 12 of 17). The current gbOpen
+release of the same build (buildDate Dec 12, 2023) has one feature per unit.
+`tools/build_adm1_overrides.py` converts those files with the same encoder and
+registers the pack with an `override` line, so the large packs are not
+rewritten. Sources and licenses are under `adm1_overrides` in `manifest.json`
+and in `ATTRIBUTION.md`.
+
+ADM1 regions after the override: **3378**.
+
 ## Rebuild
 
 ```bash

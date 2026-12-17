@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -98,8 +99,16 @@ bool is_valid_id(std::string_view id) {
 bool parse_double(std::string_view text, double& out) {
   const auto* begin = text.data();
   const auto* end = begin + text.size();
-  auto [ptr, ec] = std::from_chars(begin, end, out);
-  return ec == std::errc{} && ptr == end;
+  double value = 0.0;
+  auto [ptr, ec] = std::from_chars(begin, end, value);
+  // from_chars accepts "nan", "inf" and "infinity". Reject them here, the
+  // same way the save loader does, so no field can carry a non-finite value
+  // into world state.
+  if (ec != std::errc{} || ptr != end || !std::isfinite(value)) {
+    return false;
+  }
+  out = value;
+  return true;
 }
 
 void push_error(std::vector<LoadError>& errors, std::string file, int line,

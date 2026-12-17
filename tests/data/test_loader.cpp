@@ -112,7 +112,7 @@ void test_roster_load() {
     return;
   }
   expect(result.world->countries.size() == 195, "roster has 195 countries");
-  expect(result.world->regions.size() == 1121, "roster has 1121 grouped regions");
+  expect(result.world->regions.size() == 3329, "roster has one region per ADM1 unit (3329)");
 
   std::unordered_set<std::string> ids;
   std::unordered_set<std::string> iso2s;
@@ -156,9 +156,10 @@ void test_roster_load() {
   expect(capital_of["USA"] == "USA_district_of_columbia", "USA capital group contains Washington, D.C.");
   expect(capital_of["CHN"] == "CHN_beijing_municipality", "China capital group contains Beijing");
   expect(capital_of["IND"] == "IND_delhi", "India capital group contains Delhi");
+  expect(capital_of["ITA"] == "ITA_lazio", "Italy capital region is Lazio");
   expect(regions_by_country["USA"] > 1, "USA has more than one region");
-  expect(regions_by_country["MLT"] <= 3, "Malta is grouped into at most 3 regions");
-  expect(regions_by_country["NRU"] <= 3, "Nauru is grouped into at most 3 regions");
+  expect(regions_by_country["MLT"] == 68, "Malta has one region per ADM1 unit (68)");
+  expect(regions_by_country["NRU"] == 14, "Nauru has one region per ADM1 unit (14)");
   expect(usa_has_population, "USA population is sourced");
   expect(usa_people > 300000000.0 && usa_people < 360000000.0, "USA population is a real national total");
   expect(!vat_has_population, "Holy See has no invented population");
@@ -631,6 +632,106 @@ unrest = 0.2
   }
 }
 
+void test_non_finite_values(const fs::path& tmp) {
+  // std::from_chars parses these spellings; none may reach world state.
+  const char* spellings[] = {"nan", "NaN", "-nan", "inf", "-inf",
+                             "Infinity", "1e400"};
+  // One country field and one region field per spelling. The checks are
+  // ordered so an accepted non-finite value would pass the range check
+  // (NaN compares false against every bound).
+  for (const char* bad : spellings) {
+    const std::string v(bad);
+    const auto countries = write_temp(tmp, "nonfinite_country.gsd",
+                                      "[country]\nid = aaa\nname = Alpha\n"
+                                      "iso2 = AA\ncapital_region = aaa_cap\n"
+                                      "debt = " + v + "\n");
+    const auto regions = write_temp(tmp, "nonfinite_region.gsd",
+                                    "[region]\nid = aaa_cap\ncountry = aaa\n"
+                                    "name = Capital\nunrest = 0.1\n"
+                                    "population = " + v + "\n");
+    const auto result = load_world(countries.string(), regions.string());
+    expect(!result.ok(), "non-finite '" + v + "' fails load");
+    bool saw_debt = false;
+    bool saw_population = false;
+    for (const auto& e : result.errors) {
+      if (e.message.find("debt must be a number") != std::string::npos) {
+        saw_debt = true;
+        expect(e.line == 6, "non-finite debt '" + v + "' points at its line");
+      }
+      if (e.message.find("population must be a number") != std::string::npos) {
+        saw_population = true;
+        expect(e.line == 6,
+               "non-finite population '" + v + "' points at its line");
+      }
+    }
+    expect(saw_debt, "reports non-finite debt '" + v + "'");
+    expect(saw_population, "reports non-finite population '" + v + "'");
+  }
+
+  // NaN in a [0, 1] field: a NaN would slip past "< 0 || > 1".
+  {
+    const auto countries = write_temp(tmp, "nan_corruption.gsd", R"(
+[country]
+id = aaa
+name = Alpha
+iso2 = AA
+capital_region = aaa_cap
+corruption = nan
+approval = inf
+)");
+    const auto regions = write_temp(tmp, "nan_unrest_value.gsd", R"(
+[region]
+id = aaa_cap
+country = aaa
+name = Capital
+unrest = nan
+)");
+    const auto result = load_world(countries.string(), regions.string());
+    expect(!result.ok(), "NaN in a [0, 1] field fails load");
+    int number_errors = 0;
+    for (const auto& e : result.errors) {
+      if (e.message.find("must be a number") != std::string::npos) {
+        ++number_errors;
+      }
+    }
+    expect(number_errors == 3,
+           "corruption, approval and unrest each report non-finite input");
+  }
+}
+
+void test_roster_text_encoding() {
+  const fs::path root = roster_root();
+  const auto result =
+      load_world((root / "countries.gsd").string(), (root / "regions.gsd").string());
+  if (!result.world) {
+    expect(false, "roster loads for encoding checks");
+    return;
+  }
+  bool saw_ago = false;
+  for (const auto& c : result.world->countries) {
+    if (c.id == "AGO") {
+      saw_ago = true;
+      // UTF-8 bytes pass through the loader unchanged.
+      expect(c.leader.has_value() &&
+                 *c.leader == "Jo\xC3\xA3o Louren\xC3\xA7o (President)",
+             "AGO leader keeps its UTF-8 bytes");
+    }
+  }
+  expect(saw_ago, "AGO present for encoding check");
+
+  // "Ã" followed by a continuation-range character is UTF-8 that was
+  // decoded as Latin-1 upstream ("RegiÃ³n" for "Región").
+  int mojibake = 0;
+  for (const auto& r : result.world->regions) {
+    const auto at = r.name.find("\xC3\x83");
+    if (at != std::string::npos) {
+      ++mojibake;
+      std::cerr << "  mojibake region name: " << r.name << '\n';
+    }
+  }
+  expect(mojibake == 0, "no double-encoded region names in the roster");
+}
+
 }  // namespace
 
 int main() {
@@ -647,6 +748,8 @@ int main() {
   test_optional_unemployment(tmp);
   test_missing_fields(tmp);
   test_bad_values(tmp);
+  test_non_finite_values(tmp);
+  test_roster_text_encoding();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

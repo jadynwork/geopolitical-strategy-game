@@ -237,8 +237,12 @@ GSG_TEST(debt_and_empty_treasury_reduce_stability) {
   GSG_EXPECT(indebted.countries()[0].approval < healthy.countries()[0].approval);
   GSG_EXPECT(broke.countries()[0].approval < healthy.countries()[0].approval);
 
-  // Sustained debt pressure crosses the existing rebellion threshold.
-  indebted.regions()[0].unrest = 0.70;
+  // Sustained debt pressure crosses the existing rebellion threshold. Debt
+  // unrest now scales with the risk premium (debt/GDP 2 → 0.033), so it is a
+  // slow push that beats the daily recovery only near the premium cap
+  // (debt/GDP 10 → premium 0.15).
+  indebted.countries()[0].debt = 10000.0;
+  indebted.regions()[0].unrest = 0.745;
   indebted.regions()[0].baseline_unrest = 0.70;
   for (int day = 0; day < 5; ++day) {
     indebted.apply_stability_day();
@@ -248,6 +252,9 @@ GSG_TEST(debt_and_empty_treasury_reduce_stability) {
   GSG_EXPECT(indebted.regions()[0].high_unrest_days > 0);
   GSG_EXPECT(!indebted.regions()[0].rebelling);
 
+  // Debt reaches GDP through the risk premium: debt/GDP 2 raises the rate
+  // above neutral, and the real rate gap cuts growth.
+  indebted.apply_interest_rate_day();
   indebted.apply_gdp_day();
   const auto lines = gsg::make_period_contributions(indebted, "aaa");
   const auto* debt = find_line(lines->gdp, "debt");
@@ -295,10 +302,12 @@ GSG_TEST(higher_tax_reduces_gdp_versus_lower_tax) {
 GSG_TEST(debt_and_spending_move_gdp) {
   auto calm = make_country(1000.0, gsg::EconomyParams::k_default_region_population);
   auto indebted = make_country(1000.0, gsg::EconomyParams::k_default_region_population);
-  indebted.countries()[0].debt = 1000.0;
+  indebted.countries()[0].debt = 2000.0; // debt/GDP 2 → risk premium
   auto spending = make_country(1000.0, gsg::EconomyParams::k_default_region_population);
   spending.countries()[0].spending_level = 1.0;
   spending.countries()[0].education_investment = 1.0;
+  calm.apply_interest_rate_day();
+  indebted.apply_interest_rate_day();
   calm.apply_gdp_day();
   indebted.apply_gdp_day();
   spending.apply_gdp_day();

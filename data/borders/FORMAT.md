@@ -17,6 +17,10 @@ pack packs/borders_000.gsgb
 ...
 ```
 
+An optional `override packs/<name>.gsgb` line names a pack whose records replace
+the ADM1 regions of each ISO they list, after all `pack` files are read. Override
+records carry no ADM0 rings. `regions` is the total after the override.
+
 Pack paths are relative to the manifest directory. The same ISO may appear in
 more than one pack (large countries are split); the loader merges by ISO.
 

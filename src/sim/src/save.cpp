@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 41;
+constexpr int k_format_version = 44;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -136,6 +136,27 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "military_spending") << '=' << c.military_spending << '\n';
     out << key_for("country", i, "army_strength") << '=' << c.army_strength << '\n';
     out << key_for("country", i, "readiness") << '=' << c.readiness << '\n';
+    out << key_for("country", i, "macro_capital") << '=' << c.macro.capital << '\n';
+    out << key_for("country", i, "macro_tfp") << '=' << c.macro.tfp << '\n';
+    out << key_for("country", i, "macro_natural_unemployment") << '='
+        << c.macro.natural_unemployment << '\n';
+    out << key_for("country", i, "macro_expected_inflation") << '='
+        << c.macro.expected_inflation << '\n';
+    out << key_for("country", i, "macro_policy_rate") << '=' << c.macro.policy_rate << '\n';
+    out << key_for("country", i, "macro_output_gap") << '=' << c.macro.output_gap << '\n';
+    out << key_for("country", i, "macro_days_since_settle") << '='
+        << c.macro.days_since_settle << '\n';
+    out << key_for("country", i, "macro_potential_growth") << '='
+        << c.macro.potential_growth << '\n';
+    out << key_for("country", i, "macro_revenue_scale") << '=' << c.macro.revenue_scale << '\n';
+    out << key_for("country", i, "macro_cost_scale") << '=' << c.macro.cost_scale << '\n';
+    out << key_for("country", i, "macro_military_scale") << '=' << c.macro.military_scale
+        << '\n';
+    out << key_for("country", i, "macro_start_output_per_person") << '='
+        << c.macro.start_output_per_person << '\n';
+    out << key_for("country", i, "macro_start_debt_ratio") << '=' << c.macro.start_debt_ratio
+        << '\n';
+    out << key_for("country", i, "tax_revenue_share") << '=' << c.tax_revenue_share << '\n';
     out << key_for("country", i, "infrastructure_investment") << '='
         << c.infrastructure_investment << '\n';
     out << key_for("country", i, "education_investment") << '='
@@ -281,6 +302,16 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "healthcare") << '=' << r.healthcare << '\n';
     out << key_for("region", i, "crime") << '=' << r.crime << '\n';
     out << key_for("region", i, "gdp") << '=' << r.gdp << '\n';
+    out << key_for("region", i, "structure_set") << '=' << (r.structure_set ? 1 : 0) << '\n';
+    out << key_for("region", i, "structure_terms") << '=' << r.structure.infrastructure << ','
+        << r.structure.education << ',' << r.structure.healthcare << ','
+        << r.structure.corruption << ',' << r.structure.crime << ',' << r.structure.unrest
+        << ',' << r.structure.inflation << ',' << r.structure.tax << ','
+        << r.structure.employment << '\n';
+    out << key_for("region", i, "unemployment_offset_set") << '='
+        << (r.unemployment_offset_set ? 1 : 0) << '\n';
+    out << key_for("region", i, "unemployment_offset") << '=' << r.unemployment_offset << '\n';
+    out << key_for("region", i, "chronic_unrest") << '=' << r.chronic_unrest << '\n';
   }
   return out.str();
 }
@@ -382,6 +413,41 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       c.readiness = EconomyParams::k_default_readiness;
+    }
+    if (version >= 42) {
+      // Macro core (economy stage 1). Older saves recalibrate on the next day.
+      const auto f64 = [&](const char* name) {
+        const auto key = key_for("country", idx, name);
+        return parse_f64(require_key(map, key), key.c_str());
+      };
+      c.macro.capital = f64("macro_capital");
+      c.macro.tfp = f64("macro_tfp");
+      c.macro.natural_unemployment = f64("macro_natural_unemployment");
+      c.macro.expected_inflation = f64("macro_expected_inflation");
+      c.macro.policy_rate = f64("macro_policy_rate");
+      c.macro.output_gap = f64("macro_output_gap");
+      const auto days_key = key_for("country", idx, "macro_days_since_settle");
+      c.macro.days_since_settle = static_cast<std::uint32_t>(
+          parse_u64(require_key(map, days_key), days_key.c_str()));
+      if (version >= 43) {
+        c.macro.potential_growth = f64("macro_potential_growth");
+      }
+      if (version >= 44) {
+        c.macro.revenue_scale = f64("macro_revenue_scale");
+        c.macro.cost_scale = f64("macro_cost_scale");
+        c.macro.military_scale = f64("macro_military_scale");
+        c.macro.start_output_per_person = f64("macro_start_output_per_person");
+        c.macro.start_debt_ratio = f64("macro_start_debt_ratio");
+        c.tax_revenue_share = f64("tax_revenue_share");
+        if (c.macro.revenue_scale < 0.0 || c.macro.cost_scale < 0.0 ||
+            c.tax_revenue_share < 0.0 || c.tax_revenue_share > 1.0) {
+          throw SaveError("country fiscal scale out of range");
+        }
+      }
+      if (c.macro.capital < 0.0 || c.macro.tfp < 0.0 ||
+          c.macro.natural_unemployment < 0.0 || c.macro.natural_unemployment > 1.0) {
+        throw SaveError("country macro state out of range");
+      }
     }
     if (version >= 11) {
       const auto invest_key = key_for("country", idx, "infrastructure_investment");
@@ -693,6 +759,32 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       r.gdp = EconomyParams::k_default_region_gdp;
+    }
+    if (version >= 43) {
+      // Stage 2 supply-side state. Older saves set it again on the next day.
+      const auto set_key = key_for("region", idx, "structure_set");
+      r.structure_set = parse_u64(require_key(map, set_key), set_key.c_str()) != 0;
+      const auto terms_key = key_for("region", idx, "structure_terms");
+      const std::string terms = require_key(map, terms_key);
+      double values[9]{};
+      std::size_t start_pos = 0;
+      for (int t = 0; t < 9; ++t) {
+        const std::size_t comma = terms.find(',', start_pos);
+        if ((t < 8) != (comma != std::string::npos)) {
+          throw SaveError("region structure_terms malformed");
+        }
+        values[t] = parse_f64(terms.substr(start_pos, comma - start_pos), terms_key.c_str());
+        start_pos = comma + 1;
+      }
+      r.structure = StructureTerms{values[0], values[1], values[2], values[3], values[4],
+                                   values[5], values[6], values[7], values[8]};
+      const auto off_set_key = key_for("region", idx, "unemployment_offset_set");
+      r.unemployment_offset_set =
+          parse_u64(require_key(map, off_set_key), off_set_key.c_str()) != 0;
+      const auto off_key = key_for("region", idx, "unemployment_offset");
+      r.unemployment_offset = parse_f64(require_key(map, off_key), off_key.c_str());
+      const auto chronic_key = key_for("region", idx, "chronic_unrest");
+      r.chronic_unrest = parse_f64(require_key(map, chronic_key), chronic_key.c_str());
     }
     regions.push_back(std::move(r));
   }

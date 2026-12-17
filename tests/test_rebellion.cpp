@@ -157,7 +157,7 @@ GSG_TEST(rebellion_save_load_preserves_flag) {
   region.rebelling = false;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=44") != std::string::npos);
   GSG_EXPECT(text.find("high_unrest_days") != std::string::npos);
   GSG_EXPECT(text.find("rebelling") != std::string::npos);
 
@@ -334,8 +334,30 @@ GSG_TEST(rebellion_spreads_unrest_to_same_country_sibling) {
   world.apply_rebellion_day();
   GSG_EXPECT(world.regions()[0].rebelling);
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.50)); // no self-spread
+  // Equal populations: the rebel holds half the people.
   GSG_EXPECT(nearly_equal(world.regions()[1].unrest,
-                          0.10 + gsg::EconomyParams::k_rebellion_spread_unrest));
+                          0.10 + 0.5 * gsg::EconomyParams::k_rebellion_spread_unrest_share));
+}
+
+GSG_TEST(rebellion_effects_scale_with_population_not_region_count) {
+  // One rebel region holding 10% of the people spreads less than one
+  // holding 90%, and splitting the calm part changes nothing.
+  auto small = make_two_gdp_regions(1000.0, 1000.0, true);
+  small.regions()[0].population = 1.0e5;
+  small.regions()[1].population = 9.0e5;
+  small.regions()[0].unrest = 0.50;
+  small.regions()[1].unrest = 0.10;
+  small.countries()[0].approval = 0.5;
+  auto big = small;
+  big.regions()[0].population = 9.0e6;
+  small.apply_rebellion_day();
+  big.apply_rebellion_day();
+  GSG_EXPECT(nearly_equal(small.regions()[1].unrest,
+                          0.10 + 0.1 * gsg::EconomyParams::k_rebellion_spread_unrest_share));
+  GSG_EXPECT(big.regions()[1].unrest > small.regions()[1].unrest);
+  GSG_EXPECT(big.countries()[0].approval < small.countries()[0].approval);
+  GSG_EXPECT(big.countries()[0].last_army_tied_down >
+             small.countries()[0].last_army_tied_down);
 }
 
 GSG_TEST(rebellion_does_not_spread_across_countries) {
@@ -367,7 +389,7 @@ GSG_TEST(rebellion_does_not_spread_across_countries) {
 
   world.apply_rebellion_day();
   GSG_EXPECT(nearly_equal(world.regions()[1].unrest,
-                          0.10 + gsg::EconomyParams::k_rebellion_spread_unrest));
+                          0.10 + 0.5 * gsg::EconomyParams::k_rebellion_spread_unrest_share));
   GSG_EXPECT(nearly_equal(world.regions()[2].unrest, 0.25));
 }
 
@@ -382,7 +404,7 @@ GSG_TEST(rebellion_no_spread_when_country_has_no_rebellion) {
   GSG_EXPECT(nearly_equal(world.regions()[1].unrest, 0.40));
 }
 
-GSG_TEST(rebellion_lowers_approval_by_rebelling_region_count) {
+GSG_TEST(rebellion_lowers_approval_by_rebelling_population_share) {
   auto world = make_two_gdp_regions(1000.0, 1000.0, true);
   world.regions()[0].unrest = 0.50;
   world.regions()[1].unrest = 0.50;
@@ -392,7 +414,7 @@ GSG_TEST(rebellion_lowers_approval_by_rebelling_region_count) {
   GSG_EXPECT(world.regions()[0].rebelling);
   GSG_EXPECT(world.regions()[1].rebelling);
   GSG_EXPECT(nearly_equal(world.countries()[0].approval,
-                          0.50 - 2.0 * gsg::EconomyParams::k_rebellion_approval_penalty));
+                          0.50 - gsg::EconomyParams::k_rebellion_approval_penalty_share));
 }
 
 GSG_TEST(rebellion_leaves_approval_unchanged_with_no_rebelling_regions) {

@@ -131,23 +131,30 @@ GSG_TEST(surplus_raises_trend_and_deficit_lowers_it_within_the_cap) {
   GSG_EXPECT(nearly_equal(find_line(deficit_lines->gdp, "trend")->amount, -cap));
 }
 
-GSG_TEST(debt_load_lowers_trend_growth_and_the_cap_holds) {
+// Economy stage 1: debt left the trend term. It now slows GDP only through
+// the interest rate (Taylor rule + risk premium above the safe debt ratio).
+GSG_TEST(debt_acts_on_gdp_through_the_interest_rate_not_the_trend) {
   auto mild = make_world();
   auto heavy = make_world();
-  mild.countries()[0].debt = gsg::EconomyParams::k_default_region_gdp;
-  heavy.countries()[0].debt = gsg::EconomyParams::k_default_region_gdp * 100.0;
+  mild.countries()[0].debt = gsg::EconomyParams::k_default_region_gdp * 0.5;
+  heavy.countries()[0].debt = gsg::EconomyParams::k_default_region_gdp * 3.0;
+  for (int day = 0; day < 30; ++day) {
+    mild.apply_interest_rate_day();
+    heavy.apply_interest_rate_day();
+  }
+  // Below the safe ratio there is no premium: the rate stays at the Taylor rate.
+  GSG_EXPECT(nearly_equal(mild.countries()[0].interest_rate,
+                          gsg::macro_policy_rate(mild.countries()[0])));
+  GSG_EXPECT(heavy.countries()[0].interest_rate > mild.countries()[0].interest_rate);
   mild.apply_gdp_day();
   heavy.apply_gdp_day();
 
-  const double mild_rate = -gsg::EconomyParams::k_gdp_trend_debt;
   const auto mild_lines = gsg::make_period_contributions(mild, "aaa");
   const auto heavy_lines = gsg::make_period_contributions(heavy, "aaa");
-  GSG_EXPECT(nearly_equal(find_line(mild_lines->gdp, "trend")->amount,
-                          gsg::EconomyParams::k_default_region_gdp * mild_rate));
-  GSG_EXPECT(find_line(mild_lines->gdp, "debt")->amount < 0.0);
-  GSG_EXPECT(nearly_equal(find_line(heavy_lines->gdp, "trend")->amount,
-                          -gsg::EconomyParams::k_default_region_gdp *
-                              gsg::EconomyParams::k_gdp_trend_cap));
-  GSG_EXPECT(heavy.regions()[0].gdp >= 0.0);
+  GSG_EXPECT(find_line(mild_lines->gdp, "trend") == nullptr);
+  GSG_EXPECT(find_line(heavy_lines->gdp, "trend") == nullptr);
+  GSG_EXPECT(find_line(mild_lines->gdp, "debt") == nullptr);
+  const auto* heavy_debt = find_line(heavy_lines->gdp, "debt");
+  GSG_EXPECT(heavy_debt != nullptr && heavy_debt->amount < 0.0);
   GSG_EXPECT(mild.regions()[0].gdp > heavy.regions()[0].gdp);
 }

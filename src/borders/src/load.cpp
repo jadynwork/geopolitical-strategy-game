@@ -277,6 +277,7 @@ Dataset load_manifest(const std::string& manifest_path) {
 
   const std::string base = dirname_of(manifest_path);
   std::vector<std::string> packs;
+  std::vector<std::string> overrides;
   std::uint32_t expected_countries = 0;
   std::uint32_t expected_regions = 0;
   bool saw_countries = false;
@@ -313,6 +314,15 @@ Dataset load_manifest(const std::string& manifest_path) {
         fail(manifest_path, "pack entry missing path");
       }
       packs.push_back(join_path(base, rel));
+    } else if (key == "override") {
+      // An override pack replaces the ADM1 regions of every ISO it lists.
+      // ADM0 rings are kept from the regular packs.
+      std::string rel;
+      iss >> rel;
+      if (rel.empty()) {
+        fail(manifest_path, "override entry missing path");
+      }
+      overrides.push_back(join_path(base, rel));
     } else {
       fail(manifest_path, "unknown manifest key: " + key);
     }
@@ -324,6 +334,27 @@ Dataset load_manifest(const std::string& manifest_path) {
 
   for (const auto& pack : packs) {
     append_pack(dataset, pack);
+  }
+  for (const auto& path : overrides) {
+    Dataset patch;
+    patch.coord_scale = dataset.coord_scale;
+    append_pack(patch, path);
+    for (auto& pc : patch.countries) {
+      Country* target = nullptr;
+      for (auto& c : dataset.countries) {
+        if (c.iso == pc.iso) {
+          target = &c;
+          break;
+        }
+      }
+      if (target == nullptr) {
+        fail(path, "override for " + pc.iso + ", which no pack defines");
+      }
+      if (!pc.rings.empty()) {
+        fail(path, "override for " + pc.iso + " must not carry ADM0 rings");
+      }
+      target->regions = std::move(pc.regions);
+    }
   }
 
   std::uint32_t region_total = 0;

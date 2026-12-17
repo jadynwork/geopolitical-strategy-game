@@ -103,6 +103,14 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   }
   report.approval = country->approval;
   report.corruption = country->corruption;
+  report.inflation = country->inflation;
+  report.interest_rate = country->interest_rate;
+  report.policy_rate = macro_policy_rate(*country);
+  report.expected_inflation = country->macro.expected_inflation;
+  report.output_gap = country->macro.output_gap;
+  report.potential_output = country->macro_explain.potential;
+  report.natural_unemployment = country->macro.natural_unemployment;
+  report.capital = country->macro.capital;
   report.military = country->military_spending;
   report.army_strength = country->army_strength;
   report.army_tied_down = country->last_army_tied_down;
@@ -253,6 +261,14 @@ std::string format_country_report(const CountryReport& report) {
       << "  healthcare=" << report.healthcare << '\n'
       << "  approval=" << report.approval << '\n'
       << "  corruption=" << report.corruption << '\n'
+      << "  inflation=" << report.inflation << '\n'
+      << "  expected_inflation=" << report.expected_inflation << '\n'
+      << "  interest_rate=" << report.interest_rate << '\n'
+      << "  policy_rate=" << report.policy_rate << '\n'
+      << "  output_gap=" << report.output_gap << '\n'
+      << "  potential_output=" << report.potential_output << '\n'
+      << "  natural_unemployment=" << report.natural_unemployment << '\n'
+      << "  capital=" << report.capital << '\n'
       << "  military=" << report.military << '\n'
       << "  army_strength=" << report.army_strength << '\n'
       << "  army_tied_down=" << report.army_tied_down << '\n'
@@ -390,6 +406,7 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.debt, "debt_repayment", -period.debt_repayment);
   push_if(out.debt, "trade", period.trade_borrowing);
   push_if(out.debt, "net_exports", period.net_exports_borrowing);
+  push_if(out.debt, "inflation", -period.debt_inflation_erosion);
 
   push_if(out.gdp, "infrastructure", period.gdp_infrastructure);
   push_if(out.gdp, "education", period.gdp_education);
@@ -412,6 +429,23 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.gdp, "energy_price", period.gdp_energy_price);
   push_if(out.gdp, "materials_price", period.gdp_materials_price);
   push_if(out.gdp, "floor", period.gdp_floor);
+  push_if(out.gdp, "potential", period.gdp_potential);
+  push_if(out.gdp, "gap_closing", period.gdp_gap_closing);
+  push_if(out.gdp, "employment", period.gdp_employment);
+
+  // Cause chain of the macro targets (economy stage 1).
+  const MacroExplain& e = country->macro_explain;
+  push_if(out.inflation_target, "expected", e.phillips_expected);
+  push_if(out.inflation_target, "output_gap", e.phillips_gap);
+  push_if(out.inflation_target, "prices", e.phillips_supply);
+  push_if(out.inflation_target, "public_spending", e.phillips_fiscal);
+  const double inflation = country->inflation;
+  const double gap = country->macro.calibrated() ? country->macro.output_gap : 0.0;
+  push_if(out.interest_target, "neutral", MacroParams::k_neutral_real_rate + inflation);
+  push_if(out.interest_target, "inflation_gap",
+          MacroParams::k_taylor_inflation * (inflation - MacroParams::k_inflation_target));
+  push_if(out.interest_target, "output_gap", MacroParams::k_taylor_gap * gap);
+  push_if(out.interest_target, "risk_premium", e.risk_premium);
   return out;
 }
 
