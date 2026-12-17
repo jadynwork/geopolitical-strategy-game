@@ -42,7 +42,9 @@ int main(int argc, char** argv) {
   auto t3 = std::chrono::steady_clock::now();
   gsg::draw::Image img(W, H);
   r.resolve(img);
-  gsg::draw::write_ppm(img, out);
+  if (!gsg::draw::write_ppm(img, out)) {
+    return 1;
+  }
   std::printf("build %.0f ms static %.0f ms dyn %.0f ms tris %zu+%zu\n",
     std::chrono::duration<double,std::milli>(t1-t0).count(), r.last_static_ms(),
     std::chrono::duration<double,std::milli>(t3-t2).count(), r.scene().ground.tris.size(), r.scene().props.tris.size());

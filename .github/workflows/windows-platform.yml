@@ -71,3 +71,10 @@ jobs:
           cmake -S src/borders -B build/borders -G "Visual Studio 18 2026" -A x64
           cmake --build build/borders --config Release --parallel
           ctest --test-dir build/borders --output-on-failure -C Release
+
+      - name: Configure / build / test src/tactical
+        shell: pwsh
+        run: |
+          cmake -S src/tactical -B build/tactical -G "Visual Studio 18 2026" -A x64
+          cmake --build build/tactical --config Release --parallel
+          ctest --test-dir build/tactical --output-on-failure -C Release

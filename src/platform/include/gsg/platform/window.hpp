@@ -64,6 +64,10 @@ struct KeyFrame {
   bool menu_back = false;
   /// X — request application exit.
   bool quit = false;
+  /// Every key pressed since the last consume, in order: letters (upper
+  /// case), digits, '\t' (Tab), '\r' (Enter) and 27 (Escape). Screens that
+  /// need raw keys (the tactical battle) read this instead of the flags above.
+  std::string pressed;
 };
 
 /// Minimal Win32 window: create, pump messages, track client size, close cleanly.
@@ -139,6 +143,7 @@ private:
   int pending_click_y_ = 0;
 
   bool key_event_ = false;
+  std::string pressed_keys_;
   bool pending_toggle_adm1_ = false;
   bool pending_toggle_pause_ = false;
   bool pending_speed_1_ = false;

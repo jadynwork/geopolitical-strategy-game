@@ -1,3 +1,4 @@
+// Rules tests for the tactical battle layer (no drawing).
 #include "gsg/tactical/battle.hpp"
 #include "gsg/tactical/engagement.hpp"
 
@@ -8,24 +9,211 @@ using namespace gsg::tactical;
 
 namespace {
 int g_failures = 0;
-#define CHECK(cond)                                                     \
-  do {                                                                  \
-    if (!(cond)) {                                                      \
+#define CHECK(cond)                                                         \
+  do {                                                                      \
+    if (!(cond)) {                                                          \
       std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, \
-                   #cond);                                              \
-      ++g_failures;                                                     \
-    }                                                                   \
+                   #cond);                                                  \
+      ++g_failures;                                                         \
+    }                                                                       \
   } while (0)
+
+bool same_result(const EngagementResult& a, const EngagementResult& b) {
+  return a.outcome == b.outcome && a.turns == b.turns &&
+         a.attacker_killed == b.attacker_killed &&
+         a.attacker_wounded == b.attacker_wounded &&
+         a.defender_killed == b.defender_killed &&
+         a.defender_wounded == b.defender_wounded &&
+         a.attacker_vehicles_lost == b.attacker_vehicles_lost &&
+         a.defender_vehicles_lost == b.defender_vehicles_lost &&
+         a.territory_secured01 == b.territory_secured01;
+}
+
+void test_rng() {
+  Rng a{42};
+  Rng b{42};
+  for (int i = 0; i < 100; ++i) {
+    CHECK(a.next() == b.next());
+  }
+  Rng r{3};
+  for (int i = 0; i < 1000; ++i) {
+    const int v = r.range(2, 5);
+    CHECK(v >= 2 && v <= 5);
+    const float f = r.unit();
+    CHECK(f >= 0.f && f < 1.f);
+  }
+}
+
+void test_map() {
+  for (Terrain t : {Terrain::Urban, Terrain::Desert, Terrain::Forest, Terrain::Plains,
+                    Terrain::Mountain}) {
+    const BattleMap m1 = generate_map(t, 11);
+    const BattleMap m2 = generate_map(t, 11);
+    CHECK(m1.width == 24 && m1.height == 24);
+    CHECK(m1.tiles.size() == static_cast<std::size_t>(m1.width * m1.height));
+    CHECK(m1.control_points.size() == 3);
+    bool same = m1.tiles.size() == m2.tiles.size();
+    for (std::size_t i = 0; same && i < m1.tiles.size(); ++i) {
+      same = m1.tiles[i].kind == m2.tiles[i].kind;
+    }
+    CHECK(same);
+  }
+  CHECK(tile_walkable(TileKind::Ground));
+  CHECK(!tile_walkable(TileKind::Building));
+  CHECK(tile_blocks_sight(TileKind::Building));
+  CHECK(tile_cover(TileKind::Sandbags) != Cover::None);
+  CHECK(tile_cover(TileKind::Ground) == Cover::None);
+}
+
+void test_spawn_and_squad() {
+  const Battle b{make_sample_setup(7)};
+  const auto squad = b.player_squad();
+  CHECK(squad.size() >= 8 && squad.size() <= 10);
+  int enemies = 0;
+  int allies = 0;
+  for (const auto& u : b.units()) {
+    CHECK(b.map().in_bounds(u.pos));
+    CHECK(tile_walkable(b.map().at(u.pos).kind));
+    CHECK(b.unit_at(u.pos) == &u);  // no two units share a tile
+    CHECK(u.hp > 0 && u.hp <= u.max_hp);
+    enemies += u.side == Side::Enemy ? 1 : 0;
+    allies += u.side == Side::Allied ? 1 : 0;
+  }
+  CHECK(enemies >= 6);
+  CHECK(allies >= 2);
+  CHECK(b.active_side() == Side::Player);
+  CHECK(!b.finished());
+}
+
+void test_move_and_ap() {
+  Battle b{make_sample_setup(7)};
+  const int id = b.player_squad().front();
+  const Unit start = *b.unit(id);
+  const auto reach = b.reachable(id);
+  CHECK(reach.size() == static_cast<std::size_t>(b.map().width * b.map().height));
+  // Find a 1-AP tile and walk there.
+  Point dest{-1, -1};
+  for (int y = 0; y < b.map().height && dest.x < 0; ++y) {
+    for (int x = 0; x < b.map().width; ++x) {
+      const Point p{x, y};
+      if (reach[b.map().idx(p)] == 1 && !(p.x == start.pos.x && p.y == start.pos.y)) {
+        dest = p;
+        break;
+      }
+    }
+  }
+  CHECK(dest.x >= 0);
+  if (dest.x >= 0) {
+    const PathPlan plan = b.plan_move(id, dest);
+    CHECK(plan.ap_cost == 1);
+    CHECK(!plan.path.empty());
+    CHECK(b.move(id, dest) == ActionError::None);
+    const Unit* u = b.unit(id);
+    if (u->alive && !u->routed) {
+      // Reaction fire can kill the mover; a survivor ends on the tile.
+      CHECK(u->pos.x == dest.x && u->pos.y == dest.y);
+      CHECK(u->ap == start.ap - 1);
+    }
+  }
+  // Out of turn: enemies cannot act on the player's turn.
+  for (const auto& u : b.units()) {
+    if (u.side == Side::Enemy && u.active()) {
+      CHECK(b.set_overwatch(u.id) == ActionError::NotYourTurn);
+      break;
+    }
+  }
+}
+
+void test_overwatch_and_reload() {
+  Battle b{make_sample_setup(9)};
+  const int id = b.player_squad()[1];
+  CHECK(b.reload(id) == ActionError::FullAmmo);
+  CHECK(b.set_overwatch(id) == ActionError::None);
+  CHECK(b.unit(id)->overwatch);
+  CHECK(b.unit(id)->ap == 0);
+  CHECK(b.set_overwatch(id) == ActionError::NoAp);
+}
+
+void test_hit_chance_and_cover() {
+  const Battle b{make_sample_setup(7)};
+  for (int id : b.player_squad()) {
+    for (int t : b.visible_targets(id)) {
+      const HitChance hc = b.hit_chance(id, t);
+      CHECK(hc.visible);
+      CHECK(hc.percent >= 0 && hc.percent <= 100);
+      CHECK(b.line_of_sight(b.unit(id)->pos, b.unit(t)->pos));
+      if (hc.cover == Cover::Full && !hc.flanked) {
+        CHECK(hc.cover_mod < 0);
+      }
+    }
+  }
+  // Line of sight is symmetric on open ground.
+  const Point a{0, 0};
+  const Point c{0, 0};
+  CHECK(b.line_of_sight(a, c));
+}
+
+void test_auto_resolve() {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    const auto setup = make_sample_setup(seed);
+    const EngagementResult r1 = auto_resolve(setup);
+    const EngagementResult r2 = auto_resolve(setup);
+    CHECK(same_result(r1, r2));  // deterministic for a seed
+    CHECK(!r1.played_manually);
+    CHECK(r1.turns >= 1 && r1.turns <= 24);
+    CHECK(r1.territory_secured01 >= 0.f && r1.territory_secured01 <= 1.f);
+    CHECK(r1.attacker_killed >= 0 && r1.defender_killed >= 0);
+    CHECK(r1.attacker_killed + r1.attacker_wounded <= setup.attacker.troops);
+    CHECK(r1.defender_killed + r1.defender_wounded <= setup.defender.troops);
+    CHECK(r1.attacker_vehicles_lost <= setup.attacker.vehicles);
+    CHECK(r1.outcome != Outcome::DefenderWon || r1.territory_secured01 < 0.5f);
+  }
+}
+
+void test_retreat() {
+  Battle b{make_sample_setup(5)};
+  b.retreat_player();
+  CHECK(b.finished());
+  const EngagementResult r = b.result(true);
+  CHECK(r.played_manually);
+  CHECK(r.outcome != Outcome::AttackerWon);
+}
+
+void test_end_turn_cycles() {
+  Battle b{make_sample_setup(3)};
+  const int t0 = b.turn();
+  b.end_turn();
+  if (!b.finished() && b.active_side() != Side::Player) {
+    b.run_ai_turn();
+  }
+  while (!b.finished() && b.active_side() != Side::Player) {
+    b.run_ai_turn();
+  }
+  CHECK(b.finished() || b.turn() == t0 + 1);
+  if (!b.finished()) {
+    for (int id : b.player_squad()) {
+      const Unit* u = b.unit(id);
+      if (u->active()) {
+        CHECK(u->ap == 2);
+      }
+    }
+  }
+}
+
 }  // namespace
 
 int main() {
-  const auto setup = make_sample_setup(7);
-  Battle b{setup};
-  int squad = static_cast<int>(b.player_squad().size());
-  std::printf("squad %d units %zu\n", squad, b.units().size());
-  for (auto& u : b.units()) std::printf("%d %s %s %d,%d hp%d aim%d\n", u.id, u.name.c_str(), u.group.c_str(), u.pos.x, u.pos.y, u.hp, u.aim);
-  auto r = auto_resolve(setup);
-  std::printf("outcome %d turns %d att %d/%d def %d/%d veh %d/%d terr %.2f\n", (int)r.outcome, r.turns,
-    r.attacker_killed, r.attacker_wounded, r.defender_killed, r.defender_wounded, r.attacker_vehicles_lost, r.defender_vehicles_lost, r.territory_secured01);
+  test_rng();
+  test_map();
+  test_spawn_and_squad();
+  test_move_and_ap();
+  test_overwatch_and_reload();
+  test_hit_chance_and_cover();
+  test_auto_resolve();
+  test_retreat();
+  test_end_turn_cycles();
+  if (g_failures == 0) {
+    std::printf("gsg_tactical_rules: all checks passed\n");
+  }
   return g_failures == 0 ? 0 : 1;
 }

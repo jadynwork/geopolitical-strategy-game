@@ -57,6 +57,11 @@ target_compile_options(gsg_tactical PRIVATE ${_gsg_tac_warn})
 # stb_truetype declarations (the implementation lives in gsg_text).
 target_include_directories(gsg_tactical PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../text/third_party)
 
+# Dev tools and tests build only when this directory is the top-level project.
+if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  return()
+endif()
+
 add_executable(gsg_tactical_scene_shot tools/scene_shot.cpp)
 target_link_libraries(gsg_tactical_scene_shot PRIVATE gsg_tactical)
 
