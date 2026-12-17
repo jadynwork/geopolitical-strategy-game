@@ -122,8 +122,8 @@ def main(argv: list[str] | None = None) -> int:
             "retrieved_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         # Write after every file so an interrupted run keeps what it fetched.
-        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
-                                 encoding="utf-8")
+        with manifest_path.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
         print(f"ok   {req['file']} ({len(body)} bytes)", flush=True)
     if failures:
         print(f"{len(failures)} download(s) failed", file=sys.stderr)

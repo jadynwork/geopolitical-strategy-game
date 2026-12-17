@@ -169,6 +169,11 @@ class BuildTests(unittest.TestCase):
             self.assertIn("rejected", r["note"])
             self.assertIn("2024", r["note"])
 
+    def test_values_round_trip_exactly(self):
+        for v in (1385450123456.789, 0.941327123456789, -7.1, 30769700000000.0, 2.0, 1e-7):
+            self.assertEqual(float(build_stats.fmt_value(v)), v)
+        self.assertEqual(build_stats.fmt_value(30769700000000.0), "30769700000000")
+
     def test_build_output_validates(self):
         f = self.default_fixture()
         ids, rows, prov = f.build()

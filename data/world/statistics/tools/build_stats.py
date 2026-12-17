@@ -144,9 +144,15 @@ def wb_metadata(body: bytes) -> dict:
 
 
 def fmt_value(value: float) -> str:
-    if value == int(value) and abs(value) < 1e15:
+    """The provider's number, written without losing digits.
+
+    repr() is the shortest text that reads back as the same double, so a
+    value survives a CSV round trip exactly. Whole numbers are written
+    without a trailing ".0" and without an exponent.
+    """
+    if value == int(value) and abs(value) < 1e17:
         return str(int(value))
-    return f"{value:.6g}" if abs(value) >= 1e6 else f"{round(value, 6):.6f}".rstrip("0").rstrip(".")
+    return repr(value)
 
 
 def choose(series: dict[int, tuple[float, str]], lo: int, hi: int, provider: str,
@@ -261,9 +267,8 @@ def write_outputs(out: Path, rows: list[dict], provenance: dict) -> None:
         writer.writeheader()
         for row in sorted(rows, key=lambda r: (r["iso3"], r["indicator"])):
             writer.writerow(row)
-    (out / "provenance.json").write_text(
-        json.dumps(provenance, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-        encoding="utf-8")
+    with (out / "provenance.json").open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(provenance, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
