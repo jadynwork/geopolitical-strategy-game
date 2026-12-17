@@ -32,11 +32,14 @@ bool front_at(Vec3 p, Vec3 center, Vec3 eye, float thresh) noexcept {
 
 }  // namespace
 
+// Y is up. Viewed from outside with north up, east (increasing longitude) is to
+// the right, so z is the negative of the usual sin(lon). The camera's view
+// matrix is right-handed, so this is the convention that keeps the map unmirrored.
 Vec3 lat_lon_to_unit(float latitude_deg, float longitude_deg) noexcept {
   const float lat = latitude_deg * k_deg_to_rad;
   const float lon = longitude_deg * k_deg_to_rad;
   const float cl = std::cos(lat);
-  return normalize(Vec3{cl * std::cos(lon), std::sin(lat), cl * std::sin(lon)});
+  return normalize(Vec3{cl * std::cos(lon), std::sin(lat), -cl * std::sin(lon)});
 }
 
 bool is_front_facing(Vec3 point_on_sphere, Vec3 center, Vec3 eye,

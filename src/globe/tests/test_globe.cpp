@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "gsg/draw/image.hpp"
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
@@ -141,15 +142,16 @@ void test_pick_yaw_moves_longitude() {
   const auto base = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
   expect(base.has_value(), "base pick hits");
 
-  // Positive yaw delta moves the eye from +X toward -Z; the facing point's
-  // longitude (atan2(z,x)) decreases (goes negative).
+  // Positive yaw delta moves the eye from +X toward -Z (east is -Z at lon 90 on
+  // the globe's convention), so the facing point's longitude (atan2(-z,x))
+  // increases.
   camera.yaw_radians += 0.4f;
   const auto rotated = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
   expect(rotated.has_value(), "rotated pick hits");
   if (!base || !rotated) {
     return;
   }
-  expect(rotated->longitude_deg < base->longitude_deg - 5.f,
+  expect(rotated->longitude_deg > base->longitude_deg + 5.f,
          "increasing yaw moves hit longitude in the expected direction");
   expect(rotated->latitude_deg >= -90.f && rotated->latitude_deg <= 90.f,
          "rotated latitude in [-90, 90]");
@@ -677,10 +679,19 @@ void test_selected_region_highlight() {
   expect(region_geom.vertex_count < country_geom.vertex_count,
          "region outline is smaller than country");
 
+  // Point the camera at the region's middle, so the test does not depend on
+  // which way the globe's longitude runs.
+  gsg::globe::Vec3 region_centre{0.f, 0.f, 0.f};
+  for (const auto& ring : region_rings) {
+    for (const auto& p : ring.points) {
+      region_centre = region_centre + gsg::globe::lat_lon_to_unit(p.latitude_deg, p.longitude_deg);
+    }
+  }
+  region_centre = gsg::globe::normalize(region_centre);
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
-  camera.yaw_radians = 1.570796327f + 1.71f;
-  camera.pitch_radians = 0.35f;
+  camera.yaw_radians = std::atan2(region_centre.x, region_centre.z);
+  camera.pitch_radians = std::asin(std::clamp(region_centre.y, -1.f, 1.f));
 
   constexpr int w = 320;
   constexpr int h = 240;
@@ -1984,6 +1995,31 @@ void test_dissolve_grid_and_pinch() {
 
 }  // namespace
 
+// Viewed from outside with north up, east is on the right. A camera over
+// India should show Odisha (east) right of centre and Gujarat (west) left.
+void test_east_is_right_of_centre() {
+  const auto centre = gsg::globe::lat_lon_to_unit(22.f, 79.f);
+  const float sin_pitch = std::clamp(centre.y, -1.f, 1.f);
+  gsg::globe::OrbitCamera camera;
+  camera.yaw_radians = std::atan2(centre.x, centre.z);
+  camera.pitch_radians = std::asin(sin_pitch);
+  const auto vp = camera.view_projection_matrix(16.f / 9.f);
+  float cx = 0.f;
+  float cy = 0.f;
+  float ox = 0.f;
+  float oy = 0.f;
+  float gx = 0.f;
+  float gy = 0.f;
+  const bool c_ok = gsg::globe::project_to_pixel(vp, centre, 1280, 720, cx, cy);
+  const bool o_ok = gsg::globe::project_to_pixel(
+      vp, gsg::globe::lat_lon_to_unit(18.4f, 85.1f), 1280, 720, ox, oy);
+  const bool g_ok = gsg::globe::project_to_pixel(
+      vp, gsg::globe::lat_lon_to_unit(22.3f, 71.2f), 1280, 720, gx, gy);
+  expect(c_ok && o_ok && g_ok, "India points project in front of the camera");
+  expect(ox > cx, "Odisha (east) projects right of the centre");
+  expect(gx < cx, "Gujarat (west) projects left of the centre");
+}
+
 int main() {
   test_vertex_index_counts();
   test_indices_in_range();
@@ -1993,6 +2029,7 @@ int main() {
   test_pick_miss_outside();
   test_pick_yaw_moves_longitude();
   test_pick_latitude_bounds();
+  test_east_is_right_of_centre();
   test_polyline_front_facing_segment();
   test_polyline_back_facing_segment();
   test_polyline_horizon_crossing_segment();
