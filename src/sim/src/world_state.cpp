@@ -986,6 +986,16 @@ struct MacroTotals {
 }
 
 /// Daily unrest the threshold rules add for one region today.
+// Daily unrest from corruption above the high threshold, ramped (D-011).
+[[nodiscard]] double corruption_unrest(double corruption) noexcept {
+  const double above = corruption - EconomyParams::k_corruption_high_threshold;
+  if (!(above > 0.0)) {
+    return 0.0;
+  }
+  const double share = above / EconomyParams::k_corruption_unrest_ramp;
+  return EconomyParams::k_corruption_high_unrest * (share < 1.0 ? share : 1.0);
+}
+
 [[nodiscard]] double chronic_pressure(const RegionState& region,
                                       const CountryState& owner) noexcept {
   double p = 0.0;
@@ -998,9 +1008,7 @@ struct MacroTotals {
   if (region.crime > EconomyParams::k_crime_high_threshold) {
     p += EconomyParams::k_crime_high_unrest;
   }
-  if (owner.corruption > EconomyParams::k_corruption_high_threshold) {
-    p += EconomyParams::k_corruption_high_unrest;
-  }
+  p += corruption_unrest(owner.corruption);
   if (owner.approval < EconomyParams::k_approval_low_threshold) {
     p += EconomyParams::k_approval_low_unrest;
   }
@@ -1857,13 +1865,13 @@ void WorldState::apply_corruption_day() noexcept {
           EconomyParams::k_corruption_spend_rate * (baseline - spend));
     }
 
-    if (country.corruption > EconomyParams::k_corruption_high_threshold) {
+    const double push = corruption_unrest(country.corruption);
+    if (push > 0.0) {
       for (auto& region : regions_) {
         if (region.country != country.id) {
           continue;
         }
-        region.unrest =
-            clamp01(region.unrest + EconomyParams::k_corruption_high_unrest);
+        region.unrest = clamp01(region.unrest + push);
       }
     }
   }
@@ -2605,6 +2613,20 @@ void WorldState::apply_rebellion_day() noexcept {
       if (regions_[idx].country == parent_id) {
         group.push_back(idx);
       }
+    }
+    // A country cannot secede from itself (D-012): when every region it still
+    // owns is ready to secede, there is no parent left to break away from.
+    // Before this, the last regions of a collapsed country formed a new
+    // country, which then did the same, over and over (Venezuela's 25 regions
+    // became 85 countries in three years).
+    std::size_t owned = 0;
+    for (const auto& r : regions_) {
+      if (r.country == parent_id) {
+        ++owned;
+      }
+    }
+    if (group.size() >= owned) {
+      continue;
     }
     std::stable_sort(group.begin(), group.end(), [&](std::size_t a, std::size_t b) {
       return regions_[a].population > regions_[b].population;

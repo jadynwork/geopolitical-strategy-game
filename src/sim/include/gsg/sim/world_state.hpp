@@ -275,7 +275,8 @@ namespace gsg {
 ///     corruption += k_corruption_spend_rate * (k_default_spending_level - S)
 ///   corruption clamped to [0, 1]
 ///   if corruption > k_corruption_high_threshold:
-///     each owned region: unrest += k_corruption_high_unrest
+///     each owned region: unrest += k_corruption_high_unrest *
+///       min(1, (corruption - threshold) / k_corruption_unrest_ramp)   (D-011)
 ///   does not change income, education, healthcare, population, or resource stocks
 ///
 /// Approval (after corruption; PLACEHOLDER — not real statistics):
@@ -778,6 +779,11 @@ struct EconomyParams {
   static constexpr double k_corruption_spend_rate = 0.0003;
   static constexpr double k_corruption_high_threshold = 0.6;
   static constexpr double k_corruption_high_unrest = 0.001;
+  /// Corruption above the threshold by this much gives the full daily unrest;
+  /// less gives a proportional share (D-011). Real countries start at
+  /// 0.59-0.60 and drift a little; a hard step at 0.6 tipped Hungary and
+  /// Tanzania into secession by year 2.
+  static constexpr double k_corruption_unrest_ramp = 0.1;
   static constexpr double k_default_approval = 0.5;
   static constexpr double k_approval_unrest_weight = 0.4;
   static constexpr double k_approval_spend_weight = 0.1;

@@ -97,3 +97,8 @@ if(Python3_Interpreter_FOUND)
 else()
   message(STATUS "Python 3 not found: gsg_roster_validate is not registered")
 endif()
+
+add_executable(gsg_diag_balance diag_balance.cpp)
+target_link_libraries(gsg_diag_balance PRIVATE gsg::sim gsg::data)
+target_compile_features(gsg_diag_balance PRIVATE cxx_std_20)
+target_compile_definitions(gsg_diag_balance PRIVATE "GSG_BENCH_WORLD_DIR=\"${GSG_DATA_ROOT}/world/roster\"")

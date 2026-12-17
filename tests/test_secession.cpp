@@ -90,6 +90,29 @@ GSG_TEST(secession_default_new_game_unchanged) {
   }
 }
 
+GSG_TEST(a_country_does_not_secede_from_itself) {
+  // D-012: both regions ready to secede on the same day → no breakaway.
+  auto world = make_two_region_parent();
+  const auto ready = gsg::EconomyParams::k_secession_rebelling_days_required;
+  force_rebelling(world.regions()[0], ready);
+  force_rebelling(world.regions()[1], ready);
+  world.apply_rebellion_day();
+  GSG_EXPECT(world.country_count() == 1);
+  GSG_EXPECT(world.regions()[0].country == "parent");
+  GSG_EXPECT(world.regions()[1].country == "parent");
+
+  // A breakaway that rebels in turn does not spawn another country from its
+  // only region.
+  auto split = make_two_region_parent();
+  force_rebelling(split.regions()[1], ready);
+  split.apply_rebellion_day();
+  GSG_EXPECT(split.country_count() == 2);
+  force_rebelling(split.regions()[1], ready);
+  split.apply_rebellion_day();
+  GSG_EXPECT(split.country_count() == 2);
+  GSG_EXPECT(split.regions()[1].country == "s_leave");
+}
+
 GSG_TEST(secession_on_documented_day_not_before) {
   // Start two days before the threshold: first day must not secede.
   auto world = make_two_region_parent();
