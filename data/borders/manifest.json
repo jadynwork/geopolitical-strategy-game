@@ -13,7 +13,7 @@
   "snapshot": "1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc",
   "build_note": "Converted from full-resolution gjDownloadURL GeoJSON; simplified files not used. Coordinates stored as int32 degrees*1e7 with delta+zigzag+varint ring encoding. No geometry simplification. A country may span multiple pack records; the loader merges by ISO.",
   "country_count": 233,
-  "region_count": 3378,
+  "region_count": 3409,
   "adm0_catalog_count": 233,
   "adm1_catalog_count": 198,
   "pack_count": 9,
@@ -432,6 +432,32 @@
         "build_date": "Dec 12, 2023",
         "boundary_id": "STP-ADM2-43174148",
         "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/STP/ADM2/geoBoundaries-STP-ADM2.geojson"
+      }
+    ]
+  },
+  "ne_adm1_overrides": {
+    "path": "ne_adm1_overrides.gsgb",
+    "bytes": 62958,
+    "source": "Natural Earth 10m admin-1 states and provinces (public domain)",
+    "source_url": "https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_10m_admin_1_states_provinces.geojson",
+    "retrieved": "2026-12-17",
+    "reason": "Countries where the gbOpen ADM1 layer is missing real first-level units or is at another level.",
+    "countries": [
+      {
+        "iso": "HUN",
+        "units": 43
+      },
+      {
+        "iso": "KGZ",
+        "units": 8
+      },
+      {
+        "iso": "NER",
+        "units": 8
+      },
+      {
+        "iso": "OMN",
+        "units": 11
       }
     ]
   }

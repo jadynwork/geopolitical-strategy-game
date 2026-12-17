@@ -43,7 +43,7 @@ over roster countries that have both series in the same latest year from 2018
 through 2026 (`observed/scale.json`). 1000 is the simulation’s existing
 neutral GDP. Storing that index on every region, rather than raw dollars,
 keeps tax income proportional to real GDP per capita times population, and
-keeps it independent of how many regions the grouping created.
+keeps it independent of how many regions there are.
 
 Food, energy, and materials are omitted. The simulation already derives
 starting stocks from population (`population * 0.0001 * 90` days). Putting a
@@ -203,45 +203,30 @@ unit in the same country (nearest centroid, then smaller id). Cunene is the
 only such unit. It is listed in `observed/region_members.csv` under the host
 region.
 
-## Grouping rule
+## Region rule (one region per ADM1 unit)
 
-Sim regions are groups of the ADM1 units already stored in `data/borders/`
-(geoBoundaries gbOpen, snapshot
-`1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc`).
-Geometries are not copied into the roster. Membership is
-`observed/region_members.csv`.
+Sim regions are the ADM1 units stored in `data/borders/` (geoBoundaries gbOpen,
+snapshot `1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc`, with
+the override packs above). Geometries are not copied into the roster. Membership is
+`observed/region_members.csv`, one row per unit.
 
-The world has **1121** sim regions.
+The world has **3360** sim regions for the 195 roster countries. Before the Natural Earth
+stage it had 3329; that stage added 31 (Hungary 43, Oman 11, Niger 8, Kyrgyzstan 8, in
+place of 19, 7, 6, 7).
 
-1. A country with no ADM1 unit gets one region, `{ISO3}_main`, named for the
-   country. Only the Holy See.
-2. Every other country is grouped. The group count `k` rises with land area
-   and with the square root of the ADM1 count, and it never exceeds 12 or the
-   number of units. Half-up rounding is used. Area under 500 km² is one
-   region (Nauru, Malta). Area under 5,000 km² is at most 2 (Palau). Area
-   under 25,000 km² is at most 3. Larger countries scale up: Portugal 7,
-   United States 11, China 10, India 10, Russia 12.
-3. Seeds are farthest-point, weighted by the GHS-POP sums. The first seed is
-   the unit with the greatest weight (tie: larger area, then smaller id).
-   Each next seed is the eligible unit farthest from the seeds already chosen
-   (haversine on centroids; tie: smaller id). A unit is eligible when its
-   weight is at least 2% of the country total. If fewer than `k` units
-   qualify, the `k` heaviest units are eligible instead. Every other unit
-   joins the nearest seed (tie: smaller seed id), so a group is a clump
-   around its seed. Islands and other units that do not touch that clump
-   still join the nearest seed.
-4. The region is named for the member with the greatest GHS-POP weight
-   (tie: larger area, then smaller id), unless the group contains the
-   country's capital ADM1, in which case it is named for that unit. If two
-   groups in one country would show the same name, the second is
-   `name / {next member}`. The id is `{ISO3}_{ascii slug}`.
-5. `capital_region` is the group that contains the capital's own ADM1 unit.
-   The Natural Earth 1:110m admin-0 capital point is tested against the
-   simplified rings. A hit is kept when that unit is the nearest centroid,
-   or its centroid is within 100 km of the point. A hit farther away is a
-   simplified ring covering a neighbour and is discarded in favour of the
-   nearest centroid. Washington, D.C. is `USA_district_of_columbia`, Beijing
-   is `CHN_beijing_municipality`, and Delhi is `IND_delhi`.
+1. A country with no ADM1 unit gets one region, `{ISO3}_main`. Only the Holy See.
+2. Every other unit is a region of its own country. Its name is the unit name
+   (mojibake repaired). Its id is `{ISO3}_{ascii slug}`, with `_2`, `_3` for repeats.
+3. A unit under 0.01 km² (Namibia's Cunene ring) joins the nearest other unit of its
+   country, as before.
+4. Population: the national total split by GHS-POP weight (largest remainder). Units
+   whose shape changed since the GHS-POP pass have a blank `pop_weight`, and their
+   population is the old region's split by area (`tools/reshape_countries.py`).
+5. `capital_region` is the unit whose shape contains the Natural Earth 1:110m admin-0
+   capital point (even-odd, so a capital that lies in a hole of its surrounding unit
+   still counts). Washington, D.C. is `USA_district_of_columbia`, Beijing is
+   `CHN_beijing_municipality`, Delhi is `IND_delhi`, and Budapest, Niamey, Muscat and
+   Bishkek are `HUN_budapest`, `NER_niamey`, `OMN_muscat`, `KGZ_bishkek`.
 
 ## ADM1 overrides (2026-12-17)
 
@@ -253,6 +238,26 @@ centroid when none does) and leaves every regional number unchanged.
 re-summed for them. A sim region whose name matched none of its units is renamed
 for its largest unit when its old name is now the name of a unit in another region
 (`ETH_afar`, `NIC_rio_san_juan`). Statistical group names (Italy's "Centro") stay.
+
+## Natural Earth admin-1 (2026-12-17)
+
+`data/borders/packs/ne_adm1_overrides.gsgb` replaces the ADM1 layer of HUN, KGZ, NER and
+OMN, where gbOpen was missing real first-level units (Hungary's Budapest and 23 urban
+counties, Niger's Niamey, Oman's governorates, Kyrgyzstan's Bishkek). Source: Natural
+Earth 10m admin-1 states and provinces, public domain. The reshape is done by
+`tools/reshape_countries.py`, not by the centroid rule above, because these countries
+change their number of sim regions:
+
+* each new unit gets an id `{ISO3}_{slug(name)}`, and its population is the old region's
+  population split by area (largest remainder), so national population is unchanged;
+* gdp, unemployment, healthcare, and unrest are copied from the old regions, the same
+  convention as every other country (see AUDIT.md, open findings, on regional gdp);
+* the capital is the unit whose ring (even-odd, so a capital that is a hole in its
+  surrounding unit still counts) contains the Natural Earth capital point;
+* debt keeps the published debt/GDP times the new sum of regional gdp.
+
+Natural Earth layers that were tested and rejected: Slovenia (its "Statistical Region"
+rows cover 10 percent of the country; the layer is municipalities).
 
 ## Licenses
 
@@ -273,6 +278,7 @@ copied here.
 | European Commission JRC GHSL `GHS_POP_E2025_GLOBE_R2023A_4326_30ss` V1.0 | Weights only. The raster is not committed. | [CC BY 4.0](https://data.jrc.ec.europa.eu/collection/ghsl). Schiavina, Freire, Carioli, MacManus (2023), GHS-POP R2023A, doi:10.2905/2FF68A52-5B5B-4A22-8F40-C41DA8332CFE. Epoch 2025 is the release closest to the campaign start (2026-01-01). Derived from CIESIN GPWv4.11; the published GHSL product is CC BY 4.0. © European Union, 1995–2026. | 2026-12-16 |
 | Transparency International Corruption Perceptions Index 2025 | Scores only, then inverted as above. Workbook `CPI2025_Results.xlsx` from transparencycdn.org. The workbook’s embargo date was 10 February 2026. | Transparency International’s general site content is CC BY-ND 4.0. The [copyright FAQ](https://www.transparency.org/en/copyright-enquiries) licenses the CPI and other datasets separately under CC BY 4.0, which allows a change if the change is indicated and does not make the data untrue. The change here is `(100 − score) / 100`. The published scores are unchanged in `observed/national_statistics.csv` (`cpi_2025`). Cite “Corruption Perceptions Index (2025) by Transparency International is licensed under CC BY 4.0”. | 2026-12-16 |
 | Natural Earth 1:110m populated places | Capital longitude/latitude only (`ne_110m_populated_places`, admin-0 capital). | Public domain. https://www.naturalearthdata.com/about/terms-of-use/ | 2026-12-16 |
+| Natural Earth 10m admin-1 states and provinces (`ne_10m_admin_1_states_provinces`) | ADM1 units for HUN, KGZ, NER, OMN, stored in `data/borders/packs/ne_adm1_overrides.gsgb`. The polygons are committed as a 63 KB pack. | Public domain. Credit: "Made with Natural Earth." https://www.naturalearthdata.com/about/terms-of-use/ | 2026-12-17 |
 | geoBoundaries gbOpen ADM1 | Ids and names already stored in `data/borders/`. This roster groups those ids. It does not redistribute the polygons. | Per-country licenses in `data/borders/ATTRIBUTION.md` (CC BY, ODbL, CC BY-SA, public domain, and others). Runfola et al. 2020, PLOS ONE, doi:10.1371/journal.pone.0231866. GADM was not used. | Borders snapshot already in the repo |
 
 ## Not used, after the license check

@@ -65,7 +65,8 @@ int main() {
     for (const auto& c : dataset.countries) {
       regions += c.regions.size();
     }
-    expect(regions == 3378, "ADM1 region count is 3378 (after adm1_overrides)");
+    expect(regions == 3409,
+           "ADM1 region count is 3409 (after adm1_overrides and ne_adm1_overrides)");
     std::cout << "info: countries=" << dataset.countries.size()
               << " regions=" << regions
               << " snapshot=" << dataset.snapshot << '\n';
@@ -153,6 +154,13 @@ int main() {
           {37.98, 23.73, "GRC", "Attikis"},
           {40.41, 49.87, "AZE", "Baku City"},
           {31.53, 35.1, "PSE", "Hebron"},
+          // Natural Earth admin-1 for HUN, NER, OMN, KGZ. Each capital is a
+          // hole in the unit that surrounds it (Budapest in Pest, Niamey in
+          // Tillaberi, Bishkek in Chuy), so these also check hole handling.
+          {47.50, 19.08, "HUN", "Budapest"},
+          {13.52, 2.11, "NER", "Niamey"},
+          {23.59, 58.38, "OMN", "Muscat"},
+          {42.88, 74.58, "KGZ", "Bishkek"},
       };
       for (const auto& f : fixed) {
         const auto hit = index.query(f.lat, f.lon);
@@ -166,6 +174,16 @@ int main() {
              "ETH has 11 ADM1 regions from the override and keeps ADM0 rings");
       const auto* ita = gsg::borders::find_country(dataset, "ITA");
       expect(ita != nullptr && ita->regions.size() == 20, "ITA has its 20 regions");
+      const struct {
+        const char* iso;
+        std::size_t regions;
+      } ne_counts[] = {{"HUN", 43}, {"NER", 8}, {"OMN", 11}, {"KGZ", 8}};
+      for (const auto& c : ne_counts) {
+        const auto* country = gsg::borders::find_country(dataset, c.iso);
+        expect(country != nullptr && country->regions.size() == c.regions,
+               std::string(c.iso) + " has " + std::to_string(c.regions) +
+                   " Natural Earth ADM1 regions");
+      }
     }
 
     // Open ocean (mid-Pacific).

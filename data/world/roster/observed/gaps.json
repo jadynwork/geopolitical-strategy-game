@@ -60,7 +60,7 @@
       "WSM"
     ]
   },
-  "region_count": 3329,
+  "region_count": 3360,
   "allocated_people": 8164849234,
   "ghsl_cell_sum": 8191986080.480398,
   "economy": {
@@ -177,5 +177,11 @@
     "NIC",
     "PSE",
     "STP"
+  ],
+  "reshaped_countries": [
+    "HUN",
+    "KGZ",
+    "NER",
+    "OMN"
   ]
 }

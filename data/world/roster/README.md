@@ -8,7 +8,7 @@ observer States** (**195** total), split into **1121** sim regions.
 | File | Contents |
 |------|----------|
 | `countries.gsd` | One `[country]` per roster entry. `id` is ISO 3166-1 alpha-3, `iso2` is alpha-2, `capital_region` is a region in `regions.gsd`. `corruption`, `debt`, `inflation`, `tax_revenue_share`, `government`, `leader`, `active_personnel`, and `military_gdp_share` are set for every country. |
-| `regions.gsd` | Sim regions grouped from geoBoundaries ADM1 units. `population`, `gdp`, `unemployment`, and `healthcare` are set where a source exists. `unrest` is 0.10 on every region and is not a statistic. |
+| `regions.gsd` | Sim regions, one per geoBoundaries ADM1 unit (Natural Earth for HUN, NER, OMN, KGZ). `population`, `gdp`, `unemployment`, and `healthcare` are set where a source exists. `unrest` is 0.10 on every region and is not a statistic. |
 | `SOURCES.md` | Each dataset, its license, the retrieval date (2026-12-16), the grouping rule, and the fields that were not imported. |
 | `observed/` | National figures before the game-unit conversion, ADM1 membership, and the list of gaps. |
 | `tools/build_roster.py` | Regenerates this pack from a local cache and `data/borders/`. It does not download. |
@@ -36,13 +36,11 @@ A country file that omits either field keeps army 10 and slider 0.25.
 `tax_revenue_share` does not change the tax-rate slider (it stays 0.5).
 Do not invent a number for the omitted fields.
 
-## Grouping
+## Regions
 
-Every country is grouped. Small countries (under 25,000 km²) have 1–3
-regions. Larger countries scale with land area and ADM1 count, up to 12.
-Each unit joins the nearest populous seed, so a group stays a clump.
-Membership is
-`observed/region_members.csv`. The full rule is in `SOURCES.md`.
+Each real first-level unit (ADM1) is one sim region of its country: 3,360
+regions in all. Membership is `observed/region_members.csv`, one row per unit.
+The rule is in `SOURCES.md`. `tools/validate_roster.py` checks it.
 
 ## Saves
 

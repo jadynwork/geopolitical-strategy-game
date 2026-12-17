@@ -11335,11 +11335,11 @@ unemployment = 0.1494
 healthcare = 0.4400
 
 [region]
-id = HUN_fejer
+id = HUN_szabolcs_szatmar_bereg
 country = HUN
-name = Fejér
+name = Szabolcs-Szatmár-Bereg
 unrest = 0.10
-population = 451674
+population = 557732
 gdp = 1804.606235
 unemployment = 0.0452
 healthcare = 0.8000
@@ -11349,107 +11349,7 @@ id = HUN_bekes
 country = HUN
 name = Békés
 unrest = 0.10
-population = 294600
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_somogy
-country = HUN
-name = Somogy
-unrest = 0.10
-population = 255488
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_gyor_moson_sopron
-country = HUN
-name = Győr-Moson-Sopron
-unrest = 0.10
-population = 472504
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_bacs_kiskun
-country = HUN
-name = Bács-Kiskun
-unrest = 0.10
-population = 442911
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_borsod_abauj_zemplen
-country = HUN
-name = Borsod-Abaúj-Zemplén
-unrest = 0.10
-population = 649275
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_csongrad_csanad
-country = HUN
-name = Csongrád-Csanád
-unrest = 0.10
-population = 360230
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_vas
-country = HUN
-name = Vas
-unrest = 0.10
-population = 241271
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_pest
-country = HUN
-name = Pest
-unrest = 0.10
-population = 2954159
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_szabolcs_szatmar_bereg
-country = HUN
-name = Szabolcs-Szatmár-Bereg
-unrest = 0.10
-population = 589293
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_nograd
-country = HUN
-name = Nógrád
-unrest = 0.10
-population = 199711
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_tolna
-country = HUN
-name = Tolna
-unrest = 0.10
-population = 183717
+population = 281918
 gdp = 1804.606235
 unemployment = 0.0452
 healthcare = 0.8000
@@ -11459,17 +11359,67 @@ id = HUN_hajdu_bihar
 country = HUN
 name = Hajdú-Bihar
 unrest = 0.10
-population = 585658
+population = 528821
 gdp = 1804.606235
 unemployment = 0.0452
 healthcare = 0.8000
 
 [region]
-id = HUN_komarom_esztergom
+id = HUN_csongrad
 country = HUN
-name = Komárom-Esztergom
+name = Csongrád
 unrest = 0.10
-population = 246300
+population = 279603
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_gyor_moson_sopron
+country = HUN
+name = Gyor-Moson-Sopron
+unrest = 0.10
+population = 429214
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_sopron
+country = HUN
+name = Sopron
+unrest = 0.10
+population = 19348
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_vas
+country = HUN
+name = Vas
+unrest = 0.10
+population = 231874
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_bacs_kiskun
+country = HUN
+name = Bács-Kiskun
+unrest = 0.10
+population = 430089
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_szeged
+country = HUN
+name = Szeged
+unrest = 0.10
+population = 20450
 gdp = 1804.606235
 unemployment = 0.0452
 healthcare = 0.8000
@@ -11479,27 +11429,17 @@ id = HUN_zala
 country = HUN
 name = Zala
 unrest = 0.10
-population = 235230
+population = 217513
 gdp = 1804.606235
 unemployment = 0.0452
 healthcare = 0.8000
 
 [region]
-id = HUN_heves
+id = HUN_somogy
 country = HUN
-name = Heves
+name = Somogy
 unrest = 0.10
-population = 285590
-gdp = 1804.606235
-unemployment = 0.0452
-healthcare = 0.8000
-
-[region]
-id = HUN_veszprem
-country = HUN
-name = Veszprém
-unrest = 0.10
-population = 320758
+population = 247622
 gdp = 1804.606235
 unemployment = 0.0452
 healthcare = 0.8000
@@ -11509,7 +11449,57 @@ id = HUN_baranya
 country = HUN
 name = Baranya
 unrest = 0.10
-population = 333030
+population = 316505
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_borsod_abauj_zemplen
+country = HUN
+name = Borsod-Abaúj-Zemplén
+unrest = 0.10
+population = 609305
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_nograd
+country = HUN
+name = Nógrád
+unrest = 0.10
+population = 190772
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_salgotarjan
+country = HUN
+name = Salgótarján
+unrest = 0.10
+population = 8939
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_komarom_esztergom
+country = HUN
+name = Komárom-Esztergom
+unrest = 0.10
+population = 236484
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_pest
+country = HUN
+name = Pest
+unrest = 0.10
+population = 2677651
 gdp = 1804.606235
 unemployment = 0.0452
 healthcare = 0.8000
@@ -11519,7 +11509,257 @@ id = HUN_jasz_nagykun_szolnok
 country = HUN
 name = Jász-Nagykun-Szolnok
 unrest = 0.10
-population = 412852
+population = 388758
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_fejer
+country = HUN
+name = Fejér
+unrest = 0.10
+population = 412868
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_veszprem
+country = HUN
+name = Veszprém
+unrest = 0.10
+population = 307408
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_tolna
+country = HUN
+name = Tolna
+unrest = 0.10
+population = 178007
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_szolnok
+country = HUN
+name = Szolnok
+unrest = 0.10
+population = 24094
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_budapest
+country = HUN
+name = Budapest
+unrest = 0.10
+population = 229183
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_erd
+country = HUN
+name = Érd
+unrest = 0.10
+population = 47325
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_heves
+country = HUN
+name = Heves
+unrest = 0.10
+population = 269316
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_eger
+country = HUN
+name = Eger
+unrest = 0.10
+population = 16274
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_miskolc
+country = HUN
+name = Miskolc
+unrest = 0.10
+population = 39970
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_hodmezovasarhely
+country = HUN
+name = Hódmezôvásárhely
+unrest = 0.10
+population = 60177
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_dunaujvaros
+country = HUN
+name = Dunaújváros
+unrest = 0.10
+population = 11959
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_kecskemet
+country = HUN
+name = Kecskemét
+unrest = 0.10
+population = 12822
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_tatabanya
+country = HUN
+name = Tatabánya
+unrest = 0.10
+population = 9816
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_gyor
+country = HUN
+name = Gyôr
+unrest = 0.10
+population = 23942
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_szombathely
+country = HUN
+name = Szombathely
+unrest = 0.10
+population = 9397
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_zalaegerszeg
+country = HUN
+name = Zalaegerszeg
+unrest = 0.10
+population = 7226
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_nagykanizsa
+country = HUN
+name = Nagykanizsa
+unrest = 0.10
+population = 10491
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_veszprem_2
+country = HUN
+name = Veszprém
+unrest = 0.10
+population = 13350
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_kaposvar
+country = HUN
+name = Kaposvár
+unrest = 0.10
+population = 7866
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_pecs
+country = HUN
+name = Pécs
+unrest = 0.10
+population = 16525
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_szekszard
+country = HUN
+name = Szekszárd
+unrest = 0.10
+population = 5710
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_szekesfehervar
+country = HUN
+name = Székesfehérvár
+unrest = 0.10
+population = 26847
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_bekescsaba
+country = HUN
+name = Békéscsaba
+unrest = 0.10
+population = 12682
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_debrecen
+country = HUN
+name = Debrecen
+unrest = 0.10
+population = 56837
+gdp = 1804.606235
+unemployment = 0.0452
+healthcare = 0.8000
+
+[region]
+id = HUN_nyiregyhaza
+country = HUN
+name = Nyíregyháza
+unrest = 0.10
+population = 31561
 gdp = 1804.606235
 unemployment = 0.0452
 healthcare = 0.8000
@@ -14685,39 +14925,9 @@ unemployment = 0.0545
 healthcare = 0.5700
 
 [region]
-id = KGZ_batken_region
+id = KGZ_ysyk_kol
 country = KGZ
-name = Batken Region
-unrest = 0.10
-population = 705949
-gdp = 214.607402
-unemployment = 0.0353
-healthcare = 0.7400
-
-[region]
-id = KGZ_talas_region
-country = KGZ
-name = Talas Region
-unrest = 0.10
-population = 313689
-gdp = 214.607402
-unemployment = 0.0353
-healthcare = 0.7400
-
-[region]
-id = KGZ_chuy_region
-country = KGZ
-name = Chuy Region
-unrest = 0.10
-population = 2246248
-gdp = 214.607402
-unemployment = 0.0353
-healthcare = 0.7400
-
-[region]
-id = KGZ_issyk_kul_region
-country = KGZ
-name = Issyk-Kul Region
+name = Ysyk-Köl
 unrest = 0.10
 population = 551286
 gdp = 214.607402
@@ -14725,9 +14935,9 @@ unemployment = 0.0353
 healthcare = 0.7400
 
 [region]
-id = KGZ_naryn_region
+id = KGZ_naryn
 country = KGZ
-name = Naryn Region
+name = Naryn
 unrest = 0.10
 population = 338750
 gdp = 214.607402
@@ -14735,9 +14945,9 @@ unemployment = 0.0353
 healthcare = 0.7400
 
 [region]
-id = KGZ_osh_region
+id = KGZ_osh
 country = KGZ
-name = Osh Region
+name = Osh
 unrest = 0.10
 population = 1772262
 gdp = 214.607402
@@ -14745,11 +14955,51 @@ unemployment = 0.0353
 healthcare = 0.7400
 
 [region]
-id = KGZ_jalal_abad_region
+id = KGZ_chuy
 country = KGZ
-name = Jalal-Abad Region
+name = Chuy
+unrest = 0.10
+population = 2233736
+gdp = 214.607402
+unemployment = 0.0353
+healthcare = 0.7400
+
+[region]
+id = KGZ_talas
+country = KGZ
+name = Talas
+unrest = 0.10
+population = 313689
+gdp = 214.607402
+unemployment = 0.0353
+healthcare = 0.7400
+
+[region]
+id = KGZ_jalal_abad
+country = KGZ
+name = Jalal-Abad
 unrest = 0.10
 population = 1414880
+gdp = 214.607402
+unemployment = 0.0353
+healthcare = 0.7400
+
+[region]
+id = KGZ_batken
+country = KGZ
+name = Batken
+unrest = 0.10
+population = 705949
+gdp = 214.607402
+unemployment = 0.0353
+healthcare = 0.7400
+
+[region]
+id = KGZ_bishkek
+country = KGZ
+name = Bishkek
+unrest = 0.10
+population = 12512
 gdp = 214.607402
 unemployment = 0.0353
 healthcare = 0.7400
@@ -20631,39 +20881,19 @@ unemployment = 0.1929
 healthcare = 0.6600
 
 [region]
-id = NER_zinder_diffa
+id = NER_tahoua
 country = NER
-name = Zinder/Diffa
+name = Tahoua
 unrest = 0.10
-population = 7346693
+population = 983308
 gdp = 54.007888
 unemployment = 0.0039
 healthcare = 0.3900
 
 [region]
-id = NER_tillaberi
+id = NER_dosso
 country = NER
-name = Tillaberi
-unrest = 0.10
-population = 4002117
-gdp = 54.007888
-unemployment = 0.0039
-healthcare = 0.3900
-
-[region]
-id = NER_niamey
-country = NER
-name = Niamey
-unrest = 0.10
-population = 1617911
-gdp = 54.007888
-unemployment = 0.0039
-healthcare = 0.3900
-
-[region]
-id = NER_dossa
-country = NER
-name = Dossa
+name = Dosso
 unrest = 0.10
 population = 2718135
 gdp = 54.007888
@@ -20671,11 +20901,11 @@ unemployment = 0.0039
 healthcare = 0.3900
 
 [region]
-id = NER_tahoua_agadez
+id = NER_diffa
 country = NER
-name = Tahoua/Agadez
+name = Diffa
 unrest = 0.10
-population = 6795503
+population = 3663799
 gdp = 54.007888
 unemployment = 0.0039
 healthcare = 0.3900
@@ -20686,6 +20916,46 @@ country = NER
 name = Maradi
 unrest = 0.10
 population = 5437472
+gdp = 54.007888
+unemployment = 0.0039
+healthcare = 0.3900
+
+[region]
+id = NER_zinder
+country = NER
+name = Zinder
+unrest = 0.10
+population = 3682894
+gdp = 54.007888
+unemployment = 0.0039
+healthcare = 0.3900
+
+[region]
+id = NER_tillaberi
+country = NER
+name = Tillabéri
+unrest = 0.10
+population = 4002117
+gdp = 54.007888
+unemployment = 0.0039
+healthcare = 0.3900
+
+[region]
+id = NER_agadez
+country = NER
+name = Agadez
+unrest = 0.10
+population = 5812195
+gdp = 54.007888
+unemployment = 0.0039
+healthcare = 0.3900
+
+[region]
+id = NER_niamey
+country = NER
+name = Niamey
+unrest = 0.10
+population = 1617911
 gdp = 54.007888
 unemployment = 0.0039
 healthcare = 0.3900
@@ -21827,6 +22097,56 @@ unemployment = 0.0508
 healthcare = 0.8900
 
 [region]
+id = OMN_musandam
+country = OMN
+name = Musandam
+unrest = 0.10
+population = 26883
+gdp = 1389.452166
+unemployment = 0.0325
+healthcare = 0.7300
+
+[region]
+id = OMN_al_batnah_north
+country = OMN
+name = Al Batnah North
+unrest = 0.10
+population = 1234418
+gdp = 1389.452166
+unemployment = 0.0325
+healthcare = 0.7300
+
+[region]
+id = OMN_al_buraymi
+country = OMN
+name = Al Buraymi
+unrest = 0.10
+population = 89832
+gdp = 1389.452166
+unemployment = 0.0325
+healthcare = 0.7300
+
+[region]
+id = OMN_al_dhahira
+country = OMN
+name = Al Dhahira
+unrest = 0.10
+population = 459992
+gdp = 1389.452166
+unemployment = 0.0325
+healthcare = 0.7300
+
+[region]
+id = OMN_dhofar
+country = OMN
+name = Dhofar
+unrest = 0.10
+population = 333036
+gdp = 1389.452166
+unemployment = 0.0325
+healthcare = 0.7300
+
+[region]
 id = OMN_al_wusta
 country = OMN
 name = Al Wusta
@@ -21837,41 +22157,21 @@ unemployment = 0.0325
 healthcare = 0.7300
 
 [region]
-id = OMN_ad_dakhiliyah
+id = OMN_ash_sharqiyah_south
 country = OMN
-name = Ad Dakhiliyah
+name = Ash Sharqiyah South
 unrest = 0.10
-population = 496966
+population = 171590
 gdp = 1389.452166
 unemployment = 0.0325
 healthcare = 0.7300
 
 [region]
-id = OMN_az_zahirah
+id = OMN_ash_sharqiyah_north
 country = OMN
-name = Az Zahirah
+name = Ash Sharqiyah North
 unrest = 0.10
-population = 576707
-gdp = 1389.452166
-unemployment = 0.0325
-healthcare = 0.7300
-
-[region]
-id = OMN_ash_sharqiyah
-country = OMN
-name = Ash Sharqiyah
-unrest = 0.10
-population = 328519
-gdp = 1389.452166
-unemployment = 0.0325
-healthcare = 0.7300
-
-[region]
-id = OMN_al_batinah
-country = OMN
-name = Al Batinah
-unrest = 0.10
-population = 1915373
+population = 156929
 gdp = 1389.452166
 unemployment = 0.0325
 healthcare = 0.7300
@@ -21887,11 +22187,21 @@ unemployment = 0.0325
 healthcare = 0.7300
 
 [region]
-id = OMN_dhofar
+id = OMN_al_batnah_south
 country = OMN
-name = Dhofar
+name = Al Batnah South
 unrest = 0.10
-population = 333036
+population = 680955
+gdp = 1389.452166
+unemployment = 0.0325
+healthcare = 0.7300
+
+[region]
+id = OMN_ad_dakhliyah
+country = OMN
+name = Ad Dakhliyah
+unrest = 0.10
+population = 496966
 gdp = 1389.452166
 unemployment = 0.0325
 healthcare = 0.7300
