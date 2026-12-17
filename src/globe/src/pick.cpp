@@ -20,7 +20,7 @@ void direction_to_lat_lon(Vec3 unit_from_center, float& latitude_deg,
     y = -1.f;
   }
   latitude_deg = std::asin(y) * k_rad_to_deg;
-  longitude_deg = std::atan2(n.z, n.x) * k_rad_to_deg;
+  longitude_deg = std::atan2(-n.z, n.x) * k_rad_to_deg;
 }
 
 Ray ray_from_pixel(const OrbitCamera& camera, int pixel_x, int pixel_y,

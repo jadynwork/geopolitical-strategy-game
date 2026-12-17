@@ -592,7 +592,7 @@ void point_camera_at(gsg::globe::OrbitCamera& camera,
   constexpr float k_rad_to_deg = 57.29577951f;
   PlaceSelection sel;
   sel.hit.latitude_deg = std::asin(std::clamp(dir.y, -1.f, 1.f)) * k_rad_to_deg;
-  sel.hit.longitude_deg = std::atan2(dir.z, dir.x) * k_rad_to_deg;
+  sel.hit.longitude_deg = std::atan2(-dir.z, dir.x) * k_rad_to_deg;
   sel.hit.point = dir;
   sel.place.found = true;
   sel.place.iso = iso;
