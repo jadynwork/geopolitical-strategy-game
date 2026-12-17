@@ -464,6 +464,17 @@ namespace gsg {
 ///   each owned rebelling region (before same-day secession) ties down
 ///     k_rebellion_army_tie_down_share * share army from the owner (clamp ≥ 0);
 ///     last_army_tied_down records that day's total (ephemeral; --report)
+///   five stages (unrest_stage; after the flags update, before secession),
+///   each scaled by that stage's population share of the owner:
+///     grumbling (unrest >= 0.45): warning only, no effect
+///     protests (unrest >= 0.60): approval -= k_protest_approval_penalty_share * share
+///     strikes/riots (unrest >= 0.75, not yet rebelling): region gdp *=
+///       (1 - k_riot_gdp_loss_rate); approval -= k_riot_approval_penalty_share
+///       * share; siblings gain k_riot_spread_unrest_share * (share - own)
+///     insurgency (rebelling): the rebellion effects above
+///     civil war (rebelling_days >= 30): extra k_civil_war_army_tie_down_share
+///       * share army tied down and k_civil_war_spread_unrest_share * (share -
+///       own) sibling unrest; secession still needs 60 rebelling days
 ///
 /// Population (after rebellion; PLACEHOLDER — not real statistics):
 ///   default starting population when .gsd omits it: k_default_region_population
@@ -680,6 +691,28 @@ struct EconomyParams {
   /// PLACEHOLDER army tied down per owned rebelling region each day.
   /// Daily army strength tied down when the whole population rebels.
   static constexpr double k_rebellion_army_tie_down_share = 0.25;
+  /// Five unrest stages (DESIGN.md "Stability and rebellion"): grumbling ->
+  /// protests -> strikes/riots -> insurgency -> civil war, then secession.
+  /// Grumbling and protests are read from today's unrest; strikes/riots is
+  /// unrest at or above k_rebellion_unrest_threshold before the 30-day timer
+  /// makes the region rebel; insurgency is rebelling; civil war is rebelling
+  /// for k_civil_war_rebelling_days or more. PLACEHOLDER thresholds.
+  static constexpr double k_grumbling_unrest_threshold = 0.45;
+  static constexpr double k_protest_unrest_threshold = 0.60;
+  static constexpr std::uint32_t k_civil_war_rebelling_days = 30;
+  /// Daily approval lost when the whole population protests (population share).
+  static constexpr double k_protest_approval_penalty_share = 0.002;
+  /// Daily approval lost when the whole population strikes or riots.
+  static constexpr double k_riot_approval_penalty_share = 0.003;
+  /// Daily fraction of a striking/rioting region's GDP lost to stoppages.
+  static constexpr double k_riot_gdp_loss_rate = 0.001;
+  /// Daily unrest added to sibling regions when the whole population riots.
+  static constexpr double k_riot_spread_unrest_share = 0.005;
+  /// Extra daily army tied down, on top of insurgency, when the whole
+  /// population is in civil war (so civil war ties down twice as much).
+  static constexpr double k_civil_war_army_tie_down_share = 0.25;
+  /// Extra daily sibling unrest, on top of insurgency, in civil war.
+  static constexpr double k_civil_war_spread_unrest_share = 0.01;
   static constexpr double k_default_region_population = 1000000.0;
   static constexpr double k_population_growth_rate = 0.00005;
   static constexpr double k_default_infrastructure = 0.5;
@@ -1139,6 +1172,26 @@ struct CountryState {
 
 /// Abroad score: deterrence times (0.25 + research_level).
 [[nodiscard]] double military_power_projection(const CountryState& country) noexcept;
+
+/// Escalation stage of one region's unrest (DESIGN.md five stages; Calm is
+/// below the first). Derived from saved region state, so it is not saved.
+enum class UnrestStage : std::uint8_t {
+  Calm = 0,
+  Grumbling = 1,
+  Protests = 2,
+  StrikesRiots = 3,
+  Insurgency = 4,
+  CivilWar = 5,
+};
+
+/// Short lower-case name for display: "calm", "grumbling", "protests",
+/// "strikes and riots", "insurgency", "civil war".
+[[nodiscard]] std::string_view unrest_stage_name(UnrestStage stage) noexcept;
+
+struct RegionState;
+
+/// Stage of a region from its unrest and rebellion timers (see EconomyParams).
+[[nodiscard]] UnrestStage unrest_stage(const RegionState& region) noexcept;
 
 struct RegionState {
   std::string id;

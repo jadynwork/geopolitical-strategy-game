@@ -146,9 +146,11 @@ GSG_TEST(secession_conserves_treasury_debt_and_army) {
   force_rebelling(world.regions()[1],
                   gsg::EconomyParams::k_secession_rebelling_days_required - 1);
   world.regions()[1].unrest = 0.80;
-  // Same-day tie-down happens before the split.
+  // Same-day tie-down happens before the split. A region this far into its
+  // rebellion is in civil war, which ties down extra army on top.
   const double army_after_tie =
-      20.0 - 0.5 * gsg::EconomyParams::k_rebellion_army_tie_down_share;
+      20.0 - 0.5 * (gsg::EconomyParams::k_rebellion_army_tie_down_share +
+                    gsg::EconomyParams::k_civil_war_army_tie_down_share);
   world.apply_rebellion_day();
 
   GSG_EXPECT(world.country_count() == 2);
@@ -212,8 +214,10 @@ GSG_TEST(secession_two_same_day_conserves_army) {
   force_rebelling(world.regions()[2],
                   gsg::EconomyParams::k_secession_rebelling_days_required - 1);
 
+  // Both regions are in civil war by now: insurgency plus civil-war tie-down.
   const double army_after_tie =
-      30.0 - (2.0 / 3.0) * gsg::EconomyParams::k_rebellion_army_tie_down_share;
+      30.0 - (2.0 / 3.0) * (gsg::EconomyParams::k_rebellion_army_tie_down_share +
+                            gsg::EconomyParams::k_civil_war_army_tie_down_share);
   world.apply_rebellion_day();
   // Same parent, same day: one breakaway state holds both regions.
   GSG_EXPECT(world.country_count() == 2);

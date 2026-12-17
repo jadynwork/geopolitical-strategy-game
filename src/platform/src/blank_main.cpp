@@ -150,7 +150,7 @@ void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
   if (!live) {
     return name;
   }
-  char buf[128];
+  char buf[160];
   const double pop = live->population;
   if (pop >= 1000000.0) {
     std::snprintf(buf, sizeof(buf), "%s  %.1fM  u%.2f", name.c_str(),
@@ -162,7 +162,11 @@ void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
     std::snprintf(buf, sizeof(buf), "%s  %.0f  u%.2f", name.c_str(), pop,
                   live->unrest);
   }
-  return buf;
+  const gsg::UnrestStage stage = gsg::unrest_stage(*live);
+  if (stage == gsg::UnrestStage::Calm) {
+    return buf;
+  }
+  return std::string(buf) + "  " + std::string(gsg::unrest_stage_name(stage));
 }
 
 void draw_marker(gsg::draw::Image& image, int cx, int cy,
@@ -1213,8 +1217,14 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                          format_fixed(report->readiness, 2));
   set_overview_value(hud, hud.overview_upkeep_value,
                      format_fixed(report->army_upkeep, 1));
-  set_overview_value(hud, hud.overview_unrest_value,
-                     format_fixed(report->unrest, 3));
+  // Mean unrest, plus the worst stage any region has reached (five stages:
+  // grumbling, protests, strikes and riots, insurgency, civil war).
+  std::string unrest_text = format_fixed(report->unrest, 3);
+  if (report->worst_stage != gsg::UnrestStage::Calm) {
+    unrest_text += " ";
+    unrest_text += gsg::unrest_stage_name(report->worst_stage);
+  }
+  set_overview_value(hud, hud.overview_unrest_value, unrest_text);
   const std::string resources = "F " + format_fixed(report->food, 1) + "  E " +
                                 format_fixed(report->energy, 1) + "  M " +
                                 format_fixed(report->materials, 1);
