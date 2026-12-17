@@ -157,6 +157,9 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
     if (stage > report.worst_stage) {
       report.worst_stage = stage;
     }
+    for (std::size_t k = 0; k < k_unrest_cause_count; ++k) {
+      report.unrest_causes[k] += region.unrest_causes[k];
+    }
     if (region.rebelling) {
       ++report.rebelling_regions;
       report.rebelling_gdp_lost += region.gdp > 0.0 ? region.gdp : 0.0;
@@ -168,6 +171,9 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   if (owned > 0) {
     const double owned_d = static_cast<double>(owned);
     report.unrest = unrest_sum / owned_d;
+    for (auto& cause : report.unrest_causes) {
+      cause /= owned_d;
+    }
     report.unemployment = unemployment_sum / owned_d;
     report.education = education_sum / owned_d;
     report.healthcare = healthcare_sum / owned_d;
@@ -260,6 +266,18 @@ std::string format_country_report(const CountryReport& report) {
     }
     out << unrest_stage_name(static_cast<UnrestStage>(i)) << ':'
         << report.regions_by_stage[i];
+  }
+  out << '\n' << "  unrest_causes=";
+  bool first_cause = true;
+  for (std::size_t k = 0; k < k_unrest_cause_count; ++k) {
+    if (report.unrest_causes[k] == 0.0) {
+      continue;
+    }
+    if (!first_cause) {
+      out << ',';
+    }
+    first_cause = false;
+    out << unrest_cause_name(static_cast<UnrestCause>(k)) << ':' << report.unrest_causes[k];
   }
   out << '\n'
       << "  seceded_from=" << report.seceded_from << '\n'
