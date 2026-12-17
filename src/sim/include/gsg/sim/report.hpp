@@ -77,6 +77,15 @@ struct CountryReport {
   double healthcare{0.0};   // mean healthcare over owned regions (0 if none)
   double approval{0.0};
   double corruption{0.0};
+  // Macro core (economy stage 1; see macro.hpp)
+  double inflation{0.0};
+  double interest_rate{0.0};
+  double policy_rate{0.0};
+  double expected_inflation{0.0};
+  double output_gap{0.0};
+  double potential_output{0.0};
+  double natural_unemployment{0.0};
+  double capital{0.0};
   double military{0.0};  // military_spending
   double army_strength{0.0};
   double army_tied_down{0.0}; // army reduced by rebelling regions on the last rebellion day
@@ -151,6 +160,10 @@ struct PeriodContributions {
   std::vector<ContributionLine> treasury;
   std::vector<ContributionLine> debt;
   std::vector<ContributionLine> gdp;
+  /// Terms of today's inflation target (Phillips curve), yearly rate.
+  std::vector<ContributionLine> inflation_target;
+  /// Terms of today's interest-rate target (Taylor rule + risk premium).
+  std::vector<ContributionLine> interest_target;
 };
 
 /// Read-only period contributions for `iso` (`id` or `iso2`). nullopt if unknown.

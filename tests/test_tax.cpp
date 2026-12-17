@@ -106,7 +106,7 @@ GSG_TEST(tax_save_load_preserves_rate) {
   GSG_EXPECT(original.world().set_tax_rate("gbr", 0.35));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=44") != std::string::npos);
   GSG_EXPECT(text.find("tax_rate") != std::string::npos);
 
   gsg::Simulation restored{};
