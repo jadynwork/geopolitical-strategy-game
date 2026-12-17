@@ -3,13 +3,17 @@
 #include "gsg/ui/ui.hpp"
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace gsg::ui {
 
-/// In-game panels: top bar, geospatial inspector, country overview,
-/// national policy rows, and diplomatic actions. Built from the retained UI
-/// (no third-party widgets).
+/// In-game panels: top bar with the player badge, a tab bar, and one page of
+/// cards at a time. Built from the retained UI (no third-party widgets).
 /// Policy row order matches the player spending knobs:
 /// agriculture, energy, materials, research, military, tax, stability,
 /// education, healthcare.
@@ -20,9 +24,27 @@ struct PlayPolicyRow {
   WidgetId plus = k_invalid_id;
 };
 
+/// Pages under the top bar. The globe stays visible behind every page.
+enum class PlayTab : std::uint8_t {
+  Globe,
+  Policy,
+  Military,
+  Diplomacy,
+  Trade,
+};
+
+inline constexpr std::size_t k_play_tab_count = 5;
+
+/// A titled card of label / value rows (military and trade pages).
+struct PlayInfoCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  std::vector<std::pair<WidgetId, WidgetId>> rows;  ///< label, value
+};
+
 struct PlayHud {
   Ui ui;
-  bool policy_open = true;
+  PlayTab tab = PlayTab::Globe;
 
   WidgetId top_panel = k_invalid_id;
   WidgetId date_label = k_invalid_id;
@@ -34,9 +56,15 @@ struct PlayHud {
   WidgetId speed_month_btn = k_invalid_id;
   WidgetId save_btn = k_invalid_id;
   WidgetId menu_btn = k_invalid_id;
-  WidgetId policy_toggle_btn = k_invalid_id;
   WidgetId frame_label = k_invalid_id;
   WidgetId adm1_label = k_invalid_id;
+
+  /// Player country badge at the right of the top bar: colour swatch and name.
+  WidgetId player_swatch = k_invalid_id;
+  WidgetId player_label = k_invalid_id;
+
+  /// One button per page, in `PlayTab` order.
+  std::array<WidgetId, k_play_tab_count> tab_buttons{};
 
   WidgetId inspector_panel = k_invalid_id;
   WidgetId insp_title = k_invalid_id;
@@ -93,15 +121,37 @@ struct PlayHud {
   WidgetId peace_btn = k_invalid_id;
   WidgetId alliance_btn = k_invalid_id;
 
-  /// Policy + diplomacy widgets toggled together.
-  std::vector<WidgetId> policy_widgets;
+  PlayInfoCard military;
+  PlayInfoCard trade;
+
+  /// Widgets that belong to one page: visible only while `tab` is that page
+  /// and they are not in `content_hidden`.
+  std::vector<std::pair<WidgetId, PlayTab>> page_members;
+  /// Hidden by the data behind them (no government, action not allowed),
+  /// whatever the page.
+  std::vector<WidgetId> content_hidden;
 };
 
 [[nodiscard]] PlayHud build_play_hud(int width, int height);
 
-/// Reposition panels for a new window size. Does not reset label text.
+/// Reposition the top bar, tab bar and the cards of the current page for a
+/// new window size. Does not reset label text.
 void layout_play_hud(PlayHud& hud, int width, int height);
 
-void set_play_policy_open(PlayHud& hud, bool open);
+/// Switch page: updates the tab buttons, page visibility and layout inputs.
+/// Call `layout_play_hud` afterwards.
+void set_play_tab(PlayHud& hud, PlayTab tab);
+
+/// The page a tab button opens, or nullopt for any other widget.
+[[nodiscard]] std::optional<PlayTab> tab_for_button(const PlayHud& hud,
+                                                    WidgetId id);
+
+/// Show or hide a widget because of its data. Pages still decide whether it
+/// can show at all.
+void set_content_visible(PlayHud& hud, WidgetId id, bool visible);
+
+/// Text and colour for the player badge in the top bar.
+void set_player_badge(PlayHud& hud, std::string_view text, std::uint8_t r,
+                      std::uint8_t g, std::uint8_t b);
 
 }  // namespace gsg::ui
