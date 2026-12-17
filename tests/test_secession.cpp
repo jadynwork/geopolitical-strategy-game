@@ -192,7 +192,18 @@ GSG_TEST(secession_two_same_day_conserves_army) {
   const double army_after_tie =
       30.0 - (2.0 / 3.0) * gsg::EconomyParams::k_rebellion_army_tie_down_share;
   world.apply_rebellion_day();
-  GSG_EXPECT(world.country_count() == 3);
+  // Same parent, same day: one breakaway state holds both regions.
+  GSG_EXPECT(world.country_count() == 2);
+  GSG_EXPECT(world.regions()[1].country == world.regions()[2].country);
+  GSG_EXPECT(world.regions()[1].country != "parent");
+  double treasury_sum = 0.0;
+  double debt_sum = 0.0;
+  for (const auto& c : world.countries()) {
+    treasury_sum += c.treasury;
+    debt_sum += c.debt;
+  }
+  GSG_EXPECT(nearly_equal(treasury_sum, 90.0));
+  GSG_EXPECT(nearly_equal(debt_sum, 30.0));
   double army_sum = 0.0;
   for (const auto& c : world.countries()) {
     army_sum += c.army_strength;
