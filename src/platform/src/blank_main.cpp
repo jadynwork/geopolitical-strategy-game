@@ -970,6 +970,25 @@ struct CauseUi {
   return lines;
 }
 
+// The globe page owns the graphs and cash panels on the right. The other pages
+// take the full width, so these hide while another tab is open.
+void show_globe_side_panels(gsg::ui::PlayHud& hud, const PlayerGraphs& graphs,
+                            const CauseUi& cash, const CauseUi& unrest) {
+  const bool on = hud.tab == gsg::ui::PlayTab::Globe;
+  auto show = [&](gsg::ui::WidgetId id) { (void)hud.ui.set_visible(id, on); };
+  for (const auto& graph : graphs) {
+    show(graph.panel);
+    show(graph.label);
+  }
+  for (const CauseUi* panel : {&cash, &unrest}) {
+    show(panel->panel);
+    show(panel->heading);
+    for (const auto row : panel->rows) {
+      show(row);
+    }
+  }
+}
+
 // `slot` 0 is the cash panel under the graphs; slot 1 sits under it.
 void place_cause_panel(CauseUi& cause, gsg::ui::Ui& ui, int width,
                        int slot = 0) {
@@ -2456,8 +2475,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         interactive ? "GPU drag %.1f ms" : "GPU frame %.1f ms",
                         last_gpu_frame_ms);
           refresh_playing_labels(frame_buf);
+          show_globe_side_panels(hud, player_graphs, cause_panel, unrest_panel);
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-          draw_player_graphs(framebuffer, hud.ui, player_graphs);
+          if (hud.tab == gsg::ui::PlayTab::Globe) {
+            draw_player_graphs(framebuffer, hud.ui, player_graphs);
+          }
 
           const float aspect = static_cast<float>(window.width()) /
                                static_cast<float>(window.height());
@@ -2495,8 +2517,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                           border_ms);
           }
           refresh_playing_labels(frame_buf);
+          show_globe_side_panels(hud, player_graphs, cause_panel, unrest_panel);
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-          draw_player_graphs(framebuffer, hud.ui, player_graphs);
+          if (hud.tab == gsg::ui::PlayTab::Globe) {
+            draw_player_graphs(framebuffer, hud.ui, player_graphs);
+          }
           if (update_borders) {
             borders_need_refresh = false;
           }
