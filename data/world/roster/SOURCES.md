@@ -243,6 +243,17 @@ The world has **1121** sim regions.
    nearest centroid. Washington, D.C. is `USA_district_of_columbia`, Beijing
    is `CHN_beijing_municipality`, and Delhi is `IND_delhi`.
 
+## ADM1 overrides (2026-12-17)
+
+`data/borders` replaces the ADM1 layer of ETH, MKD, MMR, NIC (gbOpen ADM1) and
+ITA, GRC, AZE, PSE, STP (gbOpen ADM2, their real first level) with an override pack (`data/borders/README.md`). `tools/apply_adm1_overrides.py` maps
+each new unit to the sim region whose old shape contains its centroid (nearest
+centroid when none does) and leaves every regional number unchanged.
+`pop_weight` is blank for units whose shape changed, because GHS-POP was not
+re-summed for them. A sim region whose name matched none of its units is renamed
+for its largest unit when its old name is now the name of a unit in another region
+(`ETH_afar`, `NIC_rio_san_juan`). Statistical group names (Italy's "Centro") stay.
+
 ## Licenses
 
 Each dataset was checked before use. Share-alike boundary geometries stay in

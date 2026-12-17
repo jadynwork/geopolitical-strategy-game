@@ -72,3 +72,14 @@ endif()
 set_tests_properties(gsg_tests PROPERTIES
   ENVIRONMENT "GSG_DATA_ROOT=${GSG_DATA_ROOT}"
 )
+
+# Roster data checks (identifiers, ADM1 membership, population totals,
+# missing-data markers). Standard-library Python; skipped when no Python 3.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME gsg_roster_validate
+    COMMAND Python3::Interpreter
+            "${GSG_DATA_ROOT}/world/roster/tools/validate_roster.py")
+else()
+  message(STATUS "Python 3 not found: gsg_roster_validate is not registered")
+endif()
