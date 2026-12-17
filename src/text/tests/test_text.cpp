@@ -1,4 +1,5 @@
 #include "gsg/text/font.hpp"
+#include "gsg/text/icons.hpp"
 #include "gsg/text/raster.hpp"
 #include "gsg/text/utf8.hpp"
 
@@ -267,6 +268,79 @@ void test_truetype_face() {
   expect(small.width == 4 && small.height == 4, "clipped TrueType rasterize keeps size");
 }
 
+int ink_count(const gsg::text::CoverageBuffer& buf) {
+  int n = 0;
+  for (auto v : buf.pixels) {
+    n += v != 0;
+  }
+  return n;
+}
+
+void test_icon_face() {
+  using namespace gsg::text;
+  const Icon coins = Icon::Coins;
+  const Icon factory = Icon::Factory;
+
+  expect(!load_icon_font_file("does/not/exist.ttf"), "missing icon file is rejected");
+  expect(!icon_font_enabled(), "icons stay off after a failed load");
+  expect(measure_icon(coins, 16).width == 16 && measure_icon(coins, 16).height == 16,
+         "without the icon face, measure keeps the em box");
+  CoverageBuffer none(16, 16, 0);
+  rasterize_icon(coins, 16, none, 0, 0);
+  expect(ink_count(none) == 0, "without the icon face, nothing is drawn");
+
+  if (!load_icon_font_file(GSG_TEXT_TEST_ICON_FONT)) {
+    std::cout << "skip: icon tests (font not found at " << GSG_TEXT_TEST_ICON_FONT << ")\n";
+    return;
+  }
+  expect(icon_font_enabled(), "icon subset loads from data/fonts");
+
+  const Icon all[] = {Icon::Factory,      Icon::Coins,        Icon::Users,
+                      Icon::Shield,       Icon::Cash,         Icon::Flag,
+                      Icon::Scale,        Icon::Flame,        Icon::GasStation,
+                      Icon::Package,      Icon::ArrowsExchange, Icon::TrendingUp,
+                      Icon::TrendingDown, Icon::AlertTriangle, Icon::Target};
+  bool all_ink = true;
+  bool all_sized = true;
+  for (const Icon icon : all) {
+    CoverageBuffer buf(16, 16, 0);
+    rasterize_icon(icon, 16, buf, 0, 0);
+    const int ink = ink_count(buf);
+    all_ink = all_ink && ink > 20 && ink < 16 * 16;
+    const TextMetrics m = measure_icon(icon, 16);
+    all_sized = all_sized && m.height == 16 && m.width > 0;
+  }
+  expect(all_ink, "every listed icon draws ink inside a 16px box");
+  expect(all_sized, "every listed icon measures 16px tall with a positive advance");
+
+  CoverageBuffer a(16, 16, 0);
+  CoverageBuffer b(16, 16, 0);
+  rasterize_icon(coins, 16, a, 0, 0);
+  rasterize_icon(factory, 16, b, 0, 0);
+  expect(!same_ink(a, b), "different icons draw different shapes");
+
+  CoverageBuffer big(32, 32, 0);
+  rasterize_icon(coins, 16, big, 8, 8);
+  int outside = 0;
+  for (int y = 0; y < 32; ++y) {
+    for (int x = 0; x < 32; ++x) {
+      if ((x < 8 || y < 8 || x >= 24 || y >= 24) && big.at(x, y) != 0) {
+        ++outside;
+      }
+    }
+  }
+  expect(outside == 0 && ink_count(big) > 20, "icon at (8,8) stays inside its 16px box");
+
+  CoverageBuffer small(4, 4, 0);
+  rasterize_icon(coins, 16, small, -6, -6);
+  expect(small.width == 4 && small.height == 4, "clipped icon rasterize keeps size");
+
+  // The text face is separate and still works after the icon face loads.
+  if (truetype_enabled()) {
+    expect(measure("Hi").width > 0, "text face still measures after icons load");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -279,6 +353,7 @@ int main() {
   test_prefix_bytes_never_splits();
   test_accented_names_render_as_letters();
   test_truetype_face();
+  test_icon_face();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";
