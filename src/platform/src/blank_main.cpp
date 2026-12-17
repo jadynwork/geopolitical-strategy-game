@@ -2415,6 +2415,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   country_hl_mesh = gsg::globe::build_selection_highlight(
                       rings, gsg::globe::country_highlight_style());
                   country_hl_cache = {};
+                  // The player's own country keeps its green layer; the target
+                  // layer stays empty so no orange covers it.
+                  if (selection->place.iso == sim.world().player_country()) {
+                    country_hl_geom = {};
+                    country_hl_mesh = {};
+                  }
                 }
                 if (selection->place.has_region &&
                     !selection->place.region_id.empty()) {
