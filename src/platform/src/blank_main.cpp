@@ -23,6 +23,7 @@
 #include "gsg/ui/ui.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -31,7 +32,10 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -1169,6 +1173,69 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
 
 }
 
+/// CPU-only startup data. Built on a worker thread so the window keeps
+/// pumping messages (and stays out of "Not responding") during the
+/// multi-second borders and world load. Held by unique_ptr so `dataset`
+/// never moves after `border_index` is built from it.
+struct StartupData {
+  gsg::borders::Dataset dataset;
+  std::optional<gsg::borders::BorderIndex> border_index;
+  GroupedRegions grouped;
+  gsg::globe::BorderGeometry adm0_geom;
+  gsg::globe::BorderGeometry adm1_geom;
+  gsg::globe::BorderGeometry adm0_lod;
+  gsg::globe::BorderGeometry adm1_lod;
+  gsg::data::WorldData roster;
+  std::vector<CountryChoice> country_choices;
+};
+
+[[nodiscard]] std::unique_ptr<StartupData> build_startup_data(
+    std::atomic<const char*>& step) {
+  auto d = std::make_unique<StartupData>();
+  step = "Loading borders";
+  d->dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  step = "Indexing borders";
+  d->border_index.emplace(d->dataset);
+  step = "Grouping regions";
+  d->grouped = build_grouped_regions(
+      d->dataset, std::filesystem::path(GSG_DEFAULT_WORLD_DIR) / "observed" /
+                      "region_members.csv");
+  step = "Building border geometry";
+  d->adm0_geom = gsg::globe::build_border_geometry(
+      adm0_rings_from_dataset(d->dataset), 1.f);
+  d->adm1_geom = gsg::globe::build_border_geometry(d->grouped.all, 1.f);
+  d->adm0_lod = gsg::globe::build_lod_border_geometry(
+      d->adm0_geom, gsg::globe::k_interactive_border_stride);
+  d->adm1_lod = gsg::globe::build_lod_border_geometry(
+      d->adm1_geom, gsg::globe::k_interactive_border_stride);
+  step = "Loading world";
+  d->roster = load_roster_world();
+  d->country_choices = build_country_choices(d->roster);
+  step = "Starting";
+  return d;
+}
+
+void present_loading_screen(gsg::render::Renderer& renderer,
+                            gsg::draw::Image& image, std::string_view step,
+                            double elapsed_s) {
+  const int panel_w = 320;
+  const int panel_h = 76;
+  const int pad = 16;
+  const int x = std::max(pad, (image.width() - panel_w) / 2);
+  const int y = std::max(pad, (image.height() - panel_h) / 2);
+  gsg::ui::Ui ui;
+  (void)ui.add_panel({x, y, panel_w, panel_h}, 10);
+  (void)ui.add_label(x + pad, y + pad, "Geopolitical Strategy", 11,
+                     gsg::ui::TextStyle::Heading);
+  char line[96];
+  std::snprintf(line, sizeof(line), "%.*s... %.0fs",
+                static_cast<int>(step.size()), step.data(), elapsed_s);
+  (void)ui.add_label(x + pad, y + 44, line, 11, gsg::ui::TextStyle::Muted);
+  image.clear(gsg::draw::Rgba{18, 22, 28, 255});
+  gsg::draw::paint_ui(image, ui, gsg::draw::UiTheme{});
+  renderer.present_rgba(image.bytes().data(), image.width(), image.height());
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -1187,18 +1254,45 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     // Higher-res sphere for the GPU path (transform-only while dragging).
     const auto gpu_mesh = gsg::globe::make_uv_sphere(48, 64, 1.f);
 
-    const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
-    const gsg::borders::BorderIndex border_index(dataset);
-    const auto grouped = build_grouped_regions(
-        dataset, std::filesystem::path(GSG_DEFAULT_WORLD_DIR) / "observed" /
-                     "region_members.csv");
-    const auto adm0_geom =
-        gsg::globe::build_border_geometry(adm0_rings_from_dataset(dataset), 1.f);
-    const auto adm1_geom = gsg::globe::build_border_geometry(grouped.all, 1.f);
-    const auto adm0_lod = gsg::globe::build_lod_border_geometry(
-        adm0_geom, gsg::globe::k_interactive_border_stride);
-    const auto adm1_lod = gsg::globe::build_lod_border_geometry(
-        adm1_geom, gsg::globe::k_interactive_border_stride);
+    // Heavy CPU loading runs on a worker; this thread keeps the window
+    // responsive and shows progress. Renderer calls stay on this thread.
+    std::atomic<const char*> load_step{"Starting"};
+    auto load_future = std::async(std::launch::async, build_startup_data,
+                                  std::ref(load_step));
+    {
+      gsg::draw::Image loading_image(window.width(), window.height());
+      const auto load_t0 = std::chrono::steady_clock::now();
+      for (;;) {
+        if (!window.pump_events()) {
+          // Closed mid-load: nothing to save, and the worker cannot be
+          // cancelled, so end the process instead of blocking on it.
+          ExitProcess(0);
+        }
+        if (window.consume_resize() && !window.is_minimized()) {
+          renderer.resize(window.width(), window.height());
+          loading_image = gsg::draw::Image(window.width(), window.height());
+        }
+        if (!window.is_minimized()) {
+          present_loading_screen(
+              renderer, loading_image, load_step.load(),
+              std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                            load_t0)
+                  .count());
+        }
+        if (load_future.wait_for(std::chrono::milliseconds(30)) ==
+            std::future_status::ready) {
+          break;
+        }
+      }
+    }
+    const auto startup = load_future.get();  // rethrows worker exceptions
+    const auto& dataset = startup->dataset;
+    const auto& border_index = *startup->border_index;
+    const auto& grouped = startup->grouped;
+    const auto& adm0_geom = startup->adm0_geom;
+    const auto& adm1_geom = startup->adm1_geom;
+    const auto& adm0_lod = startup->adm0_lod;
+    const auto& adm1_lod = startup->adm1_lod;
     gsg::globe::BorderOverlayCache adm0_cache;
     gsg::globe::BorderOverlayCache adm1_cache;
     gsg::globe::BorderOverlayCache country_hl_cache;
@@ -1226,8 +1320,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::cerr << "GPU globe init failed; using CPU present_rgba fallback\n";
     }
 
-    const auto roster = load_roster_world();
-    const auto country_choices = build_country_choices(roster);
+    const auto& roster = startup->roster;
+    const auto& country_choices = startup->country_choices;
 
     gsg::SimulationConfig sim_config{};
     sim_config.start_paused = true;
