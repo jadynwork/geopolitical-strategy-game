@@ -605,27 +605,39 @@ struct CountrySelectUi {
 
 MainMenuUi build_main_menu(int width, int height) {
   MainMenuUi menu;
-  const int panel_w = 360;
-  const int panel_h = 276;
+  const int card_w = 420;
   const int pad = 24;
-  const int panel_x = std::max(pad, (width - panel_w) / 2);
-  const int panel_y = std::max(pad, (height - panel_h) / 2);
-  (void)menu.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10, 56);
-  menu.title = menu.ui.add_label(panel_x + pad, panel_y + 18,
-                                 "Geopolitical Strategy", 11,
+  const int cell = gsg::text::cell_height();
+  // Title, then a rule under it. Space above the title is kept close to the
+  // space under it, so the header does not sit against the card's top edge.
+  const int top_pad = 18;
+  const int title_band = top_pad + cell + 12;
+  const int button_h = 40;
+  const int pitch = button_h + 12;
+  const int first_rel = title_band + 20;
+  const int status_rel = first_rel + 2 * pitch + button_h + 22;
+  const int card_h = status_rel + cell + pad;
+  const int panel_x = std::max(pad, (width - card_w) / 2);
+  const int panel_y = std::max(pad, (height - card_h) / 2);
+  (void)menu.ui.add_panel({panel_x, panel_y, card_w, card_h}, 10, title_band);
+  menu.title = menu.ui.add_label(panel_x + pad, panel_y + top_pad,
+                                 "Geopolitical Strategy Game", 11,
                                  gsg::ui::TextStyle::Heading);
-  menu.status = menu.ui.add_label(panel_x + pad, panel_y + 36, "Build 1.0", 11,
-                                  gsg::ui::TextStyle::Muted);
-  const int button_w = panel_w - pad * 2;
-  const int button_h = 36;
-  const int first_y = panel_y + 84;
-  const int pitch = button_h + 10;
+  // Status doubles as the place for load or save messages.
+  menu.status = menu.ui.add_label(panel_x + pad, panel_y + status_rel,
+                                  "Build 1.0", 11, gsg::ui::TextStyle::Muted);
+  const int button_w = card_w - pad * 2;
+  const int first_y = panel_y + first_rel;
   menu.new_game = menu.ui.add_button(
       {panel_x + pad, first_y, button_w, button_h}, "New Game", 12);
   menu.load_game = menu.ui.add_button(
       {panel_x + pad, first_y + pitch, button_w, button_h}, "Load Game", 12);
   menu.quit = menu.ui.add_button(
       {panel_x + pad, first_y + 2 * pitch, button_w, button_h}, "Quit", 12);
+  // The main action is drawn in the accent colour.
+  if (auto* start = menu.ui.find(menu.new_game)) {
+    start->selected = true;
+  }
   return menu;
 }
 
