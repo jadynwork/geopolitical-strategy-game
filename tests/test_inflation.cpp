@@ -76,12 +76,12 @@ GSG_TEST(inflation_moves_toward_target_by_at_most_step) {
   at_target.apply_inflation_day();
   GSG_EXPECT(nearly_equal(at_target.countries()[0].inflation, 0.02));
 
-  // debt=1000, national GDP=2000 → ratio 0.5, target = 0.02 + 0.02 = 0.04
-  // one day moves by at most 0.0002 → 0.0202
-  // start 0.02 → +0.0002 → 0.0202
+  // Debt does not raise inflation directly (economy stage 1): it works
+  // through the risk premium on the interest rate. debt=1000 on GDP 2000
+  // leaves the Phillips target at 0.02 → unchanged.
   auto debt_up = make_inflation_world(0.02, 0.5, 1000.0);
   debt_up.apply_inflation_day();
-  GSG_EXPECT(nearly_equal(debt_up.countries()[0].inflation, 0.0202));
+  GSG_EXPECT(nearly_equal(debt_up.countries()[0].inflation, 0.02));
 
   // debt=0, S=1.0 → target = 0.02 + 0.02*0.5 = 0.03
   // start 0.02 → +0.0002 → 0.0202
@@ -210,7 +210,7 @@ region0_healthcare=0x1.999999999999ap-2
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].inflation, 0.02));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=44") != std::string::npos);
   GSG_EXPECT(text.find("inflation") != std::string::npos);
 }
 
@@ -220,7 +220,7 @@ GSG_TEST(inflation_save_load_preserves_value) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=41") != std::string::npos);
+  GSG_EXPECT(text.find("version=44") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);

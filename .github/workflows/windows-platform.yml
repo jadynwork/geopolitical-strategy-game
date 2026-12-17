@@ -56,3 +56,10 @@ jobs:
           cmake -S src/globe -B build/globe -G "Visual Studio 18 2026" -A x64
           cmake --build build/globe --config Release --parallel
           ctest --test-dir build/globe --output-on-failure -C Release
+
+      - name: Configure / build / test src/borders
+        shell: pwsh
+        run: |
+          cmake -S src/borders -B build/borders -G "Visual Studio 18 2026" -A x64
+          cmake --build build/borders --config Release --parallel
+          ctest --test-dir build/borders --output-on-failure -C Release

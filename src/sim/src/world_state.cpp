@@ -1,5 +1,6 @@
 #include "gsg/sim/world_state.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <string>
 #include <utility>
@@ -396,6 +397,9 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
                                              : EconomyParams::k_default_inflation;
     live.interest_rate = c.interest_rate.has_value() ? clamp01(*c.interest_rate)
                                                      : EconomyParams::k_default_interest_rate;
+    live.tax_revenue_share = c.tax_revenue_share.has_value()
+                                 ? clamp01(*c.tax_revenue_share)
+                                 : MacroParams::k_default_tax_revenue_share;
     world.countries_.push_back(std::move(live));
   }
 
@@ -526,6 +530,9 @@ double WorldState::army_upkeep_of(const CountryState& country) const noexcept {
   double budget_scale = 1.0;
   if (owned > 0) {
     budget_scale = gdp / (EconomyParams::k_default_region_gdp * static_cast<double>(owned));
+  }
+  if (country.macro.fiscal_calibrated()) {
+    budget_scale *= country.macro.military_scale;
   }
   return clamp_low_zero(country.army_strength) * EconomyParams::k_army_upkeep_per_strength *
          budget_scale;
@@ -952,6 +959,204 @@ bool WorldState::trade_blocked_between(std::size_t a, std::size_t b) const noexc
   return false;
 }
 
+namespace {
+
+/// National totals the macro core reads. Output is in "average people":
+/// population times the per-person GDP index over the reference index.
+struct MacroTotals {
+  double population{0.0};
+  double output{0.0};
+  double unemployed{0.0};
+};
+
+[[nodiscard]] MacroTotals macro_totals(const std::vector<RegionState>& regions,
+                                       std::string_view country_id) noexcept {
+  MacroTotals t;
+  for (const auto& region : regions) {
+    if (region.country != country_id || region.rebelling) {
+      continue;
+    }
+    const double people = clamp_low_zero(region.population);
+    t.population += people;
+    t.output += people * clamp_low_zero(region.gdp) / EconomyParams::k_default_region_gdp;
+    t.unemployed += people * clamp01(region.unemployment);
+  }
+  return t;
+}
+
+/// Daily unrest the threshold rules add for one region today.
+[[nodiscard]] double chronic_pressure(const RegionState& region,
+                                      const CountryState& owner) noexcept {
+  double p = 0.0;
+  if (region.education < EconomyParams::k_education_low_threshold) {
+    p += EconomyParams::k_education_low_unrest;
+  }
+  if (region.healthcare < EconomyParams::k_healthcare_low_threshold) {
+    p += EconomyParams::k_healthcare_low_unrest;
+  }
+  if (region.crime > EconomyParams::k_crime_high_threshold) {
+    p += EconomyParams::k_crime_high_unrest;
+  }
+  if (owner.corruption > EconomyParams::k_corruption_high_threshold) {
+    p += EconomyParams::k_corruption_high_unrest;
+  }
+  if (owner.approval < EconomyParams::k_approval_low_threshold) {
+    p += EconomyParams::k_approval_low_unrest;
+  }
+  if (owner.inflation > EconomyParams::k_inflation_high_threshold) {
+    p += EconomyParams::k_inflation_high_unrest;
+  }
+  return p;
+}
+
+/// Sovereign risk premium for a country. Lenders already priced the debt a
+/// country starts with, so the premium starts above max(safe ratio, its
+/// calibrated starting ratio) (stage 3).
+[[nodiscard]] double country_premium(const CountryState& country, double debt_ratio) noexcept {
+  double safe = MacroParams::k_safe_debt_ratio;
+  if (country.macro.calibrated() && country.macro.start_debt_ratio > safe) {
+    safe = country.macro.start_debt_ratio;
+  }
+  return risk_premium(debt_ratio, safe, MacroParams::k_risk_premium_slope,
+                      MacroParams::k_risk_premium_cap);
+}
+
+[[nodiscard]] double potential_of(const MacroState& m, double population) noexcept {
+  const double labor = population * (1.0 - clamp01(m.natural_unemployment));
+  return cobb_douglas(m.tfp, m.capital, labor, MacroParams::k_capital_share);
+}
+
+} // namespace
+
+double macro_policy_rate(const CountryState& country) noexcept {
+  const double gap = country.macro.calibrated() ? country.macro.output_gap : 0.0;
+  // A country with chronic high inflation disinflates gradually: its central
+  // bank leans against inflation above the expected path, while anchoring
+  // pulls expectations toward π* (stage 3). Otherwise a 30% inflation would
+  // demand a 16% real rate and crash output.
+  double target = MacroParams::k_inflation_target;
+  if (country.macro.calibrated() && country.macro.expected_inflation > target) {
+    target = country.macro.expected_inflation;
+  }
+  return taylor_rate(MacroParams::k_neutral_real_rate, clamp_inflation(country.inflation),
+                     target, gap, MacroParams::k_taylor_inflation, MacroParams::k_taylor_gap);
+}
+
+void WorldState::apply_macro_day() noexcept {
+  for (auto& country : countries_) {
+    MacroState& m = country.macro;
+    const MacroTotals totals = macro_totals(regions_, country.id);
+    if (!m.calibrated()) {
+      // Calibrate from today's real figures: u* is today's unemployment,
+      // K is k_capital_output_ratio years of output, and A is whatever makes
+      // potential equal today's output. The starting gap is therefore 0.
+      if (totals.output <= 0.0 || totals.population <= 0.0) {
+        continue;
+      }
+      m.natural_unemployment = totals.unemployed / totals.population;
+      m.capital = MacroParams::k_capital_output_ratio * totals.output;
+      m.start_output_per_person = totals.output / totals.population;
+      m.start_debt_ratio =
+          debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+      const double labor = totals.population * (1.0 - m.natural_unemployment);
+      m.tfp = calibrate_tfp(totals.output, m.capital, labor, MacroParams::k_capital_share);
+      if (m.tfp <= 0.0) {
+        m.capital = 0.0;
+        continue;
+      }
+      m.expected_inflation = clamp_inflation(country.inflation);
+      m.output_gap = 0.0;
+      // Starting potential growth per person from capital deepening:
+      // α · (s·Y − δK) / K at K = k_capital_output_ratio · Y.
+      m.potential_growth =
+          MacroParams::k_capital_share *
+          (MacroParams::k_private_investment_share / MacroParams::k_capital_output_ratio -
+           MacroParams::k_depreciation);
+      m.days_since_settle = 0;
+      m.policy_rate = macro_policy_rate(country);
+      // The roster has no interest rates, so the starting rate is the rule's
+      // own rate (Taylor + risk premium). Otherwise a 4% placeholder would
+      // meet real inflation and give a large negative real rate for years.
+      {
+        const double ratio =
+            debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+        country.interest_rate = clamp01(
+            m.policy_rate + country_premium(country, ratio));
+      }
+      for (auto& region : regions_) {
+        if (region.country == country.id) {
+          region.chronic_unrest = chronic_pressure(region, country);
+        }
+      }
+      country.macro_explain = MacroExplain{};
+      country.macro_explain.output = totals.output;
+      country.macro_explain.potential = totals.output;
+      country.macro_explain.labor_natural = labor;
+      continue;
+    }
+
+    ++m.days_since_settle;
+    if (m.days_since_settle < MacroParams::k_settle_days) {
+      continue;
+    }
+    const double dt = static_cast<double>(m.days_since_settle) / MacroParams::k_days_per_year;
+    m.days_since_settle = 0;
+    MacroExplain e;
+    const double potential_before = potential_of(m, totals.population);
+
+    // Capital: K' = K + (I − δK)·dt with I = (s + public share · infra slider)·Y.
+    const double invest_share =
+        MacroParams::k_private_investment_share +
+        MacroParams::k_public_investment_share * clamp01(country.infrastructure_investment);
+    e.investment = invest_share * totals.output;
+    e.depreciation = MacroParams::k_depreciation * m.capital;
+    m.capital = accumulate_capital(m.capital, e.investment, MacroParams::k_depreciation, dt);
+    // Technology: research raises A.
+    e.tfp_growth = MacroParams::k_tfp_research_growth * clamp_low_zero(country.research_level);
+    m.tfp *= 1.0 + e.tfp_growth * dt;
+
+    e.output = totals.output;
+    e.labor_natural = totals.population * (1.0 - clamp01(m.natural_unemployment));
+    e.potential = potential_of(m, totals.population);
+    e.potential_growth =
+        potential_before > 0.0 ? (e.potential / potential_before - 1.0) / dt : 0.0;
+    m.output_gap = std::clamp(output_gap(e.output, e.potential), -0.5, 0.5);
+    m.potential_growth = e.potential_growth;
+
+    const double inflation = clamp_inflation(country.inflation);
+    m.expected_inflation =
+        update_expectations(m.expected_inflation, inflation, MacroParams::k_inflation_target,
+                            MacroParams::k_expectation_adaptive,
+                            MacroParams::k_expectation_anchor, dt);
+    m.policy_rate = macro_policy_rate(country);
+
+    e.unemployment_target =
+        okun_unemployment(m.natural_unemployment, m.output_gap, MacroParams::k_okun);
+    e.phillips_expected = m.expected_inflation;
+    e.phillips_gap = MacroParams::k_phillips_slope * m.output_gap;
+    e.taylor_neutral = MacroParams::k_neutral_real_rate + inflation;
+    e.taylor_inflation =
+        MacroParams::k_taylor_inflation * (inflation - MacroParams::k_inflation_target);
+    e.taylor_gap = MacroParams::k_taylor_gap * m.output_gap;
+    const double national = national_gdp_of(regions_, country.id);
+    e.debt_ratio = debt_ratio_of(country.debt, national);
+    e.risk_premium = country_premium(country, e.debt_ratio);
+    const double primary_ratio =
+        national > 0.0 ? (country.period.budget_balance + country.last_debt_interest) *
+                             MacroParams::k_days_per_year / national
+                       : 0.0;
+    const DebtDynamics dd =
+        debt_dynamics(e.debt_ratio, clamp01(country.interest_rate),
+                      e.potential_growth + inflation, primary_ratio);
+    e.debt_interest_growth = dd.interest_growth;
+    e.debt_primary = dd.primary;
+    e.real_rate_gap = clamp01(country.interest_rate) - m.expected_inflation -
+                      MacroParams::k_neutral_real_rate;
+    e.demand_growth_effect = -MacroParams::k_rate_demand_effect * e.real_rate_gap;
+    country.macro_explain = e;
+  }
+}
+
 void WorldState::apply_economy_day() noexcept {
   for (auto& country : countries_) {
     country.period = {};
@@ -995,6 +1200,59 @@ void WorldState::apply_economy_day() noexcept {
           national_gdp / (EconomyParams::k_default_region_gdp * owned_d);
       income *= budget_scale;
     }
+    // Stage 3: fiscal accounts in GDP units. On the first calibrated economy
+    // day, find the multipliers that make default-tax revenue equal the real
+    // tax_revenue_share of yearly GDP (per day), and today's spending (at the
+    // starting sliders) equal that revenue: a balanced primary budget is the
+    // calibration assumption, since the roster has no spending data. Both
+    // still move with GDP, unrest, sliders and the yields below afterwards.
+    if (country.macro.calibrated() && owned > 0 && national_gdp > 0.0) {
+      MacroState& m = country.macro;
+      if (!m.fiscal_calibrated()) {
+        const double target = clamp01(country.tax_revenue_share) * national_gdp /
+                              MacroParams::k_days_per_year;
+        const double raw_neutral_income = base * budget_scale;
+        const double raw_costs =
+            (EconomyParams::k_placeholder_upkeep_per_region +
+             EconomyParams::k_placeholder_public_spend_per_region *
+                 clamp01(country.spending_level)) *
+            owned_d * budget_scale;
+        // Military spending line; the supported army's upkeep equals it, so
+        // the military total at that army is twice the line.
+        const double raw_military = EconomyParams::k_placeholder_military_cost_per_region *
+                                    clamp01(country.military_spending) * owned_d *
+                                    budget_scale;
+        // Real military share of GDP (the slider maps 2% of GDP to 0.25).
+        const double military_share =
+            clamp01(country.military_spending) *
+            EconomyParams::k_military_gdp_share_at_default /
+            EconomyParams::k_default_military_spending;
+        const double military_target =
+            military_share * national_gdp / MacroParams::k_days_per_year;
+        // Spending is set so the starting debt ratio is stable without any
+        // policy change: primary balance pb* = d0 · (r − π − g) per year, the
+        // debt law in real terms (debt erodes with π; g is potential growth).
+        const double d0 = debt_ratio_of(country.debt, national_gdp);
+        const double stabilising =
+            d0 * (clamp01(country.interest_rate) - clamp_inflation(country.inflation) -
+                  m.potential_growth);
+        double cost_target = target - stabilising * national_gdp / MacroParams::k_days_per_year -
+                             military_target;
+        if (cost_target < 0.25 * target) {
+          cost_target = 0.25 * target;
+        }
+        if (target > 0.0 && raw_neutral_income > 0.0 && raw_costs > 0.0) {
+          m.revenue_scale = target / raw_neutral_income;
+          m.cost_scale = cost_target / raw_costs;
+          m.military_scale =
+              raw_military > 0.0 ? military_target / (2.0 * raw_military) : m.cost_scale;
+          country.treasury = MacroParams::k_starting_cash_share * national_gdp;
+        }
+      }
+      if (m.fiscal_calibrated()) {
+        income *= m.revenue_scale;
+      }
+    }
     // Low approval reduces tax income only (spending costs unchanged).
     const double approval = clamp01(country.approval);
     if (approval < EconomyParams::k_default_approval) {
@@ -1005,7 +1263,10 @@ void WorldState::apply_economy_day() noexcept {
     // so the collected total stays equal to statutory income.
     const double unemployment =
         owned > 0 ? unemployment_sum / owned_d : EconomyParams::k_default_unemployment;
-    double unemployment_gap = unemployment - EconomyParams::k_default_unemployment;
+    // Calibrated countries measure lost yield against their own natural rate.
+    double unemployment_gap =
+        unemployment - (country.macro.calibrated() ? country.macro.natural_unemployment
+                                                   : EconomyParams::k_default_unemployment);
     if (unemployment_gap < 0.0) {
       unemployment_gap = 0.0;
     }
@@ -1035,8 +1296,14 @@ void WorldState::apply_economy_day() noexcept {
         (income_gross - income_part) + (consumption_gross - consumption_part);
     income = income_part + production_part + consumption_part;
 
-    const double inflation_gap =
-        clamp_inflation(country.inflation) - EconomyParams::k_default_inflation;
+    // Real receipts lose value to inflation the tax system did not expect
+    // (collection lags). Calibrated countries compare with expected inflation.
+    double inflation_reference = EconomyParams::k_default_inflation;
+    if (country.macro.calibrated() &&
+        country.macro.expected_inflation > inflation_reference) {
+      inflation_reference = country.macro.expected_inflation;
+    }
+    const double inflation_gap = clamp_inflation(country.inflation) - inflation_reference;
     double purchasing_power_loss = 0.0;
     if (inflation_gap > 0.0 && income > 0.0) {
       purchasing_power_loss =
@@ -1052,6 +1319,11 @@ void WorldState::apply_economy_day() noexcept {
     double neutral_income = base;
     if (owned > 0) {
       neutral_income *= budget_scale;
+    }
+    if (country.macro.fiscal_calibrated()) {
+      neutral_income *= country.macro.revenue_scale;
+      // From here on budget_scale prices every cost line in GDP units.
+      budget_scale *= country.macro.cost_scale;
     }
     if (approval < EconomyParams::k_default_approval) {
       neutral_income -= neutral_income * EconomyParams::k_approval_low_income_penalty *
@@ -1082,9 +1354,15 @@ void WorldState::apply_economy_day() noexcept {
         budget_scale;
 
     const double military = clamp01(country.military_spending);
+    // Stage 3: military lines are priced with their own scale (see macro.hpp).
+    double military_budget_scale = budget_scale;
+    if (country.macro.fiscal_calibrated() && country.macro.cost_scale > 0.0) {
+      military_budget_scale =
+          budget_scale / country.macro.cost_scale * country.macro.military_scale;
+    }
     const double military_cost =
         EconomyParams::k_placeholder_military_cost_per_region * military * owned_d *
-        budget_scale;
+        military_budget_scale;
 
     const double invest = clamp01(country.infrastructure_investment);
     const double invest_cost =
@@ -1150,8 +1428,8 @@ void WorldState::apply_economy_day() noexcept {
                                welfare_cost + research_cost + stability_cost +
                                agriculture_cost + energy_cost + materials_cost;
     const bool ai = !player_country_id_.empty() && country.id != player_country_id_;
-    adjust_army(country, military, owned_d, population, income, other_costs, budget_scale,
-                ai);
+    adjust_army(country, military, owned_d, population, income, other_costs,
+                military_budget_scale, ai);
     country.readiness = move_toward(clamp01(country.readiness),
                                     readiness_target(military, country.research_level),
                                     EconomyParams::k_readiness_step);
@@ -1159,7 +1437,7 @@ void WorldState::apply_economy_day() noexcept {
     // Army upkeep scales with strength (paid with other costs; unpaid → debt).
     const double army_upkeep =
         clamp_low_zero(country.army_strength) *
-        EconomyParams::k_army_upkeep_per_strength * budget_scale;
+        EconomyParams::k_army_upkeep_per_strength * military_budget_scale;
 
     // Treasury never goes below 0; unpaid daily costs become debt.
     const double costs = other_costs + army_upkeep;
@@ -1211,7 +1489,7 @@ void WorldState::apply_economy_day() noexcept {
         EconomyParams::k_default_spending_level * owned_d * budget_scale;
     const double neutral_military =
         EconomyParams::k_placeholder_military_cost_per_region *
-        EconomyParams::k_default_military_spending * owned_d * budget_scale;
+        EconomyParams::k_default_military_spending * owned_d * military_budget_scale;
     const double neutral_costs =
         upkeep + neutral_public + neutral_military + army_upkeep;
     // Interest sits in the cash balance only. Debt load is a separate trend term.
@@ -1241,6 +1519,20 @@ void WorldState::apply_economy_day() noexcept {
       country.period.debt_repayment += surplus_pay;
       country.treasury = clamp_low_zero(country.treasury - surplus_pay);
       country.debt = clamp_low_zero(country.debt - surplus_pay);
+    }
+
+    // Stage 2: GDP and every budget flow here are real (index) units, while
+    // debt is nominal. Inflation therefore erodes its real value each day:
+    // the (1+g) of the debt law with g nominal. Only once calibrated, so
+    // the placeholder interest tests keep their exact figures.
+    if (country.macro.calibrated() && country.debt > 0.0) {
+      const double inflation_now = clamp_inflation(country.inflation);
+      if (inflation_now > 0.0) {
+        const double erosion =
+            country.debt * inflation_now / EconomyParams::k_interest_rate_days_per_year;
+        country.period.debt_inflation_erosion = erosion;
+        country.debt = clamp_low_zero(country.debt - erosion);
+      }
     }
 
     // Optional extra repayment: min(debt, treasury, 10 * R).
@@ -1348,17 +1640,28 @@ void WorldState::apply_stability_day() noexcept {
     const bool broke = country.treasury == 0.0;
     const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
-    double debt_unrest = EconomyParams::k_debt_unrest_rate * debt_ratio;
+    // Debt unsettles people when lenders start charging for it (fiscal
+    // stress), not by its size alone: unrest scales with the risk premium,
+    // which is 0 below the safe debt ratio (macro.hpp).
+    const double premium =
+        country_premium(country, debt_ratio);
+    double debt_unrest = EconomyParams::k_debt_unrest_rate * premium;
     if (debt_unrest > EconomyParams::k_debt_unrest_cap) {
       debt_unrest = EconomyParams::k_debt_unrest_cap;
+    }
+    // Stage 3: with the budget in GDP units an empty treasury just means the
+    // deficit is borrowed, which is normal. It unsettles people in
+    // proportion to fiscal stress: the risk premium over its cap.
+    double broke_raise = EconomyParams::k_placeholder_broke_unrest_raise;
+    if (country.macro.fiscal_calibrated()) {
+      broke_raise *= premium / MacroParams::k_risk_premium_cap;
     }
     for (auto& region : regions_) {
       if (region.country != country.id) {
         continue;
       }
       if (broke) {
-        region.unrest =
-            clamp01(region.unrest + EconomyParams::k_placeholder_broke_unrest_raise);
+        region.unrest = clamp01(region.unrest + broke_raise);
       } else {
         const double baseline = clamp01(region.baseline_unrest);
         const double step = EconomyParams::k_placeholder_stable_unrest_recover;
@@ -1373,6 +1676,13 @@ void WorldState::apply_stability_day() noexcept {
       }
       if (debt_unrest > 0.0) {
         region.unrest = clamp01(region.unrest + debt_unrest);
+      }
+      // Stage 2: conditions the region already had at calibration are its
+      // normal. Offset their threshold pushes while they persist.
+      if (region.chronic_unrest > 0.0) {
+        const double now = chronic_pressure(region, country);
+        region.unrest =
+            clamp01(region.unrest - (now < region.chronic_unrest ? now : region.chronic_unrest));
       }
     }
   }
@@ -1404,15 +1714,33 @@ void WorldState::apply_unemployment_day() noexcept {
 
   for (auto& region : regions_) {
     const double unrest = clamp01(region.unrest);
-    double target = EconomyParams::k_default_unemployment +
-                    EconomyParams::k_unemployment_unrest_weight * unrest;
+    // Natural rate (calibrated from the real starting figure) minus Okun's
+    // β·output gap. Unrest above the region's normal level adds joblessness.
+    const CountryState* macro_owner = find_country(region.country);
+    double natural = EconomyParams::k_default_unemployment;
+    double okun = 0.0;
+    double unrest_above = unrest;
+    if (macro_owner != nullptr && macro_owner->macro.calibrated()) {
+      natural = macro_owner->macro.natural_unemployment;
+      okun = -MacroParams::k_okun * macro_owner->macro.output_gap;
+      unrest_above = unrest - clamp01(region.baseline_unrest);
+      if (unrest_above < 0.0) {
+        unrest_above = 0.0;
+      }
+    }
+    double target = natural + okun +
+                    EconomyParams::k_unemployment_unrest_weight * unrest_above;
 
     double gdp_pressure =
         EconomyParams::k_unemployment_gdp_drop_weight * clamp_low_zero(region.gdp_drop);
     if (gdp_pressure > EconomyParams::k_unemployment_gdp_drop_cap) {
       gdp_pressure = EconomyParams::k_unemployment_gdp_drop_cap;
     }
-    target += gdp_pressure;
+    // Calibrated countries get the output → jobs link from Okun's law on the
+    // gap; a one-day GDP drop would count it twice.
+    if (macro_owner == nullptr || !macro_owner->macro.calibrated()) {
+      target += gdp_pressure;
+    }
     target += EconomyParams::k_unemployment_shortage_weight *
               (1.0 - resource_input_coverage(region));
 
@@ -1432,7 +1760,11 @@ void WorldState::apply_unemployment_day() noexcept {
     }
     const double education = clamp01(region.education);
     const double education_above = education - EconomyParams::k_default_education;
-    if (education_above > 0.0) {
+    // Stage 2: education still drifts toward a placeholder target in its own
+    // system, so a calibrated country does not take this relief yet (same
+    // rule as the GDP level channel; ECONOMY_PLAN stage 7).
+    const bool calibrated_owner = macro_owner != nullptr && macro_owner->macro.calibrated();
+    if (education_above > 0.0 && !calibrated_owner) {
       target -= EconomyParams::k_unemployment_education_relief * education_above;
     }
     if (owner != nullptr) {
@@ -1443,6 +1775,16 @@ void WorldState::apply_unemployment_day() noexcept {
       if (spend_above > 0.0) {
         target -= EconomyParams::k_unemployment_spending_relief * spend_above;
       }
+    }
+    if (macro_owner != nullptr && macro_owner->macro.calibrated()) {
+      // Stage 2: the region's real starting rate is an equilibrium. Level
+      // terms (education relief, shortages, ...) then act only through
+      // their change since calibration.
+      if (!region.unemployment_offset_set) {
+        region.unemployment_offset = clamp01(region.unemployment) - target;
+        region.unemployment_offset_set = true;
+      }
+      target += region.unemployment_offset;
     }
     target = clamp01(target);
 
@@ -1457,7 +1799,8 @@ void WorldState::apply_unemployment_day() noexcept {
     }
     region.unemployment = unemployment;
 
-    const double above = unemployment - EconomyParams::k_default_unemployment;
+    // Joblessness above the natural rate is what people feel as a crisis.
+    const double above = unemployment - natural;
     if (above > 0.0) {
       region.unrest =
           clamp01(unrest + EconomyParams::k_unemployment_unrest_pressure * above);
@@ -1545,7 +1888,24 @@ void WorldState::apply_approval_day() noexcept {
     const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
     double fiscal = country.treasury == 0.0 ? EconomyParams::k_approval_broke_penalty : 0.0;
-    double debt_penalty = EconomyParams::k_approval_debt_weight * debt_ratio;
+    if (fiscal > 0.0 && country.macro.fiscal_calibrated()) {
+      // Stage 3: borrowing a deficit only costs approval under fiscal stress.
+      fiscal *= country_premium(country, debt_ratio) /
+                MacroParams::k_risk_premium_cap;
+    }
+    // Voters feel the debt through its service cost (interest / GDP), not
+    // the stock itself: a large debt at a low rate costs little approval,
+    // and a risk premium makes the same debt hurt more.
+    // Calibrated countries: the real service cost (rate − expected inflation),
+    // since inflation erodes the debt (stage 3).
+    double service_rate = clamp01(country.interest_rate);
+    if (country.macro.calibrated()) {
+      service_rate -= country.macro.expected_inflation;
+      if (service_rate < 0.0) {
+        service_rate = 0.0;
+      }
+    }
+    double debt_penalty = EconomyParams::k_approval_debt_weight * debt_ratio * service_rate;
     if (debt_penalty > EconomyParams::k_approval_debt_penalty_cap) {
       debt_penalty = EconomyParams::k_approval_debt_penalty_cap;
     }
@@ -1555,8 +1915,10 @@ void WorldState::apply_approval_day() noexcept {
       if (region.country != country.id) {
         continue;
       }
-      const double above =
-          clamp01(region.unemployment) - EconomyParams::k_default_unemployment;
+      const double natural = country.macro.calibrated()
+                                 ? country.macro.natural_unemployment
+                                 : EconomyParams::k_default_unemployment;
+      const double above = clamp01(region.unemployment) - natural;
       if (above > 0.0) {
         excess_unemployment += above;
       }
@@ -1567,8 +1929,14 @@ void WorldState::apply_approval_day() noexcept {
     if (unemployment_penalty > EconomyParams::k_approval_unemployment_cap) {
       unemployment_penalty = EconomyParams::k_approval_unemployment_cap;
     }
+    // Stage 3: calibrated countries feel inflation above what they expected.
+    double approval_inflation_reference = EconomyParams::k_default_inflation;
+    if (country.macro.calibrated() &&
+        country.macro.expected_inflation > approval_inflation_reference) {
+      approval_inflation_reference = country.macro.expected_inflation;
+    }
     const double inflation_gap =
-        clamp_inflation(country.inflation) - EconomyParams::k_default_inflation;
+        clamp_inflation(country.inflation) - approval_inflation_reference;
     double inflation_penalty = 0.0;
     if (inflation_gap > 0.0) {
       inflation_penalty = EconomyParams::k_approval_inflation_weight * inflation_gap;
@@ -1576,21 +1944,31 @@ void WorldState::apply_approval_day() noexcept {
         inflation_penalty = EconomyParams::k_approval_inflation_cap;
       }
     }
-    // Output per person against the reference economy. Rebelling regions are
-    // already out of national GDP; leave them out of the headcount too.
+    // Output per person against the reference economy. Region gdp is already
+    // a per-person index (k_default_region_gdp is the reference; see the
+    // roster SOURCES.md), so take its population-weighted mean rather than
+    // dividing summed GDP by headcount again. Rebelling regions are already
+    // out of national GDP; leave them out of the headcount too.
     double living = 0.0;
     double living_population = 0.0;
+    double living_output = 0.0;
     for (const auto& region : regions_) {
       if (region.country != country.id || region.rebelling) {
         continue;
       }
-      living_population += clamp_low_zero(region.population);
+      const double people = clamp_low_zero(region.population);
+      living_population += people;
+      living_output += clamp_low_zero(region.gdp) * people;
     }
     if (living_population > 0.0) {
-      const double reference = EconomyParams::k_default_region_gdp /
-                               EconomyParams::k_default_region_population;
-      const double ratio =
-          (national_gdp_of(regions_, country.id) / living_population) / reference;
+      // Stage 3: calibrated countries judge living standards against their
+      // own start (growth pleases, decline hurts), not the world average,
+      // which would fix poorer countries' approval low forever.
+      const double reference =
+          country.macro.calibrated() && country.macro.start_output_per_person > 0.0
+              ? country.macro.start_output_per_person * EconomyParams::k_default_region_gdp
+              : EconomyParams::k_default_region_gdp;
+      const double ratio = (living_output / living_population) / reference;
       living = EconomyParams::k_approval_living_weight * (ratio - 1.0);
       const double cap = EconomyParams::k_approval_living_cap;
       if (living > cap) {
@@ -1632,12 +2010,15 @@ void WorldState::apply_approval_day() noexcept {
 void WorldState::apply_inflation_day() noexcept {
   for (auto& country : countries_) {
     const double spend = clamp01(country.spending_level);
-    const double gdp = national_gdp_of(regions_, country.id);
-    const double debt_denom =
-        gdp > 0.0 ? gdp : EconomyParams::k_inflation_debt_scale;
-    const double debt_term =
-        EconomyParams::k_inflation_debt_weight *
-        (country.debt > 0.0 ? country.debt / debt_denom : 0.0);
+    // Expectations-augmented Phillips curve (macro.hpp): expected inflation
+    // plus κ·output gap, plus supply shocks (domestic prices) and the fiscal
+    // demand impulse. Debt no longer raises inflation directly; it works
+    // through the risk premium on the interest rate.
+    const bool calibrated = country.macro.calibrated();
+    const double expected =
+        calibrated ? country.macro.expected_inflation : EconomyParams::k_default_inflation;
+    const double gap_term =
+        calibrated ? MacroParams::k_phillips_slope * country.macro.output_gap : 0.0;
     const double spend_above = spend - EconomyParams::k_default_spending_level;
     const double spend_term =
         EconomyParams::k_inflation_spend_weight * (spend_above > 0.0 ? spend_above : 0.0);
@@ -1647,8 +2028,12 @@ void WorldState::apply_inflation_day() noexcept {
     const double price_gap = price_index - 1.0;
     const double price_term =
         price_gap > 0.0 ? EconomyParams::k_inflation_price_weight * price_gap : 0.0;
-    const double target = clamp_inflation(
-        EconomyParams::k_default_inflation + debt_term + spend_term + price_term);
+    const double target = clamp_inflation(expected + gap_term + spend_term + price_term);
+    country.macro_explain.phillips_expected = expected;
+    country.macro_explain.phillips_gap = gap_term;
+    country.macro_explain.phillips_supply = price_term;
+    country.macro_explain.phillips_fiscal = spend_term;
+    country.macro_explain.inflation_target = target;
 
     double inflation = clamp_inflation(country.inflation);
     const double step = EconomyParams::k_inflation_adjust_step;
@@ -1675,11 +2060,16 @@ void WorldState::apply_inflation_day() noexcept {
 
 void WorldState::apply_interest_rate_day() noexcept {
   for (auto& country : countries_) {
-    const double debt_term =
-        EconomyParams::k_interest_debt_weight *
+    // Taylor rule for the policy rate plus a sovereign risk premium once
+    // debt / GDP passes the safe ratio (macro.hpp).
+    const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
-    const double target = clamp01(EconomyParams::k_interest_rate_base +
-                                  country.inflation + debt_term);
+    const double premium =
+        country_premium(country, debt_ratio);
+    const double policy = macro_policy_rate(country);
+    const double target = clamp01(policy + premium);
+    country.macro_explain.risk_premium = premium;
+    country.macro_explain.debt_ratio = debt_ratio;
 
     double rate = clamp01(country.interest_rate);
     const double step = EconomyParams::k_interest_rate_adjust_step;
@@ -1735,6 +2125,9 @@ void WorldState::apply_gdp_day() noexcept {
     country.period.gdp_sectors = 0.0;
     country.period.gdp_trend = 0.0;
     country.period.gdp_floor = 0.0;
+    country.period.gdp_potential = 0.0;
+    country.period.gdp_gap_closing = 0.0;
+    country.period.gdp_employment = 0.0;
   }
 
   std::vector<double> national_gdp(countries_.size(), 0.0);
@@ -1749,10 +2142,10 @@ void WorldState::apply_gdp_day() noexcept {
     const double education = clamp01(region.education);
     const double unemployment = clamp01(region.unemployment);
     const double unrest = clamp01(region.unrest);
-    const double d_infra = base * EconomyParams::k_gdp_infra_rate * infra;
-    const double d_edu = base * EconomyParams::k_gdp_education_rate * education;
-    const double d_unemp = -base * EconomyParams::k_gdp_unemployment_rate * unemployment;
-    const double d_unrest = -base * EconomyParams::k_gdp_unrest_rate * unrest;
+    double d_infra = base * EconomyParams::k_gdp_infra_rate * infra;
+    double d_edu = base * EconomyParams::k_gdp_education_rate * education;
+    double d_unemp = -base * EconomyParams::k_gdp_unemployment_rate * unemployment;
+    double d_unrest = -base * EconomyParams::k_gdp_unrest_rate * unrest;
 
     double inflation = EconomyParams::k_default_inflation;
     double corruption = EconomyParams::k_default_corruption;
@@ -1807,7 +2200,7 @@ void WorldState::apply_gdp_day() noexcept {
                      (unrest - EconomyParams::k_gdp_unrest_threshold);
     }
     const double tax_gap = tax - EconomyParams::k_default_tax_rate;
-    const double d_tax =
+    double d_tax =
         tax_gap > 0.0 ? -base * EconomyParams::k_gdp_tax_burden_rate * tax_gap : 0.0;
     const double d_spend =
         base * EconomyParams::k_gdp_budget_spend_rate *
@@ -1821,10 +2214,20 @@ void WorldState::apply_gdp_day() noexcept {
         }
       }
     }
-    const double d_debt =
-        (national > 0.0 && debt > 0.0)
-            ? -base * EconomyParams::k_gdp_debt_ratio_rate * (debt / national)
-            : 0.0;
+    // Debt slows growth through borrowing costs, not by its size alone:
+    // the real interest rate above neutral (which includes the risk premium
+    // on high debt) cuts demand growth (macro.hpp, k_rate_demand_effect).
+    (void)debt;
+    double d_debt = 0.0;
+    if (owner != nullptr) {
+      // Ex-ante real rate: the rate minus the inflation people expect.
+      const double expected = owner->macro.calibrated() ? owner->macro.expected_inflation
+                                                        : EconomyParams::k_default_inflation;
+      const double real_gap =
+          clamp01(owner->interest_rate) - expected - MacroParams::k_neutral_real_rate;
+      d_debt = -base * MacroParams::k_rate_demand_effect * real_gap /
+               MacroParams::k_days_per_year;
+    }
     const double d_program = base * EconomyParams::k_gdp_program_rate * program;
     const SectorMix mix = sector_mix(region, owner);
     const double d_sector =
@@ -1837,16 +2240,12 @@ void WorldState::apply_gdp_day() noexcept {
                                  clamp01(owner->infrastructure_investment)) /
                                 3.0;
       double fiscal = 0.0;
-      double debt_load = 0.0;
       if (national > 0.0) {
         fiscal = owner->period.fiscal_gap / national;
-        if (debt > 0.0) {
-          debt_load = debt / national;
-        }
       }
+      // Debt load left the trend: it now acts through the interest rate.
       double trend = EconomyParams::k_gdp_trend_investment * investment +
-                     EconomyParams::k_gdp_trend_fiscal * fiscal -
-                     EconomyParams::k_gdp_trend_debt * debt_load;
+                     EconomyParams::k_gdp_trend_fiscal * fiscal;
       if (trend > EconomyParams::k_gdp_trend_cap) {
         trend = EconomyParams::k_gdp_trend_cap;
       } else if (trend < -EconomyParams::k_gdp_trend_cap) {
@@ -1855,9 +2254,54 @@ void WorldState::apply_gdp_day() noexcept {
       d_trend = base * trend;
     }
 
+    // Stage 2 (macro.hpp): once the owner is calibrated, regional GDP follows
+    // potential. Structural conditions set the output LEVEL, so only their
+    // change since yesterday moves GDP (the calibrated start is an
+    // equilibrium). Potential per person grows with capital and technology,
+    // and the national output gap closes at k_gap_closing a year. Demand
+    // terms (spending, programs, sectors, trend, real rate) stay as flows;
+    // they open a gap that the closing term and the Taylor rule pull back.
+    double d_potential = 0.0;
+    double d_close = 0.0;
+    double d_employ = 0.0;
+    if (owner != nullptr && owner->macro.calibrated()) {
+      const StructureTerms now = structure_terms(
+          infra, education, healthcare, clamp01(corruption), crime, unrest,
+          clamp_inflation(inflation), tax, EconomyParams::k_default_tax_rate, unemployment);
+      if (!region.structure_set) {
+        region.structure = now;
+        region.structure_set = true;
+      }
+      const StructureTerms& was = region.structure;
+      d_infra = base * (now.infrastructure - was.infrastructure);
+      // Education, healthcare and crime still drift toward placeholder
+      // targets in their own systems, not toward the calibrated start, so
+      // they would move output for no real reason. They join the level
+      // channel once those systems get calibrated dynamics (human capital,
+      // ECONOMY_PLAN stage 7). Until then they do not move GDP here.
+      d_edu = 0.0;
+      d_edu_gap = 0.0;
+      d_health = 0.0;
+      d_corrupt = base * (now.corruption - was.corruption);
+      d_crime = 0.0;
+      d_unrest = base * (now.unrest - was.unrest);
+      d_unrest_gap = 0.0;
+      d_infl = base * (now.inflation - was.inflation);
+      d_tax = base * (now.tax - was.tax);
+      // Unemployment is the Okun image of the gap, not a separate cause of
+      // output: feeding it back would double count. Kept for reporting.
+      d_employ = 0.0;
+      d_unemp = 0.0;
+      region.structure = now;
+      d_potential =
+          base * owner->macro.potential_growth / MacroParams::k_days_per_year;
+      d_close = -base * MacroParams::k_gap_closing * owner->macro.output_gap /
+                MacroParams::k_days_per_year;
+    }
+
     double next = base + d_infra + d_edu + d_edu_gap + d_unemp + d_unrest + d_unrest_gap +
                   d_infl + d_corrupt + d_health + d_crime + d_tax + d_spend + d_debt +
-                  d_program + d_sector + d_trend;
+                  d_program + d_sector + d_trend + d_potential + d_close + d_employ;
     double floor = 0.0;
     if (next < 0.0) {
       floor = -next;
@@ -1884,6 +2328,9 @@ void WorldState::apply_gdp_day() noexcept {
       owner->period.gdp_sectors += d_sector;
       owner->period.gdp_trend += d_trend;
       owner->period.gdp_floor += floor;
+      owner->period.gdp_potential += d_potential;
+      owner->period.gdp_gap_closing += d_close;
+      owner->period.gdp_employment += d_employ;
     }
   }
 }
@@ -2068,32 +2515,57 @@ void WorldState::apply_rebellion_day() noexcept {
     }
   }
 
-  // Same-country spread: each rebelling region raises unrest in every other
-  // owned sibling (deterministic order; no cross-country effect).
-  for (std::size_t i = 0; i < regions_.size(); ++i) {
-    if (!regions_[i].rebelling) {
-      continue;
-    }
-    for (std::size_t j = 0; j < regions_.size(); ++j) {
-      if (i == j || regions_[j].country != regions_[i].country) {
-        continue;
-      }
-      regions_[j].unrest =
-          clamp01(regions_[j].unrest + EconomyParams::k_rebellion_spread_unrest);
-    }
-  }
-
-  // Approval hit + army tied down by rebelling regions (before same-day secession).
+  // Rebellion effects scale with the share of the owner's population that is
+  // rebelling, not with how many regions the map happens to split it into.
+  // Equal shares by region count when the country has no population.
   for (auto& country : countries_) {
+    double population = 0.0;
+    double rebel_population = 0.0;
+    std::size_t owned = 0;
     std::size_t rebelling = 0;
     for (const auto& region : regions_) {
-      if (region.country == country.id && region.rebelling) {
+      if (region.country != country.id) {
+        continue;
+      }
+      ++owned;
+      const double people = clamp_low_zero(region.population);
+      population += people;
+      if (region.rebelling) {
         ++rebelling;
+        rebel_population += people;
       }
     }
-    const double tied =
-        EconomyParams::k_rebellion_army_tie_down_per_region *
-        static_cast<double>(rebelling);
+    double share = 0.0;
+    if (population > 0.0) {
+      share = rebel_population / population;
+    } else if (owned > 0) {
+      share = static_cast<double>(rebelling) / static_cast<double>(owned);
+    }
+
+    // Same-country spread to every owned region that is not itself the
+    // source; a rebelling region does not spread onto itself, so it only
+    // takes the other rebels' share (deterministic; no cross-country effect).
+    if (rebelling > 0) {
+      for (auto& region : regions_) {
+        if (region.country != country.id) {
+          continue;
+        }
+        double sibling_share = share;
+        if (region.rebelling) {
+          const double own = population > 0.0
+                                 ? clamp_low_zero(region.population) / population
+                                 : 1.0 / static_cast<double>(owned);
+          sibling_share -= own;
+        }
+        if (sibling_share > 0.0) {
+          region.unrest = clamp01(
+              region.unrest + EconomyParams::k_rebellion_spread_unrest_share * sibling_share);
+        }
+      }
+    }
+
+    // Approval hit + army tied down (before same-day secession).
+    const double tied = EconomyParams::k_rebellion_army_tie_down_share * share;
     country.last_army_tied_down = tied;
     if (tied > 0.0) {
       country.army_strength = clamp_low_zero(country.army_strength - tied);
@@ -2102,8 +2574,7 @@ void WorldState::apply_rebellion_day() noexcept {
       continue;
     }
     country.approval = clamp01(
-        country.approval -
-        EconomyParams::k_rebellion_approval_penalty * static_cast<double>(rebelling));
+        country.approval - EconomyParams::k_rebellion_approval_penalty_share * share);
   }
 
   // Secession after sustained rebellion (deterministic region order). Collect
@@ -2425,6 +2896,18 @@ void WorldState::apply_international_trade_day() noexcept {
     if (payment <= 0.0) {
       return;
     }
+    // Stage 3: once a country keeps its budget in GDP units, resource trade
+    // is settled by its private sector, not its treasury. The trade still
+    // shows in the external balance and in GDP (net exports, prices).
+    buyer.last_trade_balance -= payment;
+    seller.last_trade_balance += payment;
+    if (!seller.macro.fiscal_calibrated()) {
+      seller.treasury = clamp_low_zero(seller.treasury + payment);
+      seller.period.trade += payment;
+    }
+    if (buyer.macro.fiscal_calibrated()) {
+      return;
+    }
     if (buyer.treasury >= payment) {
       buyer.treasury -= payment;
       buyer.period.trade -= payment;
@@ -2435,10 +2918,6 @@ void WorldState::apply_international_trade_day() noexcept {
       buyer.debt = clamp_low_zero(buyer.debt + unpaid);
       buyer.treasury = 0.0;
     }
-    seller.treasury = clamp_low_zero(seller.treasury + payment);
-    seller.period.trade += payment;
-    buyer.last_trade_balance -= payment;
-    seller.last_trade_balance += payment;
   };
 
   auto trade_one = [this, &pay](double RegionState::*stock_member, double consumption,
@@ -2631,6 +3110,11 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
     write_sector_output(region, owner);
   }
   for (auto& country : countries_) {
+    // Stage 3: goods trade is private once the budget is in GDP units; it
+    // still moves GDP through the net_exports line above.
+    if (country.macro.fiscal_calibrated()) {
+      continue;
+    }
     const double cash =
         EconomyParams::k_net_export_rate * (country.goods_exports - country.goods_imports);
     if (cash > 0.0) {
@@ -2680,6 +3164,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
     const double delta = (unit - 0.5) * k_span;
     region.unrest = clamp01(region.unrest + delta);
   }
+  apply_macro_day();
   apply_economy_day();
   apply_stability_day();
   apply_unemployment_day();
@@ -2695,6 +3180,312 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_population_day();
   apply_relations_day();
   apply_resources_day();
+}
+
+namespace {
+
+struct AiWeights {
+  double tax_tighten;
+  double tax_ease;
+  double spend_cut;
+  double spend_ease;
+  double welfare;
+  double health;
+  double invest;
+  double military_war;
+  double military_cut;
+  double repay;
+  double shortage;
+  double approval;
+};
+
+[[nodiscard]] AiWeights ai_weights(GovernmentPersonality personality) noexcept {
+  switch (personality) {
+  case GovernmentPersonality::growth:
+    return {0.70, 0.80, 0.60, 0.75, 0.50, 0.45, 1.00, 0.40, 0.55, 0.50, 0.90, 0.40};
+  case GovernmentPersonality::austerity:
+    return {1.00, 0.55, 1.00, 0.55, 0.40, 0.30, 0.45, 0.35, 0.90, 1.00, 0.65, 0.25};
+  case GovernmentPersonality::populist:
+    return {0.60, 1.00, 0.55, 1.00, 1.00, 0.90, 0.55, 0.30, 0.45, 0.30, 0.95, 1.00};
+  case GovernmentPersonality::militarist:
+    return {0.85, 0.55, 0.70, 0.60, 0.40, 0.35, 0.50, 1.00, 0.35, 0.60, 0.70, 0.30};
+  }
+  return {0.70, 0.70, 0.70, 0.70, 0.50, 0.45, 0.60, 0.45, 0.55, 0.55, 0.75, 0.40};
+}
+
+[[nodiscard]] double clamp_unit(double value) noexcept {
+  if (value < 0.0) {
+    return 0.0;
+  }
+  if (value > 1.0) {
+    return 1.0;
+  }
+  return value;
+}
+
+[[nodiscard]] double larger_of(double a, double b) noexcept { return a > b ? a : b; }
+
+[[nodiscard]] double stock_shortage(double stock, double daily_use) noexcept {
+  const double reserve = daily_use * EconomyParams::k_resource_shortage_coverage_days;
+  if (!(reserve > 0.0)) {
+    return 0.0;
+  }
+  const double held = stock > 0.0 ? stock : 0.0;
+  if (held >= reserve) {
+    return 0.0;
+  }
+  return 1.0 - held / reserve;
+}
+
+void pull_slider(double& slot, double target, double lo, double hi) noexcept {
+  if (target < lo) {
+    target = lo;
+  }
+  if (target > hi) {
+    target = hi;
+  }
+  slot = move_toward(slot, target, EconomyParams::k_ai_slider_step);
+}
+
+} // namespace
+
+GovernmentPersonality government_personality(std::string_view iso_or_id) noexcept {
+  std::uint32_t hash = 2166136261u;
+  for (const char ch : iso_or_id) {
+    auto c = static_cast<unsigned char>(ch);
+    if (c >= 'A' && c <= 'Z') {
+      c = static_cast<unsigned char>(c - 'A' + 'a');
+    }
+    hash ^= c;
+    hash *= 16777619u;
+  }
+  return static_cast<GovernmentPersonality>(hash % 4u);
+}
+
+void WorldState::apply_ai_governments() noexcept {
+  for (auto& country : countries_) {
+    if (!player_country_id_.empty() && country.id == player_country_id_) {
+      continue;
+    }
+
+    const std::string_view key =
+        country.iso2.empty() ? std::string_view{country.id} : std::string_view{country.iso2};
+    const GovernmentPersonality personality = government_personality(key);
+    const AiWeights w = ai_weights(personality);
+
+    double unemployment_sum = 0.0;
+    double food_short = 0.0;
+    double energy_short = 0.0;
+    double materials_short = 0.0;
+    double growth_sum = 0.0;
+    int growth_samples = 0;
+    double drop_sum = 0.0;
+    int owned = 0;
+    for (const auto& region : regions_) {
+      if (region.country != country.id) {
+        continue;
+      }
+      ++owned;
+      unemployment_sum += clamp01(region.unemployment);
+      const double population = region.population > 0.0 ? region.population : 0.0;
+      food_short += stock_shortage(
+          region.food, population * EconomyParams::k_food_consumption_per_population);
+      energy_short += stock_shortage(
+          region.energy, population * EconomyParams::k_energy_consumption_per_population);
+      materials_short += stock_shortage(
+          region.materials, population * EconomyParams::k_materials_consumption_per_population);
+      drop_sum += clamp_low_zero(region.gdp_drop);
+      if (region.gdp_at_day_start > 0.0) {
+        growth_sum += (region.gdp - region.gdp_at_day_start) / region.gdp_at_day_start;
+        ++growth_samples;
+      }
+    }
+
+    const double owned_d = static_cast<double>(owned > 0 ? owned : 1);
+    const double unemployment = owned > 0 ? unemployment_sum / owned_d
+                                          : EconomyParams::k_default_unemployment;
+    if (owned > 0) {
+      food_short /= owned_d;
+      energy_short /= owned_d;
+      materials_short /= owned_d;
+    }
+
+    double growth = 0.0;
+    if (growth_samples > 0) {
+      growth = growth_sum / static_cast<double>(growth_samples);
+    } else if (owned > 0 && drop_sum > 0.0) {
+      growth = -(drop_sum / owned_d);
+    }
+    const double national_gdp = national_gdp_of(regions_, country.id);
+    if (national_gdp > 0.0) {
+      growth += country.period.gdp_trend / national_gdp;
+    }
+
+    double deficit = 0.0;
+    if (country.period.budget_balance < 0.0) {
+      double scale = national_gdp * EconomyParams::k_ai_deficit_gdp_fraction;
+      if (scale < EconomyParams::k_ai_deficit_min_scale) {
+        scale = EconomyParams::k_ai_deficit_min_scale;
+      }
+      deficit = clamp_unit(-country.period.budget_balance / scale);
+    }
+
+    const double debt_ratio = debt_ratio_of(country.debt, national_gdp);
+    double debt_pressure = 0.0;
+    if (debt_ratio > EconomyParams::k_ai_debt_ignore_ratio) {
+      debt_pressure = clamp_unit((debt_ratio - EconomyParams::k_ai_debt_ignore_ratio) /
+                                 (1.0 - EconomyParams::k_ai_debt_ignore_ratio));
+    }
+
+    const double inflation = clamp_inflation(country.inflation);
+    double inflation_pressure = 0.0;
+    if (inflation > EconomyParams::k_default_inflation) {
+      inflation_pressure =
+          clamp_unit((inflation - EconomyParams::k_default_inflation) /
+                     EconomyParams::k_ai_inflation_full_gap);
+    }
+
+    double unemployment_pressure = 0.0;
+    if (unemployment > EconomyParams::k_default_unemployment) {
+      unemployment_pressure =
+          clamp_unit((unemployment - EconomyParams::k_default_unemployment) /
+                     EconomyParams::k_ai_unemployment_full_gap);
+    }
+
+    const double approval = clamp01(country.approval);
+    double disapproval = 0.0;
+    if (approval < EconomyParams::k_default_approval) {
+      disapproval = clamp_unit((EconomyParams::k_default_approval - approval) /
+                               EconomyParams::k_ai_approval_full_gap);
+    }
+
+    double weak_growth = 0.0;
+    double strong_growth = 0.0;
+    if (growth < -EconomyParams::k_ai_growth_deadzone) {
+      weak_growth = clamp_unit(-growth / EconomyParams::k_ai_growth_full);
+    } else if (growth > EconomyParams::k_ai_growth_deadzone) {
+      strong_growth = clamp_unit(growth / EconomyParams::k_ai_growth_full);
+    }
+
+    double fiscal = deficit;
+    if (debt_pressure > fiscal) {
+      fiscal = debt_pressure;
+    }
+    if (inflation_pressure > fiscal) {
+      fiscal = inflation_pressure;
+    }
+
+    double social = unemployment_pressure;
+    const double growth_pressure = weak_growth * 0.85;
+    if (growth_pressure > social) {
+      social = growth_pressure;
+    }
+    const double approval_pressure = disapproval * w.approval;
+    if (approval_pressure > social) {
+      social = approval_pressure;
+    }
+    if (strong_growth > 0.0) {
+      social *= 1.0 - 0.5 * strong_growth;
+    }
+    if (fiscal < EconomyParams::k_ai_pressure_deadband) {
+      fiscal = 0.0;
+    }
+    if (social < EconomyParams::k_ai_pressure_deadband) {
+      social = 0.0;
+    }
+
+    double tighten = fiscal;
+    double ease = social;
+    // Both can be true. The stronger signal keeps its full weight and the
+    // other is damped, so a deficit still tightens while high unemployment
+    // can fund a limited stimulus. Targets below are offsets from the
+    // defaults, so a lasting signal stops once the slider arrives.
+    if (tighten > 0.0 && ease > 0.0) {
+      if (tighten >= ease) {
+        ease *= 0.35;
+      } else {
+        tighten *= 0.35;
+      }
+    }
+
+    bool fighting = false;
+    for (const auto& other : countries_) {
+      if (other.id != country.id && at_war(country.id, other.id)) {
+        fighting = true;
+        break;
+      }
+    }
+
+    const double job_need = larger_of(unemployment_pressure, weak_growth);
+    const double care_need = larger_of(unemployment_pressure, disapproval);
+    const double shortage_scale = tighten > 0.5 ? 0.40 : 1.0;
+    const double growth_sector = personality == GovernmentPersonality::growth ? 1.0 : 0.50;
+
+    const double tax_target = EconomyParams::k_default_tax_rate +
+                              0.12 * tighten * w.tax_tighten - 0.10 * ease * w.tax_ease;
+    pull_slider(country.tax_rate, tax_target, EconomyParams::k_ai_tax_min,
+                EconomyParams::k_ai_tax_max);
+
+    const double spend_target = EconomyParams::k_default_spending_level -
+                                0.15 * tighten * w.spend_cut + 0.12 * ease * w.spend_ease;
+    pull_slider(country.spending_level, spend_target, EconomyParams::k_ai_spend_min,
+                EconomyParams::k_ai_spend_max);
+
+    double military_target =
+        EconomyParams::k_default_military_spending - 0.12 * tighten * w.military_cut;
+    if (fighting) {
+      double war_bump = 0.18 * w.military_war;
+      if (tighten > 0.5 && personality != GovernmentPersonality::militarist) {
+        war_bump *= 0.35;
+      }
+      military_target += war_bump;
+    }
+    pull_slider(country.military_spending, military_target, EconomyParams::k_ai_military_min,
+                EconomyParams::k_ai_military_max);
+
+    const double invest_target = 0.16 * ease * w.invest * (0.45 + 0.55 * job_need);
+    pull_slider(country.infrastructure_investment, invest_target, 0.0,
+                EconomyParams::k_ai_program_max);
+    pull_slider(country.education_investment, invest_target * 0.90, 0.0,
+                EconomyParams::k_ai_program_max);
+    const double research_scale = personality == GovernmentPersonality::growth ? 1.0 : 0.70;
+    pull_slider(country.research_spending, invest_target * research_scale, 0.0,
+                EconomyParams::k_ai_program_max);
+
+    const double welfare_target = 0.22 * ease * w.welfare * (0.35 + 0.65 * care_need);
+    pull_slider(country.welfare_spending, welfare_target, 0.0, EconomyParams::k_ai_program_max);
+
+    const double health_target = 0.12 * ease * w.health * (0.30 + 0.70 * care_need);
+    pull_slider(country.healthcare_investment, health_target, 0.0, EconomyParams::k_ai_program_max);
+
+    pull_slider(country.anti_corruption_spending, 0.0, 0.0, EconomyParams::k_ai_program_max);
+
+    double police_target = 0.0;
+    if (fighting && personality == GovernmentPersonality::militarist) {
+      police_target = 0.16;
+    }
+    pull_slider(country.policing_spending, police_target, 0.0, EconomyParams::k_ai_program_max);
+
+    double stability_target = 0.0;
+    if (fighting) {
+      stability_target = personality == GovernmentPersonality::militarist ? 0.14 : 0.05;
+    }
+    pull_slider(country.stability_spending, stability_target, 0.0, EconomyParams::k_ai_program_max);
+
+    const double agri_target =
+        0.18 * food_short * w.shortage * shortage_scale + 0.06 * ease * w.shortage;
+    const double energy_target =
+        0.18 * energy_short * w.shortage * shortage_scale + 0.05 * ease * growth_sector;
+    const double materials_target =
+        0.18 * materials_short * w.shortage * shortage_scale + 0.05 * ease * growth_sector;
+    pull_slider(country.agriculture_spending, agri_target, 0.0, EconomyParams::k_ai_program_max);
+    pull_slider(country.energy_spending, energy_target, 0.0, EconomyParams::k_ai_program_max);
+    pull_slider(country.materials_spending, materials_target, 0.0, EconomyParams::k_ai_program_max);
+
+    const double repay_target =
+        0.25 * tighten * w.repay * (0.45 + 0.55 * larger_of(debt_pressure, deficit));
+    pull_slider(country.debt_repayment, repay_target, 0.0, EconomyParams::k_ai_repay_max);
+  }
 }
 
 } // namespace gsg

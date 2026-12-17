@@ -1727,7 +1727,7 @@ healthcare = 0.8700
 [region]
 id = CHL_regia3n_de_antofagasta
 country = CHL
-name = RegiÃ³n de Antofagasta
+name = Región de Antofagasta
 unrest = 0.10
 population = 875906
 gdp = 1253.427913
@@ -1737,7 +1737,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_del_ba_o_ba_o
 country = CHL
-name = RegiÃ³n del BÃ­o-BÃ­o
+name = Región del Bío-Bío
 unrest = 0.10
 population = 2146706
 gdp = 1253.427913
@@ -1747,7 +1747,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_metropolitana_de_santiago
 country = CHL
-name = RegiÃ³n Metropolitana de Santiago
+name = Región Metropolitana de Santiago
 unrest = 0.10
 population = 11565011
 gdp = 1253.427913
@@ -1757,7 +1757,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_del_maule
 country = CHL
-name = RegiÃ³n del Maule
+name = Región del Maule
 unrest = 0.10
 population = 1204740
 gdp = 1253.427913
@@ -1767,7 +1767,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_los_ra_os
 country = CHL
-name = RegiÃ³n de Los RÃ­os
+name = Región de Los Ríos
 unrest = 0.10
 population = 423996
 gdp = 1253.427913
@@ -1777,7 +1777,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_los_lagos
 country = CHL
-name = RegiÃ³n de Los Lagos
+name = Región de Los Lagos
 unrest = 0.10
 population = 1190388
 gdp = 1253.427913
@@ -1787,7 +1787,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_coquimbo
 country = CHL
-name = RegiÃ³n de Coquimbo
+name = Región de Coquimbo
 unrest = 0.10
 population = 1262945
 gdp = 1253.427913
@@ -1797,7 +1797,7 @@ healthcare = 0.8400
 [region]
 id = CHL_regia3n_de_la_araucana_a
 country = CHL
-name = RegiÃ³n de La AraucanÃ­a
+name = Región de La Araucanía
 unrest = 0.10
 population = 1190229
 gdp = 1253.427913
@@ -8268,7 +8268,7 @@ healthcare = 0.8300
 [region]
 id = PRT_seta_bal
 country = PRT
-name = SETÃBAL
+name = SETÚBAL
 unrest = 0.10
 population = 1249548
 gdp = 2234.684661
@@ -8278,7 +8278,7 @@ healthcare = 0.8300
 [region]
 id = PRT_regia_o_auta3noma_da_madeira
 country = PRT
-name = RegiÃ£o AutÃ³noma da Madeira
+name = Região Autónoma da Madeira
 unrest = 0.10
 population = 426466
 gdp = 2234.684661

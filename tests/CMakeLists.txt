@@ -51,7 +51,9 @@ add_executable(gsg_tests
   test_sectors.cpp
   test_goods_trade.cpp
   test_economy_horizon.cpp
+  test_macro.cpp
   test_report.cpp
+  test_ai_government.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
@@ -81,4 +83,15 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME statistics_pipeline
     COMMAND ${Python3_EXECUTABLE} -m unittest discover
             -s ${PROJECT_SOURCE_DIR}/data/world/statistics/tools -p "test_*.py")
+endif()
+
+# Roster data checks (identifiers, ADM1 membership, population totals,
+# missing-data markers). Standard-library Python; skipped when no Python 3.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME gsg_roster_validate
+    COMMAND Python3::Interpreter
+            "${GSG_DATA_ROOT}/world/roster/tools/validate_roster.py")
+else()
+  message(STATUS "Python 3 not found: gsg_roster_validate is not registered")
 endif()
