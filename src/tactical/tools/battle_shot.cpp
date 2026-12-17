@@ -1,0 +1,47 @@
+// Renders the battle screen to a PPM for visual checks (no window needed).
+//   gsg_tactical_shot out.ppm [width height] [seed]
+#include "gsg/draw/ppm.hpp"
+#include "gsg/tactical/battle.hpp"
+#include "gsg/tactical/screen.hpp"
+#include "gsg/text/icons.hpp"
+#include "gsg/text/raster.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+
+#ifndef GSG_TACTICAL_FONT
+#define GSG_TACTICAL_FONT "data/fonts/Inter-Variable.ttf"
+#endif
+
+int main(int argc, char** argv) {
+  const char* out = argc > 1 ? argv[1] : "battle.ppm";
+  const int w = argc > 3 ? std::atoi(argv[2]) : 1600;
+  const int h = argc > 3 ? std::atoi(argv[3]) : 900;
+  const unsigned long long seed = argc > 4 ? std::strtoull(argv[4], nullptr, 10) : 7ULL;
+  if (!gsg::text::load_font_file(GSG_TACTICAL_FONT)) {
+    std::fprintf(stderr, "font not loaded (%s); using bitmap face\n", GSG_TACTICAL_FONT);
+  }
+  (void)gsg::tactical::load_battle_fonts(GSG_TACTICAL_FONT_DIR "/JetBrainsMono-Medium.ttf",
+                                         GSG_TACTICAL_FONT_DIR "/JetBrainsMono-Bold.ttf");
+  gsg::tactical::BattleScreenOptions opt;
+  opt.player_label = "AFGHANISTAN [AFG]";
+  opt.army_strength = 0;
+  gsg::tactical::BattleScreen screen(gsg::tactical::make_sample_setup(seed), opt);
+  gsg::draw::Image img(w, h);
+  screen.render(img);
+  screen.debug_select(2);
+  const int hx = argc > 6 ? std::atoi(argv[5]) : -1;
+  const int hy = argc > 6 ? std::atoi(argv[6]) : -1;
+  if (hx >= 0) {
+    screen.debug_hover_tile(hx, hy);
+  } else {
+    screen.debug_hover_cover_tile();
+  }
+  screen.debug_ambient(8);
+  screen.render(img);
+  if (!gsg::draw::write_ppm(img, out)) {
+    std::fprintf(stderr, "could not write %s\n", out);
+    return 1;
+  }
+  return 0;
+}
