@@ -18,7 +18,8 @@ WidgetId Ui::add_widget(Widget widget) {
 }
 
 void Ui::refresh_label_size(Widget& widget) {
-  const auto metrics = gsg::text::measure(widget.text);
+  const auto metrics =
+      gsg::text::measure(widget.text, style_pixel_size(widget.style));
   widget.bounds.width = metrics.width;
   widget.bounds.height = metrics.height;
 }

@@ -81,7 +81,10 @@ void place_panel(Ui& ui, WidgetId panel, Rect bounds, int divider) {
 
 [[nodiscard]] int text_width(const Ui& ui, WidgetId id) {
   const auto* w = ui.find(id);
-  return w ? gsg::text::measure(w->text).width : 0;
+  if (!w) {
+    return 0;
+  }
+  return gsg::text::measure(w->text, gsg::ui::style_pixel_size(w->style)).width;
 }
 
 // Each card returns the y below itself, plus the gap to the next card.

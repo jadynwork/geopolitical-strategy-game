@@ -41,6 +41,7 @@ Rgba label_color(const gsg::ui::Widget& w, const UiTheme& theme) noexcept {
   using gsg::ui::TextStyle;
   switch (w.style) {
     case TextStyle::Heading:
+    case TextStyle::Title:
       return theme.label_heading;
     case TextStyle::Muted:
       return theme.label_muted;
@@ -56,13 +57,14 @@ Rgba label_color(const gsg::ui::Widget& w, const UiTheme& theme) noexcept {
   return theme.label;
 }
 
-void draw_text(Image& image, int x, int y, std::string_view text, Rgba color) {
-  const auto metrics = gsg::text::measure(text);
+void draw_text(Image& image, int x, int y, std::string_view text, Rgba color,
+               int pixel_size = 0) {
+  const auto metrics = gsg::text::measure(text, pixel_size);
   if (metrics.width <= 0 || metrics.height <= 0) {
     return;
   }
   gsg::text::CoverageBuffer coverage(metrics.width, metrics.height, 0);
-  gsg::text::rasterize(text, coverage, 0, 0, 255);
+  gsg::text::rasterize(text, coverage, 0, 0, 255, pixel_size);
   image.blit_coverage(x, y, coverage.width, coverage.height,
                       coverage.pixels.data(), color);
 }
@@ -106,7 +108,8 @@ void paint_widget(Image& image, const gsg::ui::Widget& w,
     }
     case WidgetKind::Label: {
       const Rgba ink = label_color(w, theme);
-      draw_text(image, w.bounds.x, w.bounds.y, w.text, ink);
+      const int px = gsg::ui::style_pixel_size(w.style);
+      draw_text(image, w.bounds.x, w.bounds.y, w.text, ink, px);
       // Same glyphs, one extra pixel of weight, so a heading reads heavier
       // without a second font size in the column.
       if (w.style == gsg::ui::TextStyle::Heading) {

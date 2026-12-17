@@ -35,7 +35,15 @@ enum class WidgetKind : std::uint8_t { Panel, Label, Button, Icon };
 
 /// One bitmap face. Heading, body, and muted are roles on that face
 /// (weight and color), not a second font.
-enum class TextStyle : std::uint8_t { Body, Heading, Muted, Good, Warning, Bad };
+/// Title is the same colour as Heading at a larger pixel size (see
+/// style_pixel_size); the other styles use the default size.
+enum class TextStyle : std::uint8_t { Body, Heading, Muted, Good, Warning, Bad, Title };
+
+/// Pixel height for a label's text: 0 is the text module's default size.
+inline constexpr int k_title_px = 22;
+[[nodiscard]] constexpr int style_pixel_size(TextStyle style) noexcept {
+  return style == TextStyle::Title ? k_title_px : 0;
+}
 
 struct Widget {
   WidgetId id = k_invalid_id;

@@ -268,7 +268,7 @@ void test_truetype_face() {
   expect(small.width == 4 && small.height == 4, "clipped TrueType rasterize keeps size");
 }
 
-int ink_count(const gsg::text::CoverageBuffer& buf) {
+int ink_count_of(const gsg::text::CoverageBuffer& buf) {
   int n = 0;
   for (auto v : buf.pixels) {
     n += v != 0;
@@ -287,7 +287,7 @@ void test_icon_face() {
          "without the icon face, measure keeps the em box");
   CoverageBuffer none(16, 16, 0);
   rasterize_icon(coins, 16, none, 0, 0);
-  expect(ink_count(none) == 0, "without the icon face, nothing is drawn");
+  expect(ink_count_of(none) == 0, "without the icon face, nothing is drawn");
 
   if (!load_icon_font_file(GSG_TEXT_TEST_ICON_FONT)) {
     std::cout << "skip: icon tests (font not found at " << GSG_TEXT_TEST_ICON_FONT << ")\n";
@@ -305,7 +305,7 @@ void test_icon_face() {
   for (const Icon icon : all) {
     CoverageBuffer buf(16, 16, 0);
     rasterize_icon(icon, 16, buf, 0, 0);
-    const int ink = ink_count(buf);
+    const int ink = ink_count_of(buf);
     all_ink = all_ink && ink > 20 && ink < 16 * 16;
     const TextMetrics m = measure_icon(icon, 16);
     all_sized = all_sized && m.height == 16 && m.width > 0;
@@ -329,7 +329,7 @@ void test_icon_face() {
       }
     }
   }
-  expect(outside == 0 && ink_count(big) > 20, "icon at (8,8) stays inside its 16px box");
+  expect(outside == 0 && ink_count_of(big) > 20, "icon at (8,8) stays inside its 16px box");
 
   CoverageBuffer small(4, 4, 0);
   rasterize_icon(coins, 16, small, -6, -6);
@@ -339,6 +339,31 @@ void test_icon_face() {
   if (truetype_enabled()) {
     expect(measure("Hi").width > 0, "text face still measures after icons load");
   }
+}
+
+void test_sized_text() {
+  using namespace gsg::text;
+  if (!truetype_enabled()) {
+    std::cout << "skip: sized TrueType tests (no TrueType face)\n";
+    return;
+  }
+  expect(cell_height(0) == cell_height(), "size 0 means the default line box");
+  expect(cell_height(26) > cell_height() * 3 / 2, "a 26px line box is clearly taller than the default");
+  expect(measure("Hello", 0).width == measure("Hello").width, "size 0 measures the default width");
+  expect(measure("Hello", 26).width > measure("Hello").width * 3 / 2,
+         "a 26px string measures wider than the default");
+  expect(measure("", 26).width == 0, "empty string measures zero at any size");
+
+  CoverageBuffer small_buf(120, 60, 0);
+  rasterize("Hi", small_buf, 0, 0, 255);
+  CoverageBuffer big_buf(120, 60, 0);
+  rasterize("Hi", big_buf, 0, 0, 255, 26);
+  expect(ink_count_of(big_buf) > ink_count_of(small_buf) * 2,
+         "26px text puts more ink on the page than default text");
+
+  CoverageBuffer clipped(4, 4, 0);
+  rasterize("Wg", clipped, -3, -3, 255, 26);
+  expect(clipped.width == 4 && clipped.height == 4, "clipped sized rasterize keeps size");
 }
 
 }  // namespace
@@ -354,6 +379,7 @@ int main() {
   test_accented_names_render_as_letters();
   test_truetype_face();
   test_icon_face();
+  test_sized_text();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

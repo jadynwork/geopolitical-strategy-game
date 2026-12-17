@@ -25,6 +25,8 @@ struct TextMetrics {
 /// Line box height for layout: ascent plus descent of the active face. Text
 /// starts at the top of this box. Bitmap face: glyph height.
 [[nodiscard]] int cell_height() noexcept;
+/// Same for a pixel height (TrueType face). pixel_size <= 0 is the default.
+[[nodiscard]] int cell_height(int pixel_size) noexcept;
 
 /// Typical advance for slot-based layout (average lowercase advance). Use for
 /// reserving space; `measure` gives the exact width of a real string.
@@ -33,6 +35,9 @@ struct TextMetrics {
 /// Measure a single-line UTF-8 string with the active face.
 /// Unsupported code points draw as missing glyphs.
 [[nodiscard]] TextMetrics measure(std::string_view text) noexcept;
+/// Measure at a pixel height (TrueType face; ignored by the bitmap face).
+/// pixel_size <= 0 is the default size.
+[[nodiscard]] TextMetrics measure(std::string_view text, int pixel_size) noexcept;
 
 /// Row-major 8-bit coverage buffer (0 = empty, 255 = full coverage).
 struct CoverageBuffer {
@@ -58,5 +63,8 @@ struct CoverageBuffer {
 /// Coverage values are max-blended with existing pixels.
 void rasterize(std::string_view text, CoverageBuffer& buffer, int origin_x,
                int origin_y, std::uint8_t coverage = 255) noexcept;
+/// Same, at a pixel height (TrueType face). pixel_size <= 0 is the default.
+void rasterize(std::string_view text, CoverageBuffer& buffer, int origin_x,
+               int origin_y, std::uint8_t coverage, int pixel_size) noexcept;
 
 }  // namespace gsg::text
