@@ -1,0 +1,2 @@
+# id|name|lat|lon|west|south|east|north  (written by tools/build_theater.py)
+gao|Gao, Mali|16.270000|-0.040000|-0.26458900|16.05440532|0.18458900|16.48559468

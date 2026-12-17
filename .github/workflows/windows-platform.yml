@@ -79,6 +79,53 @@ jobs:
           cmake --build build/tactical --config Release --parallel
           ctest --test-dir build/tactical --output-on-failure -C Release
 
+      - name: Configure / build / test src/terrain
+        shell: pwsh
+        run: |
+          cmake -S src/terrain -B build/terrain -G "Visual Studio 18 2026" -A x64
+          cmake --build build/terrain --config Release --parallel
+          ctest --test-dir build/terrain --output-on-failure -C Release
+
+      # Renders the real DX12 globe shaders on the WARP software adapter, so
+      # map changes can be reviewed as images (artifact "globe-snapshots").
+      - name: Build and run gsg_globe_snapshot (WARP)
+        shell: pwsh
+        run: |
+          cmake --build build/platform --config Release --parallel --target gsg_globe_snapshot
+          .\build\platform\Release\gsg_globe_snapshot.exe snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem snapshots | Format-Table Name, Length
+
+      # Also print small JPEG copies into the log (base64 between markers) so
+      # reviewers without artifact access can decode them.
+      - name: Print snapshot previews
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+          $params = New-Object System.Drawing.Imaging.EncoderParameters 1
+          $params.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality, [long]82)
+          Get-ChildItem snapshots -Filter *.bmp | ForEach-Object {
+            $img = [System.Drawing.Image]::FromFile($_.FullName)
+            $small = New-Object System.Drawing.Bitmap $img, 1200, 675
+            $ms = New-Object System.IO.MemoryStream
+            $small.Save($ms, $codec, $params)
+            $b64 = [Convert]::ToBase64String($ms.ToArray())
+            Write-Output "SNAPSHOT-BEGIN $($_.BaseName)"
+            for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Output $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i)) }
+            Write-Output "SNAPSHOT-END $($_.BaseName)"
+            $img.Dispose(); $small.Dispose()
+          }
+
+      - name: Upload globe snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: globe-snapshots
+          path: snapshots/
+          if-no-files-found: ignore
+
       - name: Configure / build / test src/tacmap
         shell: pwsh
         run: |

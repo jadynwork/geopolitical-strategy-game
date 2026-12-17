@@ -91,7 +91,14 @@ void apply_orbit_zoom(OrbitCamera& camera, float wheel_delta,
                       const OrbitControlConfig& config) noexcept {
   if (wheel_delta != 0.f) {
     const float factor = std::exp(-wheel_delta * config.zoom_per_wheel);
-    camera.distance *= factor;
+    if (config.zoom_altitude) {
+      // Scale height above the surface, so each notch feels the same from
+      // orbit down to a few kilometres.
+      const float r = camera.surface_radius;
+      camera.distance = r + (camera.distance - r) * factor;
+    } else {
+      camera.distance *= factor;
+    }
   }
   clamp_distance(camera, config);
 }
@@ -123,10 +130,10 @@ bool apply_grab_orbit(OrbitCamera& camera, Vec3 grab_point, int pixel_x,
     return false;
   }
 
-  // Rotate the eye so the grab direction moves onto the cursor direction
-  // (object would rotate cursor→grab; camera takes the inverse).
-  const Vec3 eye = camera.eye_position();
-  const Vec3 offset = eye - camera.target;
+  // Rotate the orbit direction so the grab direction moves onto the cursor
+  // direction (object would rotate cursor→grab; camera takes the inverse).
+  // The focus direction equals the eye offset when the camera is untilted.
+  const Vec3 offset = camera.focus_direction();
   const Vec3 new_offset = rotate_aligning(cursor_dir, grab_dir, offset);
 
   float yaw = camera.yaw_radians;

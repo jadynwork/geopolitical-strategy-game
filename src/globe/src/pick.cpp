@@ -47,8 +47,8 @@ Ray ray_from_pixel(const OrbitCamera& camera, int pixel_x, int pixel_y,
   const float vy = ny * tan_half;
 
   const Vec3 eye = ray.origin;
-  const Vec3 f = normalize(camera.target - eye);
-  const Vec3 s = normalize(cross(f, Vec3{0.f, 1.f, 0.f}));
+  const Vec3 f = normalize(camera.look_target() - eye);
+  const Vec3 s = normalize(cross(f, camera.up_hint()));
   const Vec3 u = cross(s, f);
   // View looks down -Z; unproject (vx, vy, -1) into world.
   ray.direction = normalize(s * vx + u * vy + f);

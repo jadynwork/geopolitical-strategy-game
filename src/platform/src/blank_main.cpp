@@ -8,6 +8,7 @@
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/controls.hpp"
 #include "gsg/globe/highlight.hpp"
+#include "gsg/globe/map_view.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
 #include "gsg/globe/polyline.hpp"
@@ -17,6 +18,8 @@
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/terrain/terrain.hpp"
+#include "map_render.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
@@ -1920,6 +1923,9 @@ struct StartupData {
   gsg::globe::BorderGeometry adm1_lod;
   gsg::data::WorldData roster;
   std::vector<CountryChoice> country_choices;
+  // Terrain textures and theater packs (empty if data/terrain is missing:
+  // the globe then keeps the plain shaded sphere).
+  gsg::terrain::TerrainSet terrain;
 };
 
 [[nodiscard]] std::unique_ptr<StartupData> build_startup_data(
@@ -1950,6 +1956,15 @@ struct StartupData {
       d->adm0_geom, gsg::globe::k_interactive_border_stride);
   d->adm1_lod = gsg::globe::build_lod_border_geometry(
       d->adm1_geom, gsg::globe::k_interactive_border_stride);
+  mark("Loading terrain");
+  {
+    std::string terrain_error;
+    if (!d->terrain.load(GSG_TERRAIN_DIR, terrain_error)) {
+      std::cerr << "terrain: " << terrain_error << " (plain globe)\n";
+    } else if (!terrain_error.empty()) {
+      std::cerr << "terrain: " << terrain_error;
+    }
+  }
   mark("Loading world");
   d->roster = load_roster_world();
   d->country_choices = build_country_choices(d->roster);
@@ -2004,7 +2019,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::globe::OrbitCamera camera;
     reset_default_camera(camera);
     // Higher-res sphere for the GPU path (transform-only while dragging).
-    const auto gpu_mesh = gsg::globe::make_uv_sphere(48, 64, 1.f);
+    // Dense enough for the relief displacement of the terrain globe.
+    const auto gpu_mesh = gsg::globe::make_uv_sphere(
+        gsg::app::k_terrain_sphere_lat, gsg::app::k_terrain_sphere_lon, 1.f);
 
     // Heavy CPU loading runs on a worker; this thread keeps the window
     // responsive and shows progress. Renderer calls stay on this thread.
@@ -2060,6 +2077,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const bool use_gpu = renderer.try_init_globe_gpu();
     bool gpu_adm1_uploaded = false;
+    const gsg::terrain::Theater* uploaded_theater = nullptr;
     if (use_gpu) {
       std::vector<gsg::render::GlobeGpuVertex> verts;
       std::vector<std::uint32_t> indices;
@@ -2069,6 +2087,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       border_geometry_to_gpu_lines(adm0_geom, verts, indices, k_gpu_border_radius);
       renderer.upload_globe_borders(verts, indices);
       std::cerr << "GPU globe path enabled (full-detail ADM0 borders)\n";
+      if (startup->terrain.loaded()) {
+        const auto& wc = startup->terrain.world_color();
+        const auto& wt = startup->terrain.world_terrain();
+        const bool ok =
+            renderer.upload_globe_texture(
+                gsg::render::GlobeTextureSlot::WorldColor,
+                gsg::app::dxgi_format(wc.format), wc.width, wc.height,
+                gsg::app::texture_mips(wc)) &&
+            renderer.upload_globe_texture(
+                gsg::render::GlobeTextureSlot::WorldTerrain,
+                gsg::app::dxgi_format(wt.format), wt.width, wt.height,
+                gsg::app::texture_mips(wt));
+        renderer.upload_globe_patch_grid(gsg::app::k_terrain_patch_cells);
+        std::cerr << (ok ? "GPU terrain globe enabled\n"
+                         : "GPU terrain upload failed; plain globe\n");
+      }
     } else {
       std::cerr << "GPU globe init failed; using CPU present_rgba fallback\n";
     }
@@ -2401,23 +2435,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       gsg::warroom::MapProjector proj;
       const int w = framebuffer.width();
       const int h = framebuffer.height();
-      const float aspect = static_cast<float>(w) / static_cast<float>(h);
-      const auto vp = camera.view_projection_matrix(aspect);
-      const auto eye = camera.eye_position();
-      auto visible = [eye](const gsg::globe::Vec3& p) {
-        // Front side: the eye is above the tangent plane at p.
-        return gsg::globe::dot(p, eye - p) > 0.f;
+      // Markers sit on the displaced terrain, as the map draws it.
+      gsg::globe::SurfaceHeightFn height_fn;
+      if (startup->terrain.loaded()) {
+        const auto* terrain = &startup->terrain;
+        height_fn = [terrain](double lat, double lon, float exaggeration) {
+          return terrain->displacement_units(lat, lon, exaggeration);
+        };
+      }
+      const auto cam = camera;
+      proj.project = [cam, w, h, height_fn](double lat, double lon, float& x,
+                                            float& y) {
+        return gsg::globe::project_lat_lon(cam, w, h, lat, lon, x, y,
+                                           height_fn);
       };
-      proj.project = [vp, visible, w, h](double lat, double lon, float& x,
-                                         float& y) {
-        const auto p = gsg::globe::lat_lon_to_unit(static_cast<float>(lat),
-                                                   static_cast<float>(lon));
-        if (!visible(p)) {
-          return false;
-        }
-        return gsg::globe::project_to_pixel(vp, p, w, h, x, y);
-      };
-      proj.region_outline = [vp, visible, w, h, &grouped](
+      proj.region_outline = [cam, w, h, height_fn, &grouped](
                                 const std::string& region) {
         std::vector<std::vector<gsg::tacmap::Pt>> rings;
         const auto it = grouped.outlines.find(region);
@@ -2434,11 +2466,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           std::vector<gsg::tacmap::Pt> pts;
           bool ok = true;
           for (std::size_t i = 0; i < n && ok; i += step) {
-            const auto p = gsg::globe::lat_lon_to_unit(
-                ring.points[i].latitude_deg, ring.points[i].longitude_deg);
             float px = 0.f;
             float py = 0.f;
-            ok = visible(p) && gsg::globe::project_to_pixel(vp, p, w, h, px, py);
+            ok = gsg::globe::project_lat_lon(
+                cam, w, h, ring.points[i].latitude_deg,
+                ring.points[i].longitude_deg, px, py, height_fn);
             pts.push_back({px, py});
           }
           if (ok && pts.size() >= 3) {
@@ -2447,8 +2479,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         return rings;
       };
-      // 0 at the default whole-globe view, 1 when zoomed close.
-      proj.detail = std::clamp((2.8f - camera.distance) / 1.5f, 0.f, 1.f);
+      // 0 at the whole-globe view, 1 at the closest regional zoom.
+      proj.detail = gsg::globe::map_detail(camera);
       return proj;
     };
     auto war_time = [&] {
@@ -2908,7 +2940,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
         if (!clicked_ui && screen == AppScreen::Playing && pointer.had_input) {
           if (pointer.wheel_delta != 0.f) {
-            gsg::globe::apply_orbit_zoom(camera, pointer.wheel_delta);
+            gsg::globe::apply_orbit_zoom(camera, pointer.wheel_delta,
+                                         gsg::globe::map_control_config());
             dirty = true;
             borders_need_refresh = true;
           }
@@ -3065,6 +3098,39 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           borders_need_refresh = true;
         } else if (use_gpu) {
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
+          // Map camera: tilt and clip planes for this zoom, then stream the
+          // nearest theater's imagery when zoomed in close.
+          gsg::app::prepare_map_camera(camera, &startup->terrain);
+          const gsg::terrain::Theater* theater =
+              startup->terrain.loaded()
+                  ? gsg::app::theater_for_camera(startup->terrain, camera)
+                  : nullptr;
+          if (theater && theater != uploaded_theater) {
+            renderer.upload_globe_texture(
+                gsg::render::GlobeTextureSlot::TheaterColor,
+                gsg::app::dxgi_format(theater->color.format),
+                theater->color.width, theater->color.height,
+                gsg::app::texture_mips(theater->color));
+            renderer.upload_globe_texture(
+                gsg::render::GlobeTextureSlot::TheaterHeight,
+                gsg::app::dxgi_format(theater->height.format),
+                theater->height.width, theater->height.height,
+                gsg::app::texture_mips(theater->height));
+            std::vector<gsg::render::GlobeGpuColorVertex> sector_verts;
+            std::vector<std::uint32_t> sector_indices;
+            gsg::app::build_sector_lines(*theater, sector_verts, sector_indices);
+            renderer.upload_globe_sector_lines(sector_verts, sector_indices);
+            uploaded_theater = theater;
+          }
+          const float map_aspect = static_cast<float>(window.width()) /
+                                   static_cast<float>(window.height());
+          auto constants = make_globe_constants(camera, map_aspect);
+          gsg::app::apply_map_constants(constants, camera, &startup->terrain,
+                                        theater);
+          if (theater) {
+            gsg::app::draw_sector_labels(framebuffer, camera, startup->terrain,
+                                         *theater, constants.sector_alpha);
+          }
           if (selection) {
             const float aspect = static_cast<float>(framebuffer.width()) /
                                  static_cast<float>(framebuffer.height());
@@ -3098,9 +3164,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             warroom.paint_panels(framebuffer, sim.world());
           }
 
-          const float aspect = static_cast<float>(window.width()) /
-                               static_cast<float>(window.height());
-          const auto constants = make_globe_constants(camera, aspect);
           renderer.present_globe(constants, show_adm1 && gpu_adm1_uploaded,
                                  framebuffer.bytes().data(),
                                  framebuffer.width(), framebuffer.height());
