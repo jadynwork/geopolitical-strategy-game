@@ -105,6 +105,20 @@ int place_overview(PlayHud& hud, int x, int y, int w) {
   const int band = heading_band();
   const int cell = gsg::text::cell_height();
   const int adv = gsg::text::cell_advance();
+  // The banner for a country that is not the player's sits above the card.
+  int extra = 0;
+  if (hud.overview_banner_on) {
+    const int banner_h = cell + 2 * k_pad;
+    place_panel(hud.ui, hud.overview_banner, {x, y, w, banner_h}, 0);
+    (void)hud.ui.set_bounds(hud.overview_banner_label,
+                            {x + k_pad, y + k_pad, 0, 0});
+    (void)hud.ui.set_bounds(hud.back_to_player_btn,
+                            {x + k_pad, y + banner_h + k_pad, w - 2 * k_pad,
+                             k_btn_h});
+    extra = banner_h + k_pad + k_btn_h + k_pad;
+  }
+  y += extra;
+
   // Stat pairs, one resources row, plus government and leader when shown.
   int rows = 7;
   if (content_ok(hud, hud.overview_gov_label)) {
@@ -124,7 +138,7 @@ int place_overview(PlayHud& hud, int x, int y, int w) {
 
   const int label_x = x + k_pad;
   const int half = w / 2;
-  const int value_x = label_x + std::min(14 * adv, half - k_pad - 6 * adv);
+  const int value_x = label_x + std::min(11 * adv, half - k_pad - 6 * adv);
   const int label_r = x + half;
   const int value_r = label_r + std::min(12 * adv, w - half - k_pad - 6 * adv);
   int oy = y + band + k_body_gap;
@@ -416,6 +430,19 @@ void set_player_badge(PlayHud& hud, std::string_view text, std::uint8_t r,
   (void)hud.ui.set_fill(hud.player_swatch, r, g, b, 255);
 }
 
+void set_overview_banner(PlayHud& hud, bool on, std::string_view banner_text,
+                         std::string_view button_text) {
+  hud.overview_banner_on = on;
+  (void)hud.ui.set_label_text(hud.overview_banner_label,
+                              std::string(banner_text));
+  if (Widget* button = hud.ui.find(hud.back_to_player_btn)) {
+    button->text = std::string(button_text);
+  }
+  set_content_visible(hud, hud.overview_banner, on);
+  set_content_visible(hud, hud.overview_banner_label, on);
+  set_content_visible(hud, hud.back_to_player_btn, on);
+}
+
 PlayHud build_play_hud(int width, int height) {
   PlayHud hud;
   auto& ui = hud.ui;
@@ -486,6 +513,11 @@ PlayHud build_play_hud(int width, int height) {
   hud.overview_unrest_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_resources_label = ui.add_label(0, 0, "Resources", k_z_label);
   hud.overview_resources_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  hud.overview_banner = ui.add_panel({0, 0, 10, 10}, k_z_panel);
+  (void)ui.set_fill(hud.overview_banner, 200, 110, 30, 255);
+  hud.overview_banner_label =
+      ui.add_label(0, 0, "", k_z_label, TextStyle::Heading);
+  hud.back_to_player_btn = ui.add_button({0, 0, 10, 10}, "Back", k_z_button);
 
   hud.policy_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
   hud.policy_title =
@@ -540,7 +572,9 @@ PlayHud build_play_hud(int width, int height) {
     }
   };
   add_members(PlayTab::Globe,
-              {hud.inspector_panel, hud.insp_title, hud.insp_name, hud.insp_iso,
+              {hud.overview_banner, hud.overview_banner_label,
+               hud.back_to_player_btn, hud.inspector_panel, hud.insp_title,
+               hud.insp_name, hud.insp_iso,
                hud.insp_region, hud.insp_coords, hud.overview_panel,
                hud.overview_swatch, hud.overview_name, hud.overview_gov_label,
                hud.overview_gov_value, hud.overview_leader_label,
@@ -575,7 +609,9 @@ PlayHud build_play_hud(int width, int height) {
   }
 
   // Hidden until the data behind them says otherwise.
-  hud.content_hidden = {hud.overview_gov_label, hud.overview_gov_value,
+  hud.content_hidden = {hud.overview_banner, hud.overview_banner_label,
+                        hud.back_to_player_btn, hud.overview_gov_label,
+                        hud.overview_gov_value,
                         hud.overview_leader_label, hud.overview_leader_value,
                         hud.lift_btn, hud.peace_btn};
 
