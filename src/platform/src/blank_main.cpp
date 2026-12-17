@@ -847,7 +847,7 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
   PlayerGraphs graphs;
   graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1};
   graphs[k_graph_population] = {.name = "Population", .decimals = 0};
-  graphs[k_graph_budget] = {.name = "Budget balance", .decimals = 1};
+  graphs[k_graph_budget] = {.name = "Budget balance / yr", .decimals = 1};
   graphs[k_graph_approval] = {.name = "Approval", .decimals = 3};
   return graphs;
 }
@@ -1444,6 +1444,9 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   set_value(mil[0].second, format_fixed(c->army_strength, 1) + " units");
   set_value(mil[1].second,
             format_fixed(c->readiness * 100.0, 0) + "%");
+  (void)hud.ui.set_label_style(
+      mil[1].second, c->readiness < 0.5 ? gsg::ui::TextStyle::Warning
+                                        : gsg::ui::TextStyle::Body);
   set_value(mil[2].second, format_fixed(c->military_spending, 2));
   set_value(mil[3].second,
             format_fixed(c->army_strength * c->readiness, 1));
@@ -1453,6 +1456,12 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   char balance[32];
   std::snprintf(balance, sizeof(balance), "%+.1f", c->last_trade_balance);
   set_value(trade[0].second, balance);
+  // Colour the balance by its sign: a surplus reads good, a deficit bad.
+  const double net = c->last_trade_balance;
+  (void)hud.ui.set_label_style(
+      trade[0].second, net > 0.0   ? gsg::ui::TextStyle::Good
+                       : net < 0.0 ? gsg::ui::TextStyle::Bad
+                                   : gsg::ui::TextStyle::Body);
   set_value(trade[1].second,
             pair_text(c->last_food_exported, c->last_food_imported));
   set_value(trade[2].second,

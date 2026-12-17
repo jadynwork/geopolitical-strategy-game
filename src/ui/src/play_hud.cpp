@@ -513,7 +513,7 @@ PlayHud build_play_hud(int width, int height) {
   hud.overview_debt_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_army_label = ui.add_label(0, 0, "Army", k_z_label);
   hud.overview_army_value = ui.add_label(0, 0, "unavailable", k_z_label);
-  hud.overview_upkeep_label = ui.add_label(0, 0, "Upkeep", k_z_label);
+  hud.overview_upkeep_label = ui.add_label(0, 0, "Upkeep / yr", k_z_label);
   hud.overview_upkeep_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_unrest_label = ui.add_label(0, 0, "Unrest", k_z_label);
   hud.overview_unrest_value = ui.add_label(0, 0, "unavailable", k_z_label);
