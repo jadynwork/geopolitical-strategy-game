@@ -3,6 +3,7 @@
 #include "gsg/text/raster.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <initializer_list>
 #include <iterator>
 
@@ -186,6 +187,8 @@ struct Column {
 
 /// Row pitch inside a section card (policy sliders and info rows).
 constexpr int k_section_row_h = 28;
+/// Height of a policy level bar.
+constexpr int k_bar_h = 6;
 
 /// Height of a section card showing `rows` rows, from its panel top down.
 [[nodiscard]] int section_height(std::size_t rows) {
@@ -234,6 +237,14 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
                               {minus_x, ry + step_dy, k_step_w, k_step_h});
       (void)hud.ui.set_bounds(row.plus,
                               {plus_x, ry + step_dy, k_step_w, k_step_h});
+      // The bar runs from after the level to just left of the steppers.
+      const int bar_x = col.x + k_pad + 20 * adv;
+      const int bar_w = std::max(0, minus_x - 12 - bar_x);
+      const int bar_y = ry + (k_section_row_h - k_bar_h) / 2;
+      (void)hud.ui.set_bounds(row.track, {bar_x, bar_y, bar_w, k_bar_h});
+      const int fill_w = static_cast<int>(
+          std::lround(std::clamp(row.level, 0.0, 1.0) * bar_w));
+      (void)hud.ui.set_bounds(row.fill, {bar_x, bar_y, fill_w, k_bar_h});
     }
     bottom = std::max(bottom, top + section_height(sec.count));
   }
@@ -533,6 +544,8 @@ PlayHud build_play_hud(int width, int height) {
     row.value = ui.add_label(0, 0, "0.00", k_z_label);
     row.minus = ui.add_button({0, 0, 10, 10}, "-", k_z_button);
     row.plus = ui.add_button({0, 0, 10, 10}, "+", k_z_button);
+    row.track = ui.add_panel({0, 0, 10, 10}, k_z_label);
+    row.fill = ui.add_panel({0, 0, 0, 0}, k_z_label);
   }
 
   hud.diplo_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
@@ -619,7 +632,8 @@ PlayHud build_play_hud(int width, int height) {
   };
   add_sections(PlayTab::Policy, hud.policy_sections);
   for (const auto& row : hud.rows) {
-    add_members(PlayTab::Policy, {row.name, row.value, row.minus, row.plus});
+    add_members(PlayTab::Policy, {row.name, row.value, row.minus, row.plus,
+                                  row.track, row.fill});
   }
   add_sections(PlayTab::Military, hud.military.sections);
   for (const auto& [label, value] : hud.military.rows) {

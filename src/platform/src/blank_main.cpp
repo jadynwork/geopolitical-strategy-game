@@ -1380,8 +1380,9 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   if (!player) {
     (void)hud.ui.set_label_text(hud.policy_title, "National policy");
     set_hud_line(hud.ui, hud.policy_treasury, "Treasury", k_unavailable);
-    for (const auto& row : hud.rows) {
+    for (auto& row : hud.rows) {
       (void)hud.ui.set_label_text(row.value, k_unavailable);
+      row.level = 0.0;
     }
     return;
   }
@@ -1389,9 +1390,11 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   set_hud_line(hud.ui, hud.policy_treasury, "Treasury",
                format_fixed(player->treasury, 1));
   for (std::size_t i = 0; i < hud.rows.size(); ++i) {
-    (void)hud.ui.set_label_text(
-        hud.rows[i].value,
-        format_decision_value(read_decision_value(*player, k_policy_fields[i])));
+    const double level = read_decision_value(*player, k_policy_fields[i]);
+    (void)hud.ui.set_label_text(hud.rows[i].value,
+                                format_decision_value(level));
+    // Levels run from 0 to 1, so the bar is the level as a share of its track.
+    hud.rows[i].level = std::clamp(level, 0.0, 1.0);
   }
 }
 

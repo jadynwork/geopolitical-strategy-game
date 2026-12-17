@@ -510,6 +510,22 @@ void test_policy_page() {
   expect(!shown_widget(hud, hud.inspector_panel) &&
              !shown_widget(hud, hud.diplo_panel),
          "policy page hides the globe and diplomacy cards");
+
+  // A level bar fills its share of the track, and the track stays in its card.
+  hud.rows[0].level = 0.5;
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* track = widget_of(hud, hud.rows[0].track);
+  const auto* fill = widget_of(hud, hud.rows[0].fill);
+  expect(track && fill && track->bounds.width > 0 &&
+             fill->bounds.width == track->bounds.width / 2,
+         "policy level bar fills half its track at level 0.5");
+  expect(inside_widget(widget_of(hud, hud.policy_sections[0].panel), track),
+         "policy level bar stays inside its card");
+  hud.rows[0].level = 1.5;
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  fill = widget_of(hud, hud.rows[0].fill);
+  expect(track && fill && fill->bounds.width == track->bounds.width,
+         "policy level bar is clamped to its track");
 }
 
 void test_diplomacy_page() {

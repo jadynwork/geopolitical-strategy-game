@@ -22,6 +22,10 @@ struct PlayPolicyRow {
   WidgetId value = k_invalid_id;
   WidgetId minus = k_invalid_id;
   WidgetId plus = k_invalid_id;
+  WidgetId track = k_invalid_id;  ///< bar behind the level
+  WidgetId fill = k_invalid_id;   ///< filled part of the bar
+  /// Level from 0 to 1, set by the caller. The bar width follows it.
+  double level = 0.0;
 };
 
 /// Pages under the top bar. The globe stays visible behind every page.
