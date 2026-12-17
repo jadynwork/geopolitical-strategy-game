@@ -284,8 +284,8 @@ namespace gsg {
 ///     inflation_penalty = min(k_approval_inflation_cap,
 ///         k_approval_inflation_weight * max(0, inflation - k_default_inflation))
 ///     living standard uses owned non-rebelling regions only:
-///       reference = k_default_region_gdp / k_default_region_population
-///       ratio = (national_gdp / population) / reference
+///       region gdp is a per-person index (k_default_region_gdp = reference)
+///       ratio = (sum(gdp * population) / sum(population)) / k_default_region_gdp
 ///       living = clamp(k_approval_living_weight * (ratio - 1),
 ///                      -k_approval_living_cap, k_approval_living_cap)
 ///       population 0 → living 0 (no division). Reference GDP per person
