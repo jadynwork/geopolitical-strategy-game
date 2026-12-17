@@ -14,8 +14,8 @@ struct TextMetrics {
   int height = 0;  ///< Glyph cell height (0 if empty)
 };
 
-/// Measure a single-line string using the built-in font.
-/// Unsupported bytes still consume a full advance (drawn as missing).
+/// Measure a single-line UTF-8 string using the built-in font.
+/// Each code point takes one advance; unsupported ones draw as missing.
 [[nodiscard]] TextMetrics measure(std::string_view text) noexcept;
 
 /// Row-major 8-bit coverage buffer (0 = empty, 255 = full coverage).

@@ -1,7 +1,9 @@
 #include "gsg/text/font.hpp"
 #include "gsg/text/raster.hpp"
+#include "gsg/text/utf8.hpp"
 
 #include <iostream>
+#include <string_view>
 #include <string>
 
 namespace {
@@ -162,6 +164,75 @@ void test_d_and_g_are_not_zero() {
   }
 }
 
+bool same_ink(const gsg::text::CoverageBuffer& a,
+              const gsg::text::CoverageBuffer& b) {
+  return a.width == b.width && a.height == b.height && a.pixels == b.pixels;
+}
+
+gsg::text::CoverageBuffer render(std::string_view text) {
+  const auto m = gsg::text::measure(text);
+  gsg::text::CoverageBuffer buf(m.width > 0 ? m.width : 1, gsg::text::k_glyph_height, 0);
+  gsg::text::rasterize(text, buf, 0, 0, 255);
+  return buf;
+}
+
+void test_utf8_decode() {
+  using namespace gsg::text;
+  const std::string name = "Jo\xC3\xA3o Louren\xC3\xA7o";  // João Lourenço
+  expect(codepoint_count(name) == 13, "João Lourenço is 13 code points");
+  std::size_t pos = 2;
+  expect(next_codepoint(name, pos) == U'\u00E3' && pos == 4, "decodes ã as one code point");
+
+  const std::string three = "\xE2\x80\x94";  // em dash
+  pos = 0;
+  expect(next_codepoint(three, pos) == U'\u2014' && pos == 3, "decodes 3-byte sequence");
+  const std::string four = "\xF0\x9F\x8C\x8D";  // U+1F30D
+  pos = 0;
+  expect(next_codepoint(four, pos) == U'\U0001F30D' && pos == 4, "decodes 4-byte sequence");
+
+  // Ill-formed input: one replacement per bad byte, never a skipped good byte.
+  const std::string stray = "a\x80" "b";
+  expect(codepoint_count(stray) == 3, "stray continuation byte is one cell");
+  const std::string truncated = "\xC3";
+  pos = 0;
+  expect(next_codepoint(truncated, pos) == k_replacement_char && pos == 1,
+         "truncated sequence at end is replaced");
+  const std::string cut = "\xC3" "A";
+  expect(codepoint_count(cut) == 2, "truncated sequence keeps the next ASCII byte");
+  const std::string overlong = "\xC0\xAF";
+  pos = 0;
+  expect(next_codepoint(overlong, pos) == k_replacement_char, "overlong form is rejected");
+  const std::string surrogate = "\xED\xA0\x80";
+  pos = 0;
+  expect(next_codepoint(surrogate, pos) == k_replacement_char, "UTF-16 surrogate is rejected");
+}
+
+void test_prefix_bytes_never_splits() {
+  using namespace gsg::text;
+  const std::string name = "Jo\xC3\xA3o";  // João: 4 code points, 5 bytes
+  expect(prefix_bytes(name, 3) == 4, "prefix of 3 code points keeps whole ã");
+  expect(prefix_bytes(name, 2) == 2, "prefix of 2 code points stops before ã");
+  expect(prefix_bytes(name, 99) == name.size(), "long limit keeps whole string");
+}
+
+void test_accented_names_render_as_letters() {
+  using namespace gsg::text;
+  const std::string utf8 = "Jo\xC3\xA3o Louren\xC3\xA7o";
+  expect(measure(utf8).width == measure("Joao Lourenco").width,
+         "accented name measures one cell per letter");
+  expect(same_ink(render(utf8), render("Joao Lourenco")),
+         "João Lourenço draws with base letters, not missing boxes");
+  expect(same_ink(render("\xC5\xBD" "eljka"), render("Zeljka")), "Ž draws as Z");
+  expect(same_ink(render("\xC3\x89variste"), render("Evariste")), "É draws as E");
+  expect(same_ink(render("a\xE2\x80\x94" "b"), render("a-b")), "em dash draws as -");
+
+  const auto missing = glyph_or_missing('\x01');
+  const auto emoji = glyph_for_codepoint(U'\U0001F30D');
+  expect(emoji.rows == missing.rows, "unsupported code point draws one missing box");
+  expect(measure("\xF0\x9F\x8C\x8D").width == k_glyph_advance,
+         "4-byte code point takes one advance");
+}
+
 }  // namespace
 
 int main() {
@@ -170,6 +241,9 @@ int main() {
   test_rasterize_nonzero_coverage();
   test_clipping_stays_inside();
   test_d_and_g_are_not_zero();
+  test_utf8_decode();
+  test_prefix_bytes_never_splits();
+  test_accented_names_render_as_letters();
 
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";
