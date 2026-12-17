@@ -35,10 +35,18 @@ enum class PlayTab : std::uint8_t {
 
 inline constexpr std::size_t k_play_tab_count = 5;
 
-/// A titled card of label / value rows (military and trade pages).
-struct PlayInfoCard {
+/// One section card on a page: its own panel and heading, showing a run of
+/// the page's rows.
+struct PlayCardSection {
   WidgetId panel = k_invalid_id;
   WidgetId title = k_invalid_id;
+  std::size_t first = 0;  ///< index of the first row it shows
+  std::size_t count = 0;  ///< number of rows it shows
+};
+
+/// Label / value rows (military and trade pages), grouped into sections.
+struct PlayInfoCard {
+  std::vector<PlayCardSection> sections;            ///< one column each
   std::vector<std::pair<WidgetId, WidgetId>> rows;  ///< label, value
 };
 
@@ -105,9 +113,10 @@ struct PlayHud {
   WidgetId overview_resources_label = k_invalid_id;
   WidgetId overview_resources_value = k_invalid_id;
 
-  WidgetId policy_panel = k_invalid_id;
   WidgetId policy_title = k_invalid_id;
   WidgetId policy_treasury = k_invalid_id;
+  /// Sectors, revenue and security, and society: one column each.
+  std::vector<PlayCardSection> policy_sections;
   std::array<PlayPolicyRow, 9> rows{};
 
   WidgetId diplo_panel = k_invalid_id;

@@ -184,41 +184,60 @@ struct Column {
   return {inner_x + col * (w + gap), w};
 }
 
+/// Row pitch inside a section card (policy sliders and info rows).
+constexpr int k_section_row_h = 28;
+
+/// Height of a section card showing `rows` rows, from its panel top down.
+[[nodiscard]] int section_height(std::size_t rows) {
+  return heading_band() + k_body_gap + static_cast<int>(rows) * k_section_row_h +
+         k_pad;
+}
+
+/// Place one section's panel and heading in `col`, starting at `top`.
+void place_section_frame(PlayHud& hud, const PlayCardSection& sec,
+                         Column col, int top) {
+  place_panel(hud.ui, sec.panel, {col.x, top, col.w, section_height(sec.count)},
+              heading_band());
+  (void)hud.ui.set_bounds(sec.title, {col.x + k_pad, top + k_pad, 0, 0});
+}
+
 int place_policy(PlayHud& hud, int x, int y, int w) {
-  const int band = heading_band();
   const int cell = gsg::text::cell_height();
   const int adv = gsg::text::cell_advance();
-  constexpr int k_rows = 9;
-  const int per_col = (k_rows + k_page_cols - 1) / k_page_cols;
-  const int h = band + k_body_gap + per_col * k_row_h + k_pad;
-  place_panel(hud.ui, hud.policy_panel, {x, y, w, h}, band);
-  (void)hud.ui.set_bounds(hud.policy_title, {x + k_pad, y + k_pad, 0, 0});
-  // Treasury sits at the right of the heading, so the title keeps its room.
+  // Heading line: the page title at the left, the treasury at the right.
+  (void)hud.ui.set_bounds(hud.policy_title, {x, y, 0, 0});
   const int treasury_w = text_width(hud.ui, hud.policy_treasury);
-  (void)hud.ui.set_bounds(hud.policy_treasury,
-                          {x + w - k_pad - treasury_w, y + k_pad, 0, 0});
+  (void)hud.ui.set_bounds(hud.policy_treasury, {x + w - treasury_w, y, 0, 0});
 
-  const int body = y + band + k_body_gap;
-  const int text_dy = (k_row_h - cell) / 2;
-  const int step_dy = (k_row_h - k_step_h) / 2;
-  for (int i = 0; i < k_rows; ++i) {
-    const int col = i / per_col;
-    const int ry = body + (i % per_col) * k_row_h;
-    const Column c = page_column(x + k_pad, w - k_pad * 2, col, k_page_cols,
-                                 k_page_gap);
-    auto& row = hud.rows[static_cast<std::size_t>(i)];
-    // Name at the column's left, level just left of the steppers.
-    const int plus_x = c.x + c.w - k_step_w;
-    const int minus_x = plus_x - k_pad - k_step_w;
-    // Level sits close to its name; the steppers stay at the column's right.
-    const int value_x = c.x + 14 * adv;
-    (void)hud.ui.set_bounds(row.name, {c.x, ry + text_dy, 0, 0});
-    (void)hud.ui.set_bounds(row.value, {value_x, ry + text_dy, 0, 0});
-    (void)hud.ui.set_bounds(row.minus,
-                            {minus_x, ry + step_dy, k_step_w, k_step_h});
-    (void)hud.ui.set_bounds(row.plus, {plus_x, ry + step_dy, k_step_w, k_step_h});
+  const int top = y + cell + k_card_gap + k_body_gap;
+  const int text_dy = (k_section_row_h - cell) / 2;
+  const int step_dy = (k_section_row_h - k_step_h) / 2;
+  int bottom = top;
+  for (std::size_t k = 0; k < hud.policy_sections.size() && k < k_page_cols;
+       ++k) {
+    const PlayCardSection& sec = hud.policy_sections[k];
+    const Column col = page_column(x, w, static_cast<int>(k), k_page_cols,
+                                   k_page_gap);
+    place_section_frame(hud, sec, col, top);
+    const int body = top + heading_band() + k_body_gap;
+    // Steppers sit at the column's right, the level just after the name.
+    const int plus_x = col.x + col.w - k_pad - k_step_w;
+    const int minus_x = plus_x - 6 - k_step_w;
+    for (std::size_t r = 0; r < sec.count; ++r) {
+      const auto& row = hud.rows[sec.first + r];
+      const int ry = body + static_cast<int>(r) * k_section_row_h;
+      (void)hud.ui.set_bounds(row.name,
+                              {col.x + k_pad, ry + text_dy, 0, 0});
+      (void)hud.ui.set_bounds(row.value,
+                              {col.x + k_pad + 14 * adv, ry + text_dy, 0, 0});
+      (void)hud.ui.set_bounds(row.minus,
+                              {minus_x, ry + step_dy, k_step_w, k_step_h});
+      (void)hud.ui.set_bounds(row.plus,
+                              {plus_x, ry + step_dy, k_step_w, k_step_h});
+    }
+    bottom = std::max(bottom, top + section_height(sec.count));
   }
-  return y + h + k_card_gap;
+  return bottom + k_card_gap;
 }
 
 int place_diplo(PlayHud& hud, int x, int y, int w) {
@@ -258,25 +277,25 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
 
 int place_info_card(PlayHud& hud, const PlayInfoCard& card, int x, int y,
                     int w) {
-  const int band = heading_band();
   const int cell = gsg::text::cell_height();
   const int adv = gsg::text::cell_advance();
-  const int n = static_cast<int>(card.rows.size());
-  const int per_col = (n + k_page_cols - 1) / k_page_cols;
-  const int h = band + k_body_gap +
-                (per_col > 0 ? (per_col - 1) * k_line + cell : 0) + k_pad;
-  place_panel(hud.ui, card.panel, {x, y, w, h}, band);
-  (void)hud.ui.set_bounds(card.title, {x + k_pad, y + k_pad, 0, 0});
-  const int body = y + band + k_body_gap;
-  for (int i = 0; i < n; ++i) {
-    const Column c = page_column(x + k_pad, w - k_pad * 2, i / per_col,
-                                 k_page_cols, k_page_gap);
-    const int ry = body + (i % per_col) * k_line;
-    const auto& [label, value] = card.rows[static_cast<std::size_t>(i)];
-    (void)hud.ui.set_bounds(label, {c.x, ry, 0, 0});
-    (void)hud.ui.set_bounds(value, {c.x + 22 * adv, ry, 0, 0});
+  const int text_dy = (k_section_row_h - cell) / 2;
+  int bottom = y;
+  for (std::size_t k = 0; k < card.sections.size() && k < k_page_cols; ++k) {
+    const PlayCardSection& sec = card.sections[k];
+    const Column col = page_column(x, w, static_cast<int>(k), k_page_cols,
+                                   k_page_gap);
+    place_section_frame(hud, sec, col, y);
+    const int body = y + heading_band() + k_body_gap;
+    for (std::size_t r = 0; r < sec.count; ++r) {
+      const auto& [label, value] = card.rows[sec.first + r];
+      const int ry = body + static_cast<int>(r) * k_section_row_h + text_dy;
+      (void)hud.ui.set_bounds(label, {col.x + k_pad, ry, 0, 0});
+      (void)hud.ui.set_bounds(value, {col.x + k_pad + 22 * adv, ry, 0, 0});
+    }
+    bottom = std::max(bottom, y + section_height(sec.count));
   }
-  return y + h + k_card_gap;
+  return bottom + k_card_gap;
 }
 
 }  // namespace
@@ -501,7 +520,6 @@ PlayHud build_play_hud(int width, int height) {
   hud.overview_resources_label = ui.add_label(0, 0, "Resources", k_z_label);
   hud.overview_resources_value = ui.add_label(0, 0, "unavailable", k_z_label);
 
-  hud.policy_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
   hud.policy_title =
       ui.add_label(0, 0, "National policy", k_z_label, TextStyle::Heading);
   hud.policy_treasury = ui.add_label(0, 0, "Treasury  unavailable", k_z_label);
@@ -530,19 +548,41 @@ PlayHud build_play_hud(int width, int height) {
   hud.peace_btn = ui.add_button({0, 0, 10, 10}, "Offer peace", k_z_button);
   hud.alliance_btn = ui.add_button({0, 0, 10, 10}, "Propose alliance", k_z_button);
 
-  auto build_card = [&](PlayInfoCard& card, const char* title,
+  // A section is a card (panel and heading) over a run of the page's rows.
+  struct SectionSpec {
+    const char* title;
+    std::size_t first;
+    std::size_t count;
+  };
+  auto make_sections = [&](std::vector<PlayCardSection>& out,
+                           std::initializer_list<SectionSpec> specs) {
+    for (const SectionSpec& spec : specs) {
+      PlayCardSection sec;
+      sec.panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
+      sec.title = ui.add_label(0, 0, spec.title, k_z_label, TextStyle::Heading);
+      sec.first = spec.first;
+      sec.count = spec.count;
+      out.push_back(sec);
+    }
+  };
+  make_sections(hud.policy_sections, {{"Sectors", 0, 4},
+                                      {"Revenue & security", 4, 2},
+                                      {"Society", 6, 3}});
+  auto build_card = [&](PlayInfoCard& card,
+                        std::initializer_list<SectionSpec> specs,
                         std::initializer_list<const char*> labels) {
-    card.panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
-    card.title = ui.add_label(0, 0, title, k_z_label, TextStyle::Heading);
     for (const char* label : labels) {
       card.rows.emplace_back(ui.add_label(0, 0, label, k_z_label),
                              ui.add_label(0, 0, "unavailable", k_z_label));
     }
+    make_sections(card.sections, specs);
   };
-  build_card(hud.military, "Military & defense",
+  build_card(hud.military, {{"Strength", 0, 2}, {"Spending", 2, 1},
+                            {"Posture", 3, 2}},
              {"Army strength", "Readiness", "Military budget", "Deterrence",
               "Units tied down"});
-  build_card(hud.trade, "Trade & flows",
+  build_card(hud.trade, {{"Balance", 0, 1}, {"Food and energy", 1, 2},
+                         {"Materials and goods", 3, 2}},
              {"Trade balance / day", "Food exp / imp", "Energy exp / imp",
               "Materials exp / imp", "Goods exp / imp"});
 
@@ -570,12 +610,18 @@ PlayHud build_play_hud(int width, int height) {
                hud.overview_upkeep_value, hud.overview_unrest_label,
                hud.overview_unrest_value, hud.overview_resources_label,
                hud.overview_resources_value});
-  add_members(PlayTab::Policy, {hud.policy_panel, hud.policy_title,
-                                hud.policy_treasury});
+  add_members(PlayTab::Policy, {hud.policy_title, hud.policy_treasury});
+  auto add_sections = [&](PlayTab page,
+                          const std::vector<PlayCardSection>& sections) {
+    for (const PlayCardSection& sec : sections) {
+      add_members(page, {sec.panel, sec.title});
+    }
+  };
+  add_sections(PlayTab::Policy, hud.policy_sections);
   for (const auto& row : hud.rows) {
     add_members(PlayTab::Policy, {row.name, row.value, row.minus, row.plus});
   }
-  add_members(PlayTab::Military, {hud.military.panel, hud.military.title});
+  add_sections(PlayTab::Military, hud.military.sections);
   for (const auto& [label, value] : hud.military.rows) {
     add_members(PlayTab::Military, {label, value});
   }
@@ -583,7 +629,7 @@ PlayHud build_play_hud(int width, int height) {
               {hud.diplo_panel, hud.diplo_title, hud.diplo_target,
                hud.diplo_status, hud.sanction_btn, hud.lift_btn, hud.aid_btn,
                hud.war_btn, hud.peace_btn, hud.alliance_btn});
-  add_members(PlayTab::Trade, {hud.trade.panel, hud.trade.title});
+  add_sections(PlayTab::Trade, hud.trade.sections);
   for (const auto& [label, value] : hud.trade.rows) {
     add_members(PlayTab::Trade, {label, value});
   }
