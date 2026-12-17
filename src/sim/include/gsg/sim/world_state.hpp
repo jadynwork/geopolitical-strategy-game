@@ -1046,6 +1046,8 @@ struct CountryState {
   double approval{EconomyParams::k_default_approval};
   double inflation{EconomyParams::k_default_inflation};
   double interest_rate{EconomyParams::k_default_interest_rate};
+  /// Real tax revenue / GDP from the roster (saved from v44; stage 3).
+  double tax_revenue_share{MacroParams::k_default_tax_revenue_share};
   /// Parent country id if this country was created by secession; else empty.
   std::string seceded_from;
   /// Why treasury, debt, and GDP moved in the current period. Not saved.
@@ -1075,6 +1077,7 @@ struct CountryState {
            a.materials_spending == b.materials_spending &&
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate &&
+           a.tax_revenue_share == b.tax_revenue_share &&
            a.seceded_from == b.seceded_from && a.macro == b.macro;
   }
 };

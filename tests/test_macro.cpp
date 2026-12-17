@@ -238,9 +238,13 @@ GSG_TEST(macro_research_raises_technology) {
 }
 
 GSG_TEST(macro_high_debt_raises_the_rate_through_the_risk_premium) {
+  // Lenders price the starting debt in. Debt rising well past the calibrated
+  // ratio (not the level itself) brings the premium.
   auto low = make_world();
   auto high = make_world();
-  high.countries()[0].debt = 4000.0; // national index GDP 2000 → debt/GDP 2
+  low.apply_macro_day();
+  high.apply_macro_day();
+  high.countries()[0].debt = 4000.0; // debt/GDP 2, far above the start ratio
   run_days(low, 200);
   run_days(high, 200);
   GSG_EXPECT(high.countries()[0].macro_explain.risk_premium > 0.0);
@@ -265,7 +269,7 @@ GSG_TEST(macro_state_survives_save_and_load) {
   }
   GSG_EXPECT(sim.world().countries()[0].macro.calibrated());
   const std::string text = gsg::serialize_simulation(sim);
-  GSG_EXPECT(text.find("version=43") != std::string::npos);
+  GSG_EXPECT(text.find("version=44") != std::string::npos);
   GSG_EXPECT(text.find("macro_capital") != std::string::npos);
   gsg::Simulation loaded{};
   gsg::deserialize_simulation(loaded, text);
@@ -307,8 +311,9 @@ GSG_TEST(macro_starting_interest_rate_is_the_rule_rate) {
   auto world = make_world();
   world.countries()[0].inflation = 0.06;
   world.apply_macro_day();
-  // 0.02 + 0.06 + 0.5 · 0.04 = 0.10, no premium at zero debt.
-  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.10));
+  // The expected inflation (0.06) is the inflation target for the rule:
+  // 0.02 + 0.06 + 0.5 · 0 = 0.08, no premium at zero debt.
+  GSG_EXPECT(nearly_equal(world.countries()[0].interest_rate, 0.08));
 }
 
 GSG_TEST(macro_structural_change_shifts_the_output_level_once) {

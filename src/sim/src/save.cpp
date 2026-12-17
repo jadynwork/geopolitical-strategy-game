@@ -12,7 +12,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 43;
+constexpr int k_format_version = 44;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -148,6 +148,15 @@ std::string serialize_simulation(const Simulation& sim) {
         << c.macro.days_since_settle << '\n';
     out << key_for("country", i, "macro_potential_growth") << '='
         << c.macro.potential_growth << '\n';
+    out << key_for("country", i, "macro_revenue_scale") << '=' << c.macro.revenue_scale << '\n';
+    out << key_for("country", i, "macro_cost_scale") << '=' << c.macro.cost_scale << '\n';
+    out << key_for("country", i, "macro_military_scale") << '=' << c.macro.military_scale
+        << '\n';
+    out << key_for("country", i, "macro_start_output_per_person") << '='
+        << c.macro.start_output_per_person << '\n';
+    out << key_for("country", i, "macro_start_debt_ratio") << '=' << c.macro.start_debt_ratio
+        << '\n';
+    out << key_for("country", i, "tax_revenue_share") << '=' << c.tax_revenue_share << '\n';
     out << key_for("country", i, "infrastructure_investment") << '='
         << c.infrastructure_investment << '\n';
     out << key_for("country", i, "education_investment") << '='
@@ -422,6 +431,18 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
           parse_u64(require_key(map, days_key), days_key.c_str()));
       if (version >= 43) {
         c.macro.potential_growth = f64("macro_potential_growth");
+      }
+      if (version >= 44) {
+        c.macro.revenue_scale = f64("macro_revenue_scale");
+        c.macro.cost_scale = f64("macro_cost_scale");
+        c.macro.military_scale = f64("macro_military_scale");
+        c.macro.start_output_per_person = f64("macro_start_output_per_person");
+        c.macro.start_debt_ratio = f64("macro_start_debt_ratio");
+        c.tax_revenue_share = f64("tax_revenue_share");
+        if (c.macro.revenue_scale < 0.0 || c.macro.cost_scale < 0.0 ||
+            c.tax_revenue_share < 0.0 || c.tax_revenue_share > 1.0) {
+          throw SaveError("country fiscal scale out of range");
+        }
       }
       if (c.macro.capital < 0.0 || c.macro.tfp < 0.0 ||
           c.macro.natural_unemployment < 0.0 || c.macro.natural_unemployment > 1.0) {
