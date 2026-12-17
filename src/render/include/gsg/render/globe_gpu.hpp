@@ -165,6 +165,10 @@ public:
                        std::span<const std::uint32_t> indices);
   void clear_space_orbits();
 
+  /// Drop the UPLOAD-heap staging buffers. Call only after the GPU has
+  /// finished the copies (Renderer::end_upload_list waits before calling).
+  void release_staging();
+
   /// Record draws into an open command list. RTV must already be bound;
   /// this binds the DSV and sets viewports. When `clear_color` is false,
   /// the existing render-target contents (e.g. a space backdrop) are kept.

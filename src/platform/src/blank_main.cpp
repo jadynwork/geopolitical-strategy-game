@@ -18,21 +18,32 @@
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/text/utf8.hpp"
+#include "gsg/ui/cause_list.hpp"
 #include "gsg/ui/controls_legend.hpp"
+#include "gsg/ui/line_graph.hpp"
 #include "gsg/ui/play_hud.hpp"
+#include "gsg/ui/sample_history.hpp"
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <execution>
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <iostream>
+#include <memory>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -394,15 +405,31 @@ struct GroupedRegions {
       }
     }
   }
-  out.all.reserve(buckets.size() * 2);
+  // ~63M ADM1 points across ~1,170 buckets. Buckets are independent, so
+  // dissolve them in parallel, then assemble in bucket order.
+  std::vector<std::pair<const std::string*, std::vector<gsg::globe::LatLonRing>*>>
+      work;
+  work.reserve(buckets.size());
   for (auto& [id, rings] : buckets) {
-    auto dissolved = gsg::globe::dissolve_shared_edges(rings);
-    if (dissolved.empty()) {
-      dissolved = std::move(rings);
+    work.emplace_back(&id, &rings);
+  }
+  std::vector<std::vector<gsg::globe::LatLonRing>> dissolved(work.size());
+  std::vector<std::size_t> order(work.size());
+  std::iota(order.begin(), order.end(), std::size_t{0});
+  std::for_each(std::execution::par, order.begin(), order.end(),
+                [&](std::size_t i) {
+                  dissolved[i] = gsg::globe::dissolve_shared_edges(*work[i].second);
+                });
+  out.all.reserve(buckets.size() * 2);
+  for (std::size_t i = 0; i < work.size(); ++i) {
+    if (dissolved[i].empty()) {
+      dissolved[i] = std::move(*work[i].second);
     }
-    auto& stored = out.outlines[id];
-    stored = std::move(dissolved);
+    auto& stored = out.outlines[*work[i].first];
+    stored = std::move(dissolved[i]);
     out.all.insert(out.all.end(), stored.begin(), stored.end());
+    // This bucket's raw copy is no longer used; free it now, not at return.
+    *work[i].second = {};
   }
   return out;
 }
@@ -715,6 +742,185 @@ void set_hud_line(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* label,
     line.resize(k_max_chars);
   }
   (void)ui.set_label_text(id, std::move(line));
+}
+
+// Player-country graphs under the top bar on the right, stacked downward. The
+// histories are not saved: enter_playing reseeds them on new game and on load.
+constexpr std::size_t k_graph_history_days = 365;
+constexpr int k_graph_margin = 12;
+constexpr int k_graph_top = 56;
+constexpr int k_graph_w = 300;
+constexpr int k_graph_h = 120;
+constexpr int k_graph_gap = 8;
+
+constexpr std::size_t k_graph_treasury = 0;
+constexpr std::size_t k_graph_population = 1;
+constexpr std::size_t k_graph_budget = 2;
+constexpr std::size_t k_graph_approval = 3;
+constexpr std::size_t k_graph_count = 4;
+
+struct MetricGraphUi {
+  gsg::ui::SampleHistory history{k_graph_history_days};
+  gsg::ui::WidgetId panel = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId label = gsg::ui::k_invalid_id;
+  const char* name = "";
+  int decimals = 1;
+};
+
+using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
+
+[[nodiscard]] PlayerGraphs make_player_graphs() {
+  PlayerGraphs graphs;
+  graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1};
+  graphs[k_graph_population] = {.name = "Population", .decimals = 0};
+  graphs[k_graph_budget] = {.name = "Budget balance", .decimals = 1};
+  graphs[k_graph_approval] = {.name = "Approval", .decimals = 3};
+  return graphs;
+}
+
+[[nodiscard]] gsg::ui::Rect graph_plot_rect(gsg::ui::Rect box) {
+  return {box.x + 8, box.y + 24, box.width - 16, box.height - 32};
+}
+
+// One sample of each metric for the player country, once per simulated day.
+void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
+  const auto* player = world.find_country(world.player_country());
+  if (!player) {
+    return;
+  }
+  double population = 0.0;
+  for (const auto& region : world.regions()) {
+    if (region.country == player->id) {
+      population += region.population;
+    }
+  }
+  graphs[k_graph_treasury].history.push(player->treasury);
+  graphs[k_graph_population].history.push(population);
+  graphs[k_graph_budget].history.push(player->period.budget_balance);
+  graphs[k_graph_approval].history.push(player->approval);
+}
+
+void reset_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
+  for (auto& graph : graphs) {
+    graph.history.clear();
+  }
+  sample_player_graphs(graphs, world);
+}
+
+void place_player_graphs(PlayerGraphs& graphs, gsg::ui::Ui& ui, int width) {
+  for (std::size_t i = 0; i < graphs.size(); ++i) {
+    const auto& graph = graphs[i];
+    const gsg::ui::Rect box{
+        width - k_graph_margin - k_graph_w,
+        k_graph_top + static_cast<int>(i) * (k_graph_h + k_graph_gap),
+        k_graph_w, k_graph_h};
+    (void)ui.set_bounds(graph.panel, box);
+    (void)ui.set_bounds(graph.label, {box.x + 8, box.y + 6, 0, 0});
+    const auto series = gsg::ui::make_labeled_series(
+        graph.name, graph.history.oldest_to_newest(), graph_plot_rect(box),
+        graph.decimals);
+    (void)ui.set_label_text(graph.label, series.caption);
+  }
+}
+
+// Call after paint_ui so the lines sit on the panel fills.
+void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
+                        const PlayerGraphs& graphs) {
+  constexpr gsg::draw::Rgba k_line{110, 190, 240, 255};
+  for (const auto& graph : graphs) {
+    const auto* panel = ui.find(graph.panel);
+    if (!panel || graph.history.empty()) {
+      continue;
+    }
+    const auto curve = gsg::ui::layout_line_graph(
+        graph.history.oldest_to_newest(), graph_plot_rect(panel->bounds));
+    for (std::size_t i = 1; i < curve.points.size(); ++i) {
+      const auto a = curve.points[i - 1];
+      const auto b = curve.points[i];
+      const int dx = b.x - a.x;
+      const int dy = b.y - a.y;
+      const int steps = std::max({std::abs(dx), std::abs(dy), 1});
+      for (int s = 0; s <= steps; ++s) {
+        image.fill_rect(a.x + dx * s / steps, a.y + dy * s / steps, 2, 2,
+                        k_line);
+      }
+    }
+  }
+}
+
+// "Why did this change": the largest cash flows of the player country's last
+// economy day, signed (money in +, money out -). Sits under the graphs. The
+// lines are read from EconomyPeriod, which is ephemeral, so this is not saved.
+constexpr int k_cause_rows = 6;
+constexpr int k_cause_row_h = 18;
+constexpr int k_cause_h = 34 + k_cause_rows * k_cause_row_h;
+
+struct CauseUi {
+  gsg::ui::WidgetId panel = gsg::ui::k_invalid_id;
+  gsg::ui::WidgetId heading = gsg::ui::k_invalid_id;
+  std::array<gsg::ui::WidgetId, k_cause_rows> rows{};
+};
+
+// Every treasury cash line of EconomyPeriod, signed. Costs are stored as
+// positive magnitudes in the period, so they are negated here. Trade and net
+// goods exports are already signed (seller or exporter positive).
+[[nodiscard]] std::vector<gsg::ui::CauseLine> treasury_cash_lines(
+    const gsg::EconomyPeriod& p) {
+  return {
+      {"Income tax", p.income_tax},
+      {"Production tax", p.production_tax},
+      {"Consumption tax", p.consumption_tax},
+      {"Borrowing", p.borrowing},
+      {"Trade", p.trade},
+      {"Net goods exports", p.net_exports},
+      {"Upkeep", -p.upkeep},
+      {"Public spending", -p.public_spending},
+      {"Military", -p.military_spending},
+      {"Army upkeep", -p.army_upkeep},
+      {"Infrastructure", -p.infrastructure},
+      {"Education", -p.education},
+      {"Healthcare", -p.healthcare},
+      {"Anti-corruption", -p.anti_corruption},
+      {"Policing", -p.policing},
+      {"Welfare", -p.welfare},
+      {"Research", -p.research},
+      {"Stability", -p.stability},
+      {"Agriculture", -p.agriculture},
+      {"Energy", -p.energy},
+      {"Materials", -p.materials},
+      {"Interest paid", -p.interest_paid},
+      {"Debt repayment", -p.debt_repayment},
+  };
+}
+
+void place_cause_panel(CauseUi& cause, gsg::ui::Ui& ui, int width) {
+  const gsg::ui::Rect box{
+      width - k_graph_margin - k_graph_w,
+      k_graph_top + static_cast<int>(k_graph_count) * (k_graph_h + k_graph_gap),
+      k_graph_w, k_cause_h};
+  (void)ui.set_bounds(cause.panel, box);
+  (void)ui.set_bounds(cause.heading, {box.x + 8, box.y + 6, 0, 0});
+  for (std::size_t i = 0; i < cause.rows.size(); ++i) {
+    (void)ui.set_bounds(
+        cause.rows[i],
+        {box.x + 8, box.y + 30 + static_cast<int>(i) * k_cause_row_h, 0, 0});
+  }
+}
+
+void refresh_cause_panel(CauseUi& cause, gsg::ui::Ui& ui,
+                         const gsg::WorldState& world) {
+  const auto* player = world.find_country(world.player_country());
+  std::vector<gsg::ui::CauseLine> lines;
+  if (player) {
+    lines = gsg::ui::largest_causes(treasury_cash_lines(player->period),
+                                    cause.rows.size());
+  }
+  (void)ui.set_label_text(cause.heading, "Cash flows, last day");
+  for (std::size_t i = 0; i < cause.rows.size(); ++i) {
+    const std::string text =
+        i < lines.size() ? gsg::ui::format_cause(lines[i], 1) : std::string{};
+    (void)ui.set_label_text(cause.rows[i], text);
+  }
 }
 
 void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
@@ -1170,6 +1376,78 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
 
 }
 
+/// CPU-only startup data. Built on a worker thread so the window keeps
+/// pumping messages (and stays out of "Not responding") during the
+/// multi-second borders and world load. Held by unique_ptr so `dataset`
+/// never moves after `border_index` is built from it.
+struct StartupData {
+  gsg::borders::Dataset dataset;
+  std::optional<gsg::borders::BorderIndex> border_index;
+  GroupedRegions grouped;
+  gsg::globe::BorderGeometry adm0_geom;
+  gsg::globe::BorderGeometry adm1_geom;
+  gsg::globe::BorderGeometry adm0_lod;
+  gsg::globe::BorderGeometry adm1_lod;
+  gsg::data::WorldData roster;
+  std::vector<CountryChoice> country_choices;
+};
+
+[[nodiscard]] std::unique_ptr<StartupData> build_startup_data(
+    std::atomic<const char*>& step) {
+  auto d = std::make_unique<StartupData>();
+  // Per-step wall time to stderr, so slow startups can be diagnosed.
+  auto t = std::chrono::steady_clock::now();
+  auto mark = [&](const char* next) {
+    const auto now = std::chrono::steady_clock::now();
+    std::cerr << "startup: " << step.load() << " "
+              << std::chrono::duration<double>(now - t).count() << " s\n";
+    t = now;
+    step = next;
+  };
+  step = "Loading borders";
+  d->dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  mark("Indexing borders");
+  d->border_index.emplace(d->dataset);
+  mark("Grouping regions");
+  d->grouped = build_grouped_regions(
+      d->dataset, std::filesystem::path(GSG_DEFAULT_WORLD_DIR) / "observed" /
+                      "region_members.csv");
+  mark("Building border geometry");
+  d->adm0_geom = gsg::globe::build_border_geometry(
+      adm0_rings_from_dataset(d->dataset), 1.f);
+  d->adm1_geom = gsg::globe::build_border_geometry(d->grouped.all, 1.f);
+  d->adm0_lod = gsg::globe::build_lod_border_geometry(
+      d->adm0_geom, gsg::globe::k_interactive_border_stride);
+  d->adm1_lod = gsg::globe::build_lod_border_geometry(
+      d->adm1_geom, gsg::globe::k_interactive_border_stride);
+  mark("Loading world");
+  d->roster = load_roster_world();
+  d->country_choices = build_country_choices(d->roster);
+  mark("Starting");
+  return d;
+}
+
+void present_loading_screen(gsg::render::Renderer& renderer,
+                            gsg::draw::Image& image, std::string_view step,
+                            double elapsed_s) {
+  const int panel_w = 320;
+  const int panel_h = 76;
+  const int pad = 16;
+  const int x = std::max(pad, (image.width() - panel_w) / 2);
+  const int y = std::max(pad, (image.height() - panel_h) / 2);
+  gsg::ui::Ui ui;
+  (void)ui.add_panel({x, y, panel_w, panel_h}, 10);
+  (void)ui.add_label(x + pad, y + pad, "Geopolitical Strategy", 11,
+                     gsg::ui::TextStyle::Heading);
+  char line[96];
+  std::snprintf(line, sizeof(line), "%.*s... %.0fs",
+                static_cast<int>(step.size()), step.data(), elapsed_s);
+  (void)ui.add_label(x + pad, y + 44, line, 11, gsg::ui::TextStyle::Muted);
+  image.clear(gsg::draw::Rgba{18, 22, 28, 255});
+  gsg::draw::paint_ui(image, ui, gsg::draw::UiTheme{});
+  renderer.present_rgba(image.bytes().data(), image.width(), image.height());
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -1188,18 +1466,45 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     // Higher-res sphere for the GPU path (transform-only while dragging).
     const auto gpu_mesh = gsg::globe::make_uv_sphere(48, 64, 1.f);
 
-    const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
-    const gsg::borders::BorderIndex border_index(dataset);
-    const auto grouped = build_grouped_regions(
-        dataset, std::filesystem::path(GSG_DEFAULT_WORLD_DIR) / "observed" /
-                     "region_members.csv");
-    const auto adm0_geom =
-        gsg::globe::build_border_geometry(adm0_rings_from_dataset(dataset), 1.f);
-    const auto adm1_geom = gsg::globe::build_border_geometry(grouped.all, 1.f);
-    const auto adm0_lod = gsg::globe::build_lod_border_geometry(
-        adm0_geom, gsg::globe::k_interactive_border_stride);
-    const auto adm1_lod = gsg::globe::build_lod_border_geometry(
-        adm1_geom, gsg::globe::k_interactive_border_stride);
+    // Heavy CPU loading runs on a worker; this thread keeps the window
+    // responsive and shows progress. Renderer calls stay on this thread.
+    std::atomic<const char*> load_step{"Starting"};
+    auto load_future = std::async(std::launch::async, build_startup_data,
+                                  std::ref(load_step));
+    {
+      gsg::draw::Image loading_image(window.width(), window.height());
+      const auto load_t0 = std::chrono::steady_clock::now();
+      for (;;) {
+        if (!window.pump_events()) {
+          // Closed mid-load: nothing to save, and the worker cannot be
+          // cancelled, so end the process instead of blocking on it.
+          ExitProcess(0);
+        }
+        if (window.consume_resize() && !window.is_minimized()) {
+          renderer.resize(window.width(), window.height());
+          loading_image = gsg::draw::Image(window.width(), window.height());
+        }
+        if (!window.is_minimized()) {
+          present_loading_screen(
+              renderer, loading_image, load_step.load(),
+              std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                            load_t0)
+                  .count());
+        }
+        if (load_future.wait_for(std::chrono::milliseconds(30)) ==
+            std::future_status::ready) {
+          break;
+        }
+      }
+    }
+    const auto startup = load_future.get();  // rethrows worker exceptions
+    const auto& dataset = startup->dataset;
+    const auto& border_index = *startup->border_index;
+    const auto& grouped = startup->grouped;
+    const auto& adm0_geom = startup->adm0_geom;
+    const auto& adm1_geom = startup->adm1_geom;
+    const auto& adm0_lod = startup->adm0_lod;
+    const auto& adm1_lod = startup->adm1_lod;
     gsg::globe::BorderOverlayCache adm0_cache;
     gsg::globe::BorderOverlayCache adm1_cache;
     gsg::globe::BorderOverlayCache country_hl_cache;
@@ -1227,8 +1532,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::cerr << "GPU globe init failed; using CPU present_rgba fallback\n";
     }
 
-    const auto roster = load_roster_world();
-    const auto country_choices = build_country_choices(roster);
+    const auto& roster = startup->roster;
+    const auto& country_choices = startup->country_choices;
 
     gsg::SimulationConfig sim_config{};
     sim_config.start_paused = true;
@@ -1249,6 +1554,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::ui::build_controls_legend(hud.ui, legend, window.width(),
                                    window.height());
     layout_playing_legend(hud, legend, window.width(), window.height());
+    PlayerGraphs player_graphs = make_player_graphs();
+    for (auto& graph : player_graphs) {
+      graph.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
+      graph.label =
+          hud.ui.add_label(0, 0, graph.name, 21, gsg::ui::TextStyle::Muted);
+    }
+    CauseUi cause_panel;
+    cause_panel.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
+    cause_panel.heading = hud.ui.add_label(0, 0, "Cash flows, last day", 21,
+                                           gsg::ui::TextStyle::Muted);
+    for (auto& row : cause_panel.rows) {
+      row = hud.ui.add_label(0, 0, "", 21);
+    }
 
     std::optional<PlaceSelection> selection;
 
@@ -1337,6 +1655,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       // Place the top bar from the strings just written so a longer frame
       // time cannot sit on top of Regions or the Save button.
       gsg::ui::layout_play_hud(hud, window.width(), window.height());
+      place_player_graphs(player_graphs, hud.ui, window.width());
+      place_cause_panel(cause_panel, hud.ui, window.width());
+      refresh_cause_panel(cause_panel, hud.ui, sim.world());
     };
 
     auto enter_playing = [&] {
@@ -1345,6 +1666,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       grab_point.reset();
       was_primary_down = false;
       gsg::ui::set_play_policy_open(hud, true);
+      reset_player_graphs(player_graphs, sim.world());
       // Always reopen on the default Africa framing with sun + planets visible.
       reset_default_camera(camera);
       clear_highlights();
@@ -1550,6 +1872,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         while (sim.clock().day_index() < sim_time.clock().day_index()) {
           const auto month = sim.clock().current_date().month;
           sim.world().advance_day(sim.rng());
+          sample_player_graphs(player_graphs, sim.world());
           sim.clock().tick_one_day();
           if (sim.clock().current_date().month != month) {
             sim.world().apply_ai_governments();
@@ -1878,6 +2201,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         last_gpu_frame_ms);
           refresh_playing_labels(frame_buf);
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
+          draw_player_graphs(framebuffer, hud.ui, player_graphs);
 
           const float aspect = static_cast<float>(window.width()) /
                                static_cast<float>(window.height());
@@ -1916,6 +2240,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           refresh_playing_labels(frame_buf);
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
+          draw_player_graphs(framebuffer, hud.ui, player_graphs);
           if (update_borders) {
             borders_need_refresh = false;
           }

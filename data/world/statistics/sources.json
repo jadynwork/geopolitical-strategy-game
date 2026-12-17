@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "window": {"min_year": 2018, "max_year": 2026},
+  "providers": {
+    "worldbank_wdi": {
+      "name": "World Bank, World Development Indicators",
+      "url_template": "https://api.worldbank.org/v2/country/all/indicator/{code}?format=json&date=2010:2026&per_page=20000",
+      "metadata_template": "https://api.worldbank.org/v2/indicator/{code}?format=json",
+      "license": "CC-BY-4.0",
+      "license_url": "https://datacatalog.worldbank.org/public-licenses",
+      "citation": "World Bank, World Development Indicators"
+    },
+    "imf_weo": {
+      "name": "International Monetary Fund, World Economic Outlook (DataMapper API)",
+      "url_template": "https://www.imf.org/external/datamapper/api/v1/{code}",
+      "license": "IMF-terms-attribution",
+      "license_url": "https://www.imf.org/external/terms.htm",
+      "citation": "International Monetary Fund, World Economic Outlook database",
+      "estimate_from_retrieval_year": true
+    }
+  },
+  "licenses": {
+    "CC-BY-4.0": {"redistribute": true, "commercial": true, "attribution": true},
+    "CC-BY-SA-3.0-IGO": {"redistribute": true, "commercial": true, "attribution": true, "share_alike": true},
+    "IMF-terms-attribution": {"redistribute": true, "commercial": "with-permission", "attribution": true},
+    "SIPRI-via-WB": {"redistribute": true, "commercial": "with-permission", "attribution": true}
+  },
+  "indicators": [
+    {"id": "population", "category": "population", "provider": "worldbank_wdi", "code": "SP.POP.TOTL", "unit": "people", "min": 0, "max": 2000000000},
+    {"id": "population_imf", "category": "population", "provider": "imf_weo", "code": "LP", "unit": "million people", "min": 0, "max": 2000},
+
+    {"id": "gdp_usd", "category": "gdp", "provider": "worldbank_wdi", "code": "NY.GDP.MKTP.CD", "unit": "current US$", "min": 0, "max": 5e13},
+    {"id": "gdp_usd_imf", "category": "gdp", "provider": "imf_weo", "code": "NGDPD", "unit": "billion current US$", "min": 0, "max": 50000},
+    {"id": "gdp_ppp_usd", "category": "gdp", "provider": "worldbank_wdi", "code": "NY.GDP.MKTP.PP.CD", "unit": "current international $ (PPP)", "min": 0, "max": 1e14},
+    {"id": "gdp_per_capita_usd", "category": "gdp", "provider": "worldbank_wdi", "code": "NY.GDP.PCAP.CD", "unit": "current US$", "min": 0, "max": 500000},
+    {"id": "gdp_growth_pct", "category": "gdp", "provider": "worldbank_wdi", "code": "NY.GDP.MKTP.KD.ZG", "unit": "percent", "min": -80, "max": 150},
+    {"id": "gdp_growth_pct_imf", "category": "gdp", "provider": "imf_weo", "code": "NGDP_RPCH", "unit": "percent", "min": -80, "max": 150},
+    {"id": "gross_capital_formation_pct_gdp", "category": "gdp", "provider": "worldbank_wdi", "code": "NE.GDI.TOTL.ZS", "unit": "percent of GDP", "min": -50, "max": 100},
+    {"id": "agriculture_va_pct_gdp", "category": "gdp", "provider": "worldbank_wdi", "code": "NV.AGR.TOTL.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+    {"id": "industry_va_pct_gdp", "category": "gdp", "provider": "worldbank_wdi", "code": "NV.IND.TOTL.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+    {"id": "manufacturing_va_pct_gdp", "category": "gdp", "provider": "worldbank_wdi", "code": "NV.IND.MANF.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+    {"id": "services_va_pct_gdp", "category": "gdp", "provider": "worldbank_wdi", "code": "NV.SRV.TOTL.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+
+    {"id": "labor_force", "category": "employment", "provider": "worldbank_wdi", "code": "SL.TLF.TOTL.IN", "unit": "people", "min": 0, "max": 1500000000},
+    {"id": "employment_to_population_pct", "category": "employment", "provider": "worldbank_wdi", "code": "SL.EMP.TOTL.SP.ZS", "unit": "percent of population 15+", "min": 0, "max": 100},
+    {"id": "unemployment_pct", "category": "employment", "provider": "worldbank_wdi", "code": "SL.UEM.TOTL.ZS", "unit": "percent of labor force", "min": 0, "max": 100},
+    {"id": "unemployment_pct_imf", "category": "employment", "provider": "imf_weo", "code": "LUR", "unit": "percent of labor force", "min": 0, "max": 100},
+
+    {"id": "gov_revenue_pct_gdp", "category": "government_finance", "provider": "imf_weo", "code": "GGR_G01_GDP_PT", "upstream": "IMF Fiscal Monitor, general government revenue", "unit": "percent of GDP", "min": 0, "max": 200},
+    {"id": "gov_expenditure_pct_gdp", "category": "government_finance", "provider": "imf_weo", "code": "G_X_G01_GDP_PT", "upstream": "IMF Fiscal Monitor, general government expenditure", "unit": "percent of GDP", "min": 0, "max": 200},
+    {"id": "gov_net_lending_pct_gdp", "category": "government_finance", "provider": "imf_weo", "code": "GGXCNL_NGDP", "unit": "percent of GDP", "min": -150, "max": 150},
+    {"id": "tax_revenue_pct_gdp", "category": "government_finance", "provider": "worldbank_wdi", "code": "GC.TAX.TOTL.GD.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+
+    {"id": "gov_gross_debt_pct_gdp", "category": "debt", "provider": "imf_weo", "code": "GGXWDG_NGDP", "unit": "percent of GDP", "min": 0, "max": 600},
+    {"id": "central_gov_debt_pct_gdp", "category": "debt", "provider": "worldbank_wdi", "code": "GC.DOD.TOTL.GD.ZS", "unit": "percent of GDP", "min": 0, "max": 600},
+
+    {"id": "inflation_cpi_pct", "category": "inflation", "provider": "worldbank_wdi", "code": "FP.CPI.TOTL.ZG", "unit": "percent", "min": -50, "max": 100000},
+    {"id": "inflation_cpi_pct_imf", "category": "inflation", "provider": "imf_weo", "code": "PCPIPCH", "unit": "percent", "min": -50, "max": 100000},
+
+    {"id": "military_expenditure_pct_gdp", "category": "military", "provider": "worldbank_wdi", "code": "MS.MIL.XPND.GD.ZS", "unit": "percent of GDP", "min": 0, "max": 100, "license": "SIPRI-via-WB", "upstream": "SIPRI Military Expenditure Database"},
+    {"id": "military_personnel", "category": "military", "provider": "worldbank_wdi", "code": "MS.MIL.TOTL.P1", "unit": "people", "min": 0, "max": 10000000, "upstream": "IISS, The Military Balance"},
+
+    {"id": "natural_resource_rents_pct_gdp", "category": "natural_resources", "provider": "worldbank_wdi", "code": "NY.GDP.TOTL.RT.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+    {"id": "oil_rents_pct_gdp", "category": "natural_resources", "provider": "worldbank_wdi", "code": "NY.GDP.PETR.RT.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+    {"id": "gas_rents_pct_gdp", "category": "natural_resources", "provider": "worldbank_wdi", "code": "NY.GDP.NGAS.RT.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+    {"id": "coal_rents_pct_gdp", "category": "natural_resources", "provider": "worldbank_wdi", "code": "NY.GDP.COAL.RT.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+    {"id": "mineral_rents_pct_gdp", "category": "natural_resources", "provider": "worldbank_wdi", "code": "NY.GDP.MINR.RT.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+    {"id": "forest_rents_pct_gdp", "category": "natural_resources", "provider": "worldbank_wdi", "code": "NY.GDP.FRST.RT.ZS", "unit": "percent of GDP", "min": 0, "max": 100},
+    {"id": "arable_land_pct", "category": "natural_resources", "provider": "worldbank_wdi", "code": "AG.LND.ARBL.ZS", "unit": "percent of land area", "min": 0, "max": 100},
+    {"id": "land_area_km2", "category": "natural_resources", "provider": "worldbank_wdi", "code": "AG.LND.TOTL.K2", "unit": "km2", "min": 0, "max": 20000000},
+
+    {"id": "exports_pct_gdp", "category": "trade", "provider": "worldbank_wdi", "code": "NE.EXP.GNFS.ZS", "unit": "percent of GDP", "min": 0, "max": 500},
+    {"id": "imports_pct_gdp", "category": "trade", "provider": "worldbank_wdi", "code": "NE.IMP.GNFS.ZS", "unit": "percent of GDP", "min": 0, "max": 500},
+    {"id": "current_account_pct_gdp", "category": "trade", "provider": "imf_weo", "code": "BCA_NGDPD", "unit": "percent of GDP", "min": -200, "max": 200},
+    {"id": "fx_lcu_per_usd", "category": "trade", "provider": "worldbank_wdi", "code": "PA.NUS.FCRF", "unit": "local currency units per US$, period average", "min": 0, "max": 1e7},
+    {"id": "reserves_usd", "category": "trade", "provider": "worldbank_wdi", "code": "FI.RES.TOTL.CD", "unit": "current US$", "min": 0, "max": 1e13},
+
+    {"id": "real_interest_rate_pct", "category": "monetary", "provider": "worldbank_wdi", "code": "FR.INR.RINR", "unit": "percent", "min": -100, "max": 200},
+    {"id": "lending_rate_pct", "category": "monetary", "provider": "worldbank_wdi", "code": "FR.INR.LEND", "unit": "percent", "min": 0, "max": 500},
+
+    {"id": "rnd_expenditure_pct_gdp", "category": "technology", "provider": "worldbank_wdi", "code": "GB.XPD.RSDV.GD.ZS", "unit": "percent of GDP", "min": 0, "max": 20, "license": "CC-BY-SA-3.0-IGO", "upstream": "UNESCO Institute for Statistics"}
+  ]
+}

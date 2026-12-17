@@ -53,7 +53,9 @@ add_executable(gsg_tests
   test_economy_horizon.cpp
   test_macro.cpp
   test_report.cpp
+  test_laws.cpp
   test_ai_government.cpp
+  data/test_statistics.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
@@ -74,6 +76,16 @@ endif()
 set_tests_properties(gsg_tests PROPERTIES
   ENVIRONMENT "GSG_DATA_ROOT=${GSG_DATA_ROOT}"
 )
+
+# Statistics pipeline (data/world/statistics): fixture tests and validation of
+# the committed indicators.csv. Python 3 standard library only; skipped when no
+# interpreter is found.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME statistics_pipeline
+    COMMAND ${Python3_EXECUTABLE} -m unittest discover
+            -s ${PROJECT_SOURCE_DIR}/data/world/statistics/tools -p "test_*.py")
+endif()
 
 # Roster data checks (identifiers, ADM1 membership, population totals,
 # missing-data markers). Standard-library Python; skipped when no Python 3.
