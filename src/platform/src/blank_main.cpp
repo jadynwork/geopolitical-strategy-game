@@ -894,10 +894,8 @@ void set_hud_line(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* label,
 // histories are not saved: enter_playing reseeds them on new game and on load.
 constexpr std::size_t k_graph_history_days = 365;
 constexpr int k_graph_margin = 12;
-constexpr int k_graph_top = 56;
-constexpr int k_graph_w = 300;
 constexpr int k_graph_h = 120;
-constexpr int k_graph_gap = 8;
+constexpr int k_chart_gap = 8;
 
 constexpr std::size_t k_graph_treasury = 0;
 constexpr std::size_t k_graph_population = 1;
@@ -911,16 +909,22 @@ struct MetricGraphUi {
   gsg::ui::WidgetId label = gsg::ui::k_invalid_id;
   const char* name = "";
   int decimals = 1;
+  /// The page whose submenu shows this chart.
+  gsg::ui::PlayTab page = gsg::ui::PlayTab::Globe;
 };
 
 using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
 
 [[nodiscard]] PlayerGraphs make_player_graphs() {
   PlayerGraphs graphs;
-  graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1};
-  graphs[k_graph_population] = {.name = "Population", .decimals = 0};
-  graphs[k_graph_budget] = {.name = "Budget balance / yr", .decimals = 1};
-  graphs[k_graph_approval] = {.name = "Approval", .decimals = 3};
+  graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1,
+                              .page = gsg::ui::PlayTab::Policy};
+  graphs[k_graph_population] = {.name = "Population", .decimals = 0,
+                                .page = gsg::ui::PlayTab::Military};
+  graphs[k_graph_budget] = {.name = "Budget balance / yr", .decimals = 1,
+                            .page = gsg::ui::PlayTab::Policy};
+  graphs[k_graph_approval] = {.name = "Approval", .decimals = 3,
+                              .page = gsg::ui::PlayTab::Policy};
   return graphs;
 }
 
@@ -963,25 +967,20 @@ void reset_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
   sample_player_graphs(graphs, world, false);
 }
 
-void place_player_graphs(PlayerGraphs& graphs, gsg::ui::Ui& ui, int width) {
-  for (std::size_t i = 0; i < graphs.size(); ++i) {
-    const auto& graph = graphs[i];
-    const gsg::ui::Rect box{
-        width - k_graph_margin - k_graph_w,
-        k_graph_top + static_cast<int>(i) * (k_graph_h + k_graph_gap),
-        k_graph_w, k_graph_h};
-    (void)ui.set_bounds(graph.panel, box);
-    (void)ui.set_bounds(graph.label, {box.x + 8, box.y + 6, 0, 0});
-    const auto series = gsg::ui::make_labeled_series(
-        graph.name, graph.history.oldest_to_newest(), graph_plot_rect(box),
-        graph.decimals);
-    if (graph.history.empty()) {
-      // No sample yet: say why the panel is empty instead of leaving it blank.
-      (void)ui.set_label_text(graph.label,
-                              std::string(graph.name) + "  (from day one)");
-    } else {
-      (void)ui.set_label_text(graph.label, series.caption);
-    }
+// Lay one chart in `box` and set its caption.
+void place_graph(const MetricGraphUi& graph, gsg::ui::Ui& ui,
+                 gsg::ui::Rect box) {
+  (void)ui.set_bounds(graph.panel, box);
+  (void)ui.set_bounds(graph.label, {box.x + 8, box.y + 6, 0, 0});
+  const auto series = gsg::ui::make_labeled_series(
+      graph.name, graph.history.oldest_to_newest(), graph_plot_rect(box),
+      graph.decimals);
+  if (graph.history.empty()) {
+    // No sample yet: say why the panel is empty instead of leaving it blank.
+    (void)ui.set_label_text(graph.label,
+                            std::string(graph.name) + "  (from day one)");
+  } else {
+    (void)ui.set_label_text(graph.label, series.caption);
   }
 }
 
@@ -991,7 +990,7 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
   constexpr gsg::draw::Rgba k_line{110, 190, 240, 255};
   for (const auto& graph : graphs) {
     const auto* panel = ui.find(graph.panel);
-    if (!panel || graph.history.empty()) {
+    if (!panel || !panel->visible || graph.history.empty()) {
       continue;
     }
     const auto curve = gsg::ui::layout_line_graph(
@@ -1026,6 +1025,8 @@ struct CauseUi {
   gsg::ui::WidgetId panel = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId heading = gsg::ui::k_invalid_id;
   std::array<gsg::ui::WidgetId, k_cause_rows> rows{};
+  /// The page whose submenu shows this panel.
+  gsg::ui::PlayTab page = gsg::ui::PlayTab::Globe;
 };
 
 // Every treasury cash line of EconomyPeriod, signed. Costs are stored as
@@ -1077,37 +1078,56 @@ struct CauseUi {
 
 // The globe page owns the graphs and cash panels on the right. The other pages
 // take the full width, so these hide while another tab is open.
-void show_globe_side_panels(gsg::ui::PlayHud& hud, const PlayerGraphs& graphs,
-                            const CauseUi& cash, const CauseUi& unrest) {
-  const bool on = hud.tab == gsg::ui::PlayTab::Globe;
-  auto show = [&](gsg::ui::WidgetId id) { (void)hud.ui.set_visible(id, on); };
-  for (const auto& graph : graphs) {
-    show(graph.panel);
-    show(graph.label);
-  }
-  for (const CauseUi* panel : {&cash, &unrest}) {
-    show(panel->panel);
-    show(panel->heading);
-    for (const auto row : panel->rows) {
-      show(row);
-    }
-  }
-}
 
 // `slot` 0 is the cash panel under the graphs; slot 1 sits under it.
-void place_cause_panel(CauseUi& cause, gsg::ui::Ui& ui, int width,
-                       int slot = 0) {
-  const gsg::ui::Rect box{
-      width - k_graph_margin - k_graph_w,
-      k_graph_top + static_cast<int>(k_graph_count) * (k_graph_h + k_graph_gap) +
-          slot * (k_cause_h + k_graph_gap),
-      k_graph_w, k_cause_h};
+void place_cause_panel(CauseUi& cause, gsg::ui::Ui& ui, gsg::ui::Rect box) {
   (void)ui.set_bounds(cause.panel, box);
   (void)ui.set_bounds(cause.heading, {box.x + 8, box.y + 6, 0, 0});
   for (std::size_t i = 0; i < cause.rows.size(); ++i) {
     (void)ui.set_bounds(
         cause.rows[i],
         {box.x + 8, box.y + 30 + static_cast<int>(i) * k_cause_row_h, 0, 0});
+  }
+}
+
+// Charts live in the submenu of the page they belong to, in a row under that
+// page's cards. Other pages hide them, and the globe page shows none.
+void show_page_charts(gsg::ui::PlayHud& hud, const PlayerGraphs& graphs,
+                      CauseUi& cash, CauseUi& unrest, int width) {
+  const gsg::ui::PlayTab tab = hud.tab;
+  const int inner_w = width - 2 * k_graph_margin;
+  int count = 0;
+  for (const auto& graph : graphs) {
+    count += graph.page == tab ? 1 : 0;
+  }
+  int col = 0;
+  for (const auto& graph : graphs) {
+    const bool on = graph.page == tab;
+    (void)hud.ui.set_visible(graph.panel, on);
+    (void)hud.ui.set_visible(graph.label, on);
+    if (!on) {
+      continue;
+    }
+    const int gw = (inner_w - (count - 1) * k_chart_gap) / count;
+    place_graph(graph, hud.ui,
+                {k_graph_margin + col * (gw + k_chart_gap), hud.page_bottom, gw,
+                 k_graph_h});
+    ++col;
+  }
+  int cause_y = hud.page_bottom + (count > 0 ? k_graph_h + k_chart_gap : 0);
+  for (CauseUi* cause : {&cash, &unrest}) {
+    const bool on = cause->page == tab;
+    (void)hud.ui.set_visible(cause->panel, on);
+    (void)hud.ui.set_visible(cause->heading, on);
+    for (const auto row : cause->rows) {
+      (void)hud.ui.set_visible(row, on);
+    }
+    if (!on) {
+      continue;
+    }
+    place_cause_panel(*cause, hud.ui,
+                      {k_graph_margin, cause_y, inner_w, k_cause_h});
+    cause_y += k_cause_h + k_chart_gap;
   }
 }
 
@@ -1715,9 +1735,15 @@ void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera
                                 interactive ? 2 : 1);
 
   // The player's country first, then the target, so a target shows on top.
+  // Teal, not the amber of a click: the player's country stays marked in its
+  // own colour whatever is selected. Matches the GPU layer in globe_gpu.cpp.
   if (player_hl_mesh && !player_hl_mesh->fill.indices.empty()) {
     gsg::globe::paint_highlight_mesh(image, camera, player_hl_mesh->fill,
-                                     gsg::draw::Rgba{120, 230, 150, 90});
+                                     gsg::draw::Rgba{64, 240, 180, 130});
+  }
+  if (player_hl_mesh && !player_hl_mesh->outline.indices.empty()) {
+    gsg::globe::paint_highlight_mesh(image, camera, player_hl_mesh->outline,
+                                     gsg::draw::Rgba{120, 255, 200, 255});
   }
   // Warm fill under the strokes so the CPU fallback matches the GPU shell.
   if (country_hl_mesh && !country_hl_mesh->fill.indices.empty()) {
@@ -2010,6 +2036,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           hud.ui.add_label(0, 0, graph.name, 21, gsg::ui::TextStyle::Muted);
     }
     CauseUi cause_panel;
+    cause_panel.page = gsg::ui::PlayTab::Policy;
     cause_panel.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
     cause_panel.heading = hud.ui.add_label(0, 0, "Cash flows, last day", 21,
                                            gsg::ui::TextStyle::Muted);
@@ -2017,6 +2044,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       row = hud.ui.add_label(0, 0, "", 21);
     }
     CauseUi unrest_panel;
+    unrest_panel.page = gsg::ui::PlayTab::Military;
     unrest_panel.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
     unrest_panel.heading = hud.ui.add_label(0, 0, "Unrest change, last day",
                                             21, gsg::ui::TextStyle::Muted);
@@ -2113,10 +2141,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       // Place the top bar from the strings just written so a longer frame
       // time cannot sit on top of Regions or the Save button.
       gsg::ui::layout_play_hud(hud, window.width(), window.height());
-      place_player_graphs(player_graphs, hud.ui, window.width());
-      place_cause_panel(cause_panel, hud.ui, window.width());
       refresh_cause_panel(cause_panel, hud.ui, sim.world());
-      place_cause_panel(unrest_panel, hud.ui, window.width(), 1);
       refresh_unrest_cause_panel(unrest_panel, hud.ui, sim.world());
     };
 
@@ -2717,8 +2742,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           // The borders are redrawn when the globe comes back.
           framebuffer.clear(gsg::draw::Rgba{18, 22, 28, 255});
           refresh_playing_labels("");
-          show_globe_side_panels(hud, player_graphs, cause_panel, unrest_panel);
+          show_page_charts(hud, player_graphs, cause_panel, unrest_panel,
+                           framebuffer.width());
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
+          draw_player_graphs(framebuffer, hud.ui, player_graphs);
           renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
                                 framebuffer.height());
           borders_need_refresh = true;
@@ -2744,11 +2771,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         interactive ? "GPU drag %.1f ms" : "GPU frame %.1f ms",
                         last_gpu_frame_ms);
           refresh_playing_labels(frame_buf);
-          show_globe_side_panels(hud, player_graphs, cause_panel, unrest_panel);
+          show_page_charts(hud, player_graphs, cause_panel, unrest_panel,
+                           framebuffer.width());
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-          if (hud.tab == gsg::ui::PlayTab::Globe) {
-            draw_player_graphs(framebuffer, hud.ui, player_graphs);
-          }
+          draw_player_graphs(framebuffer, hud.ui, player_graphs);
 
           const float aspect = static_cast<float>(window.width()) /
                                static_cast<float>(window.height());
@@ -2787,11 +2813,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                           border_ms);
           }
           refresh_playing_labels(frame_buf);
-          show_globe_side_panels(hud, player_graphs, cause_panel, unrest_panel);
+          show_page_charts(hud, player_graphs, cause_panel, unrest_panel,
+                           framebuffer.width());
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-          if (hud.tab == gsg::ui::PlayTab::Globe) {
-            draw_player_graphs(framebuffer, hud.ui, player_graphs);
-          }
+          draw_player_graphs(framebuffer, hud.ui, player_graphs);
           if (update_borders) {
             borders_need_refresh = false;
           }

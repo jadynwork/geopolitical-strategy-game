@@ -443,16 +443,16 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       break;
     }
     case PlayTab::Policy:
-      (void)place_policy(hud, col_x, top_y, page_w);
+      hud.page_bottom = place_policy(hud, col_x, top_y, page_w);
       break;
     case PlayTab::Military:
-      (void)place_info_card(hud, hud.military, col_x, top_y, page_w);
+      hud.page_bottom = place_info_card(hud, hud.military, col_x, top_y, page_w);
       break;
     case PlayTab::Diplomacy:
-      (void)place_diplo(hud, col_x, top_y, page_w);
+      hud.page_bottom = place_diplo(hud, col_x, top_y, page_w);
       break;
     case PlayTab::Trade:
-      (void)place_info_card(hud, hud.trade, col_x, top_y, page_w);
+      hud.page_bottom = place_info_card(hud, hud.trade, col_x, top_y, page_w);
       break;
   }
   (void)height;
