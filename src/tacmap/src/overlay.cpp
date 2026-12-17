@@ -337,7 +337,7 @@ std::vector<ButtonHit> paint_engagement_panel(draw::Image& image, RectF a,
   Canvas cv(image);
   std::vector<ButtonHit> hits;
   a.h = std::min(a.h, engagement_panel_height(v));
-  cv.panel(a, Rgba{12, 22, 30, 236}, Rgba{70, 104, 120, 230}, 3.f);
+  cv.panel(a, Rgba{12, 22, 30, 255}, Rgba{70, 104, 120, 230}, 3.f);
   const float pad = 20.f;
   float y = a.y + 18.f;
   const float x = a.x + pad;
@@ -450,7 +450,7 @@ std::vector<ButtonHit> paint_card(draw::Image& image, RectF a, const CardView& v
   Canvas cv(image);
   std::vector<ButtonHit> hits;
   a.h = card_height(v);
-  cv.panel(a, Rgba{12, 22, 30, 236}, Rgba{70, 104, 120, 230}, 3.f);
+  cv.panel(a, Rgba{12, 22, 30, 255}, Rgba{70, 104, 120, 230}, 3.f);
   const float x = a.x + 16.f;
   const float w = a.w - 32.f;
   float y = a.y + 14.f;
