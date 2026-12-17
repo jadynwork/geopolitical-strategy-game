@@ -3,6 +3,7 @@
 #include "gsg/data/statistics.hpp"
 #include "gsg/data/types.hpp"
 #include "gsg/sim/external.hpp"
+#include "gsg/sim/forces.hpp"
 #include "gsg/sim/industry.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/rng.hpp"
@@ -1456,7 +1457,12 @@ public:
   [[nodiscard]] const std::vector<char>& wars() const noexcept { return wars_; }
   [[nodiscard]] std::vector<char>& wars() noexcept { return wars_; }
 
+  /// Companies, engagements and resource sites (forces.hpp).
+  [[nodiscard]] const ForcesState& forces() const noexcept { return forces_; }
+  [[nodiscard]] ForcesState& forces() noexcept { return forces_; }
+
   void clear() noexcept {
+    forces_.clear();
     countries_.clear();
     regions_.clear();
     relations_.clear();
@@ -1517,7 +1523,8 @@ public:
     return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
            a.relations_ == b.relations_ && a.stances_ == b.stances_ &&
            a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
-           a.wars_ == b.wars_ && a.player_country_id_ == b.player_country_id_;
+           a.wars_ == b.wars_ && a.player_country_id_ == b.player_country_id_ &&
+           a.forces_ == b.forces_;
   }
 
 private:
@@ -1543,6 +1550,7 @@ private:
   std::vector<char> wars_;      // 0/1; same pair order as relations_
   /// Empty = no player country (default new game / older saves).
   std::string player_country_id_;
+  ForcesState forces_;
 };
 
 } // namespace gsg

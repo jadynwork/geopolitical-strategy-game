@@ -90,16 +90,35 @@ void rasterize_tt(std::string_view text, CoverageBuffer& buffer, int origin_x,
 
 }  // namespace
 
+bool load_face_file(Face f, const char* path) noexcept {
+  return detail::tt_load(path, static_cast<detail::FaceSlot>(static_cast<int>(f)));
+}
+
+bool face_loaded(Face f) noexcept {
+  return detail::tt_loaded(static_cast<detail::FaceSlot>(static_cast<int>(f)));
+}
+
+ScopedFace::ScopedFace(Face f) noexcept
+    : previous_(static_cast<int>(detail::active_text_slot())) {
+  if (face_loaded(f)) {
+    detail::set_active_text_slot(static_cast<detail::FaceSlot>(static_cast<int>(f)));
+  }
+}
+
+ScopedFace::~ScopedFace() {
+  detail::set_active_text_slot(static_cast<detail::FaceSlot>(previous_));
+}
+
 bool load_font_file(const char* path) noexcept {
   return detail::tt_load(path);
 }
 
-bool truetype_enabled() noexcept { return detail::tt_loaded(); }
+bool truetype_enabled() noexcept { return detail::tt_loaded(detail::active_text_slot()); }
 
 int cell_height() noexcept { return cell_height(0); }
 
 int cell_height(int pixel_size) noexcept {
-  if (!detail::tt_loaded()) {
+  if (!detail::tt_loaded(detail::active_text_slot())) {
     return k_glyph_height;
   }
   const auto m = detail::tt_metrics_at(text_pixels(pixel_size));
@@ -107,7 +126,7 @@ int cell_height(int pixel_size) noexcept {
 }
 
 int cell_advance() noexcept {
-  if (!detail::tt_loaded()) {
+  if (!detail::tt_loaded(detail::active_text_slot())) {
     return k_glyph_advance;
   }
   return detail::tt_metrics().avg_advance;
@@ -120,7 +139,7 @@ TextMetrics measure(std::string_view text, int pixel_size) noexcept {
   if (text.empty()) {
     return m;
   }
-  if (detail::tt_loaded()) {
+  if (detail::tt_loaded(detail::active_text_slot())) {
     const float pixels = text_pixels(pixel_size);
     m.width = static_cast<int>(
         std::ceil(detail::tt_advance_width_at(text, pixels)));
@@ -148,7 +167,7 @@ void rasterize(std::string_view text, CoverageBuffer& buffer, int origin_x,
       buffer.pixels.size()) {
     return;
   }
-  if (!detail::tt_loaded()) {
+  if (!detail::tt_loaded(detail::active_text_slot())) {
     rasterize_bitmap(text, buffer, origin_x, origin_y, coverage);
     return;
   }

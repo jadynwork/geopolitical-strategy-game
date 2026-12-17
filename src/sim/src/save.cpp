@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <algorithm>
 #include <unordered_map>
 #include <vector>
 
@@ -12,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 46;
+constexpr int k_format_version = 47;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -95,6 +96,169 @@ constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::string key_for(const char* prefix, std::size_t index, const char* suffix) {
   return std::string{prefix} + std::to_string(index) + "_" + suffix;
+}
+
+[[nodiscard]] std::vector<std::string> split_list(const std::string& s, char sep) {
+  std::vector<std::string> out;
+  if (s.empty()) {
+    return out;
+  }
+  std::size_t start = 0;
+  while (true) {
+    const auto pos = s.find(sep, start);
+    out.push_back(s.substr(start, pos == std::string::npos ? std::string::npos : pos - start));
+    if (pos == std::string::npos) {
+      return out;
+    }
+    start = pos + 1;
+  }
+}
+
+void write_forces(std::ostream& out, const ForcesState& f) {
+  out << "forces_day=" << f.day() << '\n';
+  out << "forces_next_company=" << f.next_company_id() << '\n';
+  out << "forces_next_engagement=" << f.next_engagement_id() << '\n';
+  out << "company_count=" << f.companies().size() << '\n';
+  for (std::size_t i = 0; i < f.companies().size(); ++i) {
+    const auto& c = f.companies()[i];
+    out << key_for("company", i, "id") << '=' << c.id << '\n';
+    out << key_for("company", i, "owner") << '=' << c.owner << '\n';
+    out << key_for("company", i, "name") << '=' << c.name << '\n';
+    out << key_for("company", i, "region") << '=' << c.region << '\n';
+    out << key_for("company", i, "units") << '=';
+    for (std::size_t k = 0; k < c.units.size(); ++k) {
+      out << (k ? "," : "") << c.units[k];
+    }
+    out << '\n';
+    out << key_for("company", i, "troops") << '=' << c.troops << '\n';
+    out << key_for("company", i, "vehicles") << '=' << c.vehicles << '\n';
+    out << key_for("company", i, "experience") << '=' << c.experience << '\n';
+    out << key_for("company", i, "morale") << '=' << c.morale << '\n';
+    out << key_for("company", i, "order") << '=' << static_cast<int>(c.order) << '\n';
+    out << key_for("company", i, "path") << '=';
+    for (std::size_t k = 0; k < c.path.size(); ++k) {
+      out << (k ? ";" : "") << c.path[k];
+    }
+    out << '\n';
+    out << key_for("company", i, "progress") << '=' << c.progress_km << '\n';
+    out << key_for("company", i, "training") << '=' << c.training_days << '\n';
+    out << key_for("company", i, "engagement") << '=' << c.engagement << '\n';
+  }
+  out << "engagement_count=" << f.engagements().size() << '\n';
+  for (std::size_t i = 0; i < f.engagements().size(); ++i) {
+    const auto& e = f.engagements()[i];
+    out << key_for("engagement", i, "id") << '=' << e.id << '\n';
+    out << key_for("engagement", i, "region") << '=' << e.region << '\n';
+    out << key_for("engagement", i, "attacker") << '=' << e.attacker << '\n';
+    out << key_for("engagement", i, "defender") << '=' << e.defender << '\n';
+    out << key_for("engagement", i, "attacker_country") << '=' << e.attacker_country << '\n';
+    out << key_for("engagement", i, "defender_country") << '=' << e.defender_country << '\n';
+    out << key_for("engagement", i, "garrison") << '=' << e.garrison_troops << '\n';
+    out << key_for("engagement", i, "seed") << '=' << e.seed << '\n';
+    out << key_for("engagement", i, "day") << '=' << e.day_started << '\n';
+    out << key_for("engagement", i, "awaiting") << '=' << (e.awaiting_player ? 1 : 0) << '\n';
+  }
+  std::vector<std::string> site_keys;
+  for (const auto& [k, v] : f.sites()) {
+    site_keys.push_back(k);
+  }
+  std::sort(site_keys.begin(), site_keys.end());
+  out << "site_count=" << site_keys.size() << '\n';
+  for (std::size_t i = 0; i < site_keys.size(); ++i) {
+    const auto& lv = f.sites().at(site_keys[i]);
+    out << key_for("site", i, "region") << '=' << site_keys[i] << '\n';
+    out << key_for("site", i, "levels") << '=';
+    for (std::size_t k = 0; k < lv.size(); ++k) {
+      out << (k ? "," : "") << static_cast<int>(lv[k]);
+    }
+    out << '\n';
+  }
+  std::vector<std::string> name_keys;
+  for (const auto& [k, v] : f.name_counters()) {
+    name_keys.push_back(k);
+  }
+  std::sort(name_keys.begin(), name_keys.end());
+  out << "name_counter_count=" << name_keys.size() << '\n';
+  for (std::size_t i = 0; i < name_keys.size(); ++i) {
+    out << key_for("name_counter", i, "key") << '=' << name_keys[i] << '\n';
+    out << key_for("name_counter", i, "value") << '=' << f.name_counters().at(name_keys[i])
+        << '\n';
+  }
+}
+
+void read_forces(const std::unordered_map<std::string, std::string>& map, ForcesState& f) {
+  f.clear();
+  const auto u64 = [&](const std::string& key) { return parse_u64(require_key(map, key), key.c_str()); };
+  const auto i64 = [&](const std::string& key) { return parse_i64(require_key(map, key), key.c_str()); };
+  const auto f64 = [&](const std::string& key) { return parse_f64(require_key(map, key), key.c_str()); };
+  const auto n_comp = static_cast<std::size_t>(u64("company_count"));
+  for (std::size_t i = 0; i < n_comp; ++i) {
+    Company c;
+    c.id = static_cast<std::uint32_t>(u64(key_for("company", i, "id")));
+    c.owner = require_key(map, key_for("company", i, "owner"));
+    c.name = require_key(map, key_for("company", i, "name"));
+    c.region = require_key(map, key_for("company", i, "region"));
+    const auto units = split_list(require_key(map, key_for("company", i, "units")), ',');
+    if (units.size() != c.units.size()) {
+      throw SaveError("company units size mismatch");
+    }
+    for (std::size_t k = 0; k < units.size(); ++k) {
+      c.units[k] = static_cast<std::uint16_t>(parse_u64(units[k], "company units"));
+    }
+    c.troops = static_cast<int>(i64(key_for("company", i, "troops")));
+    c.vehicles = static_cast<int>(i64(key_for("company", i, "vehicles")));
+    c.experience = f64(key_for("company", i, "experience"));
+    c.morale = f64(key_for("company", i, "morale"));
+    const auto order = u64(key_for("company", i, "order"));
+    if (order > static_cast<std::uint64_t>(CompanyOrder::Retreat)) {
+      throw SaveError("company order out of range");
+    }
+    c.order = static_cast<CompanyOrder>(order);
+    c.path = split_list(require_key(map, key_for("company", i, "path")), ';');
+    c.progress_km = f64(key_for("company", i, "progress"));
+    c.training_days = static_cast<std::uint32_t>(u64(key_for("company", i, "training")));
+    c.engagement = static_cast<std::uint32_t>(u64(key_for("company", i, "engagement")));
+    f.companies().push_back(std::move(c));
+  }
+  const auto n_eng = static_cast<std::size_t>(u64("engagement_count"));
+  for (std::size_t i = 0; i < n_eng; ++i) {
+    Engagement e;
+    e.id = static_cast<std::uint32_t>(u64(key_for("engagement", i, "id")));
+    e.region = require_key(map, key_for("engagement", i, "region"));
+    e.attacker = static_cast<std::uint32_t>(u64(key_for("engagement", i, "attacker")));
+    e.defender = static_cast<std::uint32_t>(u64(key_for("engagement", i, "defender")));
+    e.attacker_country = require_key(map, key_for("engagement", i, "attacker_country"));
+    e.defender_country = require_key(map, key_for("engagement", i, "defender_country"));
+    e.garrison_troops = static_cast<int>(i64(key_for("engagement", i, "garrison")));
+    e.seed = u64(key_for("engagement", i, "seed"));
+    e.day_started = u64(key_for("engagement", i, "day"));
+    e.awaiting_player = u64(key_for("engagement", i, "awaiting")) != 0;
+    f.engagements().push_back(std::move(e));
+  }
+  const auto n_site = static_cast<std::size_t>(u64("site_count"));
+  for (std::size_t i = 0; i < n_site; ++i) {
+    const auto region = require_key(map, key_for("site", i, "region"));
+    const auto levels = split_list(require_key(map, key_for("site", i, "levels")), ',');
+    SiteLevels lv{};
+    if (levels.size() != lv.size()) {
+      throw SaveError("site levels size mismatch");
+    }
+    for (std::size_t k = 0; k < lv.size(); ++k) {
+      const auto v = parse_u64(levels[k], "site level");
+      if (v > static_cast<std::uint64_t>(k_max_site_level)) {
+        throw SaveError("site level out of range");
+      }
+      lv[k] = static_cast<std::uint8_t>(v);
+    }
+    f.sites()[region] = lv;
+  }
+  const auto n_names = static_cast<std::size_t>(u64("name_counter_count"));
+  for (std::size_t i = 0; i < n_names; ++i) {
+    f.name_counters()[require_key(map, key_for("name_counter", i, "key"))] =
+        static_cast<std::uint32_t>(u64(key_for("name_counter", i, "value")));
+  }
+  f.set_counters(static_cast<std::uint32_t>(u64("forces_next_company")),
+                 static_cast<std::uint32_t>(u64("forces_next_engagement")), u64("forces_day"));
 }
 
 } // namespace
@@ -346,6 +510,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "unemployment_offset") << '=' << r.unemployment_offset << '\n';
     out << key_for("region", i, "chronic_unrest") << '=' << r.chronic_unrest << '\n';
   }
+  write_forces(out, world.forces());
   return out.str();
 }
 
@@ -966,6 +1131,13 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v39 leave no player country
+
+  if (version >= 47) {
+    read_forces(map, world.forces());
+  }
+  // else: v2–v46 have no companies, engagements or resource sites
+  // Runtime parts (region map, resolver) stay with the live game.
+  world.forces().adopt_runtime(sim.world().forces());
 
   sim.replace_state(std::move(clock), std::move(rng), std::move(world));
 }
