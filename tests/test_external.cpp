@@ -360,3 +360,21 @@ GSG_TEST(external_state_survives_save_and_load) {
   GSG_EXPECT(loaded.world().countries()[0].external == sim.world().countries()[0].external);
   GSG_EXPECT(country_gdp(loaded.world(), "aaa") == country_gdp(sim.world(), "aaa"));
 }
+
+// Before the first calibrated day the daily flows do not exist, so the report
+// shows the sourced starting figures rather than zeros.
+GSG_TEST(report_trade_shows_sourced_starting_figures_before_the_first_day) {
+  auto world = make_trading_world();
+  const auto report = gsg::make_country_report(world, gsg::CalendarDate{2026, 1, 1}, "aaa");
+  GSG_EXPECT(report.has_value());
+  if (!report) {
+    return;
+  }
+  GSG_EXPECT(report->trade_active);
+  GSG_EXPECT(nearly_equal(report->exports_share, 0.30));
+  GSG_EXPECT(nearly_equal(report->imports_share, 0.35));
+  GSG_EXPECT(nearly_equal(report->current_account_share, -0.03));
+  GSG_EXPECT(nearly_equal(report->reserve_months, gsg::reserve_months(0.20, 0.35), 1e-9));
+  GSG_EXPECT(nearly_equal(report->exchange_rate, 10.0));
+  GSG_EXPECT(report->reserve_months > 6.0 && report->reserve_months < 7.0);
+}
