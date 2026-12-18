@@ -1,7 +1,7 @@
 # World roster (`data/world/roster/`)
 
 Real-country starting map: **193 UN Member States** plus **2 UN non-member
-observer States** (**195** total), split into **1121** sim regions.
+observer States** (**195** total), split into **3,360** sim regions.
 
 ## Contents
 
@@ -44,6 +44,6 @@ The rule is in `SOURCES.md`. `tools/validate_roster.py` checks it.
 
 ## Saves
 
-Save files are `GSGSAVE` v41 (`readiness`). v2–v40 still load; a v40 save
-has no readiness and comes back at 0.25. A save stores the world it started
-from.
+Save files are `GSGSAVE` v48. v2–v47 still load, with defaults for the
+fields an older version lacks (for example, a v40 save has no readiness and
+comes back at 0.25). A save stores the world it started from.

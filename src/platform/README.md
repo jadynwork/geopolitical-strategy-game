@@ -1,23 +1,25 @@
-# Platform + DirectX 12 window (build 1.0)
+# Platform + DirectX 12 window (`gsg_blank`)
 
 Win32 windowing (`gsg::platform`), DirectX 12 present (`gsg::render`), and
-`gsg_blank`: menu → live simulation on the globe with **ADM0 country borders**,
-orbit, click pick, player `CountrySummary` HUD, and GSGSAVE v41 save/load.
+`gsg_blank`, the game executable: main menu, country select, the globe with
+country and region borders, the play pages (Globe, Policy, Military,
+Diplomacy, Trade), the war room, the region view and the tactical battle
+screen. Saves are `GSGSAVE` v48 in `gsg_save.txt`.
 
-## What Jadyn should see on a Windows PC
+## What you should see on a Windows PC
 
-1. Build with MSVC (see below). Requires `data/borders` packs and
-   `data/world/roster` in the repo.
-2. Run `gsg_blank.exe` → **basic menu**: New Game, Load Game, Quit.
-3. **New Game** opens a country list; picking one starts the globe with that
-   country as `player_country` (persisted in saves).
-4. **Load Game** loads `gsg_save.txt` if present (including saved player
-   country); otherwise the menu says plainly that no save exists.
-5. In-game: **drag** orbit, **wheel** zoom, **click** select country/region,
-   **Space** / **2–4** / **+/-** pause and speed, **S** or **Save** writes
-   `gsg_save.txt`, **Esc** or **Menu** returns to the menu, **X** quits.
-6. Status panel shows selection plus a small player readout from
-   `CountrySummary` (date/name, treasury, debt, GDP) — simulation values only.
+1. Build with MSVC (see below). The game reads `data/` from the source tree
+   it was built from.
+2. Run `gsg_blank.exe`: the main menu with New Game, Load Game and Quit.
+3. **New Game** opens a searchable country list. Picking one starts on that
+   country as the player country (kept in saves).
+4. **Load Game** loads `gsg_save.txt` if present; otherwise the menu says no
+   save exists.
+5. In-game: drag to orbit, wheel to zoom, click to select a country or
+   region. Zooming all the way in, or clicking a company, opens the region
+   view; `Esc` or zooming out returns to the globe. `V` opens the tactical
+   view of the region in view. The full key list is in the root README and
+   on screen with `H`.
 
 If no hardware DX12 adapter is present, the device falls back to WARP.
 
@@ -49,21 +51,28 @@ endif()
 
 ### Libraries linked by `gsg_blank`
 
-`gsg::platform`, `gsg::render`, `gsg::globe`, `gsg::borders` (plus draw/ui/text
-via globe). Manifest path is compiled in as `GSG_BORDERS_MANIFEST`.
+`gsg::platform`, `gsg::render`, `gsg::globe`, `gsg::borders`, `gsg::terrain`,
+`gsg::sim`, `gsg::ui`, `gsg::warroom`, `gsg::tacmap` and `gsg::tactical` (plus
+draw and text). Data paths are compiled in as `GSG_BORDERS_MANIFEST`,
+`GSG_DEFAULT_WORLD_DIR` and `GSG_TERRAIN_DIR`.
+
+`gsg_globe_snapshot` renders the real DX12 globe and region view on the WARP
+adapter to image files, so map changes can be reviewed without a GPU. CI runs
+it and uploads the `globe-snapshots` artifact.
 
 ## Layout
 
 | Path | Role |
 |------|------|
-| `include/gsg/platform/window.hpp` | Win32 window API (click vs drag) |
+| `include/gsg/platform/window.hpp` | Win32 window API (pointer, keys, text input) |
 | `src/window.cpp` | Create / pump / resize / close |
-| `src/blank_main.cpp` | Globe + borders + pick + present loop |
-| `../globe` | Shade, pick, border overlay cache |
-| `../borders` | ADM0 loader (imported unchanged) |
-| `../../data/borders` | geoBoundaries packs (imported unchanged) |
+| `src/blank_main.cpp` | The game: menus, simulation loop, play pages, war room, region view, battle screen |
+| `src/region_view.cpp` | Region view: bird's-eye camera over one region's sector map |
+| `src/map_render.cpp` | Glue between terrain packs, the map camera and the DX12 globe |
+| `src/globe_snapshot_main.cpp` | `gsg_globe_snapshot`: offscreen WARP renders for review |
 
-## Out of scope here
+## Not in this folder yet
 
-Simulation tick on the render thread, tactical battles, editing border packs,
-root CMake.
+The root `CMakeLists.txt` does not build this folder; build it standalone as
+above. The tactical battle is drawn by the software rasterizer in
+`src/tactical` and presented here, not by DirectX 12.
