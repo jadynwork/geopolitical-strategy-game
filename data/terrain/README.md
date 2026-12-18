@@ -35,3 +35,25 @@ Sectors (`A-1` ... `E-4`) are generated in code from the theater bounds
 (`gsg::terrain::make_sectors`).
 
 See `ATTRIBUTION.md` for sources and licences.
+
+## Sector maps for any region
+
+Only a few places have a real imagery pack in `theaters/`. Everywhere else the
+game builds the sector map at run time (`src/terrain/src/synth.cpp`): the world
+is cut into fixed cells (plates about 32 km across, packs 3x that), and the
+cell under the camera is synthesized on a worker thread from the world colour
+and elevation, the Natural Earth features in `world/features.bin` (rivers,
+roads, lakes, urban areas, airports, towns) and procedural ground detail
+(dunes, gravel plains, strip fields, forest canopy, ridged mountains, street
+grids, runways). Sector subtitles ("Airport", a town name, "River Crossing",
+"Ridge Line", ...) come from the same features, for real packs too.
+
+Rebuild `world/features.bin`:
+
+    pip install pyshp
+    python data/terrain/tools/build_features.py --src <folder with the ne_10m_* shapefiles>
+
+Preview a synthesized cell without the game (writes PPM images):
+
+    cmake -S src/terrain -B build/terrain && cmake --build build/terrain
+    build/terrain/gsg_terrain_synth_preview data/terrain 31.6 65.7 /tmp/kandahar

@@ -395,6 +395,8 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     if (const auto* co = world.forces().find_company(selected_)) {
       status_ = co->name + " selected. Right-click a region to move.";
       res.message = status_;
+      // On the globe a company marker opens its region view.
+      if (!region_view_) res.open_region = co->region;
     }
     return res;
   }
@@ -450,7 +452,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     if (proj.site && proj.site(id, key, out)) return true;
     const auto* g = map->find(id);
     if (!g) return false;
-    out = MapSite{g->lat, g->lon, {}, {}};
+    out = MapSite{}; out.lat = g->lat; out.lon = g->lon;
     return true;
   };
   auto project_ring = [&](const MapSite& s) {
@@ -466,6 +468,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   };
   constexpr std::uint32_t k_engagement_key = 0x80000000u;
   engagement_site_.clear();
+  engagement_site_detail_.clear();
 
   tacmap::OverlayScene scene;
   // Full badges, miniatures and order boxes belong to the region view (a
@@ -477,6 +480,48 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   scene.keep_clear = last_panels;
   const float W = static_cast<float>(image.width());
   const float H = static_cast<float>(image.height());
+  if (scene.flags) {
+    // The theater title bar along the top stays readable.
+    scene.keep_clear.push_back({0.f, 0.f, W, 78.f});
+  } else {
+    engagement_keys_.clear();
+  }
+
+  // Region view: a fight stands where the player can see it, on a sector
+  // on screen and clear of the side panels. Chosen once per engagement so
+  // it does not jump when the camera moves.
+  auto engagement_key = [&](const std::string& region, std::uint32_t eng) -> std::uint32_t {
+    const std::uint32_t base = k_engagement_key | eng;
+    if (!scene.flags) return base;
+    if (const auto it = engagement_keys_.find(eng); it != engagement_keys_.end()) return it->second;
+    std::uint32_t pick = base;
+    for (std::uint32_t i = 0; i < 16; ++i) {
+      const std::uint32_t key = base ^ (i << 24);
+      MapSite s;
+      Pt q;
+      if (!site_of(region, key, s) || !proj.project(s.lat, s.lon, q.x, q.y)) continue;
+      // Room for the reticle up-left and the red text below.
+      bool clear = q.x > 150.f && q.x < W * 0.62f && q.y > 170.f && q.y < H - 200.f;
+      for (const auto& r : last_panels) {
+        if (q.x > r.x - 260.f && q.x < r.x + r.w + 60.f && q.y > r.y - 60.f && q.y < r.y + r.h + 140.f) clear = false;
+      }
+      if (clear) {
+        pick = key;
+        break;
+      }
+    }
+    engagement_keys_[eng] = pick;
+    return pick;
+  };
+  // Engagement each own company is in: attacker or defender, for its order.
+  std::unordered_map<std::uint32_t, const Engagement*> engagement_of;
+  for (const auto& e : f.engagements()) engagement_of[e.id] = &e;
+  struct InContact {
+    std::uint32_t engagement;
+    Pt ground;
+    bool selected;
+  };
+  std::vector<InContact> in_contact;
 
   // Which companies to show: the player's, enemies at war, allies.
   std::unordered_map<std::string, int> per_region;
@@ -494,10 +539,30 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     if (!g0) continue;
     // Hostile companies in a fight stand at the contact; the player's and
     // allies' companies keep their own site next to it.
-    const std::uint32_t key =
-        (c.engagement != 0 && side == Side::Enemy) ? (k_engagement_key | c.engagement) : c.id;
+    const bool at_contact = c.engagement != 0 && side == Side::Enemy;
+    const std::uint32_t key = at_contact ? engagement_key(c.region, c.engagement) : c.id;
     MapSite here;
     (void)site_of(c.region, key, here);
+    // In the region view the player's company in a fight stands off in the
+    // sector next to the contact and attacks across into it.
+    MapSite contact_site;
+    const bool attacking = scene.flags && c.engagement != 0 && side != Side::Enemy &&
+                           site_of(c.region, engagement_key(c.region, c.engagement), contact_site);
+    if (attacking) {
+      double best = 1e30;
+      const double kx = std::cos(contact_site.lat * 0.017453292519943295);
+      for (std::uint32_t i = 0; i < 24; ++i) {
+        MapSite s;
+        if (!site_of(c.region, c.id ^ (i << 24), s) || s.name == contact_site.name) continue;
+        const double dla = s.lat - contact_site.lat;
+        const double dlo = (s.lon - contact_site.lon) * kx;
+        const double d = dla * dla + dlo * dlo;
+        if (d > 0.0 && d < best) {
+          best = d;
+          here = s;
+        }
+      }
+    }
     double lat = here.lat;
     double lon = here.lon;
     if (!c.path.empty() && c.progress_km > 0.0) {
@@ -513,6 +578,12 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     }
     if (!proj.project(lat, lon, ground.x, ground.y)) continue;
     if (ground.x < -100.f || ground.y < -100.f || ground.x > W + 100.f || ground.y > H + 100.f) continue;
+    if (at_contact && scene.flags) {
+      // Hostiles hold the ground just beyond the reticle, up and right of
+      // the sector name.
+      ground.x += 70.f;
+      ground.y -= 58.f;
+    }
     // Spread several companies at one place around it.
     const int k = per_region[c.region + "/" + here.name]++;
     if (k > 0) {
@@ -541,7 +612,9 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       m.subtitle = (here.name.empty() ? region_name(world, c.region) : here.name) + " // training " +
                    std::to_string(c.training_days) + "d";
     } else {
-      m.subtitle = here.name.empty() ? region_name(world, c.region) : region_name(world, c.region) + ", " + here.name;
+      m.subtitle = here.name.empty() ? region_name(world, c.region)
+                   : here.detail.empty() ? region_name(world, c.region) + ", " + here.name
+                                         : here.name + ": " + here.detail;
     }
     if (m.selected) {
       const auto dest = company_destination(c);
@@ -554,6 +627,14 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
         m.order_lines.push_back("(" + tacmap::upper(dg ? title_case_terrain(dg->terrain) : "") + ") //");
         m.order_lines.push_back(eta);
         m.order_lines.emplace_back(c.order == CompanyOrder::Retreat ? "RETREATING" : "REDEPLOYING");
+      } else if (attacking) {
+        const auto e = engagement_of.find(c.engagement);
+        const bool attacker = e == engagement_of.end() || e->second->attacker == c.id;
+        m.order_lines.push_back(std::string("ORDER: ") + (attacker ? "ATTACK " : "DEFEND ") +
+                                tacmap::upper(contact_site.name));
+        if (!contact_site.detail.empty()) m.order_lines.push_back("(" + tacmap::upper(contact_site.detail) + ") //");
+        m.order_lines.emplace_back(e != engagement_of.end() && e->second->awaiting_player ? "IN CONTACT // AWAITING ORDERS"
+                                                                                        : "IN CONTACT");
       } else if (c.engagement != 0) {
         m.order_lines = {"ORDER: ENGAGED IN " + tacmap::upper(region_name(world, c.region)), "AWAITING ORDERS"};
       } else if (c.training_days > 0) {
@@ -564,6 +645,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
                          force_detail(c)};
       }
     }
+    if (attacking) in_contact.push_back({c.engagement, ground, m.selected});
     scene.companies.push_back(std::move(m));
     if (side == Side::Own) add_label_region(c.region);
 
@@ -679,13 +761,19 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     }
     return n;
   };
+  std::unordered_map<std::uint32_t, Pt> contact_at;
   auto add_contact = [&](const std::string& region, std::uint32_t engagement, const std::string& a,
-                         const std::string& d) -> std::string {
+                         const std::string& d) -> MapSite {
     MapSite s;
     Pt q;
-    if (!site_of(region, k_engagement_key | engagement, s) || !proj.project(s.lat, s.lon, q.x, q.y)) return {};
+    if (!site_of(region, engagement_key(region, engagement), s) || !proj.project(s.lat, s.lon, q.x, q.y)) {
+      return MapSite{};
+    }
     tacmap::ContactMarker k;
-    k.at = {q.x - 70.f, q.y - 6.f};
+    // Region view: the reticle sits up-left of the sector name, the red
+    // text under it (the name stays readable between them).
+    k.at = scene.flags ? Pt{q.x - 78.f, q.y - 52.f} : Pt{q.x - 70.f, q.y - 6.f};
+    contact_at[engagement] = k.at;
     const std::string where = tacmap::upper(s.name.empty() ? region_name(world, region) : s.name);
     k.line1 = scene.flags ? "ENGAGEMENT COMMENCING AT " + where + " //" : "CONTACT IN " + where;
     k.line2 = a + " VS " + d;
@@ -697,20 +785,45 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     h.side = Side::Enemy;
     h.front = !s.ring.empty();
     if (!h.rings.empty()) scene.regions.push_back(std::move(h));
-    return s.name;
+    return s;
   };
   for (const auto& e : f.engagements()) {
     if (e.attacker_country != player && e.defender_country != player) continue;
     const auto in = engagement_input(world, e);
     const auto name = add_contact(e.region, e.id, contact_name(in.attacker.name, e.attacker_country),
                                   contact_name(in.defender.name, e.defender_country));
-    if (e.awaiting_player && engagement_site_.empty()) engagement_site_ = name;
+    if (e.awaiting_player && engagement_site_.empty()) {
+      engagement_site_ = name.name;
+      engagement_site_detail_ = name.detail;
+    }
   }
   for (const auto& r : f.recent_reports()) {
     if (r.attacker_country != player && r.defender_country != player) continue;
     if (f.day() > r.day + 2) continue;
     (void)add_contact(r.region, r.id, contact_name(r.attacker_name, r.attacker_country),
                       contact_name(r.defender_name, r.defender_country));
+  }
+  // Attack arrows from the player's companies into their contact.
+  for (const auto& ic : in_contact) {
+    const auto it = contact_at.find(ic.engagement);
+    if (it == contact_at.end()) continue;
+    const Pt a = ic.ground;
+    const Pt b = it->second;
+    const float dx = b.x - a.x;
+    const float dy = b.y - a.y;
+    const float len = std::hypot(dx, dy);
+    if (len < 90.f) continue;
+    // Leave the ground ring and stop at the reticle's edge, bowing a little.
+    const Pt ux{dx / len, dy / len};
+    const Pt start{a.x + ux.x * 46.f, a.y + ux.y * 20.f};
+    const Pt tip{b.x - ux.x * 30.f, b.y - ux.y * 30.f};
+    const Pt mid{(start.x + tip.x) * 0.5f + ux.y * len * 0.08f, (start.y + tip.y) * 0.5f - ux.x * len * 0.08f};
+    tacmap::MovePath p;
+    p.side = Side::Own;
+    p.selected = ic.selected;
+    p.attack = true;
+    p.points = {start, mid, tip};
+    scene.paths.push_back(std::move(p));
   }
 
   // Place names for the regions in play.
@@ -745,10 +858,15 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
     v.flags = region_view_;
     v.title = "COMPANY ENGAGEMENT //";
     const auto* g = map->find(e->region);
-    v.subtitle = tacmap::upper(engagement_site_.empty() ? region_name(world, e->region)
-                                                        : engagement_site_ + ", " + region_name(world, e->region)) +
-                 ": " +
-                 tacmap::upper(g ? title_case_terrain(g->terrain) : std::string("plains"));
+    // "SECTOR B-4: INDUSTRIAL OUTSKIRTS" in the region view, else the region
+    // and its terrain class.
+    const std::string terrain_word = g ? title_case_terrain(g->terrain) : std::string("plains");
+    v.subtitle = engagement_site_.empty()
+                     ? tacmap::upper(region_name(world, e->region)) + ": " + tacmap::upper(terrain_word)
+                     : tacmap::upper(engagement_site_) + ": " +
+                           tacmap::upper(engagement_site_detail_.empty() ? region_name(world, e->region) + " " +
+                                                                               terrain_word
+                                                                         : engagement_site_detail_);
     const bool player_attacks = in.player_is_attacker;
     const auto& mine = player_attacks ? in.attacker : in.defender;
     const auto& theirs = player_attacks ? in.defender : in.attacker;

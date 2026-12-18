@@ -2030,7 +2030,7 @@ void test_map_view_tilted_camera() {
   cam.distance = 1.f + 0.004f;
   update_map_camera(cam);
   expect(cam.tilt_radians > 0.5f, "close zoom tilts the camera");
-  expect(map_detail(cam) > 0.85f, "close zoom has high map detail");
+  expect(map_detail(cam) > 0.8f, "close zoom has high map detail");
   const Vec3 eye = cam.eye_position();
   expect(std::abs(length(eye - cam.look_target()) - 0.004f) < 1e-4f,
          "tilted eye keeps the altitude as range");

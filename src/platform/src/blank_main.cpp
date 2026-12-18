@@ -18,8 +18,10 @@
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
 #include "map_render.hpp"
+#include "region_view.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
@@ -1935,6 +1937,8 @@ struct StartupData {
   // Terrain textures and theater packs (empty if data/terrain is missing:
   // the globe then keeps the plain shaded sphere).
   gsg::terrain::TerrainSet terrain;
+  // Natural Earth features for sector maps of any region.
+  gsg::terrain::FeatureSet features;
 };
 
 [[nodiscard]] std::unique_ptr<StartupData> build_startup_data(
@@ -1972,6 +1976,14 @@ struct StartupData {
       std::cerr << "terrain: " << terrain_error << " (plain globe)\n";
     } else if (!terrain_error.empty()) {
       std::cerr << "terrain: " << terrain_error;
+    }
+    std::string features_error;
+    if (!d->features.load(std::string(GSG_TERRAIN_DIR) + "/world/features.bin",
+                          features_error)) {
+      std::cerr << "terrain features: " << features_error << "\n";
+    }
+    for (auto& t : d->terrain.mutable_theaters()) {
+      gsg::terrain::describe_sectors(t, d->terrain, &d->features);
     }
   }
   mark("Loading world");
@@ -2086,7 +2098,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const bool use_gpu = renderer.try_init_globe_gpu();
     bool gpu_adm1_uploaded = false;
-    const gsg::terrain::Theater* uploaded_theater = nullptr;
+    std::string uploaded_theater;  // id of the theater on the GPU
+    gsg::app::TheaterStream theater_stream(startup->terrain, &startup->features);
+    // Globe (strategic overview) or region (bird's-eye sector map) state.
+    gsg::app::RegionView region_view;
     if (use_gpu) {
       std::vector<gsg::render::GlobeGpuVertex> verts;
       std::vector<std::uint32_t> indices;
@@ -2460,8 +2475,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       return place.region_id;
     };
-    // Theater id -> the sim region it sits in (filled on first use).
-    std::unordered_map<std::string, std::string> theater_region;
+    // Theater id -> sim region -> indices of its sectors in that region
+    // (filled on first use; theater ids are stable, pointers are not).
+    std::unordered_map<std::string,
+                       std::unordered_map<std::string, std::vector<std::size_t>>>
+        theater_sectors;
 
     // Latitude / longitude to screen for the war-room overlay: the camera's
     // view-projection plus a front-face test on the unit globe.
@@ -2513,31 +2531,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         return rings;
       };
-      // Region view: companies stand on the theater's sectors.
-      const gsg::terrain::Theater* th =
-          startup->terrain.loaded()
-              ? gsg::app::theater_for_camera(startup->terrain, camera)
-              : nullptr;
+      // Region view: companies stand on the sectors of the open region that
+      // lie inside their sim region (keyed by theater id, which is stable).
+      const gsg::terrain::Theater* th = region_view.theater();
       if (th && !th->sectors.empty()) {
-        auto& region = theater_region[th->id];
-        if (region.empty()) {
-          region = region_of_latlon(th->center.lat, th->center.lon);
+        auto& by_region = theater_sectors[th->id];
+        if (by_region.empty()) {
+          for (std::size_t i = 0; i < th->sectors.size(); ++i) {
+            const auto& lb = th->sectors[i].label;
+            by_region[region_of_latlon(lb.lat, lb.lon)].push_back(i);
+          }
         }
-        proj.site = [th, region](const std::string& id, std::uint32_t key,
-                                 gsg::warroom::MapSite& out) {
-          if (id != region) {
-            return false;
-          }
-          const auto& sct =
-              th->sectors[gsg::warroom::pick_site(key, th->sectors.size())];
-          out.lat = sct.label.lat;
-          out.lon = sct.label.lon;
-          out.name = "Sector " + sct.name;
-          out.ring.clear();
-          for (const auto& p : sct.ring) {
-            out.ring.emplace_back(p.lat, p.lon);
-          }
-          return true;
+        const auto* sectors = &by_region;
+        proj.site = [th, sectors](const std::string& id, std::uint32_t key,
+                                  gsg::warroom::MapSite& out) {
+          const auto it = sectors->find(id);
+          return it != sectors->end() &&
+                 gsg::warroom::sector_site(th->sectors, it->second, key, out);
         };
       }
       // 0 at the whole-globe view, 1 at the closest regional zoom.
@@ -2840,6 +2850,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (keys.menu_back) {
             if (warroom.on_key(sim.world(), 27)) {
               dirty = true;
+            } else if (region_view.active()) {
+              region_view.leave(camera);
+              grab_point.reset();
+              dirty = true;
+              borders_need_refresh = true;
             } else {
               return_to_menu();
             }
@@ -2890,6 +2905,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (r.consumed) {
             clicked_ui = true;
             dirty = true;
+          }
+          // A company marker on the globe opens its region view.
+          if (!r.open_region.empty() && !region_view.active()) {
+            const auto& rmap = sim.world().forces().map();
+            if (const auto* g = rmap ? rmap->find(r.open_region) : nullptr) {
+              region_view.enter(camera, g->lat, g->lon, startup->terrain);
+              grab_point.reset();
+              borders_need_refresh = true;
+            }
           }
         }
         if (pointer.click && !clicked_ui) {
@@ -3003,8 +3027,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
         if (!clicked_ui && screen == AppScreen::Playing && pointer.had_input) {
           if (pointer.wheel_delta != 0.f) {
-            gsg::globe::apply_orbit_zoom(camera, pointer.wheel_delta,
-                                         gsg::globe::map_control_config());
+            // Zooming in at the globe's limit opens the region view; zooming
+            // out of a region returns to the globe.
+            if (region_view.on_wheel(camera, pointer.wheel_delta, startup->terrain)) {
+              grab_point.reset();
+            }
             dirty = true;
             borders_need_refresh = true;
           }
@@ -3163,12 +3190,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           // Map camera: tilt and clip planes for this zoom, then stream the
           // nearest theater's imagery when zoomed in close.
+          region_view.constrain(camera);
           gsg::app::prepare_map_camera(camera, &startup->terrain);
+          // Sector maps belong to the region view; the globe shows none.
           const gsg::terrain::Theater* theater =
-              startup->terrain.loaded()
-                  ? gsg::app::theater_for_camera(startup->terrain, camera)
-                  : nullptr;
-          if (theater && theater != uploaded_theater) {
+              region_view.active() ? theater_stream.update(camera) : nullptr;
+          region_view.set_theater(theater);
+          if (theater && theater->id != uploaded_theater) {
             renderer.upload_globe_texture(
                 gsg::render::GlobeTextureSlot::TheaterColor,
                 gsg::app::dxgi_format(theater->color.format),
@@ -3183,17 +3211,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             std::vector<std::uint32_t> sector_indices;
             gsg::app::build_sector_lines(*theater, sector_verts, sector_indices);
             renderer.upload_globe_sector_lines(sector_verts, sector_indices);
-            uploaded_theater = theater;
+            uploaded_theater = theater->id;
           }
           const float map_aspect = static_cast<float>(window.width()) /
                                    static_cast<float>(window.height());
           auto constants = make_globe_constants(camera, map_aspect);
           gsg::app::apply_map_constants(constants, camera, &startup->terrain,
                                         theater);
+          constants.region_mode = region_view.active();
           if (theater) {
             gsg::app::draw_sector_labels(framebuffer, camera, startup->terrain,
-                                         *theater, constants.sector_alpha);
+                                         *theater, constants.sector_alpha,
+                                         region_view.active());
           }
+          region_view.draw_overlay(framebuffer);
           if (selection) {
             const float aspect = static_cast<float>(framebuffer.width()) /
                                  static_cast<float>(framebuffer.height());
