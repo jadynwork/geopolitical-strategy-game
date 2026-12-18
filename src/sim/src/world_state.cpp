@@ -1670,13 +1670,20 @@ void WorldState::apply_economy_day() noexcept {
     }
 
     // Tax pressure: above default raises unrest; below default lowers it.
+    // Past the harsh limit each extra point bites harder (D-018).
+    const double harsh_tax = tax - EconomyParams::k_harsh_tax_rate;
     const double tax_pressure =
-        EconomyParams::k_placeholder_tax_unrest_pressure * (tax - EconomyParams::k_default_tax_rate);
+        EconomyParams::k_placeholder_tax_unrest_pressure * (tax - EconomyParams::k_default_tax_rate) +
+        (harsh_tax > 0.0 ? EconomyParams::k_harsh_policy_unrest * harsh_tax : 0.0);
 
-    // Spending relief only when above default spending.
+    // Public spending: above default calms people, below default unsettles
+    // them at the same rate, and cuts past the harsh limit bite harder
+    // (D-018). Positive spend_relief lowers unrest.
     const double above_spend = spend_level - EconomyParams::k_default_spending_level;
+    const double harsh_cut = EconomyParams::k_harsh_spending_level - spend_level;
     const double spend_relief =
-        above_spend > 0.0 ? EconomyParams::k_placeholder_spend_unrest_relief * above_spend : 0.0;
+        EconomyParams::k_placeholder_spend_unrest_relief * above_spend -
+        (harsh_cut > 0.0 ? EconomyParams::k_harsh_policy_unrest * harsh_cut : 0.0);
 
     const double infra_gain = EconomyParams::k_placeholder_infra_invest_gain * invest;
     const double edu_gain = EconomyParams::k_placeholder_edu_invest_gain * educate;

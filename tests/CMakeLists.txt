@@ -15,6 +15,7 @@ add_executable(gsg_tests
   test_rebellion.cpp
   test_unrest_stages.cpp
   test_unrest_causes.cpp
+  test_unrest_policy.cpp
   test_military.cpp
   test_population.cpp
   test_infrastructure.cpp
