@@ -23,6 +23,9 @@ struct Sector {
   std::vector<LatLon> ring;  ///< Counter-clockwise, not closed
   LatLon label;              ///< Where the name is drawn (centroid)
   std::string subtitle;      ///< e.g. "Airport", "River Crossing" (may be empty)
+  /// Border edges to draw when they differ from `ring` (a sector fitted to
+  /// a state outline can be several loops, or stop at the coast).
+  std::vector<std::array<LatLon, 2>> outline;
 };
 
 /// Name of an admin area drawn on the sector map (see gsg/terrain/admin.hpp).

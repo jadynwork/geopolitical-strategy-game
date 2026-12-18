@@ -60,11 +60,19 @@ void build_sector_lines(const terrain::Theater& theater,
     verts.push_back({b.x, b.y, b.z, a.x, a.y, a.z, -1.f, -1.f, 0.f});
     indices.insert(indices.end(), {i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3});
   };
+  std::vector<std::array<terrain::LatLon, 2>> edges;
   for (const auto& sector : theater.sectors) {
-    const auto& ring = sector.ring;
-    for (std::size_t i = 0; i < ring.size(); ++i) {
-      const auto& p = ring[i];
-      const auto& q = ring[(i + 1) % ring.size()];
+    edges.clear();
+    if (!sector.outline.empty()) {
+      edges = sector.outline;  // fitted to a state outline (see admin.hpp)
+    } else {
+      for (std::size_t i = 0; i < sector.ring.size(); ++i) {
+        edges.push_back({sector.ring[i], sector.ring[(i + 1) % sector.ring.size()]});
+      }
+    }
+    for (const auto& edge : edges) {
+      const auto& p = edge[0];
+      const auto& q = edge[1];
       auto k1 = key(p);
       auto k2 = key(q);
       if (k2 < k1) {
@@ -74,7 +82,8 @@ void build_sector_lines(const terrain::Theater& theater,
         continue;
       }
       // Split long edges so the ribbon follows the relief.
-      const int steps = 8;
+      const double span = std::max(std::abs(q.lat - p.lat), std::abs(q.lon - p.lon));
+      const int steps = std::clamp(static_cast<int>(span / 0.01) + 1, 1, 8);
       globe::Vec3 prev = globe::lat_lon_to_unit(p.lat, p.lon);
       for (int s = 1; s <= steps; ++s) {
         const double t = static_cast<double>(s) / steps;

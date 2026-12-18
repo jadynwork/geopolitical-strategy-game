@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace gsg::terrain {
@@ -316,62 +317,200 @@ void fit_sectors_to_admin(Theater& theater, const AdminSet& admin) {
     }
   }
 
-  // Split each sector along the areas it covers.
-  std::vector<Sector> out;
-  out.reserve(theater.sectors.size() * 2);
+  // Sectors per area: each area is split among the sector sites that fall
+  // inside it (Voronoi within the area), so pieces follow the area's shape
+  // and there are no slivers. An area part with no site gets one of its own.
+  // Distances use x = lon * cos(lat) so cells are not stretched.
+  const double k = std::cos((s + n) * 0.5 * 3.14159265358979323846 / 180.0);
+  auto sx = [&](const P& p) { return P{p.x * k, p.y}; };
+  struct Site {
+    P at;  // scaled
+    std::string name;
+    std::string subtitle;
+    int part = -1;
+  };
+  std::vector<Site> sites;
   for (const Sector& sec : theater.sectors) {
-    const Poly cell = to_poly(sec.ring);
-    const double cell_area = std::abs(signed_area(cell));
-    struct Piece {
-      std::uint32_t area;
-      Poly poly;
-      double size;
-    };
-    std::vector<Piece> pieces;
-    for (const Part& part : parts) {
-      Poly p = clip_convex(part.poly, cell);
-      if (p.size() < 3) {
-        continue;
-      }
-      const double a = std::abs(signed_area(p));
-      if (a < cell_area * 0.04) {
-        continue;
-      }
-      // Two rings of one area in one sector (a coast and an island): keep
-      // the bigger one as the sector, the rest still belong to it visually.
-      bool merged = false;
-      for (Piece& q : pieces) {
-        if (q.area == part.area) {
-          if (a > q.size) {
-            q.poly = std::move(p);
-            q.size = a;
-          }
-          merged = true;
-          break;
-        }
-      }
-      if (!merged) {
-        pieces.push_back({part.area, std::move(p), a});
+    sites.push_back({sx({sec.label.lon, sec.label.lat}), sec.name, sec.subtitle, -1});
+  }
+  const std::size_t n_orig = sites.size();
+  std::vector<Poly> scaled_parts;
+  for (const Part& part : parts) {
+    Poly q;
+    q.reserve(part.poly.size());
+    for (const P& p : part.poly) {
+      q.push_back(sx(p));
+    }
+    scaled_parts.push_back(std::move(q));
+  }
+  for (std::size_t si = 0; si < n_orig; ++si) {
+    for (std::size_t pi = 0; pi < parts.size(); ++pi) {
+      if (inside(scaled_parts[pi], sites[si].at.x, sites[si].at.y)) {
+        sites[si].part = static_cast<int>(pi);
+        break;
       }
     }
-    if (pieces.empty()) {
-      out.push_back(sec);  // open sea or no admin data
+  }
+  std::map<std::string, int> extra;
+  for (std::size_t pi = 0; pi < parts.size(); ++pi) {
+    bool has = false;
+    for (const Site& st : sites) {
+      has = has || st.part == static_cast<int>(pi);
+    }
+    if (has || parts[pi].size < frame_area * 0.004) {
       continue;
     }
-    std::sort(pieces.begin(), pieces.end(),
-              [](const Piece& a, const Piece& b) { return a.size > b.size; });
-    for (std::size_t i = 0; i < pieces.size(); ++i) {
-      Sector piece;
-      piece.name = sec.name;
-      if (i > 0) {
-        piece.name += static_cast<char>('a' + std::min<std::size_t>(i, 25));
+    // Name it after the nearest original sector: "C-3b".
+    const P c = label_point(scaled_parts[pi]);
+    std::size_t near = 0;
+    double best_d = 1e18;
+    for (std::size_t si = 0; si < n_orig; ++si) {
+      const double d = std::hypot(sites[si].at.x - c.x, sites[si].at.y - c.y);
+      if (d < best_d) {
+        best_d = d;
+        near = si;
       }
-      piece.ring = to_ring(pieces[i].poly);
-      const P c = label_point(pieces[i].poly);
-      piece.label = {c.y, c.x};
-      piece.subtitle = sec.subtitle;
-      out.push_back(std::move(piece));
     }
+    const int nth = ++extra[sites[near].name];
+    sites.push_back({c, sites[near].name + static_cast<char>('a' + std::min(nth, 25)),
+                     sites[near].subtitle, static_cast<int>(pi)});
+  }
+
+  // Keep the side of the bisector nearer `a` (scaled coordinates).
+  auto clip_half = [](const Poly& poly, const P& a, const P& b) {
+    const double nx = b.x - a.x;
+    const double ny = b.y - a.y;
+    const double c = (b.x * b.x + b.y * b.y - a.x * a.x - a.y * a.y) * 0.5;
+    Poly out;
+    for (std::size_t i = 0, m = poly.size(); i < m; ++i) {
+      const P cur = poly[i];
+      const P prev = poly[(i + m - 1) % m];
+      const double dc = c - (nx * cur.x + ny * cur.y);
+      const double dp = c - (nx * prev.x + ny * prev.y);
+      if (dc >= 0.0) {
+        if (dp < 0.0) {
+          const double t = dp / (dp - dc);
+          out.push_back({prev.x + (cur.x - prev.x) * t, prev.y + (cur.y - prev.y) * t});
+        }
+        out.push_back(cur);
+      } else if (dp >= 0.0) {
+        const double t = dp / (dp - dc);
+        out.push_back({prev.x + (cur.x - prev.x) * t, prev.y + (cur.y - prev.y) * t});
+      }
+    }
+    return out;
+  };
+  const Poly frame_s = {sx({w, s}), sx({e, s}), sx({e, n}), sx({w, n})};
+  auto unscale = [&](const P& p) { return LatLon{p.y, p.x / k}; };
+  auto any_land = [&](double x, double y) {
+    for (const Poly& q : scaled_parts) {
+      if (inside(q, x, y)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  std::vector<Sector> out;
+  out.reserve(sites.size());
+  for (std::size_t si = 0; si < sites.size(); ++si) {
+    const Site& st = sites[si];
+    // Voronoi cell among the sites of the same part (sea sites: among all
+    // sea sites).
+    Poly cell = frame_s;
+    for (std::size_t oi = 0; oi < sites.size() && cell.size() >= 3; ++oi) {
+      if (oi != si && sites[oi].part == st.part) {
+        cell = clip_half(cell, st.at, sites[oi].at);
+      }
+    }
+    if (cell.size() < 3) {
+      continue;
+    }
+    Sector sec;
+    sec.name = st.name;
+    sec.subtitle = st.subtitle;
+    if (st.part >= 0) {
+      const Poly& part = scaled_parts[static_cast<std::size_t>(st.part)];
+      Poly piece = clip_convex(part, cell);
+      if (piece.size() < 3 || std::abs(signed_area(piece)) < 1e-12) {
+        continue;
+      }
+      // Clipping a ragged outline by a convex cell can leave zero-width
+      // bridges along the cell edges where the area is absent; draw only
+      // the edges that border the area.
+      for (std::size_t i = 0; i < piece.size(); ++i) {
+        const P a = piece[i];
+        const P b = piece[(i + 1) % piece.size()];
+        const double len = std::hypot(b.x - a.x, b.y - a.y);
+        if (len < 1e-12) {
+          continue;
+        }
+        const double mx = (a.x + b.x) * 0.5;
+        const double my = (a.y + b.y) * 0.5;
+        const double ox = -(b.y - a.y) / len * len * 1e-3 - (b.y - a.y) / len * 1e-6;
+        const double oy = (b.x - a.x) / len * len * 1e-3 + (b.x - a.x) / len * 1e-6;
+        // A real edge has the area on one side only.
+        const bool l = inside(part, mx + ox, my + oy) && inside(cell, mx + ox, my + oy);
+        const bool r = inside(part, mx - ox, my - oy) && inside(cell, mx - ox, my - oy);
+        if (l != r) {
+          sec.outline.push_back({unscale(a), unscale(b)});
+        }
+      }
+      for (const P& p : piece) {
+        sec.ring.push_back(unscale(p));
+      }
+      const P c = label_point(piece);
+      sec.label = unscale(c);
+    } else {
+      // Open sea: the Voronoi cell among sea sites, drawn only over water.
+      for (const P& p : cell) {
+        sec.ring.push_back(unscale(p));
+      }
+      for (std::size_t i = 0; i < cell.size(); ++i) {
+        const P a = cell[i];
+        const P b = cell[(i + 1) % cell.size()];
+        const int steps = 16;
+        for (int t = 0; t < steps; ++t) {
+          const P p0{a.x + (b.x - a.x) * t / steps, a.y + (b.y - a.y) * t / steps};
+          const P p1{a.x + (b.x - a.x) * (t + 1) / steps, a.y + (b.y - a.y) * (t + 1) / steps};
+          if (!any_land((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5)) {
+            sec.outline.push_back({unscale(p0), unscale(p1)});
+          }
+        }
+      }
+      // Label on water: the site if it is at sea, else the nearest sea
+      // sample of the cell.
+      P c = st.at;
+      if (any_land(c.x, c.y)) {
+        double best_d = 1e18;
+        double cw = 1e9, cs = 1e9, ce = -1e9, cn = -1e9;
+        for (const P& q : cell) {
+          cw = std::min(cw, q.x);
+          ce = std::max(ce, q.x);
+          cs = std::min(cs, q.y);
+          cn = std::max(cn, q.y);
+        }
+        for (int jj = 0; jj < 12; ++jj) {
+          for (int ii = 0; ii < 12; ++ii) {
+            const double x = cw + (ce - cw) * (ii + 0.5) / 12;
+            const double y = cs + (cn - cs) * (jj + 0.5) / 12;
+            if (!inside(cell, x, y) || any_land(x, y)) {
+              continue;
+            }
+            const double d = std::hypot(x - st.at.x, y - st.at.y);
+            if (d < best_d) {
+              best_d = d;
+              c = {x, y};
+            }
+          }
+        }
+        if (best_d > 1e17) {
+          continue;  // no open water left in this cell
+        }
+      }
+      sec.label = unscale(c);
+    }
+    out.push_back(std::move(sec));
   }
   theater.sectors = std::move(out);
 }

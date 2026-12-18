@@ -209,7 +209,13 @@ void test_admin_fit() {
   admin.add("Far", "BBB", {{{40, 40}, {40, 41}, {41, 41}, {41, 40}}});
   admin.finish();
   gsg::terrain::fit_sectors_to_admin(t, admin);
-  expect(t.sectors.size() > before, "sectors split at the province line");
+  int west_n = 0;
+  int east_n = 0;
+  for (const auto& sec : t.sectors) {
+    (sec.label.lon < 1.5 ? west_n : east_n) += 1;
+  }
+  expect(west_n >= 2 && east_n >= 2 && t.sectors.size() + 2 >= before,
+         "each province is split into its own sectors");
   bool crosses = false;
   for (const auto& sec : t.sectors) {
     bool west = false;
