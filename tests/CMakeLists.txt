@@ -81,6 +81,8 @@ endif()
 set_tests_properties(gsg_tests PROPERTIES
   ENVIRONMENT "GSG_DATA_ROOT=${GSG_DATA_ROOT}"
 )
+# Same folder as a fallback for running gsg_tests directly, outside ctest.
+target_compile_definitions(gsg_tests PRIVATE "GSG_DEFAULT_DATA_ROOT=\"${GSG_DATA_ROOT}\"")
 
 # Statistics pipeline (data/world/statistics): fixture tests and validation of
 # the committed indicators.csv. Python 3 standard library only; skipped when no
