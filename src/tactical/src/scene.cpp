@@ -33,6 +33,23 @@ bool is_water(const BattleMap& map, float x, float z) {
   return map.at(q).kind == TileKind::Water;
 }
 
+// Height of the ground outside the playable map. Mountain battles sit in a
+// valley whose sides climb away from the map edge; other biomes stay flat.
+// The map itself is always flat, so rules and units are untouched.
+float outskirts_height(const BattleMap& map, float x, float z) {
+  if (map.terrain != Terrain::Mountain) {
+    return 0.f;
+  }
+  const float dx = std::max({0.f, -x, x - static_cast<float>(map.width)});
+  const float dz = std::max({0.f, -z, z - static_cast<float>(map.height)});
+  const float d = std::sqrt(dx * dx + dz * dz) - 1.5f;
+  if (d <= 0.f) {
+    return 0.f;
+  }
+  const float ridge = fbm2(x * 0.22f + 11.f, z * 0.22f - 5.f, 4);
+  return std::min(7.f, d * (0.55f + ridge * 0.9f));
+}
+
 int connect_bits(const BattleMap& map, Point p, TileKind kind) {
   int bits = 0;
   auto same = [&](int dx, int dy) {
@@ -84,6 +101,11 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
   const Col sand = bio.ground;
   const Col road = bio.road;
 
+  const auto vheight = [&](float x, float z) { return outskirts_height(map, x, z); };
+  if (map.terrain == Terrain::Mountain) {
+    hi.y = 7.5f;
+  }
+
   // --- ground grid (0.5 spacing) --------------------------------------------
   const float step = 0.5f;
   const int nx = static_cast<int>((hi.x - lo.x) / step);
@@ -98,7 +120,10 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
       const float tint = fbm2(x * 0.18f + 3.f, z * 0.18f, 3);
       Col c = mix(sand * 0.94f, bio.ground_alt, tint);
       // Trodden earth in patches and around dug-in positions.
-      float mud = std::clamp((fbm2(x * 0.5f - 7.f, z * 0.5f + 2.f, 3) - 0.6f) * 3.f, 0.f, 0.75f);
+      // Industrial yards are churned up far more than open country.
+      const bool churned = map.terrain == Terrain::Industrial;
+      float mud = std::clamp((fbm2(x * 0.5f - 7.f, z * 0.5f + 2.f, 3) - (churned ? 0.47f : 0.6f)) * 3.f,
+                             0.f, churned ? 0.85f : 0.75f);
       {
         const int tx = static_cast<int>(std::floor(x));
         const int tz = static_cast<int>(std::floor(z));
@@ -113,6 +138,13 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
       }
       c = mix(c, bio.mud, mud);
       c = mix(c, road, r);
+      if (const float hgt = vheight(x, z); hgt > 0.f) {
+        const float rock = std::clamp(hgt * 0.45f + (fbm2(x * 0.7f, z * 0.7f, 3) - 0.5f), 0.f, 0.85f);
+        c = mix(c, rgb(122, 116, 106), rock);
+        const float snow = std::clamp((hgt - 4.2f) * 0.8f + (fbm2(x * 0.4f + 2.f, z * 0.4f, 3) - 0.5f) * 1.5f,
+                                      0.f, 1.f);
+        c = mix(c, rgb(228, 232, 238), snow);
+      }
       if (is_water(map, x, z)) {
         c = map.terrain == Terrain::Arctic ? rgb(170, 190, 205) : rgb(52, 92, 104);
       }
@@ -128,11 +160,16 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
       const float rr = (vroad[id(0, 0)] + vroad[id(1, 0)] + vroad[id(0, 1)] + vroad[id(1, 1)]) * 0.25f;
       const bool wet = is_water(map, x0 + step * 0.5f, z0 + step * 0.5f);
       const Mat mat = wet ? Mat::Water : rr > 0.5f ? Mat::Road : bio.ground_mat;
-      const V3 up{0, 1, 0};
-      const Vtx a{{x0, 0, z0}, up, vcol[id(0, 0)]};
-      const Vtx b{{x0 + step, 0, z0}, up, vcol[id(1, 0)]};
-      const Vtx c{{x0 + step, 0, z0 + step}, up, vcol[id(1, 1)]};
-      const Vtx d{{x0, 0, z0 + step}, up, vcol[id(0, 1)]};
+      const auto vtx = [&](float x, float z, Col col) {
+        const float y = vheight(x, z);
+        const V3 n = normalize(V3{vheight(x - 0.25f, z) - vheight(x + 0.25f, z), 0.5f,
+                                  vheight(x, z - 0.25f) - vheight(x, z + 0.25f)});
+        return Vtx{{x, y, z}, n, col};
+      };
+      const Vtx a = vtx(x0, z0, vcol[id(0, 0)]);
+      const Vtx b = vtx(x0 + step, z0, vcol[id(1, 0)]);
+      const Vtx c = vtx(x0 + step, z0 + step, vcol[id(1, 1)]);
+      const Vtx d = vtx(x0, z0 + step, vcol[id(0, 1)]);
       ground.smooth(a, b, c, mat);
       ground.smooth(a, c, d, mat);
     }
@@ -162,6 +199,37 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
       xf.pos = {static_cast<float>(x) + 0.5f, 0.f, static_cast<float>(y) + 0.5f};
       props.append(m, xf);
     }
+  }
+  // Painted lane marks on paved roads: a dashed centre line between two road
+  // tiles and a worn edge line, in whichever direction the road runs.
+  if (bio.asphalt) {
+    Mesh marks;
+    const Col paint = rgb(214, 210, 196);
+    const auto road_at = [&](int x, int y) {
+      return map.in_bounds({x, y}) && map.at({x, y}).kind == TileKind::Road;
+    };
+    for (int y = 0; y < map.height; ++y) {
+      for (int x = 0; x < map.width; ++x) {
+        if (!road_at(x, y)) {
+          continue;
+        }
+        const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+        const bool along_z = road_at(x, y - 1) || road_at(x, y + 1);
+        if (along_z) {
+          if (road_at(x + 1, y) && !road_at(x - 1, y)) {
+            marks.box({fx + 0.96f, 0.f, fy + 0.15f}, {fx + 1.04f, 0.012f, fy + 0.65f}, paint, Mat::Flat);
+            marks.box({fx + 0.08f, 0.f, fy}, {fx + 0.13f, 0.01f, fy + 1.f}, paint * 0.9f, Mat::Flat);
+          }
+          if (road_at(x - 1, y) && !road_at(x + 1, y)) {
+            marks.box({fx + 0.87f, 0.f, fy}, {fx + 0.92f, 0.01f, fy + 1.f}, paint * 0.9f, Mat::Flat);
+          }
+        } else if (road_at(x, y + 1) == false && road_at(x, y - 1) == false &&
+                   (road_at(x - 1, y) || road_at(x + 1, y))) {
+          marks.box({fx + 0.15f, 0.f, fy + 0.46f}, {fx + 0.65f, 0.012f, fy + 0.54f}, paint, Mat::Flat);
+        }
+      }
+    }
+    props.append(marks, Xf{});
   }
   for (const auto& d : map.decor) {
     Mesh m;
@@ -216,7 +284,12 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
                      static_cast<std::uint8_t>(rng.range(bio.style_lo, bio.style_hi)),
                      static_cast<std::uint32_t>(rng.next()));
       Xf xf;
-      xf.pos = {static_cast<float>(x), 0.f, static_cast<float>(z)};
+      const float cx = static_cast<float>(x) + static_cast<float>(w) * 0.5f;
+      const float cz = static_cast<float>(z) + static_cast<float>(d) * 0.5f;
+      if (vheight(cx, cz) > 0.6f) {
+        continue;  // no houses on the valley sides
+      }
+      xf.pos = {static_cast<float>(x), vheight(cx, cz), static_cast<float>(z)};
       props.append(m, xf);
     }
   }
@@ -237,7 +310,7 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
     const std::uint8_t type = pick < 5 ? bio.veg[0] : pick < 8 ? bio.veg[1] : bio.veg[2];
     build_decor(m, type, static_cast<std::uint8_t>(rng.range(0, 255)));
     Xf xf;
-    xf.pos = {x, 0.f, z};
+    xf.pos = {x, vheight(x, z) - 0.05f, z};
     props.append(m, xf);
   }
 
