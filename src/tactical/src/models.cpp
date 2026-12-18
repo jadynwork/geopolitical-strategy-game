@@ -75,8 +75,8 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
     vest = jitter(rgb(150, 134, 98), s, 0.05f);
     head_col = jitter(rgb(164, 148, 112), s, 0.04f);
     if (look.camo == Camo::Woodland) {
-      uniform = jitter(rgb(118, 124, 88), s, 0.05f);
-      pants = jitter(rgb(110, 114, 82), s, 0.05f);
+      uniform = jitter(rgb(138, 138, 102), s, 0.05f);
+      pants = jitter(rgb(128, 128, 94), s, 0.05f);
       // Coyote plate carrier over green multicam, as worn in the reference.
       vest = jitter(rgb(136, 120, 88), s, 0.05f);
       head_col = jitter(rgb(100, 106, 76), s, 0.04f);
@@ -130,8 +130,8 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
       knee = {0.02f - 0.04f * c + sw, hip_y - 0.22f - 0.08f * c, z};
       foot = {-0.2f * c + sw * 1.4f - 0.01f, 0.035f + 0.02f * c, z};
     }
-    body.capsule(hip, knee, 0.05f, 0.04f, pants, body_mat);
-    body.capsule(knee, foot + V3{0, 0.03f, 0}, 0.038f, 0.032f, pants, body_mat);
+    body.capsule(hip, knee, 0.044f, 0.035f, pants, body_mat);
+    body.capsule(knee, foot + V3{0, 0.03f, 0}, 0.033f, 0.028f, pants, body_mat);
     // Knee pad and boot.
     body.ellipsoid(knee + V3{0.03f, 0.f, 0.f}, {0.03f, 0.035f, 0.035f}, 3, 6,
                    look.militia ? pants * 0.9f : vest * 0.8f, Mat::Cloth);
@@ -154,7 +154,7 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
   }
   // Backpack.
   if (!look.militia) {
-    torso.pillow({-0.11f, 0.17f, 0.f}, {0.045f, 0.1f, 0.085f}, vest * 0.9f, Mat::Cloth);
+    torso.pillow({-0.1f, 0.18f, 0.f}, {0.038f, 0.085f, 0.075f}, vest * 0.9f, Mat::Cloth);
   }
   // Neck and head.
   torso.capsule({0.f, torso_h - 0.01f, 0.f}, {0.005f, torso_h + 0.04f, 0.f}, 0.03f, 0.028f, skin, Mat::Skin, 6);
@@ -186,10 +186,10 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
   const V3 fore{0.28f, gun_y - 0.005f, 0.01f};
   const V3 elbow_r{0.05f, torso_h - 0.17f, 0.15f};
   const V3 elbow_l{0.16f, torso_h - 0.15f, -0.08f};
-  torso.capsule(sh_r, elbow_r, 0.036f, 0.03f, uniform, body_mat);
-  torso.capsule(elbow_r, grip, 0.03f, 0.025f, uniform, body_mat);
-  torso.capsule(sh_l, elbow_l, 0.036f, 0.03f, uniform, body_mat);
-  torso.capsule(elbow_l, fore, 0.03f, 0.025f, uniform, body_mat);
+  torso.capsule(sh_r, elbow_r, 0.031f, 0.026f, uniform, body_mat);
+  torso.capsule(elbow_r, grip, 0.026f, 0.022f, uniform, body_mat);
+  torso.capsule(sh_l, elbow_l, 0.031f, 0.026f, uniform, body_mat);
+  torso.capsule(elbow_l, fore, 0.026f, 0.022f, uniform, body_mat);
   const Col glove = look.militia ? skin : rgb(60, 56, 44);
   torso.ellipsoid(grip, {0.024f, 0.022f, 0.022f}, 3, 6, glove, Mat::Skin);
   torso.ellipsoid(fore, {0.024f, 0.022f, 0.022f}, 3, 6, glove, Mat::Skin);

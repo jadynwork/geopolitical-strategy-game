@@ -99,6 +99,10 @@ struct EngagementSetup {
   ForceDesc defender;
   /// Which force the player commands when fighting manually.
   bool player_is_attacker = true;
+  /// Free tactical view with no engagement: the player's troops on the
+  /// ground of the region, no enemy, nothing decided. Leaving changes nothing
+  /// on the strategic map.
+  bool patrol = false;
 };
 
 enum class Outcome : std::uint8_t { AttackerWon, DefenderWon, Inconclusive };

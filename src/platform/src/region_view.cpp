@@ -161,7 +161,7 @@ void RegionView::draw_overlay(draw::Image& image) const {
   const auto m = text::measure(title, 15);
   text_at(image, w / 2 - m.width / 2, bar_y + (26 - m.height) / 2, title, 15,
           draw::Rgba{214, 226, 230, 255});
-  const std::string hint = "ESC / ZOOM OUT: GLOBE";
+  const std::string hint = "V: TACTICAL VIEW    ESC / ZOOM OUT: GLOBE";
   const auto hm = text::measure(hint, 12);
   text_at(image, w / 2 - hm.width / 2, bar_y + 30, hint, 12, draw::Rgba{150, 170, 178, 230});
   if (!theater_) {

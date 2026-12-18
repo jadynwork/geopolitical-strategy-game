@@ -393,7 +393,7 @@ void Battle::spawn_forces() {
   }
 
   // --- enemy force --------------------------------------------------------
-  const int enemy_inf = std::clamp(theirs.troops / 12, 6, 13);
+  const int enemy_inf = setup_.patrol ? 0 : std::clamp(theirs.troops / 12, 6, 13);
   const auto enemy_roles = mix_roles(theirs, enemy_inf, true);
   for (int i = 0; i < enemy_inf; ++i) {
     const UnitRole role = enemy_roles[static_cast<std::size_t>(i)];
@@ -407,7 +407,7 @@ void Battle::spawn_forces() {
     u.pos = place(enemy_zone, true, 2.f);
     add_unit(std::move(u));
   }
-  const int enemy_veh = std::min(theirs.vehicles, 2);
+  const int enemy_veh = setup_.patrol ? 0 : std::min(theirs.vehicles, 2);
   // Tanks first when the enemy company has tank platoons.
   const int enemy_tanks =
       theirs.mix.known() && !theirs_militia ? std::min(enemy_veh, theirs.mix.tank) : 0;
@@ -1067,7 +1067,7 @@ void Battle::end_turn() {
       break;
     }
   }
-  if (turn_ > 20) {
+  if (turn_ > 20 && !setup_.patrol) {
     const float t = territory_secured01();
     const bool attacker_holds = t >= 0.67f;
     const bool defender_holds = t <= 0.34f;
@@ -1120,7 +1120,7 @@ void Battle::check_morale() {
 }
 
 void Battle::check_end() {
-  if (finished_) {
+  if (finished_ || setup_.patrol) {
     return;
   }
   const bool friendly_up = team_alive(true);
