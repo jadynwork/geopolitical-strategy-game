@@ -21,6 +21,7 @@ struct Sector {
   std::string name;          ///< Column letter + row number, e.g. "B-4"
   std::vector<LatLon> ring;  ///< Counter-clockwise, not closed
   LatLon label;              ///< Where the name is drawn (centroid)
+  std::string subtitle;      ///< e.g. "Airport", "River Crossing" (may be empty)
 };
 
 /// High-detail regional pack (Sentinel-2 imagery + 30 m elevation).
@@ -35,6 +36,7 @@ struct Theater {
   Texture color;   ///< BC1, mips
   Texture height;  ///< R16, metres + 32768
   std::vector<Sector> sectors;
+  bool synthetic = false;  ///< Built at run time (gsg/terrain/synth.hpp)
 
   [[nodiscard]] bool contains(double lat, double lon) const noexcept {
     return lat >= south && lat <= north && lon >= west && lon <= east;
@@ -56,9 +58,12 @@ public:
   [[nodiscard]] const Texture& world_color() const noexcept { return world_color_; }
   [[nodiscard]] const Texture& world_terrain() const noexcept { return world_terrain_; }
   [[nodiscard]] const std::vector<Theater>& theaters() const noexcept { return theaters_; }
+  [[nodiscard]] std::vector<Theater>& mutable_theaters() noexcept { return theaters_; }
 
   /// Ground height in metres (sea floor negative), theater data when inside.
   [[nodiscard]] float height_m(double lat, double lon) const noexcept;
+  /// World elevation only (ignores theater packs), metres.
+  [[nodiscard]] float world_height_m(double lat, double lon) const noexcept;
   /// Water fraction 0..1 from the world mask.
   [[nodiscard]] float water(double lat, double lon) const noexcept;
   /// Height drawn on screen, in globe units (radius 1): land and lake

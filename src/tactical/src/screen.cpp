@@ -97,7 +97,7 @@ void tile_quad(Mesh& m, Point p, float inset, float y, Col c) {
   const float x1 = static_cast<float>(p.x + 1) - inset;
   const float z0 = static_cast<float>(p.y) + inset;
   const float z1 = static_cast<float>(p.y + 1) - inset;
-  const float k = 0.1f;
+  const float k = 0.035f;
   const V3 pts[8] = {{x0 + k, y, z0}, {x1 - k, y, z0}, {x1, y, z0 + k}, {x1, y, z1 - k},
                      {x1 - k, y, z1}, {x0 + k, y, z1}, {x0, y, z1 - k}, {x0, y, z0 + k}};
   const V3 cen{(x0 + x1) * 0.5f, y, (z0 + z1) * 0.5f};
@@ -111,7 +111,7 @@ void tile_edges(Mesh& m, Point p, float inset, float w, float y, Col c) {
   const float x1 = static_cast<float>(p.x + 1) - inset;
   const float z0 = static_cast<float>(p.y) + inset;
   const float z1 = static_cast<float>(p.y + 1) - inset;
-  const float k = 0.1f;
+  const float k = 0.035f;
   const V3 pts[8] = {{x0 + k, y, z0}, {x1 - k, y, z0}, {x1, y, z0 + k}, {x1, y, z1 - k},
                      {x1 - k, y, z1}, {x0 + k, y, z1}, {x0, y, z1 - k}, {x0, y, z0 + k}};
   for (int i = 0; i < 8; ++i) {
@@ -675,6 +675,13 @@ struct BattleScreen::Impl {
     }
   }
 
+  // Zoom levels are tuned for a 900-pixel-tall view; scale with the window so
+  // the battlefield fills the same share of a 1440p or 4K screen.
+  [[nodiscard]] float view_zoom() const {
+    const int h = renderer.camera.height > 0 ? renderer.camera.height : 900;
+    return k_zoom_levels[zoom_level] * std::clamp(static_cast<float>(h) / 900.f, 0.6f, 2.6f);
+  }
+
   float ui_scale() const {
     return std::clamp(static_cast<float>(ui_h) / 930.f, 0.74f, 1.6f);
   }
@@ -689,7 +696,7 @@ struct BattleScreen::Impl {
     if (in.wheel != 0.f) {
       zoom_level = std::clamp(zoom_level + (in.wheel > 0.f ? 1 : -1), 0,
                               static_cast<int>(std::size(k_zoom_levels)) - 1);
-      cam.zoom = k_zoom_levels[zoom_level];
+      cam.zoom = view_zoom();
     }
     if (in.dragging && (in.drag_dx != 0.f || in.drag_dy != 0.f)) {
       const V3 r = cam.right();
@@ -1076,6 +1083,7 @@ struct BattleScreen::Impl {
     if (renderer.camera.width != out.width() || renderer.camera.height != out.height()) {
       renderer.camera.width = out.width();
       renderer.camera.height = out.height();
+      renderer.camera.zoom = view_zoom();
       if (!framed_once) {
         center_on_squad();
       }
@@ -1098,6 +1106,7 @@ struct BattleScreen::Impl {
     renderer.resolve(out);
 
     draw_effects(out);
+    draw_cover_markers(out);
     draw_unit_labels(out);
     draw_floaters(out);
     draw_hud(out);
@@ -1157,9 +1166,9 @@ struct BattleScreen::Impl {
         }
         const Point p{static_cast<int>(i) % map.width, static_cast<int>(i) / map.width};
         if (reach[i] == 1) {
-          tile_quad(fill1, p, 0.06f, 0.015f, gfx::rgb(140, 220, 245));
-          tile_edges(edge1glow, p, 0.06f, 0.06f, 0.016f, gfx::rgb(60, 170, 220));
-          tile_edges(edge1, p, 0.06f, 0.02f, 0.017f, gfx::rgb(170, 240, 255));
+          tile_quad(fill1, p, 0.07f, 0.015f, gfx::rgb(130, 215, 245));
+          tile_edges(edge1glow, p, 0.07f, 0.045f, 0.016f, gfx::rgb(60, 170, 220));
+          tile_edges(edge1, p, 0.07f, 0.014f, 0.017f, gfx::rgb(185, 240, 255));
         } else {
           tile_quad(fill2, p, 0.08f, 0.015f, gfx::rgb(90, 190, 230));
           tile_edges(edge2, p, 0.08f, 0.014f, 0.016f, gfx::rgb(140, 210, 240));
@@ -1167,8 +1176,8 @@ struct BattleScreen::Impl {
       }
       renderer.draw_overlay(fill2, 0.04f, false);
       renderer.draw_overlay(edge2, 0.14f, false);
-      renderer.draw_overlay(fill1, 0.36f, false);
-      renderer.draw_overlay(edge1glow, 0.35f, true);
+      renderer.draw_overlay(fill1, 0.22f, false);
+      renderer.draw_overlay(edge1glow, 0.22f, true);
       renderer.draw_overlay(edge1, 0.9f, false);
       if (hover.x >= 0 && reach.size() == map.tiles.size() && reach[map.idx(hover)] != 0 && hover_unit < 0) {
         const PathPlan plan = battle.plan_move(selected, hover);
@@ -1347,6 +1356,40 @@ struct BattleScreen::Impl {
     }
   }
 
+  // Shield on every tile the selected unit can reach this action that offers
+  // cover, so good positions read at a glance.
+  void draw_cover_markers(Image& out) {
+    if (mode != Mode::Move || !player_input_open() || selected < 0) {
+      return;
+    }
+    ensure_reach();
+    const auto& map = battle.map();
+    if (reach.size() != map.tiles.size()) {
+      return;
+    }
+    const float z = renderer.frame_camera().zoom;
+    for (std::size_t i = 0; i < reach.size(); ++i) {
+      if (reach[i] != 1) {
+        continue;
+      }
+      const Point p{static_cast<int>(i) % map.width, static_cast<int>(i) / map.width};
+      if (battle.unit_at(p) != nullptr) {
+        continue;
+      }
+      const Cover c = battle.best_cover_at(p);
+      if (c == Cover::None) {
+        continue;
+      }
+      float sx, sy;
+      to_screen(tile_center(p) + V3{0, 0.05f, 0}, sx, sy);
+      const int sz = std::max(10, static_cast<int>(z * (c == Cover::Full ? 0.3f : 0.25f)));
+      const Rgba col = c == Cover::Full ? Rgba{150, 230, 255, 235} : Rgba{215, 235, 245, 190};
+      hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2 + 1, static_cast<int>(sy) - sz / 2 + 1, sz,
+                Rgba{0, 20, 30, 110});
+      hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2, static_cast<int>(sy) - sz / 2, sz, col);
+    }
+  }
+
   void draw_unit_labels(Image& out) {
     std::vector<std::string> groups_done;
     const float zoom = renderer.frame_camera().zoom;
@@ -1363,7 +1406,7 @@ struct BattleScreen::Impl {
         continue;
       }
       const int x = static_cast<int>(sx + zoom * 0.18f);
-      const int y = static_cast<int>(sy - zoom * 0.35f);
+      const int y = static_cast<int>(sy - zoom * 0.5f);
       char num[8];
       if (u.side == Side::Player) {
         std::snprintf(num, sizeof(num), "%02d ", u.number);

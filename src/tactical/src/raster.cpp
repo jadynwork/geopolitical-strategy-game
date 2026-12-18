@@ -635,7 +635,14 @@ Col material_detail(Mat mat, Col base, V3 wp, V3 lp, V3 n) {
     case Mat::Snow: {
       const float f = fbm2(wp.x * 1.3f, wp.z * 1.3f, 3);
       const float fine = hash2(static_cast<int>(wp.x * 60.f), static_cast<int>(wp.z * 60.f));
-      return base * (0.93f + 0.07f * f + 0.03f * fine);
+      Col c = base * (0.93f + 0.07f * f + 0.03f * fine);
+      // Wind-blown drifts: long soft ridges with cool blue troughs, and
+      // trampled grey patches where the snow has been walked on.
+      const float drift = fbm2(wp.x * 0.9f + wp.z * 0.35f, wp.z * 3.2f - wp.x * 0.4f, 3);
+      c = mix(c, c * Col{0.82f, 0.88f, 1.f}, std::clamp((0.45f - drift) * 2.2f, 0.f, 0.45f));
+      const float trod = fbm2(wp.x * 0.6f - 4.f, wp.z * 0.6f + 8.f, 3);
+      c = mix(c, c * Col{0.8f, 0.8f, 0.82f}, std::clamp((trod - 0.62f) * 3.f, 0.f, 0.4f));
+      return c;
     }
     case Mat::Water: {
       const float f = fbm2(wp.x * 1.5f + wp.z * 0.3f, wp.z * 4.f, 3);
@@ -651,9 +658,15 @@ Col material_detail(Mat mat, Col base, V3 wp, V3 lp, V3 n) {
       const float big = fbm2(wp.x * 0.45f + 17.f, wp.z * 0.45f, 3);
       const float mid = fbm2(wp.x * 2.3f, wp.z * 2.3f, 2);
       const float blade = hash2(static_cast<int>(wp.x * 70.f), static_cast<int>(wp.z * 70.f));
-      Col c = base * (0.82f + 0.3f * mid) * (0.9f + 0.2f * blade);
+      Col c = base * (0.76f + 0.42f * mid) * (0.84f + 0.3f * blade);
       const Col dry = base * Col{1.25f, 1.12f, 0.85f};
       c = mix(c, dry, std::clamp((big - 0.55f) * 2.5f, 0.f, 0.6f));
+      // Darker, lusher clumps a hand-span across, and short streaks of
+      // flattened straw, so grass has visible texture at battle zoom.
+      const float clump = fbm2(wp.x * 6.5f + 3.f, wp.z * 6.5f - 9.f, 2);
+      c = mix(c, base * Col{0.62f, 0.78f, 0.6f}, std::clamp((clump - 0.55f) * 3.f, 0.f, 0.55f));
+      const float streak = fbm2(wp.x * 14.f, wp.z * 3.5f, 2);
+      c = mix(c, dry * 1.08f, std::clamp((streak - 0.68f) * 4.f, 0.f, 0.35f));
       return c;
     }
     case Mat::Thatch: {

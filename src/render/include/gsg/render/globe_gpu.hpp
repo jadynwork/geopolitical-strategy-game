@@ -55,6 +55,9 @@ struct GlobeGpuConstants {
   /// Sector borders: width in pixels and opacity (0 hides them).
   float sector_line_px = 2.5f;
   float sector_alpha = 0.f;
+  /// Region view (a separate map state): no country borders, selection or
+  /// player highlight, only the ground and the sector map.
+  bool region_mode = false;
 };
 
 /// Texture slots read by the terrain shader (t0..t3).

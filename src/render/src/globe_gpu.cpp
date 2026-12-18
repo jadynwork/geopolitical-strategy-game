@@ -25,7 +25,7 @@ cbuffer GlobeCB : register(b0) {
   float3 center;
   float frontEps;
   float3 sunPos;
-  float _padSun;
+  float regionMode;  // 1 in the region view: no plate surround, map fills the screen
   // x: globe units of lift per metre (exaggeration / Earth radius)
   // y: map detail 0 (globe) .. 1 (sector zoom)
   // z: highlight shell lift scale (1 at the globe, small up close)
@@ -241,7 +241,10 @@ float3 reliefNormal(float2 ll, float lod, float stepDeg, float exag) {
   float metres = radians(stepDeg) * 6371000.0 * 2.0;
   float dx = (he - hw) / metres * exag;
   float dy = (hn - hs) / metres * exag;
-  return normalize(float3(-dx, -dy, 1.0));
+  // Compress steep slopes so mountains keep detail without going black.
+  float g = length(float2(dx, dy));
+  float k = 1.0 / (1.0 + 0.6 * g);
+  return normalize(float3(-dx * k, -dy * k, 1.0));
 }
 
 // Value noise for ground texture where the world data is coarse (5-10 km
@@ -281,11 +284,12 @@ float groundDetail(float2 ll) {
 }
 
 float3 gradeTheater(float3 c) {
-  // Sentinel-2 true colour is hot; pull it toward the muted operational-map
-  // palette (desaturated ochre, olive river banks).
+  // Pull imagery toward the operational-map palette of the reference:
+  // darker, browner sand, muted greens, slightly cool shadows.
   float l = dot(c, float3(0.3, 0.59, 0.11));
-  c = lerp(float3(l, l, l), c, 0.58);
-  c = pow(saturate(c), 1.12) * float3(0.93, 0.88, 0.80);
+  // Bright sand loses most of its saturation; fields and forest keep it.
+  c = lerp(float3(l, l, l), c, lerp(0.9, 0.6, smoothstep(0.25, 0.55, l)));
+  c = pow(saturate(c), 1.35) * float3(0.77, 0.72, 0.63) + float3(0.035, 0.04, 0.045);
   return c;
 }
 
@@ -341,6 +345,9 @@ float4 shadeGround(VSOut i) {
   water *= 1.0 - tw;  // imagery shows the real river
   // Fine ground variation where only coarse world data exists.
   land *= lerp(1.0, groundDetail(ll), smoothstep(0.2, 0.6, detail) * (1.0 - tw));
+  // Same palette as the theater imagery up close, so the plate and the
+  // world around it read as one map on the approach.
+  land = lerp(land, gradeTheater(land), smoothstep(0.3, 0.6, detail) * (1.0 - tw));
   float3 nl = reliefNormal(ll, max(lod - 0.5, 0.0), stepDeg, terrainA.w);
   float3 east, north;
   enuFrame(n, east, north);
@@ -350,7 +357,7 @@ float4 shadeGround(VSOut i) {
   // reads, even on the night side.
   float3 mapL = normalize(float3(-0.55, 0.55, 0.65));
   float hill = dot(nl, mapL) / mapL.z;
-  hill = clamp(lerp(1.0, hill, 0.85), 0.35, 1.45);
+  hill = clamp(lerp(1.0, hill, 0.85), 0.5, 1.4);
 
   // Day/night from the real sun on the smooth globe, faded out up close so
   // the operational map is always lit.
@@ -378,7 +385,7 @@ float4 shadeGround(VSOut i) {
   float2 gw = max(fwidth(gq), 1e-6);
   float2 g = abs(frac(gq) - 0.5) * 2.0;
   float grid = 1.0 - smoothstep(0.0, 1.2, min((1.0 - g.x) / gw.x, (1.0 - g.y) / gw.y) * 0.5);
-  float plate = smoothstep(0.55, 0.85, detail) * step(0.5, misc.x);
+  float plate = smoothstep(0.5, 0.75, detail) * step(0.5, misc.x) * (1.0 - regionMode);
   float2 q = abs(ll - plateC) / plateExt;
   float qm = max(q.x, q.y);
   float outside = smoothstep(1.0, 1.012, qm);
@@ -509,7 +516,7 @@ VSOutThick VSThick(VSInThick i) {
 
 float4 PSThick(VSOutThick i) : SV_TARGET {
   float edge = 1.0 - abs(i.side);
-  float a = saturate(0.35 + edge * 1.6);
+  float a = saturate(edge * 3.2);
   return float4(lineColor.rgb, lineColor.a * a);
 }
 
@@ -1702,6 +1709,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
                           has_texture(GlobeTextureSlot::TheaterColor) &&
                           has_texture(GlobeTextureSlot::TheaterHeight);
   const bool patch_on = terrain_on && constants.patch_on && patch_.index_count > 0;
+  packed.pad_sun = constants.region_mode ? 1.f : 0.f;
   packed.terrain_a[0] = constants.lift_per_metre;
   packed.terrain_a[1] = constants.detail;
   packed.terrain_a[2] = constants.highlight_lift;
@@ -1814,7 +1822,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   write_slot(7, player_line);
   // Sector borders: pale glassy white, fading in with zoom.
   const float sector_alpha = constants.sector_alpha;
-  const float sector_line[4] = {0.86f, 0.92f, 0.93f, 0.85f * sector_alpha};
+  const float sector_line[4] = {0.84f, 0.86f, 0.85f, 0.9f * sector_alpha};
   write_slot(8, sector_line);
 
   cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
@@ -1884,9 +1892,12 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // Pale borders stay on PSLine (unit sphere). Selection is a shell drawn
   // after them: warm fill, then the thicker outline on top. Region follows
   // country so a selected first-level region still reads inside the tint.
-  draw_slot(borders_, 0);
-  if (draw_adm1) {
-    draw_slot(adm1_, 1);
+  const bool overlays = !constants.region_mode;
+  if (overlays) {
+    draw_slot(borders_, 0);
+    if (draw_adm1) {
+      draw_slot(adm1_, 1);
+    }
   }
   if (theater_on && sector_lines_.index_count > 0 && pso_thick_ &&
       constants.sector_alpha > 0.f) {
@@ -1899,12 +1910,14 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetIndexBuffer(&sector_lines_.ibv);
     cmd->DrawIndexedInstanced(sector_lines_.index_count, 1, 0, 0, 0);
   }
-  draw_hl_tris(player_fill_, 6);
-  draw_hl_tris(country_fill_, 4);
-  draw_hl_tris(region_fill_, 5);
-  draw_hl_tris(player_hl_, 7);
-  draw_hl_tris(country_hl_, 2);
-  draw_hl_tris(region_hl_, 3);
+  if (overlays) {
+    draw_hl_tris(player_fill_, 6);
+    draw_hl_tris(country_fill_, 4);
+    draw_hl_tris(region_fill_, 5);
+    draw_hl_tris(player_hl_, 7);
+    draw_hl_tris(country_hl_, 2);
+    draw_hl_tris(region_hl_, 3);
+  }
 }
 
 }  // namespace gsg::render

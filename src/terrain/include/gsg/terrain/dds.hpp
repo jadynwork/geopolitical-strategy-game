@@ -63,4 +63,10 @@ struct Texture {
 [[nodiscard]] bool decode_bc1_rgb(const Texture& tex, std::size_t level,
                                   std::vector<std::uint8_t>& out);
 
+/// Decode a window of BC1 mip `level` to RGB8 (w*h*3 bytes). x wraps around
+/// the texture (longitude), y is clamped.
+[[nodiscard]] bool decode_bc1_region(const Texture& tex, std::size_t level,
+                                     int x0, int y0, int w, int h,
+                                     std::vector<std::uint8_t>& out);
+
 }  // namespace gsg::terrain
