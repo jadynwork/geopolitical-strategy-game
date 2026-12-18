@@ -226,13 +226,21 @@ void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float deta
   }
   if (p.plate.w <= 0.f) return;
   const bool enemy = m.side == Side::Enemy;
-  cv.panel(p.plate, enemy ? k_plate_enemy : k_plate, with_alpha(c, lit ? 0.95f : 0.7f), lit ? 4.f : 0.f);
+  if (flags) {
+    // Region view: light translucent tag with a thin edge (Kupyansk style).
+    cv.rect(p.plate, enemy ? Rgba{34, 12, 14, 165} : Rgba{10, 20, 28, 165});
+    cv.rect_outline(p.plate, 1.f, with_alpha(c, lit ? 0.8f : 0.35f));
+  } else {
+    cv.panel(p.plate, enemy ? k_plate_enemy : k_plate, with_alpha(c, lit ? 0.95f : 0.7f), lit ? 4.f : 0.f);
+  }
   float y = p.plate.y + 4.f;
   const float lh = Canvas::line_height(k_title_px) - 1.f;
   for (const auto& l : marker_title_lines(m)) {
     const bool sel_line = l == "(SELECTED)";
     cv.text(l, p.plate.x + 8.f, y, k_title_px,
-            sel_line ? mix(c, k_white, 0.3f) : (enemy ? Rgba{250, 226, 222, 255} : k_white),
+            sel_line ? mix(c, k_white, 0.3f)
+                     : (enemy ? (flags ? mix(c, k_white, 0.25f) : Rgba{250, 226, 222, 255})
+                              : (flags ? mix(c, k_white, 0.55f) : k_white)),
             sel_line ? text::Face::Mono : text::Face::MonoBold);
     y += lh;
   }
@@ -248,7 +256,11 @@ void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float deta
             m.strength01 > 0.5f ? with_alpha(c, 0.9f) : k_amber);
   }
   if (p.has_order) {
-    cv.panel(p.order_box, Rgba{10, 22, 30, 225}, with_alpha(c, 0.55f));
+    if (flags) {
+      cv.rect(p.order_box, Rgba{10, 20, 28, 165});
+    } else {
+      cv.panel(p.order_box, Rgba{10, 22, 30, 225}, with_alpha(c, 0.55f));
+    }
     float oy = p.order_box.y + 6.f;
     for (const auto& l : m.order_lines) {
       cv.text(l, p.order_box.x + 10.f, oy, k_body_px, Rgba{190, 236, 246, 255}, text::Face::Mono);
