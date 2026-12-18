@@ -147,6 +147,27 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
       }
       if (is_water(map, x, z)) {
         c = map.terrain == Terrain::Arctic ? rgb(170, 190, 205) : rgb(52, 92, 104);
+        // Shallows and a line of surf along the shore.
+        if (map.terrain != Terrain::Arctic) {
+          int land = 0;
+          for (float o : {0.5f, 1.f, 1.5f}) {
+            land += !is_water(map, x + o, z) ? 1 : 0;
+            land += !is_water(map, x - o, z) ? 1 : 0;
+            land += !is_water(map, x, z + o) ? 1 : 0;
+            land += !is_water(map, x, z - o) ? 1 : 0;
+          }
+          if (land > 0) {
+            c = mix(c, rgb(96, 150, 150), 0.6f);
+          }
+          if (!is_water(map, x + 0.5f, z) || !is_water(map, x - 0.5f, z) ||
+              !is_water(map, x, z + 0.5f) || !is_water(map, x, z - 0.5f)) {
+            c = mix(c, rgb(214, 228, 226), 0.55f);
+          }
+        }
+      } else if (map.terrain == Terrain::Coast &&
+                 (is_water(map, x + 0.5f, z) || is_water(map, x - 0.5f, z) ||
+                  is_water(map, x + 1.f, z) || is_water(map, x - 1.f, z))) {
+        c = c * 0.78f;  // wet sand
       }
       vcol[static_cast<std::size_t>(j * (nx + 1) + i)] = c;
       vroad[static_cast<std::size_t>(j * (nx + 1) + i)] = r;
