@@ -1435,7 +1435,12 @@ struct BattleScreen::Impl {
     hud::fill(out, {0, top_h - 1, W, 1}, hc::edge);
     const int ty = (top_h - text.height(px)) / 2;
     text.draw(out, static_cast<int>(14 * s), ty, opt.build_label, px, hc::text);
-    const std::string center = upper(setup.sector_name) + " // COMPANY-SCALE ENGAGEMENT";
+    static const char* const k_setting[] = {"CITY STREETS",       "OPEN DESERT",     "WOODLAND",
+                                             "FARMLAND",           "MOUNTAIN PASS",   "INDUSTRIAL OUTSKIRTS",
+                                             "JUNGLE",             "ARCTIC TUNDRA",   "COASTLINE"};
+    const auto ti = static_cast<std::size_t>(setup.terrain);
+    const std::string setting = ti < std::size(k_setting) ? k_setting[ti] : "OPEN GROUND";
+    const std::string center = upper(setup.sector_name) + " // " + setting + " // COMPANY ENGAGEMENT";
     text.draw(out, (W - text.width(center, px)) / 2, ty, center, px, hc::text);
     char right[160];
     std::snprintf(right, sizeof(right), "CPU %.1f ms // %d FPS // PLAYER: %s", frame_ms,
