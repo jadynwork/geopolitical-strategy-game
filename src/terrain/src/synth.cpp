@@ -1611,6 +1611,10 @@ void describe_sectors(Theater& theater, const TerrainSet& terrain,
     cover.veg /= nsamp;
     cover.forest /= nsamp;
     cover.snow /= nsamp;
+    if (s.fitted) {
+      // Fitted to real coastlines: trust them over the world water mask.
+      water = s.sea ? 1.f : std::min(water, 0.3f);
+    }
     const float elev = terrain.height_m(s.label.lat, s.label.lon);
     {
       // Humid mid-latitude mountains (as in the imagery): pale world

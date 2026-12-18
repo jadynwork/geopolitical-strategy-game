@@ -26,6 +26,10 @@ struct Sector {
   /// Border edges to draw when they differ from `ring` (a sector fitted to
   /// a state outline can be several loops, or stop at the coast).
   std::vector<std::array<LatLon, 2>> outline;
+  /// Set when the sector was fitted to admin outlines: `sea` then says for
+  /// sure whether it is open water (the coarse world mask can be offset).
+  bool fitted = false;
+  bool sea = false;
 };
 
 /// Name of an admin area drawn on the sector map (see gsg/terrain/admin.hpp).
