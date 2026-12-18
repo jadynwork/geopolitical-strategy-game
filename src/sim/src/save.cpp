@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <algorithm>
 #include <unordered_map>
 #include <vector>
 
@@ -12,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 40;
+constexpr int k_format_version = 48;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -97,6 +98,174 @@ constexpr int k_min_supported_version = 2;
   return std::string{prefix} + std::to_string(index) + "_" + suffix;
 }
 
+[[nodiscard]] std::vector<std::string> split_list(const std::string& s, char sep) {
+  std::vector<std::string> out;
+  if (s.empty()) {
+    return out;
+  }
+  std::size_t start = 0;
+  while (true) {
+    const auto pos = s.find(sep, start);
+    out.push_back(s.substr(start, pos == std::string::npos ? std::string::npos : pos - start));
+    if (pos == std::string::npos) {
+      return out;
+    }
+    start = pos + 1;
+  }
+}
+
+void write_forces(std::ostream& out, const ForcesState& f) {
+  out << "forces_day=" << f.day() << '\n';
+  out << "forces_next_company=" << f.next_company_id() << '\n';
+  out << "forces_next_engagement=" << f.next_engagement_id() << '\n';
+  out << "company_count=" << f.companies().size() << '\n';
+  for (std::size_t i = 0; i < f.companies().size(); ++i) {
+    const auto& c = f.companies()[i];
+    out << key_for("company", i, "id") << '=' << c.id << '\n';
+    out << key_for("company", i, "owner") << '=' << c.owner << '\n';
+    out << key_for("company", i, "name") << '=' << c.name << '\n';
+    out << key_for("company", i, "region") << '=' << c.region << '\n';
+    out << key_for("company", i, "units") << '=';
+    for (std::size_t k = 0; k < c.units.size(); ++k) {
+      out << (k ? "," : "") << c.units[k];
+    }
+    out << '\n';
+    out << key_for("company", i, "troops") << '=' << c.troops << '\n';
+    out << key_for("company", i, "vehicles") << '=' << c.vehicles << '\n';
+    out << key_for("company", i, "experience") << '=' << c.experience << '\n';
+    out << key_for("company", i, "morale") << '=' << c.morale << '\n';
+    out << key_for("company", i, "order") << '=' << static_cast<int>(c.order) << '\n';
+    out << key_for("company", i, "path") << '=';
+    for (std::size_t k = 0; k < c.path.size(); ++k) {
+      out << (k ? ";" : "") << c.path[k];
+    }
+    out << '\n';
+    out << key_for("company", i, "progress") << '=' << c.progress_km << '\n';
+    out << key_for("company", i, "training") << '=' << c.training_days << '\n';
+    out << key_for("company", i, "engagement") << '=' << c.engagement << '\n';
+  }
+  out << "engagement_count=" << f.engagements().size() << '\n';
+  for (std::size_t i = 0; i < f.engagements().size(); ++i) {
+    const auto& e = f.engagements()[i];
+    out << key_for("engagement", i, "id") << '=' << e.id << '\n';
+    out << key_for("engagement", i, "region") << '=' << e.region << '\n';
+    out << key_for("engagement", i, "attacker") << '=' << e.attacker << '\n';
+    out << key_for("engagement", i, "defender") << '=' << e.defender << '\n';
+    out << key_for("engagement", i, "attacker_country") << '=' << e.attacker_country << '\n';
+    out << key_for("engagement", i, "defender_country") << '=' << e.defender_country << '\n';
+    out << key_for("engagement", i, "garrison") << '=' << e.garrison_troops << '\n';
+    out << key_for("engagement", i, "seed") << '=' << e.seed << '\n';
+    out << key_for("engagement", i, "day") << '=' << e.day_started << '\n';
+    out << key_for("engagement", i, "awaiting") << '=' << (e.awaiting_player ? 1 : 0) << '\n';
+    out << key_for("engagement", i, "rebels") << '=' << (e.rebels ? 1 : 0) << '\n';
+  }
+  std::vector<std::string> site_keys;
+  for (const auto& [k, v] : f.sites()) {
+    site_keys.push_back(k);
+  }
+  std::sort(site_keys.begin(), site_keys.end());
+  out << "site_count=" << site_keys.size() << '\n';
+  for (std::size_t i = 0; i < site_keys.size(); ++i) {
+    const auto& lv = f.sites().at(site_keys[i]);
+    out << key_for("site", i, "region") << '=' << site_keys[i] << '\n';
+    out << key_for("site", i, "levels") << '=';
+    for (std::size_t k = 0; k < lv.size(); ++k) {
+      out << (k ? "," : "") << static_cast<int>(lv[k]);
+    }
+    out << '\n';
+  }
+  std::vector<std::string> name_keys;
+  for (const auto& [k, v] : f.name_counters()) {
+    name_keys.push_back(k);
+  }
+  std::sort(name_keys.begin(), name_keys.end());
+  out << "name_counter_count=" << name_keys.size() << '\n';
+  for (std::size_t i = 0; i < name_keys.size(); ++i) {
+    out << key_for("name_counter", i, "key") << '=' << name_keys[i] << '\n';
+    out << key_for("name_counter", i, "value") << '=' << f.name_counters().at(name_keys[i])
+        << '\n';
+  }
+}
+
+void read_forces(const std::unordered_map<std::string, std::string>& map, ForcesState& f) {
+  f.clear();
+  const auto u64 = [&](const std::string& key) { return parse_u64(require_key(map, key), key.c_str()); };
+  const auto i64 = [&](const std::string& key) { return parse_i64(require_key(map, key), key.c_str()); };
+  const auto f64 = [&](const std::string& key) { return parse_f64(require_key(map, key), key.c_str()); };
+  const auto n_comp = static_cast<std::size_t>(u64("company_count"));
+  for (std::size_t i = 0; i < n_comp; ++i) {
+    Company c;
+    c.id = static_cast<std::uint32_t>(u64(key_for("company", i, "id")));
+    c.owner = require_key(map, key_for("company", i, "owner"));
+    c.name = require_key(map, key_for("company", i, "name"));
+    c.region = require_key(map, key_for("company", i, "region"));
+    const auto units = split_list(require_key(map, key_for("company", i, "units")), ',');
+    if (units.size() != c.units.size()) {
+      throw SaveError("company units size mismatch");
+    }
+    for (std::size_t k = 0; k < units.size(); ++k) {
+      c.units[k] = static_cast<std::uint16_t>(parse_u64(units[k], "company units"));
+    }
+    c.troops = static_cast<int>(i64(key_for("company", i, "troops")));
+    c.vehicles = static_cast<int>(i64(key_for("company", i, "vehicles")));
+    c.experience = f64(key_for("company", i, "experience"));
+    c.morale = f64(key_for("company", i, "morale"));
+    const auto order = u64(key_for("company", i, "order"));
+    if (order > static_cast<std::uint64_t>(CompanyOrder::Retreat)) {
+      throw SaveError("company order out of range");
+    }
+    c.order = static_cast<CompanyOrder>(order);
+    c.path = split_list(require_key(map, key_for("company", i, "path")), ';');
+    c.progress_km = f64(key_for("company", i, "progress"));
+    c.training_days = static_cast<std::uint32_t>(u64(key_for("company", i, "training")));
+    c.engagement = static_cast<std::uint32_t>(u64(key_for("company", i, "engagement")));
+    f.companies().push_back(std::move(c));
+  }
+  const auto n_eng = static_cast<std::size_t>(u64("engagement_count"));
+  for (std::size_t i = 0; i < n_eng; ++i) {
+    Engagement e;
+    e.id = static_cast<std::uint32_t>(u64(key_for("engagement", i, "id")));
+    e.region = require_key(map, key_for("engagement", i, "region"));
+    e.attacker = static_cast<std::uint32_t>(u64(key_for("engagement", i, "attacker")));
+    e.defender = static_cast<std::uint32_t>(u64(key_for("engagement", i, "defender")));
+    e.attacker_country = require_key(map, key_for("engagement", i, "attacker_country"));
+    e.defender_country = require_key(map, key_for("engagement", i, "defender_country"));
+    e.garrison_troops = static_cast<int>(i64(key_for("engagement", i, "garrison")));
+    e.seed = u64(key_for("engagement", i, "seed"));
+    e.day_started = u64(key_for("engagement", i, "day"));
+    e.awaiting_player = u64(key_for("engagement", i, "awaiting")) != 0;
+    // v48: engagements against a region's rebels. v47 saves have none.
+    if (const auto rb = map.find(key_for("engagement", i, "rebels")); rb != map.end()) {
+      e.rebels = parse_u64(rb->second, "engagement rebels") != 0;
+    }
+    f.engagements().push_back(std::move(e));
+  }
+  const auto n_site = static_cast<std::size_t>(u64("site_count"));
+  for (std::size_t i = 0; i < n_site; ++i) {
+    const auto region = require_key(map, key_for("site", i, "region"));
+    const auto levels = split_list(require_key(map, key_for("site", i, "levels")), ',');
+    SiteLevels lv{};
+    if (levels.size() != lv.size()) {
+      throw SaveError("site levels size mismatch");
+    }
+    for (std::size_t k = 0; k < lv.size(); ++k) {
+      const auto v = parse_u64(levels[k], "site level");
+      if (v > static_cast<std::uint64_t>(k_max_site_level)) {
+        throw SaveError("site level out of range");
+      }
+      lv[k] = static_cast<std::uint8_t>(v);
+    }
+    f.sites()[region] = lv;
+  }
+  const auto n_names = static_cast<std::size_t>(u64("name_counter_count"));
+  for (std::size_t i = 0; i < n_names; ++i) {
+    f.name_counters()[require_key(map, key_for("name_counter", i, "key"))] =
+        static_cast<std::uint32_t>(u64(key_for("name_counter", i, "value")));
+  }
+  f.set_counters(static_cast<std::uint32_t>(u64("forces_next_company")),
+                 static_cast<std::uint32_t>(u64("forces_next_engagement")), u64("forces_day"));
+}
+
 } // namespace
 
 std::string serialize_simulation(const Simulation& sim) {
@@ -135,6 +304,61 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "tax_rate") << '=' << c.tax_rate << '\n';
     out << key_for("country", i, "military_spending") << '=' << c.military_spending << '\n';
     out << key_for("country", i, "army_strength") << '=' << c.army_strength << '\n';
+    out << key_for("country", i, "readiness") << '=' << c.readiness << '\n';
+    out << key_for("country", i, "macro_capital") << '=' << c.macro.capital << '\n';
+    out << key_for("country", i, "macro_tfp") << '=' << c.macro.tfp << '\n';
+    out << key_for("country", i, "macro_natural_unemployment") << '='
+        << c.macro.natural_unemployment << '\n';
+    out << key_for("country", i, "macro_expected_inflation") << '='
+        << c.macro.expected_inflation << '\n';
+    out << key_for("country", i, "macro_policy_rate") << '=' << c.macro.policy_rate << '\n';
+    out << key_for("country", i, "macro_output_gap") << '=' << c.macro.output_gap << '\n';
+    out << key_for("country", i, "macro_days_since_settle") << '='
+        << c.macro.days_since_settle << '\n';
+    out << key_for("country", i, "macro_potential_growth") << '='
+        << c.macro.potential_growth << '\n';
+    out << key_for("country", i, "macro_revenue_scale") << '=' << c.macro.revenue_scale << '\n';
+    out << key_for("country", i, "macro_cost_scale") << '=' << c.macro.cost_scale << '\n';
+    out << key_for("country", i, "macro_military_scale") << '=' << c.macro.military_scale
+        << '\n';
+    out << key_for("country", i, "macro_start_output_per_person") << '='
+        << c.macro.start_output_per_person << '\n';
+    out << key_for("country", i, "macro_start_debt_ratio") << '=' << c.macro.start_debt_ratio
+        << '\n';
+    out << key_for("country", i, "tax_revenue_share") << '=' << c.tax_revenue_share << '\n';
+    // External sector (stage 5, v45).
+    {
+      const ExternalState& x = c.external;
+      out << key_for("country", i, "ext_export_share0") << '=' << x.export_share0 << '\n';
+      out << key_for("country", i, "ext_import_share0") << '=' << x.import_share0 << '\n';
+      out << key_for("country", i, "ext_income_share0") << '=' << x.income_share0 << '\n';
+      out << key_for("country", i, "ext_current_account0") << '=' << x.current_account0
+          << '\n';
+      out << key_for("country", i, "ext_reserves0") << '=' << x.reserves0 << '\n';
+      out << key_for("country", i, "ext_reserves") << '=' << x.reserves << '\n';
+      out << key_for("country", i, "ext_real_rate0") << '=' << x.real_rate0 << '\n';
+      out << key_for("country", i, "ext_premium0") << '=' << x.premium0 << '\n';
+      out << key_for("country", i, "ext_rates_set") << '=' << (x.rates_set ? 1 : 0) << '\n';
+      out << key_for("country", i, "ext_real_fx") << '=' << x.real_fx << '\n';
+      out << key_for("country", i, "ext_nominal_fx") << '=' << x.nominal_fx << '\n';
+      out << key_for("country", i, "ext_trade_demand") << '=' << x.net_exports << '\n';
+      out << key_for("country", i, "ext_world_weight") << '=' << x.world_weight << '\n';
+    }
+    // Sector accounts and supply chains (stage 6a, v46).
+    {
+      const IndustryState& ind = c.industry;
+      for (std::size_t k = 0; k < k_sector_count; ++k) {
+        out << key_for("country", i, ("ind_share" + std::to_string(k)).c_str()) << '='
+            << ind.shares[k] << '\n';
+      }
+      out << key_for("country", i, "ind_import_penetration") << '='
+          << ind.import_penetration << '\n';
+      out << key_for("country", i, "ind_blocked0") << '=' << ind.blocked0 << '\n';
+      out << key_for("country", i, "ind_blocked_set") << '=' << (ind.blocked_set ? 1 : 0)
+          << '\n';
+      out << key_for("country", i, "ind_adapted") << '=' << ind.adapted << '\n';
+      out << key_for("country", i, "ind_supply_factor") << '=' << ind.supply_factor << '\n';
+    }
     out << key_for("country", i, "infrastructure_investment") << '='
         << c.infrastructure_investment << '\n';
     out << key_for("country", i, "education_investment") << '='
@@ -270,6 +494,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "high_unrest_days") << '=' << r.high_unrest_days << '\n';
     out << key_for("region", i, "rebelling") << '=' << (r.rebelling ? 1 : 0) << '\n';
     out << key_for("region", i, "rebelling_days") << '=' << r.rebelling_days << '\n';
+    out << key_for("region", i, "rebel_strength") << '=' << r.rebel_strength << '\n';
     out << key_for("region", i, "population") << '=' << r.population << '\n';
     out << key_for("region", i, "infrastructure") << '=' << r.infrastructure << '\n';
     out << key_for("region", i, "unemployment") << '=' << r.unemployment << '\n';
@@ -280,7 +505,18 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "healthcare") << '=' << r.healthcare << '\n';
     out << key_for("region", i, "crime") << '=' << r.crime << '\n';
     out << key_for("region", i, "gdp") << '=' << r.gdp << '\n';
+    out << key_for("region", i, "structure_set") << '=' << (r.structure_set ? 1 : 0) << '\n';
+    out << key_for("region", i, "structure_terms") << '=' << r.structure.infrastructure << ','
+        << r.structure.education << ',' << r.structure.healthcare << ','
+        << r.structure.corruption << ',' << r.structure.crime << ',' << r.structure.unrest
+        << ',' << r.structure.inflation << ',' << r.structure.tax << ','
+        << r.structure.employment << '\n';
+    out << key_for("region", i, "unemployment_offset_set") << '='
+        << (r.unemployment_offset_set ? 1 : 0) << '\n';
+    out << key_for("region", i, "unemployment_offset") << '=' << r.unemployment_offset << '\n';
+    out << key_for("region", i, "chronic_unrest") << '=' << r.chronic_unrest << '\n';
   }
+  write_forces(out, world.forces());
   return out.str();
 }
 
@@ -372,6 +608,95 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       c.military_spending = EconomyParams::k_default_military_spending;
       c.army_strength = EconomyParams::k_placeholder_initial_army_strength;
+    }
+    if (version >= 41) {
+      const auto ready_key = key_for("country", idx, "readiness");
+      c.readiness = parse_f64(require_key(map, ready_key), ready_key.c_str());
+      if (c.readiness < 0.0 || c.readiness > 1.0) {
+        throw SaveError("country readiness out of range");
+      }
+    } else {
+      c.readiness = EconomyParams::k_default_readiness;
+    }
+    if (version >= 42) {
+      // Macro core (economy stage 1). Older saves recalibrate on the next day.
+      const auto f64 = [&](const char* name) {
+        const auto key = key_for("country", idx, name);
+        return parse_f64(require_key(map, key), key.c_str());
+      };
+      c.macro.capital = f64("macro_capital");
+      c.macro.tfp = f64("macro_tfp");
+      c.macro.natural_unemployment = f64("macro_natural_unemployment");
+      c.macro.expected_inflation = f64("macro_expected_inflation");
+      c.macro.policy_rate = f64("macro_policy_rate");
+      c.macro.output_gap = f64("macro_output_gap");
+      const auto days_key = key_for("country", idx, "macro_days_since_settle");
+      c.macro.days_since_settle = static_cast<std::uint32_t>(
+          parse_u64(require_key(map, days_key), days_key.c_str()));
+      if (version >= 43) {
+        c.macro.potential_growth = f64("macro_potential_growth");
+      }
+      if (version >= 44) {
+        c.macro.revenue_scale = f64("macro_revenue_scale");
+        c.macro.cost_scale = f64("macro_cost_scale");
+        c.macro.military_scale = f64("macro_military_scale");
+        c.macro.start_output_per_person = f64("macro_start_output_per_person");
+        c.macro.start_debt_ratio = f64("macro_start_debt_ratio");
+        c.tax_revenue_share = f64("tax_revenue_share");
+        if (c.macro.revenue_scale < 0.0 || c.macro.cost_scale < 0.0 ||
+            c.tax_revenue_share < 0.0 || c.tax_revenue_share > 1.0) {
+          throw SaveError("country fiscal scale out of range");
+        }
+      }
+      if (version >= 45) {
+        // External sector (stage 5). Older saves load with it off.
+        ExternalState& x = c.external;
+        x.export_share0 = f64("ext_export_share0");
+        x.import_share0 = f64("ext_import_share0");
+        x.income_share0 = f64("ext_income_share0");
+        x.current_account0 = f64("ext_current_account0");
+        x.reserves0 = f64("ext_reserves0");
+        x.reserves = f64("ext_reserves");
+        x.real_rate0 = f64("ext_real_rate0");
+        x.premium0 = f64("ext_premium0");
+        {
+          const auto key = key_for("country", idx, "ext_rates_set");
+          x.rates_set = parse_u64(require_key(map, key), key.c_str()) != 0;
+        }
+        x.real_fx = f64("ext_real_fx");
+        x.nominal_fx = f64("ext_nominal_fx");
+        x.net_exports = f64("ext_trade_demand");
+        x.world_weight = f64("ext_world_weight");
+        if (x.export_share0 < 0.0 || x.import_share0 < 0.0 || x.real_fx <= 0.0 ||
+            x.nominal_fx < 0.0 || x.world_weight < 0.0) {
+          throw SaveError("country external state out of range");
+        }
+      }
+      if (version >= 46) {
+        // Sector accounts and supply chains (stage 6a). Older saves load off.
+        IndustryState& ind = c.industry;
+        for (std::size_t k = 0; k < k_sector_count; ++k) {
+          ind.shares[k] = f64(("ind_share" + std::to_string(k)).c_str());
+          if (ind.shares[k] < 0.0 || ind.shares[k] > 1.0) {
+            throw SaveError("country sector share out of range");
+          }
+        }
+        ind.import_penetration = f64("ind_import_penetration");
+        ind.blocked0 = f64("ind_blocked0");
+        {
+          const auto key = key_for("country", idx, "ind_blocked_set");
+          ind.blocked_set = parse_u64(require_key(map, key), key.c_str()) != 0;
+        }
+        ind.adapted = f64("ind_adapted");
+        ind.supply_factor = f64("ind_supply_factor");
+        if (ind.supply_factor < 0.0 || ind.supply_factor > 1.0 || ind.import_penetration > 1.0) {
+          throw SaveError("country supply chain state out of range");
+        }
+      }
+      if (c.macro.capital < 0.0 || c.macro.tfp < 0.0 ||
+          c.macro.natural_unemployment < 0.0 || c.macro.natural_unemployment > 1.0) {
+        throw SaveError("country macro state out of range");
+      }
     }
     if (version >= 11) {
       const auto invest_key = key_for("country", idx, "infrastructure_investment");
@@ -600,6 +925,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       r.rebelling_days = 0;
     }
+    if (version >= 48) {
+      const auto rs_key = key_for("region", idx, "rebel_strength");
+      r.rebel_strength = parse_f64(require_key(map, rs_key), rs_key.c_str());
+      if (!(r.rebel_strength >= 0.0)) {
+        throw SaveError("region rebel_strength out of range");
+      }
+    } else {
+      // Older saves: a rebellion already under way has no force to fight.
+      r.rebel_strength = 0.0;
+    }
     if (version >= 9) {
       const auto pop_key = key_for("region", idx, "population");
       r.population = parse_f64(require_key(map, pop_key), pop_key.c_str());
@@ -683,6 +1018,32 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       }
     } else {
       r.gdp = EconomyParams::k_default_region_gdp;
+    }
+    if (version >= 43) {
+      // Stage 2 supply-side state. Older saves set it again on the next day.
+      const auto set_key = key_for("region", idx, "structure_set");
+      r.structure_set = parse_u64(require_key(map, set_key), set_key.c_str()) != 0;
+      const auto terms_key = key_for("region", idx, "structure_terms");
+      const std::string terms = require_key(map, terms_key);
+      double values[9]{};
+      std::size_t start_pos = 0;
+      for (int t = 0; t < 9; ++t) {
+        const std::size_t comma = terms.find(',', start_pos);
+        if ((t < 8) != (comma != std::string::npos)) {
+          throw SaveError("region structure_terms malformed");
+        }
+        values[t] = parse_f64(terms.substr(start_pos, comma - start_pos), terms_key.c_str());
+        start_pos = comma + 1;
+      }
+      r.structure = StructureTerms{values[0], values[1], values[2], values[3], values[4],
+                                   values[5], values[6], values[7], values[8]};
+      const auto off_set_key = key_for("region", idx, "unemployment_offset_set");
+      r.unemployment_offset_set =
+          parse_u64(require_key(map, off_set_key), off_set_key.c_str()) != 0;
+      const auto off_key = key_for("region", idx, "unemployment_offset");
+      r.unemployment_offset = parse_f64(require_key(map, off_key), off_key.c_str());
+      const auto chronic_key = key_for("region", idx, "chronic_unrest");
+      r.chronic_unrest = parse_f64(require_key(map, chronic_key), chronic_key.c_str());
     }
     regions.push_back(std::move(r));
   }
@@ -786,6 +1147,13 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v39 leave no player country
+
+  if (version >= 47) {
+    read_forces(map, world.forces());
+  }
+  // else: v2–v46 have no companies, engagements or resource sites
+  // Runtime parts (region map, resolver) stay with the live game.
+  world.forces().adopt_runtime(sim.world().forces());
 
   sim.replace_state(std::move(clock), std::move(rng), std::move(world));
 }

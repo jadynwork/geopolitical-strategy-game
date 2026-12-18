@@ -1,3 +1,4 @@
+#include "gsg/data/statistics.hpp"
 #include "gsg/data/loader.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
@@ -36,7 +37,7 @@ void print_usage(const char* argv0) {
       << "       [--sanction FROM TO] [--unsanction FROM TO]\n"
       << "       [--war FROM TO] [--peace FROM TO]\n"
       << "       [--player COUNTRY] [--summary [ISO]] [--report ISO]\n"
-      << "       [--save PATH] [--load PATH] [--pause] [--skip-world]\n"
+      << "       [--save PATH] [--load PATH] [--pause] [--skip-world] [--forces]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
       << "  --tax ID R       Set tax_rate in [0,1] (default 0.5)\n"
@@ -62,7 +63,9 @@ void print_usage(const char* argv0) {
       << "  --player ID      Set the player-controlled country (id or iso2; empty clears)\n"
       << "  --summary [ISO]  Print compact country summary (defaults to --player)\n"
       << "  --report ISO     After days, print full country report (id or iso2)\n"
-      << "  --world DIR      Directory with countries.gsd and regions.gsd\n";
+      << "  --world DIR      Directory with countries.gsd and regions.gsd\n"
+      << "  --forces         Load region_geo.csv, give every country its starting\n"
+      << "                   companies, and print a forces summary at the end\n";
 }
 
 [[nodiscard]] bool parse_u64_arg(std::string_view text, std::uint64_t& out) {
@@ -149,6 +152,7 @@ int main(int argc, char** argv) {
   bool summary_requested = false;
   std::optional<std::string> summary_iso;
   std::optional<std::string> report_iso;
+  bool forces = false;
 
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
@@ -429,6 +433,10 @@ int main(int argc, char** argv) {
       save_path = std::string{need_value("--save")};
       continue;
     }
+    if (arg == "--forces") {
+      forces = true;
+      continue;
+    }
     if (arg == "--load") {
       load_path = std::string{need_value("--load")};
       continue;
@@ -454,9 +462,45 @@ int main(int argc, char** argv) {
       return 1;
     }
     sim.load_world_data(*world);
-    std::cout << "World (PLACEHOLDER data from " << world_dir << ")\n"
+    std::cout << "World (data from " << world_dir << ")\n"
               << "  countries=" << sim.world().country_count()
               << "  regions=" << sim.world().region_count() << '\n';
+    // Sourced national statistics sit next to the roster
+    // (data/world/statistics). They seed the external sector (stage 5).
+    fs::path roster_dir = world_dir;
+    if (!roster_dir.has_filename()) {
+      roster_dir = roster_dir.parent_path();
+    }
+    const fs::path stats = roster_dir.parent_path() / "statistics" / "indicators.csv";
+    std::vector<gsg::data::StatRow> rows;
+    if (fs::exists(stats)) {
+      std::string error;
+      rows = gsg::data::load_statistics_file(stats.string(), error);
+      if (!error.empty()) {
+        std::cerr << "Statistics not loaded from " << stats << ": " << error << '\n';
+        rows.clear();
+      } else {
+        const std::size_t active = sim.world().seed_external_sector(rows);
+        std::cout << "  external sector from " << stats << ": " << active
+                  << " countries trade\n";
+      }
+    }
+    // Program levels start neutral even without the pack (D-017).
+    (void)sim.world().seed_starting_programs(rows);
+    if (forces) {
+      const fs::path geo = roster_dir / "region_geo.csv";
+      try {
+        sim.world().forces().set_map(gsg::load_region_map(geo.string()));
+        std::cout << "  region map from " << geo << ": "
+                  << sim.world().forces().map()->regions.size() << " regions\n";
+      } catch (const std::exception& ex) {
+        std::cerr << "Region map not loaded: " << ex.what() << '\n';
+      }
+      if (load_path.empty()) {
+        gsg::seed_starting_forces(sim.world());
+        std::cout << "  starting companies=" << sim.world().forces().companies().size() << '\n';
+      }
+    }
   }
 
   if (!load_path.empty()) {
@@ -744,6 +788,30 @@ int main(int argc, char** argv) {
               << " agriculture_spending=" << sample->agriculture_spending
               << " energy_spending=" << sample->energy_spending
               << " materials_spending=" << sample->materials_spending << '\n';
+  }
+
+  if (forces) {
+    const auto& f = sim.world().forces();
+    std::size_t captured = 0;
+    for (const auto& r : f.recent_reports()) {
+      if (r.region_captured) {
+        ++captured;
+      }
+    }
+    std::cout << "Forces companies=" << f.companies().size()
+              << " pending_engagements=" << f.engagements().size()
+              << " recent_engagements=" << f.recent_reports().size()
+              << " recent_captures=" << captured << " resource_sites=" << f.sites().size()
+              << '\n';
+    for (const auto& r : f.recent_reports()) {
+      std::cout << "  day " << r.day << " " << r.region << ": " << r.attacker_name << " ("
+                << r.attacker_country << ") vs " << r.defender_name << " (" << r.defender_country
+                << ") -> "
+                << (r.outcome.winner == gsg::EngagementWinner::Attacker   ? "attacker"
+                    : r.outcome.winner == gsg::EngagementWinner::Defender ? "defender"
+                                                                          : "inconclusive")
+                << (r.region_captured ? ", captured" : "") << '\n';
+    }
   }
 
   if (summary_requested) {

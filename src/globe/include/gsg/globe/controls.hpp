@@ -19,6 +19,8 @@ struct OrbitControlConfig {
   float zoom_per_wheel = 0.15f;  ///< Multiplicative step: distance *= exp(-w*s)
   float min_distance = 1.5f;
   float max_distance = 20.f;
+  /// Wheel scales altitude (distance - surface_radius) instead of distance.
+  bool zoom_altitude = false;
   /// Pitch stays strictly inside (-π/2, π/2) so the camera cannot flip poles.
   float pitch_limit = 1.5607963f;  ///< ~π/2 - 0.01
 };

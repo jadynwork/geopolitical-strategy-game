@@ -170,7 +170,7 @@ GSG_TEST(agriculture_save_load_preserves_level) {
   GSG_EXPECT(original.world().set_agriculture_spending("gbr", 0.55));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=48") != std::string::npos);
   GSG_EXPECT(text.find("agriculture_spending") != std::string::npos);
 
   gsg::Simulation restored{};

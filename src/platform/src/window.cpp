@@ -98,12 +98,22 @@ PointerFrame Window::consume_pointer() {
   frame.click = pending_click_;
   frame.click_x = pending_click_x_;
   frame.click_y = pending_click_y_;
+  frame.right_click = pending_right_click_;
+  frame.right_click_x = pending_right_x_;
+  frame.right_click_y = pending_right_y_;
+  pending_right_click_ = false;
   accum_dx_ = 0.f;
   accum_dy_ = 0.f;
   accum_wheel_ = 0.f;
   pointer_event_ = false;
   pending_click_ = false;
   return frame;
+}
+
+std::string Window::consume_typed_text() {
+  std::string out;
+  out.swap(typed_text_);
+  return out;
 }
 
 KeyFrame Window::consume_keys() {
@@ -121,6 +131,10 @@ KeyFrame Window::consume_keys() {
   frame.save_game = pending_save_game_;
   frame.menu_back = pending_menu_back_;
   frame.quit = pending_quit_;
+  frame.command = pending_command_;
+  pending_command_ = 0;
+  frame.pressed.swap(pressed_keys_);
+  pressed_keys_.clear();
   key_event_ = false;
   pending_toggle_adm1_ = false;
   pending_toggle_pause_ = false;
@@ -222,16 +236,55 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       have_last_pos_ = true;
       return 0;
     }
+    case WM_RBUTTONUP: {
+      pending_right_click_ = true;
+      pending_right_x_ = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+      pending_right_y_ = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      pointer_event_ = true;
+      return 0;
+    }
     case WM_MOUSEWHEEL: {
       const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
       accum_wheel_ += static_cast<float>(delta) / static_cast<float>(WHEEL_DELTA);
       pointer_event_ = true;
       return 0;
     }
+    case WM_CHAR: {
+      // Only plain printable ASCII, Backspace and Enter reach the search box.
+      if (text_input_ && ((wparam >= 0x20 && wparam <= 0x7E) ||
+                          wparam == '\b' || wparam == '\r')) {
+        if (typed_text_.size() < 256) {
+          typed_text_.push_back(static_cast<char>(wparam));
+        }
+      }
+      return 0;
+    }
     case WM_KEYDOWN: {
       // Ignore auto-repeat so one physical press toggles once.
       if ((lparam & (1 << 30)) != 0) {
         return 0;
+      }
+      if (text_input_) {
+        // Typing goes to WM_CHAR. Escape still goes back.
+        if (wparam == VK_ESCAPE) {
+          pending_menu_back_ = true;
+          key_event_ = true;
+        }
+        return 0;
+      }
+      if (pressed_keys_.size() < 64) {
+        if ((wparam >= 'A' && wparam <= 'Z') || (wparam >= '0' && wparam <= '9')) {
+          pressed_keys_.push_back(static_cast<char>(wparam));
+        } else if (wparam == VK_TAB) {
+          pressed_keys_.push_back('\t');
+        } else if (wparam == VK_RETURN) {
+          pressed_keys_.push_back('\r');
+        } else if (wparam == VK_ESCAPE) {
+          pressed_keys_.push_back(static_cast<char>(27));
+        }
+        if (!pressed_keys_.empty()) {
+          key_event_ = true;
+        }
       }
       if (wparam == 'R' || wparam == 'r' || wparam == '1') {
         pending_toggle_adm1_ = true;
@@ -269,6 +322,12 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
         key_event_ = true;
       } else if (wparam == 'X' || wparam == 'x') {
         pending_quit_ = true;
+        key_event_ = true;
+      } else if (wparam == 'M' || wparam == 'F' || wparam == 'T' || wparam == 'E' ||
+                 wparam == 'W' || wparam == 'C' || wparam == 'G') {
+        // Military commands (move, defend, retreat, reinforce, waypoint,
+        // raise company, resources).
+        pending_command_ = static_cast<char>(wparam);
         key_event_ = true;
       }
       return 0;

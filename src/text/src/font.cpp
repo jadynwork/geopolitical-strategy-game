@@ -1,5 +1,7 @@
 #include "gsg/text/font.hpp"
 
+#include <string_view>
+
 #include <cstddef>
 
 namespace gsg::text {
@@ -43,10 +45,12 @@ static constexpr std::uint8_t k_glyph_rows[95][7] = {
     {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11},  // 65 A
     {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E},  // 66 B
     {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E},  // 67 C
-    {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E},  // 68 D
+    // Flat stem and a thick straight back, so D does not read as 0.
+    {0x1E, 0x13, 0x13, 0x13, 0x13, 0x13, 0x1E},  // 68 D
     {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F},  // 69 E
     {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10},  // 70 F
-    {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E},  // 71 G
+    // Top of the bowl stays open; the spur joins the lower right, so G is not 0.
+    {0x0E, 0x10, 0x10, 0x17, 0x11, 0x11, 0x0E},  // 71 G
     {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11},  // 72 H
     {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E},  // 73 I
     {0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C},  // 74 J
@@ -111,6 +115,18 @@ Glyph missing_glyph() noexcept {
   return g;
 }
 
+// Base letters for U+00C0..U+00FF; '*' marks "no stand-in" (× is 'x').
+constexpr std::string_view k_latin1_fold =
+    "AAAAAAACEEEEIIIIDNOOOOOxOUUUUY*s"
+    "aaaaaaaceeeeiiiidnooooo*ouuuuy*y";
+static_assert(k_latin1_fold.size() == 0x100 - 0xC0);
+
+// Base letters for U+0100..U+017F (Latin Extended-A).
+constexpr std::string_view k_latin_ext_a_fold =
+    "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlN"
+    "nNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+static_assert(k_latin_ext_a_fold.size() == 0x180 - 0x100);
+
 }  // namespace
 
 std::optional<Glyph> lookup_glyph(char c) noexcept {
@@ -129,6 +145,59 @@ std::optional<Glyph> lookup_glyph(char c) noexcept {
 Glyph glyph_or_missing(char c) noexcept {
   if (auto g = lookup_glyph(c)) {
     return *g;
+  }
+  return missing_glyph();
+}
+
+char ascii_fallback(char32_t cp) noexcept {
+  if (cp >= 0x20 && cp <= 0x7E) {
+    return static_cast<char>(cp);
+  }
+  char folded = '\0';
+  if (cp >= 0xC0 && cp <= 0xFF) {
+    folded = k_latin1_fold[cp - 0xC0];
+  } else if (cp >= 0x100 && cp <= 0x17F) {
+    folded = k_latin_ext_a_fold[cp - 0x100];
+  } else {
+    switch (cp) {
+      case 0x00A0:  // no-break space
+        return ' ';
+      case 0x0218:  // Ș
+        return 'S';
+      case 0x0219:  // ș
+        return 's';
+      case 0x021A:  // Ț
+        return 'T';
+      case 0x021B:  // ț
+        return 't';
+      case 0x2010:  // hyphen
+      case 0x2011:  // non-breaking hyphen
+      case 0x2012:  // figure dash
+      case 0x2013:  // en dash
+      case 0x2014:  // em dash
+      case 0x2212:  // minus sign
+        return '-';
+      case 0x02BB:  // ʻokina
+      case 0x02BC:  // modifier apostrophe
+      case 0x02BE:  // ʾ
+      case 0x02BF:  // ʿ
+      case 0x2018:
+      case 0x2019:
+        return '\'';
+      case 0x201C:
+      case 0x201D:
+        return '"';
+      default:
+        return '\0';
+    }
+  }
+  return folded == '*' ? '\0' : folded;
+}
+
+Glyph glyph_for_codepoint(char32_t cp) noexcept {
+  const char c = ascii_fallback(cp);
+  if (c != '\0') {
+    return glyph_or_missing(c);
   }
   return missing_glyph();
 }

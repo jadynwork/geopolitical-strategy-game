@@ -17,6 +17,10 @@ pack packs/borders_000.gsgb
 ...
 ```
 
+An optional `override packs/<name>.gsgb` line names a pack whose records replace
+the ADM1 regions of each ISO they list, after all `pack` files are read. Override
+records carry no ADM0 rings. `regions` is the total after the override.
+
 Pack paths are relative to the manifest directory. The same ISO may appear in
 more than one pack (large countries are split); the loader merges by ISO.
 
@@ -78,3 +82,9 @@ uvarint zigzag(delta_lat_e7)
 
 `uvarint` is unsigned LEB128. Zigzag is the protobuf-style mapping of signed
 integers to unsigned.
+
+Ring orientation matters to the loader (`src/borders/src/lookup.cpp`). A ring with
+non-negative shoelace area starts a new part (an outer ring, counter-clockwise in
+lon/lat). A ring with negative area that follows a part is a hole of that part. A
+hole must come after its outer ring and must be clockwise. `build_ne_adm1_overrides.py`
+normalizes its input to this order, because Natural Earth writes the opposite.

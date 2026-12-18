@@ -13,7 +13,7 @@
   "snapshot": "1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc",
   "build_note": "Converted from full-resolution gjDownloadURL GeoJSON; simplified files not used. Coordinates stored as int32 degrees*1e7 with delta+zigzag+varint ring encoding. No geometry simplification. A country may span multiple pack records; the loader merges by ISO.",
   "country_count": 233,
-  "region_count": 3243,
+  "region_count": 3409,
   "adm0_catalog_count": 233,
   "adm1_catalog_count": 198,
   "pack_count": 9,
@@ -327,5 +327,138 @@
       ]
     }
   ],
-  "invalid": []
+  "invalid": [],
+  "adm1_overrides": {
+    "path": "adm1_overrides.gsgb",
+    "bytes": 3645498,
+    "retrieved": "2026-12-17",
+    "reason": "level ADM1: snapshot features merged separate first-level units under one label. level ADM2: gbOpen ADM1 for that country is a statistical grouping, and gbOpen ADM2 is the real first-level division.",
+    "countries": [
+      {
+        "iso": "AZE",
+        "level": "ADM2",
+        "units": 79,
+        "source": "Wikipedia",
+        "license": "Creative Commons Attribution-ShareAlike 3.0 Unported",
+        "license_source": "https//en.wikipedia.org/wiki/Administrative_divisions_of_Azerbaijan",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "AZE-ADM2-54616110",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/AZE/ADM2/geoBoundaries-AZE-ADM2.geojson"
+      },
+      {
+        "iso": "ETH",
+        "level": "ADM1",
+        "units": 11,
+        "source": "Open Africa, Code for Ethiopia",
+        "license": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        "license_source": "https//africaopendata.org/dataset/ethiopia-shapefiles",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "ETH-ADM1-75662566",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/ETH/ADM1/geoBoundaries-ETH-ADM1.geojson"
+      },
+      {
+        "iso": "GRC",
+        "level": "ADM2",
+        "units": 14,
+        "source": "EuroGeoGraphics, Regional IM Working Group - Europe",
+        "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+        "license_source": "https//data.humdata.org/dataset/gree",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "GRC-ADM2-26713481",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/GRC/ADM2/geoBoundaries-GRC-ADM2.geojson"
+      },
+      {
+        "iso": "ITA",
+        "level": "ADM2",
+        "units": 20,
+        "source": "ISTAT, National Institute of Statistics",
+        "license": "Creative Commons Attribution 3.0 License",
+        "license_source": "https//www.istat.it/it/note-legali",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "ITA-ADM2-23120603",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/ITA/ADM2/geoBoundaries-ITA-ADM2.geojson"
+      },
+      {
+        "iso": "MKD",
+        "level": "ADM1",
+        "units": 8,
+        "source": "EuroGeographics and NTES (Nomenclature of Territorial Units for Statistics - Republic of Macedonia State Statistical Office), Regional IM Working Group - Europe",
+        "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+        "license_source": "https//data.humdata.org/dataset/fyrom-administrative-levels-1-4-from-eurogeographics-and-ntes",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "MKD-ADM1-19869673",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MKD/ADM1/geoBoundaries-MKD-ADM1.geojson"
+      },
+      {
+        "iso": "MMR",
+        "level": "ADM1",
+        "units": 14,
+        "source": "Myanmar Analytics Project, geoBoundaries",
+        "license": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        "license_source": "https//data.mmanalytics.org/dataset/border-shapefiles",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "MMR-ADM1-20573499",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson"
+      },
+      {
+        "iso": "NIC",
+        "level": "ADM1",
+        "units": 17,
+        "source": "OpenStreetMap, Wambacher",
+        "license": "Open Data Commons Open Database License 1.0",
+        "license_source": "https//osm-boundaries.com/",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "NIC-ADM1-94367503",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/NIC/ADM1/geoBoundaries-NIC-ADM1.geojson"
+      },
+      {
+        "iso": "PSE",
+        "level": "ADM2",
+        "units": 16,
+        "source": "Open Data Watch",
+        "license": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+        "license_source": "https//opendatawatch.com/publications/open-data-to-support-sustainable-development-goals/",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "PSE-ADM2-87354302",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/PSE/ADM2/geoBoundaries-PSE-ADM2.geojson"
+      },
+      {
+        "iso": "STP",
+        "level": "ADM2",
+        "units": 7,
+        "source": "geoBoundaries, OpenStreetMap",
+        "license": "Open Data Commons Open Database License 1.0",
+        "license_source": "https//www.openstreetmap.org/copyright",
+        "build_date": "Dec 12, 2023",
+        "boundary_id": "STP-ADM2-43174148",
+        "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/STP/ADM2/geoBoundaries-STP-ADM2.geojson"
+      }
+    ]
+  },
+  "ne_adm1_overrides": {
+    "path": "ne_adm1_overrides.gsgb",
+    "bytes": 62958,
+    "source": "Natural Earth 10m admin-1 states and provinces (public domain)",
+    "source_url": "https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_10m_admin_1_states_provinces.geojson",
+    "retrieved": "2026-12-17",
+    "reason": "Countries where the gbOpen ADM1 layer is missing real first-level units or is at another level.",
+    "countries": [
+      {
+        "iso": "HUN",
+        "units": 43
+      },
+      {
+        "iso": "KGZ",
+        "units": 8
+      },
+      {
+        "iso": "NER",
+        "units": 8
+      },
+      {
+        "iso": "OMN",
+        "units": 11
+      }
+    ]
+  }
 }

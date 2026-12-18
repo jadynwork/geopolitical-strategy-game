@@ -7,10 +7,15 @@ add_executable(gsg_tests
   test_world_state.cpp
   test_economy.cpp
   test_economy_pass.cpp
+  test_economy_contributions.cpp
   test_stability.cpp
   test_spending.cpp
   test_tax.cpp
+  test_revenue.cpp
   test_rebellion.cpp
+  test_unrest_stages.cpp
+  test_unrest_causes.cpp
+  test_unrest_policy.cpp
   test_military.cpp
   test_population.cpp
   test_infrastructure.cpp
@@ -35,6 +40,7 @@ add_executable(gsg_tests
   test_aid.cpp
   test_sanctions.cpp
   test_war.cpp
+  test_forces.cpp
   test_player_summary.cpp
   test_secession.cpp
   test_education.cpp
@@ -45,7 +51,17 @@ add_executable(gsg_tests
   test_interest_rate.cpp
   test_crime.cpp
   test_gdp.cpp
+  test_trend_growth.cpp
+  test_sectors.cpp
+  test_goods_trade.cpp
+  test_economy_horizon.cpp
+  test_macro.cpp
+  test_external.cpp
+  test_industry.cpp
   test_report.cpp
+  test_laws.cpp
+  test_ai_government.cpp
+  data/test_statistics.cpp
 )
 
 target_link_libraries(gsg_tests PRIVATE gsg::sim)
@@ -66,3 +82,31 @@ endif()
 set_tests_properties(gsg_tests PROPERTIES
   ENVIRONMENT "GSG_DATA_ROOT=${GSG_DATA_ROOT}"
 )
+# Same folder as a fallback for running gsg_tests directly, outside ctest.
+target_compile_definitions(gsg_tests PRIVATE "GSG_DEFAULT_DATA_ROOT=\"${GSG_DATA_ROOT}\"")
+
+# Statistics pipeline (data/world/statistics): fixture tests and validation of
+# the committed indicators.csv. Python 3 standard library only; skipped when no
+# interpreter is found.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME statistics_pipeline
+    COMMAND ${Python3_EXECUTABLE} -m unittest discover
+            -s ${PROJECT_SOURCE_DIR}/data/world/statistics/tools -p "test_*.py")
+endif()
+
+# Roster data checks (identifiers, ADM1 membership, population totals,
+# missing-data markers). Standard-library Python; skipped when no Python 3.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME gsg_roster_validate
+    COMMAND Python3::Interpreter
+            "${GSG_DATA_ROOT}/world/roster/tools/validate_roster.py")
+else()
+  message(STATUS "Python 3 not found: gsg_roster_validate is not registered")
+endif()
+
+add_executable(gsg_diag_balance diag_balance.cpp)
+target_link_libraries(gsg_diag_balance PRIVATE gsg::sim gsg::data)
+target_compile_features(gsg_diag_balance PRIVATE cxx_std_20)
+target_compile_definitions(gsg_diag_balance PRIVATE "GSG_BENCH_WORLD_DIR=\"${GSG_DATA_ROOT}/world/roster\"")

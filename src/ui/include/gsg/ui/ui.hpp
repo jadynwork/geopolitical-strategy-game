@@ -13,10 +13,16 @@ class Ui {
 public:
   Ui() = default;
 
-  [[nodiscard]] WidgetId add_panel(Rect bounds, int z = 0);
+  /// `divider` is a 1px rule this many pixels from the panel top (0 = none).
+  [[nodiscard]] WidgetId add_panel(Rect bounds, int z = 0, int divider = 0);
   /// Label bounds size is taken from `gsg::text::measure(text)`.
-  [[nodiscard]] WidgetId add_label(int x, int y, std::string text, int z = 0);
+  [[nodiscard]] WidgetId add_label(int x, int y, std::string text, int z = 0,
+                                   TextStyle style = TextStyle::Body);
   [[nodiscard]] WidgetId add_button(Rect bounds, std::string text, int z = 0);
+  /// Icon of `size` pixels at (x, y), colored by `style`. Hidden-by-default
+  /// is the caller's choice; the bounds are set with set_bounds.
+  [[nodiscard]] WidgetId add_icon(int x, int y, gsg::text::Icon icon, int size,
+                                  int z = 0, TextStyle style = TextStyle::Body);
 
   /// Replace label text and remeasure bounds (origin preserved).
   bool set_label_text(WidgetId id, std::string text);
@@ -24,6 +30,11 @@ public:
   bool set_bounds(WidgetId id, Rect bounds);
   bool set_z(WidgetId id, int z);
   bool set_visible(WidgetId id, bool visible);
+  /// Change a label's style (its colour role). False if `id` is not a label.
+  bool set_label_style(WidgetId id, TextStyle style);
+  /// Opaque panel fill. Used for the country color swatch.
+  bool set_fill(WidgetId id, std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                std::uint8_t a);
 
   [[nodiscard]] const Widget* find(WidgetId id) const noexcept;
   [[nodiscard]] Widget* find(WidgetId id) noexcept;

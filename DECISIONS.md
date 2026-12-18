@@ -1,0 +1,185 @@
+# Decisions
+
+Decisions that change what the simulation or its tests judge. Each entry says
+what was decided, why, and what would reopen it.
+
+## D-013: Venezuela is exempt from the five-year bounds (2026-12-17)
+
+`default_sliders_five_year_economy_stays_in_bounds` does not judge Venezuela
+(`tests/test_economy_horizon.cpp`, `kCrisisExemptions`). Its starting figures are
+real: inflation is above 100% and the roster clamps it to 100%, and its economy
+contracted over several years in the 2010s and 2020s, as the IMF and World Bank
+record it. A placeholder economy with a fixed band cannot reproduce that path
+without an arbitrary shock, so the band fails on a real crisis rather than on a
+modelling error.
+
+Venezuela's other values are still checked by every other test: the loader,
+the roster validator, the save and load checks, and the determinism checks. The
+exemption covers the five-year growth, inflation, unemployment, debt and approval
+bands only.
+
+Reopen this when the economy model can follow a crisis path or when the sourced
+statistics pipeline supplies a starting path that the bands can judge. The debt
+brake in D-014 does not reopen it: the exemption covers growth, inflation and
+approval, which the brake does not address.
+
+## D-014: The fiscal response is a one-sided debt brake (2026-12-17)
+
+When debt/GDP runs above its starting ratio, the next settlement cuts
+non-military spending by the relative drift times 10, at most 10% a settlement.
+Below the start, the brake does nothing, and spending rises only through the
+sliders (`apply_macro_day`, `MacroParams::k_fiscal_response` and
+`k_fiscal_step`).
+
+Why one-sided: a two-sided reply raised spending whenever debt fell below its
+start. Debt falls for reasons other than policy (inflation and growth erode the
+ratio, and surpluses repay it), so the raise added to the deficit. In Dominica
+that pushed the budget to −13.6% of GDP, the treasury ran dry, and the reply
+raised spending again.
+
+Why 10: at gain 2 Dominica still reached 1.05 of GDP in year two against a 1.00
+band. The reply is proportional, so a small drift gets a small cut.
+
+Reopen this when the cash flow change is made (borrowing each settlement to
+cover a deficit, instead of draining the treasury first), since the brake then
+should need a smaller gain. Also reopen it if a sourced fiscal rule (for
+example a debt ceiling or a spending limit) is added.
+
+## D-015: Each country has one national game GDP, shared by its regions (2026-12-17)
+
+A country's regions sum to a single national game GDP. Each region carries a
+population share of it. Debt is stored as the published debt/GDP ratio times the
+national figure. Before this, each region carried a full copy, so national GDP
+and debt scaled with the number of regions: Hungary's stored debt was 61,070
+with 43 regions, and it is 1,420 on the same ratio now.
+
+Four countries have no sourced GDP and use the model default of 1,000 game units
+(ERI, PRK, SSD, VAT), recorded in `observed/gaps.json` under `gdp_model_default`.
+
+Reopen this when the statistics pipeline supplies a sourced size measure. The
+data thread owns that value, and the default should be replaced then.
+
+## D-016: Overview figures use sourced per-person GDP, per-year costs, and no fake day-one samples (2026-12-17)
+
+The play overview fed three figures that were wrong before the first day:
+
+- **GDP per person** divided the game's GDP index by population. The index is
+  in game units (1,000 is the reference), so the quotient was 0.00 for every
+  country. The overview now shows `gdp_per_capita_usd` from the PR 16 pack, with
+  its sourced or estimated tag. Countries without a row (VAT, ERI, PRK, SSD)
+  show unavailable, not a model ratio.
+- **Upkeep and budget balance** are daily amounts. Shown to one decimal they read
+  0.0 for most countries. The overview now shows them per year (days × daily
+  amount). The budget graph also skips the sample taken before the first day,
+  which had plotted a fake zero.
+- **Army upkeep before the first day** used the uncalibrated scale, about 35
+  times the first day's figure. The formula now applies the military scale that
+  calibration sets, so day one matches the first day.
+
+The trade figures (exports, imports, current account, reserves) show the sourced
+starting shares until the first calibrated day, because the daily flows start
+then.
+
+Left as they are: the program sliders (agriculture, energy, materials, research,
+stability, education, healthcare) default to 0. That is the sim's default for
+program spending, not a data gap, since no source sets a starting level. The
+"Stability" overview line shows the stability programme's spending for the same
+reason. Changing those defaults is a gameplay call.
+
+Reopen this when the overview layout is rewritten (the labels should say "per
+year") or when the sim gets a sourced starting level for the program sliders.
+
+## D-017: Program sliders start at a neutral level, research from the pack (2026-12-17)
+
+In a new game the seven program sliders (education, healthcare, research,
+stability, agriculture, energy, materials) start at a neutral 0.25 instead of
+0. A new game with them all at zero is not a neutral economy: it has no
+programs at all. Program spending is therefore part of the starting budget, and
+the fiscal calibration balances it with the other costs, so the starting debt
+stays where it was.
+
+Research starts from the sourced R&D spending share (PR 16
+`rnd_expenditure_pct_gdp`, 116 countries). The slider reads that share against
+`k_research_share_at_full` = 0.10, so a 5% share starts at 0.5. This is
+approximate: the calibrated cost scale moves the realised share by country.
+Exact seeding needs the calibration to solve for the research level, which waits
+on the macro calibration. The 79 countries without a row keep the neutral level.
+
+No sourced spending share exists in the pack for education, health, stability,
+agriculture, energy or materials. Those start at the neutral 0.25 everywhere.
+That is a placeholder, labelled as such in `EconomyParams`.
+
+The model default stays 0 (`k_default_*` in `EconomyParams`), so the model tests
+keep their baseline. The game start is `WorldState::seed_starting_programs`, the
+same call in the app, the headless run and the five-year test.
+
+Reopen this when the pack gains sourced spending shares for these programs, or
+when the calibration can solve for research exactly.
+
+## D-018: Harsh tax and spending cuts lead to protests, then revolt (2026-12-18)
+
+Before this, a player could tax 95% and spend nothing for two years and stay
+calm: Nigeria settled at 0.24 unrest, under the 0.45 grumbling line. Two causes.
+Spending below the default calmed nobody but upset nobody either, and the
+linear tax push (0.0018 a day at 95%) only lifted the settling point by 0.18
+against the recovery pull of 1% of the gap a day.
+
+Now:
+
+- Spending below the default 0.5 adds unrest at the same rate spending above it
+  removes it (`k_placeholder_spend_unrest_relief`, 0.004 per unit).
+- Tax above `k_harsh_tax_rate` (0.70) and spending below
+  `k_harsh_spending_level` (0.30) each add `k_harsh_policy_unrest` (0.015) per
+  unit past the limit, on top of the linear terms.
+
+Measured on Nigeria with the real roster (unrest stage after the days shown):
+
+| Tax / spending | Result |
+| --- | --- |
+| 0.95 / 0.0 | protests, then every region in revolt by day 120; 36 of 37 regions break away within 6 months |
+| 0.95 / 0.5 | protests from about day 180, no revolt in 2 years |
+| 0.5 / 0.0 | protests by day 180, then revolt and breakaways |
+| 0.8 / 0.5 or 0.5 / 0.2 | calm, about 0.33 |
+| 0.62 / 0.35 (AI's furthest austerity) | calm, about 0.15 |
+
+The AI never targets more than 0.62 tax or less than 0.35 spending, so the
+harsh terms are zero in AI play. Only the symmetric spending-cut term reaches
+AI countries, and default play still kept all 195 countries whole over five
+years on three seeds. The five-year test now fails if any region rebels or
+breaks away, and `test_unrest_policy.cpp` checks the harsh case and the AI's
+furthest austerity.
+
+Reopen this when a sourced unrest model replaces the placeholder levers, or if
+playtesting finds the 0.95 / 0.0 collapse too fast to react to.
+
+## D-019: Rebels are a force the owner fights in its own region (2026-12-18)
+
+Fix log items 2 and 3. The design map says rebel regions take their share of
+industry, tax, army units and resources, and the Gao reference is a fight
+against rebels where securing sectors lowers unrest. Before this a rebelling
+region could not be fought and any capture raised unrest.
+
+- The day a region starts rebelling, its population share of the owner's
+  army strength defects to it (`RegionState::rebel_strength`,
+  `k_rebel_army_share` = 1.0). Rebel regions already paid no tax and their
+  resource sites already paid the owner nothing; that stays.
+- A company of the owner that enters, or stands in, a rebelling region with a
+  rebel force starts an engagement against "<region> rebels"
+  (`Engagement::rebels`). Rebel fighters scale with the rebel strength like a
+  garrison does (2 points is one full garrison), at militia quality.
+- An owner win removes `k_secure_unrest_relief` (0.20) × territory secured
+  from the region's unrest; a rebel win adds `k_rebel_win_unrest` (0.02). Rebel
+  dead come off the rebel strength. The region never changes hands in these
+  fights; the rebellion ends through the existing rule (unrest under 0.40).
+- When a rebellion ends the force disbands. When the whole country rebels and
+  the government changes, it rejoins the army. On secession the breakaway
+  keeps it on top of its GDP share of the owner's army.
+- AI countries send idle companies, keeping one at the capital, against their
+  largest rebel force.
+
+Rebels are not a country, so they have no treasury, diplomacy or companies of
+their own, and they never attack out of their region. The save format is v48;
+older saves load with no rebel force.
+
+Reopen this when rebels need to raise companies of their own, take
+neighbouring regions, or be supplied by a foreign country.

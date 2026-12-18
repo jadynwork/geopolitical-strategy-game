@@ -262,8 +262,98 @@ region0_healthcare=0x1.999999999999ap-2
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].approval, 0.5));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=48") != std::string::npos);
   GSG_EXPECT(text.find("approval") != std::string::npos);
+}
+
+GSG_TEST(reference_living_standard_leaves_approval_unchanged) {
+  auto world = make_approval_world(0.5, 0.5, 0.0);
+  world.apply_approval_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].approval, 0.5));
+}
+
+GSG_TEST(higher_output_per_person_raises_approval) {
+  auto reference = make_approval_world(0.5, 0.5, 0.0);
+  auto richer = make_approval_world(0.5, 0.5, 0.0);
+  // 1.5x GDP per person → gap 0.5 → target shift 0.10 (under the 0.15 cap).
+  for (auto& region : richer.regions()) {
+    region.gdp = gsg::EconomyParams::k_default_region_gdp * 1.5;
+  }
+  const double shift =
+      gsg::EconomyParams::k_approval_living_weight * 0.5;
+  auto at_shift = make_approval_world(0.5 + shift, 0.5, 0.0);
+  for (auto& region : at_shift.regions()) {
+    region.gdp = gsg::EconomyParams::k_default_region_gdp * 1.5;
+  }
+
+  reference.apply_approval_day();
+  richer.apply_approval_day();
+  at_shift.apply_approval_day();
+
+  GSG_EXPECT(nearly_equal(reference.countries()[0].approval, 0.5));
+  GSG_EXPECT(nearly_equal(richer.countries()[0].approval,
+                          0.5 + gsg::EconomyParams::k_approval_adjust_step));
+  GSG_EXPECT(nearly_equal(at_shift.countries()[0].approval, 0.5 + shift));
+}
+
+GSG_TEST(lower_output_per_person_lowers_approval) {
+  auto poorer = make_approval_world(0.5, 0.5, 0.0);
+  for (auto& region : poorer.regions()) {
+    region.gdp = gsg::EconomyParams::k_default_region_gdp * 0.5;
+  }
+  const double shift = gsg::EconomyParams::k_approval_living_weight * 0.5;
+  auto at_shift = make_approval_world(0.5 - shift, 0.5, 0.0);
+  for (auto& region : at_shift.regions()) {
+    region.gdp = gsg::EconomyParams::k_default_region_gdp * 0.5;
+  }
+
+  poorer.apply_approval_day();
+  at_shift.apply_approval_day();
+
+  GSG_EXPECT(nearly_equal(poorer.countries()[0].approval,
+                          0.5 - gsg::EconomyParams::k_approval_adjust_step));
+  GSG_EXPECT(nearly_equal(at_shift.countries()[0].approval, 0.5 - shift));
+}
+
+GSG_TEST(living_standard_shift_is_capped) {
+  const double cap = gsg::EconomyParams::k_approval_living_cap;
+  auto rich = make_approval_world(0.5 + cap, 0.5, 0.0);
+  auto collapsed = make_approval_world(0.5 - cap, 0.5, 0.0);
+  for (auto& region : rich.regions()) {
+    region.gdp = gsg::EconomyParams::k_default_region_gdp * 20.0;
+  }
+  for (auto& region : collapsed.regions()) {
+    region.gdp = 0.0;
+  }
+
+  rich.apply_approval_day();
+  collapsed.apply_approval_day();
+
+  // Uncapped, 20x output would keep pulling approval up and zero output down.
+  GSG_EXPECT(nearly_equal(rich.countries()[0].approval, 0.5 + cap));
+  GSG_EXPECT(nearly_equal(collapsed.countries()[0].approval, 0.5 - cap));
+}
+
+GSG_TEST(zero_population_does_not_apply_living_standard) {
+  auto world = make_approval_world(0.5, 0.5, 0.0);
+  for (auto& region : world.regions()) {
+    region.population = 0.0;
+    region.gdp = 0.0;
+  }
+  world.apply_approval_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].approval, 0.5));
+}
+
+GSG_TEST(rebelling_regions_are_left_out_of_living_standard) {
+  auto world = make_approval_world(0.5, 0.5, 0.0);
+  // A rebelling region with no output and a huge population would crush the
+  // ratio if it were counted. The other region stays at the reference.
+  world.regions()[1].rebelling = true;
+  world.regions()[1].gdp = 0.0;
+  world.regions()[1].population =
+      gsg::EconomyParams::k_default_region_population * 50.0;
+  world.apply_approval_day();
+  GSG_EXPECT(nearly_equal(world.countries()[0].approval, 0.5));
 }
 
 GSG_TEST(approval_save_load_preserves_value) {
@@ -272,7 +362,7 @@ GSG_TEST(approval_save_load_preserves_value) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=48") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);

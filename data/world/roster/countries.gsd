@@ -1,1177 +1,2738 @@
 # Real-country roster: 193 UN Member States + 2 UN observer States (195).
-# Source: United Nations Member States list and Non-Member States observers;
-# ISO 3166-1 alpha-2/alpha-3 from the ISO 3166 country codes dataset
-# (lukes/ISO-3166-Countries-with-Regional-Codes, derived from ISO 3166).
-# Numeric gameplay fields are NOT set here — simulation defaults apply
-# (PLACEHOLDER, not real statistics).
+# Identifiers are unchanged (UN membership + ISO 3166-1 alpha-2/alpha-3).
+# Numeric fields that are present are real statistics or a documented
+# conversion of them. See SOURCES.md.
+#
+# corruption = (100 - Transparency International CPI 2025 score) / 100.
+# CPI 100 is 'very clean'; this field rises as perceived corruption rises.
+# Countries with no CPI score omit corruption.
+#
+# debt is general-government gross debt / GDP (IMF WEO) times the country's
+# national game GDP (the regions' gdp sums to it; 1000 when gdp is omitted).
+# inflation is the yearly CPI change as a fraction, clamped to [-0.05, 1].
+# tax_revenue_share is central-government tax revenue / GDP (World Bank).
+# It does not change the simulation tax_rate, which stays 0.5.
+# A missing 2018-2026 observation uses the roster median. See SOURCES.md.
+#
+# government is one of presidential_republic, parliamentary_republic,
+# constitutional_monarchy, absolute_monarchy, one_party_state.
+# leader is the head of state or government as of the 2026-12-16 Wikipedia list.
+# active_personnel is active armed-forces personnel (0 where none are published).
+# It seeds army strength at 10,000 people per point.
+# military_gdp_share is military spending / GDP as a fraction.
+# It seeds the military slider: 0.02 of GDP is slider 0.25.
+# government and leader are display-only and are not saved.
 
 [country]
 id = AFG
 name = Afghanistan
 iso2 = AF
-capital_region = AFG_main
+capital_region = AFG_kabul
+corruption = 0.8400
+debt = 2.2068
+inflation = 0.0360
+tax_revenue_share = 0.1681
+government = one_party_state
+leader = Hibatullah Akhundzada (Supreme Leader)
+active_personnel = 165000
+military_gdp_share = 0.0183
 
 [country]
 id = AGO
 name = Angola
 iso2 = AO
-capital_region = AGO_main
+capital_region = AGO_luanda
+corruption = 0.6800
+debt = 112.2629
+inflation = 0.1060
+tax_revenue_share = 0.0759
+government = presidential_republic
+leader = João Lourenço (President)
+active_personnel = 117000
+military_gdp_share = 0.0140
 
 [country]
 id = ALB
 name = Albania
 iso2 = AL
-capital_region = ALB_main
+capital_region = ALB_tirane
+corruption = 0.6100
+debt = 449.9821
+inflation = 0.0320
+tax_revenue_share = 0.1802
+government = parliamentary_republic
+leader = Edi Rama (Prime Minister)
+active_personnel = 8000
+military_gdp_share = 0.0203
 
 [country]
 id = AND
 name = Andorra
 iso2 = AD
-capital_region = AND_main
+capital_region = AND_andorra_la_vella
+debt = 1051.3178
+inflation = 0.0400
+tax_revenue_share = 0.1557
+government = constitutional_monarchy
+leader = Xavier Espot Zamora (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = ARE
 name = United Arab Emirates
 iso2 = AE
-capital_region = ARE_main
+capital_region = ARE_abu_dhabi
+corruption = 0.3100
+debt = 1148.6043
+inflation = 0.0450
+tax_revenue_share = 0.0065
+government = constitutional_monarchy
+leader = Mohamed bin Zayed Al Nahyan (President)
+active_personnel = 63000
+military_gdp_share = 0.0172
 
 [country]
 id = ARG
 name = Argentina
 iso2 = AR
-capital_region = ARG_main
+capital_region = ARG_ciudad_autonoma_de_buenos_aires
+corruption = 0.6400
+debt = 719.1528
+inflation = 0.3250
+tax_revenue_share = 0.1043
+government = presidential_republic
+leader = Javier Milei (President)
+active_personnel = 103000
+military_gdp_share = 0.0056
 
 [country]
 id = ARM
 name = Armenia
 iso2 = AM
-capital_region = ARM_main
+capital_region = ARM_yerevan
+corruption = 0.5400
+debt = 317.4217
+inflation = 0.0460
+tax_revenue_share = 0.2237
+government = parliamentary_republic
+leader = Nikol Pashinyan (Prime Minister)
+active_personnel = 47000
+military_gdp_share = 0.0609
 
 [country]
 id = ATG
 name = Antigua and Barbuda
 iso2 = AG
-capital_region = ATG_main
+capital_region = ATG_saint_john
+debt = 1154.8416
+inflation = 0.0360
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Gaston Browne (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0172
 
 [country]
 id = AUS
 name = Australia
 iso2 = AU
-capital_region = AUS_main
+capital_region = AUS_australian_capital_territory
+corruption = 0.2400
+debt = 2386.2852
+inflation = 0.0390
+tax_revenue_share = 0.2356
+government = constitutional_monarchy
+leader = Anthony Albanese (Prime Minister)
+active_personnel = 60000
+military_gdp_share = 0.0192
 
 [country]
 id = AUT
 name = Austria
 iso2 = AT
-capital_region = AUT_main
+capital_region = AUT_wien
+corruption = 0.3100
+debt = 3611.9569
+inflation = 0.0310
+tax_revenue_share = 0.2578
+government = presidential_republic
+leader = Christian Stocker (Chancellor)
+active_personnel = 23000
+military_gdp_share = 0.0110
 
 [country]
 id = AZE
 name = Azerbaijan
 iso2 = AZ
-capital_region = AZE_main
+capital_region = AZE_baku_city
+corruption = 0.7000
+debt = 85.1730
+inflation = 0.0580
+tax_revenue_share = 0.1730
+government = presidential_republic
+leader = Ilham Aliyev (President)
+active_personnel = 82000
+military_gdp_share = 0.0647
 
 [country]
 id = BDI
 name = Burundi
 iso2 = BI
-capital_region = BDI_main
+capital_region = BDI_bujumbura_mairie
+corruption = 0.8300
+debt = 6.5800
+inflation = 0.1050
+tax_revenue_share = 0.1267
+government = presidential_republic
+leader = Évariste Ndayishimiye (President)
+active_personnel = 31000
+military_gdp_share = 0.0324
 
 [country]
 id = BEL
 name = Belgium
 iso2 = BE
-capital_region = BEL_main
+capital_region = BEL_brussels_hoofdstedelijk
+corruption = 0.3100
+debt = 4646.3076
+inflation = 0.0380
+tax_revenue_share = 0.2296
+government = constitutional_monarchy
+leader = Bart De Wever (Prime Minister)
+active_personnel = 24000
+military_gdp_share = 0.0201
 
 [country]
 id = BEN
 name = Benin
 iso2 = BJ
-capital_region = BEN_main
+capital_region = BEN_oueme
+corruption = 0.5500
+debt = 67.1104
+inflation = 0.0080
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Romuald Wadagni (President)
+active_personnel = 12000
+military_gdp_share = 0.0089
 
 [country]
 id = BFA
 name = Burkina Faso
 iso2 = BF
-capital_region = BFA_main
+capital_region = BFA_centre
+corruption = 0.6000
+debt = 40.7669
+inflation = 0.0210
+tax_revenue_share = 0.1868
+government = presidential_republic
+leader = Ibrahim Traoré (President)
+active_personnel = 11000
+military_gdp_share = 0.0330
 
 [country]
 id = BGD
 name = Bangladesh
 iso2 = BD
-capital_region = BGD_main
+capital_region = BGD_dhaka
+corruption = 0.7600
+debt = 73.2726
+inflation = 0.0870
+tax_revenue_share = 0.0764
+government = parliamentary_republic
+leader = Tarique Rahman (Prime Minister)
+active_personnel = 227000
+military_gdp_share = 0.0081
 
 [country]
 id = BGR
 name = Bulgaria
 iso2 = BG
-capital_region = BGR_main
+capital_region = BGR_sofia_city
+corruption = 0.6000
+debt = 465.8558
+inflation = 0.0490
+tax_revenue_share = 0.2067
+government = parliamentary_republic
+leader = Rumen Radev (Prime Minister)
+active_personnel = 37000
+military_gdp_share = 0.0201
 
 [country]
 id = BHR
 name = Bahrain
 iso2 = BH
-capital_region = BHR_main
+capital_region = BHR_capital_governorate
+corruption = 0.5000
+debt = 3469.6419
+inflation = 0.0220
+tax_revenue_share = 0.0282
+government = constitutional_monarchy
+leader = Hamad bin Isa Al Khalifa (King)
+active_personnel = 19000
+military_gdp_share = 0.0311
 
 [country]
 id = BHS
 name = Bahamas
 iso2 = BS
-capital_region = BHS_main
+capital_region = BHS_new_providence
+corruption = 0.3600
+debt = 1929.3075
+inflation = 0.0380
+tax_revenue_share = 0.1728
+government = constitutional_monarchy
+leader = Philip Davis (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0172
 
 [country]
 id = BIH
 name = Bosnia and Herzegovina
 iso2 = BA
-capital_region = BIH_main
+capital_region = BIH_federation_of_bosnia_and_herzegovina
+corruption = 0.6600
+debt = 227.0710
+inflation = 0.0500
+tax_revenue_share = 0.2022
+government = parliamentary_republic
+leader = Željka Cvijanović (Chairwoman of the Presidency)
+active_personnel = 11000
+military_gdp_share = 0.0073
 
 [country]
 id = BLR
 name = Belarus
 iso2 = BY
-capital_region = BLR_main
+capital_region = BLR_minsk_city
+corruption = 0.6900
+debt = 222.6791
+inflation = 0.0510
+tax_revenue_share = 0.1304
+government = presidential_republic
+leader = Alexander Lukashenko (President)
+active_personnel = 158000
+military_gdp_share = 0.0240
 
 [country]
 id = BLZ
 name = Belize
 iso2 = BZ
-capital_region = BLZ_main
+capital_region = BLZ_cayo
+corruption = 0.6400
+debt = 353.9281
+inflation = 0.0350
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Johnny Briceño (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0100
 
 [country]
 id = BOL
 name = Bolivia (Plurinational State of)
 iso2 = BO
-capital_region = BOL_main
+capital_region = BOL_la_paz
+corruption = 0.7200
+debt = 359.2921
+inflation = 0.1270
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Rodrigo Paz (President)
+active_personnel = 71000
+military_gdp_share = 0.0121
 
 [country]
 id = BRA
 name = Brazil
 iso2 = BR
-capital_region = BRA_main
+capital_region = BRA_distrito_federal
+corruption = 0.6500
+debt = 723.8554
+inflation = 0.0440
+tax_revenue_share = 0.1541
+government = presidential_republic
+leader = Luiz Inácio Lula da Silva (President)
+active_personnel = 762000
+military_gdp_share = 0.0105
 
 [country]
 id = BRB
 name = Barbados
 iso2 = BB
-capital_region = BRB_main
+capital_region = BRB_saint_michael
+corruption = 0.3200
+debt = 1853.2765
+inflation = 0.0260
+tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Mia Mottley (Prime Minister)
+active_personnel = 1000
+military_gdp_share = 0.0172
 
 [country]
 id = BRN
 name = Brunei Darussalam
 iso2 = BN
-capital_region = BRN_main
+capital_region = BRN_brunei_muara
+corruption = 0.3700
+debt = 29.1893
+inflation = 0.0080
+tax_revenue_share = 0.1681
+government = absolute_monarchy
+leader = Hassanal Bolkiah (Sultan)
+active_personnel = 8000
+military_gdp_share = 0.0365
 
 [country]
 id = BTN
 name = Bhutan
 iso2 = BT
-capital_region = BTN_main
+capital_region = BTN_thimpu
+corruption = 0.2900
+debt = 363.6462
+inflation = 0.0560
+tax_revenue_share = 0.1228
+government = constitutional_monarchy
+leader = Tshering Tobgay (Prime Minister)
+active_personnel = 16000
+military_gdp_share = 0.0172
 
 [country]
 id = BWA
 name = Botswana
 iso2 = BW
-capital_region = BWA_main
+capital_region = BWA_south_east_district
+corruption = 0.4200
+debt = 218.3418
+inflation = 0.0720
+tax_revenue_share = 0.2242
+government = parliamentary_republic
+leader = Duma Boko (President)
+active_personnel = 9000
+military_gdp_share = 0.0311
 
 [country]
 id = CAF
 name = Central African Republic
 iso2 = CF
-capital_region = CAF_main
+capital_region = CAF_bangui
+corruption = 0.7600
+debt = 16.8509
+inflation = 0.0350
+tax_revenue_share = 0.0821
+government = presidential_republic
+leader = Faustin-Archange Touadéra (President)
+active_personnel = 10000
+military_gdp_share = 0.0233
 
 [country]
 id = CAN
 name = Canada
 iso2 = CA
-capital_region = CAN_main
+capital_region = CAN_ontario
+corruption = 0.2500
+debt = 4484.8941
+inflation = 0.0280
+tax_revenue_share = 0.1371
+government = constitutional_monarchy
+leader = Mark Carney (Prime Minister)
+active_personnel = 72000
+military_gdp_share = 0.0163
 
 [country]
 id = CHE
 name = Switzerland
 iso2 = CH
-capital_region = CHE_main
+capital_region = CHE_bern
+corruption = 0.2000
+debt = 3061.8280
+inflation = 0.0070
+tax_revenue_share = 0.0945
+government = parliamentary_republic
+leader = Guy Parmelin (President)
+active_personnel = 20000
+military_gdp_share = 0.0076
 
 [country]
 id = CHL
 name = Chile
 iso2 = CL
-capital_region = CHL_main
+capital_region = CHL_regia3n_metropolitana_de_santiago
+corruption = 0.3700
+debt = 536.4671
+inflation = 0.0370
+tax_revenue_share = 0.1826
+government = presidential_republic
+leader = José Antonio Kast (President)
+active_personnel = 114000
+military_gdp_share = 0.0152
 
 [country]
 id = CHN
 name = China
 iso2 = CN
-capital_region = CHN_main
+capital_region = CHN_beijing_municipality
+corruption = 0.5700
+debt = 1008.0518
+inflation = 0.0100
+tax_revenue_share = 0.0702
+government = one_party_state
+leader = Xi Jinping (General Secretary of the Communist Party)
+active_personnel = 2535000
+military_gdp_share = 0.0172
 
 [country]
 id = CIV
 name = Côte D'Ivoire
 iso2 = CI
-capital_region = CIV_main
+capital_region = CIV_district_autonome_d_abidjan
+corruption = 0.5700
+debt = 122.8003
+inflation = 0.0220
+tax_revenue_share = 0.1304
+government = presidential_republic
+leader = Alassane Ouattara (President)
+active_personnel = 27000
+military_gdp_share = 0.0077
 
 [country]
 id = CMR
 name = Cameroon
 iso2 = CM
-capital_region = CMR_main
+capital_region = CMR_centre
+corruption = 0.7400
+debt = 55.0925
+inflation = 0.0340
+tax_revenue_share = 0.1134
+government = presidential_republic
+leader = Paul Biya (President)
+active_personnel = 34000
+military_gdp_share = 0.0106
 
 [country]
 id = COD
 name = Democratic Republic of the Congo
 iso2 = CD
-capital_region = COD_main
+capital_region = COD_kinshasa
+corruption = 0.8000
+debt = 13.3186
+inflation = 0.0430
+tax_revenue_share = 0.1066
+government = presidential_republic
+leader = Félix Tshisekedi (President)
+active_personnel = 134000
+military_gdp_share = 0.0138
 
 [country]
 id = COG
 name = Congo
 iso2 = CG
-capital_region = COG_main
+capital_region = COG_brazzaville
+corruption = 0.7700
+debt = 141.0085
+inflation = 0.0400
+tax_revenue_share = 0.0651
+government = presidential_republic
+leader = Denis Sassou Nguesso (President)
+active_personnel = 12000
+military_gdp_share = 0.0131
 
 [country]
 id = COL
 name = Colombia
 iso2 = CO
-capital_region = COL_main
+capital_region = COL_distrito_capital_de_bogota
+corruption = 0.6300
+debt = 354.8382
+inflation = 0.0600
+tax_revenue_share = 0.1522
+government = presidential_republic
+leader = Abelardo de la Espriella (President)
+active_personnel = 428000
+military_gdp_share = 0.0320
 
 [country]
 id = COM
 name = Comoros
 iso2 = KM
-capital_region = COM_main
+capital_region = COM_grande_comore
+corruption = 0.8000
+debt = 49.6889
+inflation = 0.0400
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Azali Assoumani (President)
+active_personnel = 500
+military_gdp_share = 0.0172
 
 [country]
 id = CPV
 name = Cabo Verde
 iso2 = CV
-capital_region = CPV_main
+capital_region = CPV_praia
+corruption = 0.3800
+debt = 443.7300
+inflation = 0.0120
+tax_revenue_share = 0.1839
+government = presidential_republic
+leader = Francisco Carvalho (Prime Minister)
+active_personnel = 1000
+military_gdp_share = 0.0066
 
 [country]
 id = CRI
 name = Costa Rica
 iso2 = CR
-capital_region = CRI_main
+capital_region = CRI_provincia_san_jose
+corruption = 0.4400
+debt = 859.6587
+inflation = -0.0080
+tax_revenue_share = 0.1346
+government = presidential_republic
+leader = Laura Fernández (President)
+active_personnel = 10000
+military_gdp_share = 0.0000
 
 [country]
 id = CUB
 name = Cuba
 iso2 = CU
-capital_region = CUB_main
+capital_region = CUB_havana
+corruption = 0.6000
+debt = 354.6037
+inflation = 0.0390
+tax_revenue_share = 0.1681
+government = one_party_state
+leader = Miguel Díaz-Canel (First Secretary of the Communist Party)
+active_personnel = 76000
+military_gdp_share = 0.0288
 
 [country]
 id = CYP
 name = Cyprus
 iso2 = CY
-capital_region = CYP_main
+capital_region = CYP_nicosia
+corruption = 0.4500
+debt = 1076.7873
+inflation = 0.0370
+tax_revenue_share = 0.2394
+government = presidential_republic
+leader = Nikos Christodoulides (President)
+active_personnel = 13000
+military_gdp_share = 0.0161
 
 [country]
 id = CZE
 name = Czechia
 iso2 = CZ
-capital_region = CZE_main
+capital_region = CZE_hlavni_mesto_praha
+corruption = 0.4100
+debt = 1145.8459
+inflation = 0.0210
+tax_revenue_share = 0.1865
+government = parliamentary_republic
+leader = Andrej Babiš (Prime Minister)
+active_personnel = 27000
+military_gdp_share = 0.0184
 
 [country]
 id = DEU
 name = Germany
 iso2 = DE
-capital_region = DEU_main
+capital_region = DEU_berlin
+corruption = 0.2300
+debt = 2722.1978
+inflation = 0.0270
+tax_revenue_share = 0.1089
+government = parliamentary_republic
+leader = Friedrich Merz (Chancellor)
+active_personnel = 183000
+military_gdp_share = 0.0227
 
 [country]
 id = DJI
 name = Djibouti
 iso2 = DJ
-capital_region = DJI_main
+capital_region = DJI_djibouti
+corruption = 0.6900
+debt = 78.0778
+inflation = 0.0230
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Ismaïl Omar Guelleh (President)
+active_personnel = 13000
+military_gdp_share = 0.0172
 
 [country]
 id = DMA
 name = Dominica
 iso2 = DM
-capital_region = DMA_main
+capital_region = DMA_saint_george
+corruption = 0.4000
+debt = 763.1544
+inflation = 0.0270
+tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Roosevelt Skerrit (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = DNK
 name = Denmark
 iso2 = DK
-capital_region = DNK_main
+capital_region = DNK_hovedstaden
+corruption = 0.1100
+debt = 1415.4146
+inflation = 0.0180
+tax_revenue_share = 0.3336
+government = constitutional_monarchy
+leader = Mette Frederiksen (Prime Minister)
+active_personnel = 15000
+military_gdp_share = 0.0325
 
 [country]
 id = DOM
 name = Dominican Republic
 iso2 = DO
-capital_region = DOM_main
+capital_region = DOM_distrito_nacional
+corruption = 0.6300
+debt = 440.6334
+inflation = 0.0510
+tax_revenue_share = 0.1470
+government = presidential_republic
+leader = Luis Abinader (President)
+active_personnel = 71000
+military_gdp_share = 0.0080
 
 [country]
 id = DZA
 name = Algeria
 iso2 = DZ
-capital_region = DZA_main
+capital_region = DZA_algiers
+corruption = 0.6600
+debt = 218.3306
+inflation = 0.0620
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Abdelmadjid Tebboune (President)
+active_personnel = 326000
+military_gdp_share = 0.0883
 
 [country]
 id = ECU
 name = Ecuador
 iso2 = EC
-capital_region = ECU_main
+capital_region = ECU_pichincha
+corruption = 0.6700
+debt = 270.4927
+inflation = 0.0200
+tax_revenue_share = 0.1309
+government = presidential_republic
+leader = Daniel Noboa (President)
+active_personnel = 42000
+military_gdp_share = 0.0210
 
 [country]
 id = EGY
 name = Egypt
 iso2 = EG
-capital_region = EGY_main
+capital_region = EGY_cairo_governorate
+corruption = 0.7000
+debt = 180.5533
+inflation = 0.1330
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Abdel Fattah el-Sisi (President)
+active_personnel = 836000
+military_gdp_share = 0.0061
 
 [country]
 id = ERI
 name = Eritrea
 iso2 = ER
-capital_region = ERI_main
+capital_region = ERI_maekel_region
+corruption = 0.8700
+debt = 2604.0000
+inflation = 0.0130
+tax_revenue_share = 0.1681
+government = one_party_state
+leader = Isaias Afwerki (President)
+active_personnel = 202000
+military_gdp_share = 0.0172
 
 [country]
 id = ESP
 name = Spain
 iso2 = ES
-capital_region = ESP_main
+capital_region = ESP_comunidad_de_madrid
+corruption = 0.4500
+debt = 2626.0377
+inflation = 0.0370
+tax_revenue_share = 0.1493
+government = constitutional_monarchy
+leader = Pedro Sánchez (Prime Minister)
+active_personnel = 199000
+military_gdp_share = 0.0213
 
 [country]
 id = EST
 name = Estonia
 iso2 = EE
-capital_region = EST_main
+capital_region = EST_harju_maakond
+corruption = 0.2400
+debt = 659.2818
+inflation = 0.0300
+tax_revenue_share = 0.2267
+government = parliamentary_republic
+leader = Kristen Michal (Prime Minister)
+active_personnel = 7000
+military_gdp_share = 0.0337
 
 [country]
 id = ETH
 name = Ethiopia
 iso2 = ET
-capital_region = ETH_main
+capital_region = ETH_addis_ababa
+corruption = 0.6200
+debt = 26.4428
+inflation = 0.1170
+tax_revenue_share = 0.0340
+government = parliamentary_republic
+leader = Abiy Ahmed (Prime Minister)
+active_personnel = 138000
+military_gdp_share = 0.0049
 
 [country]
 id = FIN
 name = Finland
 iso2 = FI
-capital_region = FIN_main
+capital_region = FIN_uusimaa
+corruption = 0.1200
+debt = 3543.4341
+inflation = 0.0240
+tax_revenue_share = 0.2533
+government = parliamentary_republic
+leader = Petteri Orpo (Prime Minister)
+active_personnel = 22000
+military_gdp_share = 0.0257
 
 [country]
 id = FJI
 name = Fiji
 iso2 = FJ
-capital_region = FJI_main
+capital_region = FJI_central
+corruption = 0.4500
+debt = 365.0342
+inflation = 0.0420
+tax_revenue_share = 0.2395
+government = parliamentary_republic
+leader = Sitiveni Rabuka (Prime Minister)
+active_personnel = 4000
+military_gdp_share = 0.0133
 
 [country]
 id = FRA
 name = France
 iso2 = FR
-capital_region = FRA_main
+capital_region = FRA_ile_de_france
+corruption = 0.3400
+debt = 4043.3871
+inflation = 0.0240
+tax_revenue_share = 0.2278
+government = presidential_republic
+leader = Emmanuel Macron (President)
+active_personnel = 304000
+military_gdp_share = 0.0203
 
 [country]
 id = FSM
 name = Micronesia (Federated States of)
 iso2 = FM
-capital_region = FSM_main
+capital_region = FSM_pohnpei
+debt = 23.6745
+inflation = 0.0320
+tax_revenue_share = 0.0703
+government = parliamentary_republic
+leader = Wesley Simina (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = GAB
 name = Gabon
 iso2 = GA
-capital_region = GAB_main
+capital_region = GAB_estuaire
+corruption = 0.7100
+debt = 481.7507
+inflation = 0.0080
+tax_revenue_share = 0.0949
+government = presidential_republic
+leader = Brice Oligui Nguema (President)
+active_personnel = 7000
+military_gdp_share = 0.0166
 
 [country]
 id = GBR
 name = United Kingdom of Great Britain and Northern Ireland
 iso2 = GB
-capital_region = GBR_main
+capital_region = GBR_england
+corruption = 0.3000
+debt = 4092.5578
+inflation = 0.0330
+tax_revenue_share = 0.2689
+government = constitutional_monarchy
+leader = Andy Burnham (Prime Minister)
+active_personnel = 153000
+military_gdp_share = 0.0235
 
 [country]
 id = GEO
 name = Georgia
 iso2 = GE
-capital_region = GEO_main
+capital_region = GEO_tbilisi
+corruption = 0.5000
+debt = 223.4487
+inflation = 0.0540
+tax_revenue_share = 0.2426
+government = parliamentary_republic
+leader = Irakli Kobakhidze (Prime Minister)
+active_personnel = 26000
+military_gdp_share = 0.0175
 
 [country]
 id = GHA
 name = Ghana
 iso2 = GH
-capital_region = GHA_main
+capital_region = GHA_greater_accra_region
+corruption = 0.5700
+debt = 117.2970
+inflation = 0.0480
+tax_revenue_share = 0.1239
+government = presidential_republic
+leader = John Mahama (President)
+active_personnel = 16000
+military_gdp_share = 0.0048
 
 [country]
 id = GIN
 name = Guinea
 iso2 = GN
-capital_region = GIN_main
+capital_region = GIN_conakry
+corruption = 0.7400
+debt = 45.5051
+inflation = 0.0630
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mamady Doumbouya (President)
+active_personnel = 13000
+military_gdp_share = 0.0203
 
 [country]
 id = GMB
 name = Gambia
 iso2 = GM
-capital_region = GMB_main
+capital_region = GMB_banjul
+corruption = 0.6300
+debt = 43.1481
+inflation = 0.0700
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Adama Barrow (President)
+active_personnel = 4000
+military_gdp_share = 0.0057
 
 [country]
 id = GNB
 name = Guinea-Bissau
 iso2 = GW
-capital_region = GNB_main
+capital_region = GNB_bissau
+corruption = 0.7900
+debt = 57.8466
+inflation = 0.0250
+tax_revenue_share = 0.0830
+government = presidential_republic
+leader = Horta Inta-A Na Man (President)
+active_personnel = 4000
+military_gdp_share = 0.0089
 
 [country]
 id = GNQ
 name = Equatorial Guinea
 iso2 = GQ
-capital_region = GNQ_main
+capital_region = GNQ_bioko_norte
+corruption = 0.8500
+debt = 151.6002
+inflation = 0.0330
+tax_revenue_share = 0.0660
+government = presidential_republic
+leader = Teodoro Obiang Nguema Mbasogo (President)
+active_personnel = 1000
+military_gdp_share = 0.0090
 
 [country]
 id = GRC
 name = Greece
 iso2 = GR
-capital_region = GRC_main
+capital_region = GRC_attikis
+corruption = 0.5000
+debt = 2552.8361
+inflation = 0.0420
+tax_revenue_share = 0.2738
+government = parliamentary_republic
+leader = Kyriakos Mitsotakis (Prime Minister)
+active_personnel = 147000
+military_gdp_share = 0.0299
 
 [country]
 id = GRD
 name = Grenada
 iso2 = GD
-capital_region = GRD_main
+capital_region = GRD_saint_george
+corruption = 0.4400
+debt = 563.3341
+inflation = 0.0170
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Dickon Mitchell (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = GTM
 name = Guatemala
 iso2 = GT
-capital_region = GTM_main
+capital_region = GTM_guatemala
+corruption = 0.7400
+debt = 126.3904
+inflation = 0.0300
+tax_revenue_share = 0.1163
+government = presidential_republic
+leader = Bernardo Arévalo (President)
+active_personnel = 43000
+military_gdp_share = 0.0052
 
 [country]
 id = GUY
 name = Guyana
 iso2 = GY
-capital_region = GUY_main
+capital_region = GUY_demerara_mahaica
+corruption = 0.6000
+debt = 571.2257
+inflation = 0.0410
+tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Irfaan Ali (President)
+active_personnel = 3000
+military_gdp_share = 0.0099
 
 [country]
 id = HND
 name = Honduras
 iso2 = HN
-capital_region = HND_main
+capital_region = HND_francisco_morazan
+corruption = 0.7800
+debt = 110.2801
+inflation = 0.0560
+tax_revenue_share = 0.1507
+government = presidential_republic
+leader = Nasry Asfura (President)
+active_personnel = 23000
+military_gdp_share = 0.0146
 
 [country]
 id = HRV
 name = Croatia
 iso2 = HR
-capital_region = HRV_main
+capital_region = HRV_city_of_zagreb
+corruption = 0.5300
+debt = 1062.9131
+inflation = 0.0450
+tax_revenue_share = 0.2118
+government = parliamentary_republic
+leader = Andrej Plenković (Prime Minister)
+active_personnel = 20000
+military_gdp_share = 0.0202
 
 [country]
 id = HTI
 name = Haiti
 iso2 = HT
-capital_region = HTI_main
+capital_region = HTI_departement_de_l_ouest
+corruption = 0.8400
+debt = 19.7049
+inflation = 0.2150
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Alix Didier Fils-Aimé (Prime Minister)
+active_personnel = 1000
+military_gdp_share = 0.0012
 
 [country]
 id = HUN
 name = Hungary
 iso2 = HU
-capital_region = HUN_main
+capital_region = HUN_budapest
+corruption = 0.6000
+debt = 1420.2251
+inflation = 0.0190
+tax_revenue_share = 0.2274
+government = parliamentary_republic
+leader = Péter Magyar (Prime Minister)
+active_personnel = 46000
+military_gdp_share = 0.0204
 
 [country]
 id = IDN
 name = Indonesia
 iso2 = ID
-capital_region = IDN_main
+capital_region = IDN_jakarta_special_capital_region
+corruption = 0.6600
+debt = 146.9643
+inflation = 0.0330
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Prabowo Subianto (President)
+active_personnel = 676000
+military_gdp_share = 0.0104
 
 [country]
 id = IND
 name = India
 iso2 = IN
-capital_region = IND_main
+capital_region = IND_delhi
+corruption = 0.6100
+debt = 156.4303
+inflation = 0.0500
+tax_revenue_share = 0.0693
+government = parliamentary_republic
+leader = Narendra Modi (Prime Minister)
+active_personnel = 3068000
+military_gdp_share = 0.0230
 
 [country]
 id = IRL
 name = Ireland
 iso2 = IE
-capital_region = IRL_main
+capital_region = IRL_dublin
+corruption = 0.2400
+debt = 3070.6704
+inflation = 0.0340
+tax_revenue_share = 0.1794
+government = parliamentary_republic
+leader = Micheál Martin (Taoiseach)
+active_personnel = 9000
+military_gdp_share = 0.0022
 
 [country]
 id = IRN
 name = Iran (Islamic Republic of)
 iso2 = IR
-capital_region = IRN_main
+capital_region = IRN_tehran
+corruption = 0.7700
+debt = 106.8822
+inflation = 0.7860
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mojtaba Khamenei (Supreme Leader)
+active_personnel = 650000
+military_gdp_share = 0.0209
 
 [country]
 id = IRQ
 name = Iraq
 iso2 = IQ
-capital_region = IRQ_main
+capital_region = IRQ_baghdad
+corruption = 0.7200
+debt = 267.9159
+inflation = 0.0350
+tax_revenue_share = 0.0134
+government = parliamentary_republic
+leader = Ali al-Zaidi (Prime Minister)
+active_personnel = 459000
+military_gdp_share = 0.0245
 
 [country]
 id = ISL
 name = Iceland
 iso2 = IS
-capital_region = ISL_main
+capital_region = ISL_capital_region
+corruption = 0.2300
+debt = 3739.4461
+inflation = 0.0560
+tax_revenue_share = 0.2316
+government = parliamentary_republic
+leader = Kristrún Frostadóttir (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = ISR
 name = Israel
 iso2 = IL
-capital_region = ISR_main
+capital_region = ISR_tel_aviv
+corruption = 0.3800
+debt = 2891.5349
+inflation = 0.0180
+tax_revenue_share = 0.2324
+government = parliamentary_republic
+leader = Gadi Eisenkot (Prime Minister)
+active_personnel = 178000
+military_gdp_share = 0.0781
 
 [country]
 id = ITA
 name = Italy
 iso2 = IT
-capital_region = ITA_main
+capital_region = ITA_lazio
+corruption = 0.4700
+debt = 4160.0274
+inflation = 0.0330
+tax_revenue_share = 0.2560
+government = parliamentary_republic
+leader = Giorgia Meloni (Prime Minister)
+active_personnel = 338000
+military_gdp_share = 0.0189
 
 [country]
 id = JAM
 name = Jamaica
 iso2 = JM
-capital_region = JAM_main
+capital_region = JAM_kingston
+corruption = 0.5600
+debt = 358.4403
+inflation = 0.0590
+tax_revenue_share = 0.2367
+government = constitutional_monarchy
+leader = Andrew Holness (Prime Minister)
+active_personnel = 6000
+military_gdp_share = 0.0137
 
 [country]
 id = JOR
 name = Jordan
 iso2 = JO
-capital_region = JOR_main
+capital_region = JOR_amman
+corruption = 0.5000
+debt = 307.3156
+inflation = 0.0250
+tax_revenue_share = 0.1552
+government = constitutional_monarchy
+leader = Abdullah II (King)
+active_personnel = 116000
+military_gdp_share = 0.0456
 
 [country]
 id = JPN
 name = Japan
 iso2 = JP
-capital_region = JPN_main
+capital_region = JPN_tokyo
+corruption = 0.2900
+debt = 4993.3735
+inflation = 0.0200
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Sanae Takaichi (Prime Minister)
+active_personnel = 261000
+military_gdp_share = 0.0141
 
 [country]
 id = KAZ
 name = Kazakhstan
 iso2 = KZ
-capital_region = KAZ_main
+capital_region = KAZ_astana
+corruption = 0.6200
+debt = 243.5674
+inflation = 0.1030
+tax_revenue_share = 0.1189
+government = presidential_republic
+leader = Kassym-Jomart Tokayev (President)
+active_personnel = 71000
+military_gdp_share = 0.0043
 
 [country]
 id = KEN
 name = Kenya
 iso2 = KE
-capital_region = KEN_main
+capital_region = KEN_nairobi
+corruption = 0.7000
+debt = 119.9839
+inflation = 0.0600
+tax_revenue_share = 0.1406
+government = presidential_republic
+leader = William Ruto (President)
+active_personnel = 24000
+military_gdp_share = 0.0107
 
 [country]
 id = KGZ
 name = Kyrgyzstan
 iso2 = KG
-capital_region = KGZ_main
+capital_region = KGZ_bishkek
+corruption = 0.7400
+debt = 72.9665
+inflation = 0.1270
+tax_revenue_share = 0.1962
+government = presidential_republic
+leader = Sadyr Japarov (President)
+active_personnel = 21000
+military_gdp_share = 0.0292
 
 [country]
 id = KHM
 name = Cambodia
 iso2 = KH
-capital_region = KHM_main
+capital_region = KHM_phnom_penh
+corruption = 0.8000
+debt = 50.2204
+inflation = 0.0560
+tax_revenue_share = 0.1220
+government = constitutional_monarchy
+leader = Hun Manet (Prime Minister)
+active_personnel = 191000
+military_gdp_share = 0.0145
 
 [country]
 id = KIR
 name = Kiribati
 iso2 = KI
-capital_region = KIR_main
+capital_region = KIR_gilbert_islands
+debt = 13.7234
+inflation = 0.0450
+tax_revenue_share = 0.1753
+government = parliamentary_republic
+leader = Taneti Maamau (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = KNA
 name = Saint Kitts and Nevis
 iso2 = KN
-capital_region = KNA_main
+capital_region = KNA_saint_george_basseterre
+debt = 1143.7617
+inflation = 0.0360
+tax_revenue_share = 0.1504
+government = constitutional_monarchy
+leader = Terrance Drew (Prime Minister)
+active_personnel = 300
+military_gdp_share = 0.0172
 
 [country]
 id = KOR
 name = Republic of Korea
 iso2 = KR
-capital_region = KOR_main
+capital_region = KOR_seoul
+corruption = 0.3700
+debt = 1193.5771
+inflation = 0.0270
+tax_revenue_share = 0.1329
+government = presidential_republic
+leader = Lee Jae Myung (President)
+active_personnel = 569000
+military_gdp_share = 0.0260
 
 [country]
 id = KWT
 name = Kuwait
 iso2 = KW
-capital_region = KWT_main
+capital_region = KWT_al_asimah
+corruption = 0.5400
+debt = 598.6970
+inflation = 0.0220
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Mishal Al-Ahmad Al-Jaber Al-Sabah (Emir)
+active_personnel = 25000
+military_gdp_share = 0.0469
 
 [country]
 id = LAO
 name = Lao People's Democratic Republic
 iso2 = LA
-capital_region = LAO_main
+capital_region = LAO_vientiane_capital
+corruption = 0.6600
+debt = 129.2228
+inflation = 0.0920
+tax_revenue_share = 0.1211
+government = one_party_state
+leader = Thongloun Sisoulith (General Secretary of the People's Revolutionary Party)
+active_personnel = 129000
+military_gdp_share = 0.0172
 
 [country]
 id = LBN
 name = Lebanon
 iso2 = LB
-capital_region = LBN_main
+capital_region = LBN_beyrouth
+corruption = 0.7700
+debt = 434.3556
+inflation = 0.1460
+tax_revenue_share = 0.1114
+government = parliamentary_republic
+leader = Nawaf Salam (Prime Minister)
+active_personnel = 80000
+military_gdp_share = 0.0251
 
 [country]
 id = LBR
 name = Liberia
 iso2 = LR
-capital_region = LBR_main
+capital_region = LBR_montserrado
+corruption = 0.7200
+debt = 34.4293
+inflation = 0.0590
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Joseph Boakai (President)
+active_personnel = 2000
+military_gdp_share = 0.0085
 
 [country]
 id = LBY
 name = Libya
 iso2 = LY
-capital_region = LBY_main
+capital_region = LBY_tajura_wa_an_nawahi_al_arba
+corruption = 0.8700
+debt = 562.3960
+inflation = 0.1410
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Abdul Hamid Dbeibeh (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0357
 
 [country]
 id = LCA
 name = Saint Lucia
 iso2 = LC
-capital_region = LCA_main
+capital_region = LCA_castries
+corruption = 0.4100
+debt = 802.1901
+inflation = 0.0290
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Philip J. Pierre (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = LIE
 name = Liechtenstein
 iso2 = LI
-capital_region = LIE_main
+capital_region = LIE_vaduz
+debt = 76.6796
+inflation = 0.0070
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Hans-Adam II (Prince)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = LKA
 name = Sri Lanka
 iso2 = LK
-capital_region = LKA_main
+capital_region = LKA_western_province
+corruption = 0.6500
+debt = 331.6995
+inflation = 0.0530
+tax_revenue_share = 0.0988
+government = presidential_republic
+leader = Anura Kumara Dissanayake (President)
+active_personnel = 317000
+military_gdp_share = 0.0131
 
 [country]
 id = LSO
 name = Lesotho
 iso2 = LS
-capital_region = LSO_main
+capital_region = LSO_maseru_district
+corruption = 0.6300
+debt = 36.0300
+inflation = 0.0460
+tax_revenue_share = 0.3542
+government = constitutional_monarchy
+leader = Sam Matekane (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0163
 
 [country]
 id = LTU
 name = Lithuania
 iso2 = LT
-capital_region = LTU_main
+capital_region = LTU_vilnius_county
+corruption = 0.3500
+debt = 1026.2061
+inflation = 0.0540
+tax_revenue_share = 0.2187
+government = presidential_republic
+leader = Gitanas Nausėda (President)
+active_personnel = 37000
+military_gdp_share = 0.0308
 
 [country]
 id = LUX
 name = Luxembourg
 iso2 = LU
-capital_region = LUX_main
+capital_region = LUX_canton_luxembourg
+corruption = 0.2200
+debt = 2923.2366
+inflation = 0.0300
+tax_revenue_share = 0.2864
+government = constitutional_monarchy
+leader = Luc Frieden (Prime Minister)
+active_personnel = 1000
+military_gdp_share = 0.0085
 
 [country]
 id = LVA
 name = Latvia
 iso2 = LV
-capital_region = LVA_main
+capital_region = LVA_riga
+corruption = 0.4000
+debt = 861.4075
+inflation = 0.0360
+tax_revenue_share = 0.1765
+government = parliamentary_republic
+leader = Andris Kulbergs (Prime Minister)
+active_personnel = 9000
+military_gdp_share = 0.0361
 
 [country]
 id = MAR
 name = Morocco
 iso2 = MA
-capital_region = MAR_main
+capital_region = MAR_rabat_sale_kenitra
+corruption = 0.6100
+debt = 220.1487
+inflation = 0.0090
+tax_revenue_share = 0.2268
+government = constitutional_monarchy
+leader = Mohammed VI (King)
+active_personnel = 246000
+military_gdp_share = 0.0354
 
 [country]
 id = MCO
 name = Monaco
 iso2 = MC
-capital_region = MCO_main
+capital_region = MCO_monaco
+debt = 10632.3217
+inflation = 0.0390
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Albert II (Sovereign Prince)
+active_personnel = 124
+military_gdp_share = 0.0172
 
 [country]
 id = MDA
 name = Republic of Moldova
 iso2 = MD
-capital_region = MDA_main
+capital_region = MDA_chisinau
+corruption = 0.5800
+debt = 251.0310
+inflation = 0.0740
+tax_revenue_share = 0.1879
+government = parliamentary_republic
+leader = Vasile Tofan (Prime Minister)
+active_personnel = 6000
+military_gdp_share = 0.0056
 
 [country]
 id = MDG
 name = Madagascar
 iso2 = MG
-capital_region = MDG_main
+capital_region = MDG_analamanga
+corruption = 0.7500
+debt = 20.7877
+inflation = 0.0840
+tax_revenue_share = 0.1094
+government = presidential_republic
+leader = Michael Randrianirina (President)
+active_personnel = 22000
+military_gdp_share = 0.0062
 
 [country]
 id = MDV
 name = Maldives
 iso2 = MV
-capital_region = MDV_main
+capital_region = MDV_male
+corruption = 0.6100
+debt = 1330.5264
+inflation = 0.0400
+tax_revenue_share = 0.1945
+government = presidential_republic
+leader = Mohamed Muizzu (President)
+active_personnel = 9900
+military_gdp_share = 0.0172
 
 [country]
 id = MEX
 name = Mexico
 iso2 = MX
-capital_region = MEX_main
+capital_region = MEX_distrito_federal
+corruption = 0.7300
+debt = 600.7963
+inflation = 0.0380
+tax_revenue_share = 0.1482
+government = presidential_republic
+leader = Claudia Sheinbaum (President)
+active_personnel = 341000
+military_gdp_share = 0.0074
 
 [country]
 id = MHL
 name = Marshall Islands
 iso2 = MH
-capital_region = MHL_main
+capital_region = MHL_majuro
+debt = 82.1924
+inflation = 0.0860
+tax_revenue_share = 0.1716
+government = parliamentary_republic
+leader = Hilda Heine (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = MKD
 name = North Macedonia
 iso2 = MK
-capital_region = MKD_main
+capital_region = MKD_skopje
+corruption = 0.6000
+debt = 393.1082
+inflation = 0.0400
+tax_revenue_share = 0.1876
+government = parliamentary_republic
+leader = Hristijan Mickoski (Prime Minister)
+active_personnel = 16000
+military_gdp_share = 0.0197
 
 [country]
 id = MLI
 name = Mali
 iso2 = ML
-capital_region = MLI_main
+capital_region = MLI_bamako
+corruption = 0.7200
+debt = 32.9981
+inflation = 0.0300
+tax_revenue_share = 0.1195
+government = presidential_republic
+leader = Assimi Goita (President)
+active_personnel = 41000
+military_gdp_share = 0.0387
 
 [country]
 id = MLT
 name = Malta
 iso2 = MT
-capital_region = MLT_main
+capital_region = MLT_valletta
+corruption = 0.5100
+debt = 1548.3653
+inflation = 0.0240
+tax_revenue_share = 0.2408
+government = parliamentary_republic
+leader = Robert Abela (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0045
 
 [country]
 id = MMR
 name = Myanmar
 iso2 = MM
-capital_region = MMR_main
+capital_region = MMR_mandalay
+corruption = 0.8400
+debt = 55.2768
+inflation = 0.2000
+tax_revenue_share = 0.0602
+government = parliamentary_republic
+leader = Min Aung Hlaing (President)
+active_personnel = 463000
+military_gdp_share = 0.0660
 
 [country]
 id = MNE
 name = Montenegro
 iso2 = ME
-capital_region = MNE_main
+capital_region = MNE_podgorica_municipality
+corruption = 0.5400
+debt = 689.4287
+inflation = 0.0350
+tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Milojko Spajić (Prime Minister)
+active_personnel = 12000
+military_gdp_share = 0.0189
 
 [country]
 id = MNG
 name = Mongolia
 iso2 = MN
-capital_region = MNG_main
+capital_region = MNG_ulaanbaatar
+corruption = 0.6900
+debt = 218.3521
+inflation = 0.1100
+tax_revenue_share = 0.1685
+government = presidential_republic
+leader = Nyam-Osoryn Uchral (Prime Minister)
+active_personnel = 18000
+military_gdp_share = 0.0088
 
 [country]
 id = MOZ
 name = Mozambique
 iso2 = MZ
-capital_region = MOZ_main
+capital_region = MOZ_maputo
+corruption = 0.7900
+debt = 39.7381
+inflation = 0.0560
+tax_revenue_share = 0.2185
+government = presidential_republic
+leader = Daniel Chapo (President)
+active_personnel = 11000
+military_gdp_share = 0.0187
 
 [country]
 id = MRT
 name = Mauritania
 iso2 = MR
-capital_region = MRT_main
+capital_region = MRT_nouakchott
+corruption = 0.7000
+debt = 58.6256
+inflation = 0.0800
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mohamed Ould Ghazouani (President)
+active_personnel = 21000
+military_gdp_share = 0.0275
 
 [country]
 id = MUS
 name = Mauritius
 iso2 = MU
-capital_region = MUS_main
+capital_region = MUS_port_louis
+corruption = 0.5200
+debt = 792.7092
+inflation = 0.0470
+tax_revenue_share = 0.2053
+government = parliamentary_republic
+leader = Navin Ramgoolam (Prime Minister)
+active_personnel = 3000
+military_gdp_share = 0.0015
 
 [country]
 id = MWI
 name = Malawi
 iso2 = MW
-capital_region = MWI_main
+capital_region = MWI_central_region
+corruption = 0.6600
+debt = 36.4840
+inflation = 0.2190
+tax_revenue_share = 0.1560
+government = presidential_republic
+leader = Peter Mutharika (President)
+active_personnel = 15000
+military_gdp_share = 0.0115
 
 [country]
 id = MYS
 name = Malaysia
 iso2 = MY
-capital_region = MYS_main
+capital_region = MYS_kuala_lumpur
+corruption = 0.4800
+debt = 632.6275
+inflation = 0.0220
+tax_revenue_share = 0.1243
+government = constitutional_monarchy
+leader = Anwar Ibrahim (Prime Minister)
+active_personnel = 136000
+military_gdp_share = 0.0104
 
 [country]
 id = NAM
 name = Namibia
 iso2 = NA
-capital_region = NAM_main
+capital_region = NAM_khomas
+corruption = 0.5400
+debt = 229.2547
+inflation = 0.0410
+tax_revenue_share = 0.3387
+government = presidential_republic
+leader = Netumbo Nandi-Ndaitwah (President)
+active_personnel = 16000
+military_gdp_share = 0.0277
 
 [country]
 id = NER
 name = Niger
 iso2 = NE
-capital_region = NER_main
+capital_region = NER_niamey
+corruption = 0.6900
+debt = 25.0057
+inflation = -0.0190
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Abdourahamane Tiani (President)
+active_personnel = 10000
+military_gdp_share = 0.0214
 
 [country]
 id = NGA
 name = Nigeria
 iso2 = NG
-capital_region = NGA_main
+capital_region = NGA_lagos
+corruption = 0.7400
+debt = 29.5056
+inflation = 0.1560
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Bola Tinubu (President)
+active_personnel = 223000
+military_gdp_share = 0.0091
 
 [country]
 id = NIC
 name = Nicaragua
 iso2 = NI
-capital_region = NIC_main
+capital_region = NIC_managua
+corruption = 0.8600
+debt = 70.0701
+inflation = 0.0350
+tax_revenue_share = 0.2009
+government = presidential_republic
+leader = Daniel Ortega (Co-Presidents)
+active_personnel = 12000
+military_gdp_share = 0.0056
 
 [country]
 id = NLD
 name = Netherlands
 iso2 = NL
-capital_region = NLD_main
+capital_region = NLD_zuid_holland
+corruption = 0.2200
+debt = 2330.1610
+inflation = 0.0290
+tax_revenue_share = 0.2528
+government = constitutional_monarchy
+leader = Rob Jetten (Prime Minister)
+active_personnel = 41000
+military_gdp_share = 0.0219
 
 [country]
 id = NOR
 name = Norway
 iso2 = NO
-capital_region = NOR_main
+capital_region = NOR_oslo
+corruption = 0.1900
+debt = 2635.6142
+inflation = 0.0320
+tax_revenue_share = 0.2454
+government = constitutional_monarchy
+leader = Jonas Gahr Støre (Prime Minister)
+active_personnel = 25000
+military_gdp_share = 0.0328
 
 [country]
 id = NPL
 name = Nepal
 iso2 = NP
-capital_region = NPL_main
+capital_region = NPL_bagmati
+corruption = 0.6600
+debt = 52.8495
+inflation = 0.0310
+tax_revenue_share = 0.1394
+government = parliamentary_republic
+leader = Balen Shah (Prime Minister)
+active_personnel = 112000
+military_gdp_share = 0.0097
 
 [country]
 id = NRU
 name = Nauru
 iso2 = NR
-capital_region = NRU_main
+capital_region = NRU_meneng
+debt = 26.5129
+inflation = 0.0570
+tax_revenue_share = 0.2142
+government = parliamentary_republic
+leader = David Adeang (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = NZL
 name = New Zealand
 iso2 = NZ
-capital_region = NZL_main
+capital_region = NZL_wellington_region
+corruption = 0.1900
+debt = 1972.4078
+inflation = 0.0410
+tax_revenue_share = 0.2952
+government = constitutional_monarchy
+leader = Christopher Luxon (Prime Minister)
+active_personnel = 10000
+military_gdp_share = 0.0110
 
 [country]
 id = OMN
 name = Oman
 iso2 = OM
-capital_region = OMN_main
+capital_region = OMN_muscat
+corruption = 0.4800
+debt = 432.1196
+inflation = 0.0320
+tax_revenue_share = 0.1681
+government = absolute_monarchy
+leader = Haitham bin Tariq (Sultan)
+active_personnel = 47000
+military_gdp_share = 0.0568
 
 [country]
 id = PAK
 name = Pakistan
 iso2 = PK
-capital_region = PAK_main
+capital_region = PAK_islamabad_capital_territory
+corruption = 0.7200
+debt = 77.5927
+inflation = 0.0710
+tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Shehbaz Sharif (Prime Minister)
+active_personnel = 943000
+military_gdp_share = 0.0291
 
 [country]
 id = PAN
 name = Panama
 iso2 = PA
-capital_region = PAN_main
+capital_region = PAN_provincia_de_panama
+corruption = 0.6700
+debt = 777.4570
+inflation = 0.0180
+tax_revenue_share = 0.0718
+government = presidential_republic
+leader = José Raúl Mulino (President)
+active_personnel = 28000
+military_gdp_share = 0.0000
 
 [country]
 id = PER
 name = Peru
 iso2 = PE
-capital_region = PER_main
+capital_region = PER_municipalidad_metropolitana_de_lima
+corruption = 0.7000
+debt = 192.9286
+inflation = 0.0380
+tax_revenue_share = 0.1592
+government = presidential_republic
+leader = Keiko Fujimori (President)
+active_personnel = 158000
+military_gdp_share = 0.0081
 
 [country]
 id = PHL
 name = Philippines
 iso2 = PH
-capital_region = PHL_main
+capital_region = PHL_ncr
+corruption = 0.6800
+debt = 175.7617
+inflation = 0.0560
+tax_revenue_share = 0.1437
+government = presidential_republic
+leader = Bongbong Marcos (President)
+active_personnel = 157000
+military_gdp_share = 0.0130
 
 [country]
 id = PLW
 name = Palau
 iso2 = PW
-capital_region = PLW_main
+capital_region = PLW_melekeok
+debt = 731.9717
+inflation = 0.0170
+tax_revenue_share = 0.1808
+government = presidential_republic
+leader = Surangel Whipps Jr (President)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = PNG
 name = Papua New Guinea
 iso2 = PG
-capital_region = PNG_main
+capital_region = PNG_national_capital_district
+corruption = 0.7400
+debt = 98.4335
+inflation = 0.0480
+tax_revenue_share = 0.1554
+government = constitutional_monarchy
+leader = James Marape (Prime Minister)
+active_personnel = 4000
+military_gdp_share = 0.0035
 
 [country]
 id = POL
 name = Poland
 iso2 = PL
-capital_region = POL_main
+capital_region = POL_masovian_voivodeship
+corruption = 0.4700
+debt = 1318.4062
+inflation = 0.0320
+tax_revenue_share = 0.1739
+government = parliamentary_republic
+leader = Donald Tusk (Prime Minister)
+active_personnel = 189000
+military_gdp_share = 0.0450
 
 [country]
 id = PRK
 name = Democratic People's Republic of Korea
 iso2 = KP
-capital_region = PRK_main
+capital_region = PRK_pyongyang
+corruption = 0.8500
+debt = 530.0000
+inflation = 0.0390
+tax_revenue_share = 0.1681
+government = one_party_state
+leader = Kim Jong Un (General Secretary of the Workers' Party)
+active_personnel = 1469000
+military_gdp_share = 0.0172
 
 [country]
 id = PRT
 name = Portugal
 iso2 = PT
-capital_region = PRT_main
+capital_region = PRT_lisboa
+corruption = 0.4400
+debt = 1901.7166
+inflation = 0.0320
+tax_revenue_share = 0.2235
+government = presidential_republic
+leader = Luís Montenegro (Prime Minister)
+active_personnel = 52000
+military_gdp_share = 0.0171
 
 [country]
 id = PRY
 name = Paraguay
 iso2 = PY
-capital_region = PRY_main
+capital_region = PRY_asuncion
+corruption = 0.7600
+debt = 179.1368
+inflation = 0.0310
+tax_revenue_share = 0.1133
+government = presidential_republic
+leader = Pedro Alliana (President)
+active_personnel = 29000
+military_gdp_share = 0.0088
 
 [country]
 id = PSE
 name = State of Palestine
 iso2 = PS
-capital_region = PSE_main
+capital_region = PSE_ramallah_al_bireh
+debt = 123.4754
+inflation = 0.0981
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mahmoud Abbas (President)
+active_personnel = 0
+military_gdp_share = 0.0172
 
 [country]
 id = QAT
 name = Qatar
 iso2 = QA
-capital_region = QAT_main
+capital_region = QAT_doha
+corruption = 0.4200
+debt = 2344.0266
+inflation = 0.0360
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Tamim bin Hamad Al Thani (Emir)
+active_personnel = 22000
+military_gdp_share = 0.0650
 
 [country]
 id = ROU
 name = Romania
 iso2 = RO
-capital_region = ROU_main
+capital_region = ROU_bucuresti
+corruption = 0.5500
+debt = 982.7571
+inflation = 0.0820
+tax_revenue_share = 0.1621
+government = presidential_republic
+leader = Luca Niculescu (Prime Minister)
+active_personnel = 128000
+military_gdp_share = 0.0228
 
 [country]
 id = RUS
 name = Russian Federation
 iso2 = RU
-capital_region = RUS_main
+capital_region = RUS_moscow
+corruption = 0.7800
+debt = 239.9300
+inflation = 0.0610
+tax_revenue_share = 0.1087
+government = presidential_republic
+leader = Vladimir Putin (President)
+active_personnel = 1454000
+military_gdp_share = 0.0750
 
 [country]
 id = RWA
 name = Rwanda
 iso2 = RW
-capital_region = RWA_main
+capital_region = RWA_city_of_kigali
+corruption = 0.4200
+debt = 49.6263
+inflation = 0.1230
+tax_revenue_share = 0.1269
+government = presidential_republic
+leader = Paul Kagame (President)
+active_personnel = 35000
+military_gdp_share = 0.0129
 
 [country]
 id = SAU
 name = Saudi Arabia
 iso2 = SA
-capital_region = SAU_main
+capital_region = SAU_riyadh_region
+corruption = 0.4300
+debt = 851.6103
+inflation = 0.0190
+tax_revenue_share = 0.0809
+government = absolute_monarchy
+leader = Mohammed bin Salman (Crown Prince)
+active_personnel = 282000
+military_gdp_share = 0.0648
 
 [country]
 id = SDN
 name = Sudan
 iso2 = SD
-capital_region = SDN_main
+capital_region = SDN_khartoum
+corruption = 0.8600
+debt = 271.2552
+inflation = 0.4130
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Kamil Idris (Prime Minister)
+active_personnel = 144000
+military_gdp_share = 0.0093
 
 [country]
 id = SEN
 name = Senegal
 iso2 = SN
-capital_region = SEN_main
+capital_region = SEN_dakar
+corruption = 0.5400
+debt = 173.8725
+inflation = 0.0146
+tax_revenue_share = 0.1954
+government = presidential_republic
+leader = Bassirou Diomaye Faye (President)
+active_personnel = 19000
+military_gdp_share = 0.0156
 
 [country]
 id = SGP
 name = Singapore
 iso2 = SG
-capital_region = SGP_main
+capital_region = SGP_central_region
+corruption = 0.1600
+debt = 11453.2591
+inflation = 0.0230
+tax_revenue_share = 0.1356
+government = parliamentary_republic
+leader = Lawrence Wong (Prime Minister)
+active_personnel = 59000
+military_gdp_share = 0.0305
 
 [country]
 id = SLB
 name = Solomon Islands
 iso2 = SB
-capital_region = SLB_main
+capital_region = SLB_capital_territory_honiara
+corruption = 0.5600
+debt = 46.6462
+inflation = 0.0510
+tax_revenue_share = 0.2327
+government = constitutional_monarchy
+leader = Matthew Wale (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = SLE
 name = Sierra Leone
 iso2 = SL
-capital_region = SLE_main
+capital_region = SLE_western_area
+corruption = 0.6600
+debt = 29.5337
+inflation = 0.1380
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Julius Maada Bio (President)
+active_personnel = 9000
+military_gdp_share = 0.0037
 
 [country]
 id = SLV
 name = El Salvador
 iso2 = SV
-capital_region = SLV_main
+capital_region = SLV_departamento_de_san_salvador
+corruption = 0.6800
+debt = 341.4331
+inflation = 0.0270
+tax_revenue_share = 0.2180
+government = presidential_republic
+leader = Nayib Bukele (President)
+active_personnel = 42000
+military_gdp_share = 0.0134
 
 [country]
 id = SMR
 name = San Marino
 iso2 = SM
-capital_region = SMR_main
+capital_region = SMR_citta_di_san_marino
+debt = 2368.7794
+inflation = 0.0280
+tax_revenue_share = 0.1727
+government = parliamentary_republic
+leader = Gerardo Giovagnoli and William Casali (Captains Regent)
+active_personnel = 0
+military_gdp_share = 0.0110
 
 [country]
 id = SOM
 name = Somalia
 iso2 = SO
-capital_region = SOM_main
+capital_region = SOM_banadir
+corruption = 0.9100
+debt = 5.8318
+inflation = 0.0630
+tax_revenue_share = 0.0224
+government = presidential_republic
+leader = Hamza Abdi Barre (Prime Minister)
+active_personnel = 14000
+military_gdp_share = 0.0154
 
 [country]
 id = SRB
 name = Serbia
 iso2 = RS
-capital_region = SRB_main
+capital_region = SRB_belgrade
+corruption = 0.6700
+debt = 456.0657
+inflation = 0.0310
+tax_revenue_share = 0.2389
+government = parliamentary_republic
+leader = Đuro Macut (Prime Minister)
+active_personnel = 32000
+military_gdp_share = 0.0276
 
 [country]
 id = SSD
 name = South Sudan
 iso2 = SS
-capital_region = SSD_main
+capital_region = SSD_central_equatoria
+corruption = 0.9100
+debt = 432.0000
+inflation = 0.2760
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Salva Kiir (President)
+active_personnel = 53000
+military_gdp_share = 0.0342
 
 [country]
 id = STP
 name = Sao Tome and Principe
 iso2 = ST
-capital_region = STP_main
+capital_region = STP_agua_grande
+corruption = 0.5500
+debt = 159.0368
+inflation = 0.1100
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Américo Ramos (Prime Minister)
+active_personnel = 300
+military_gdp_share = 0.0172
 
 [country]
 id = SUR
 name = Suriname
 iso2 = SR
-capital_region = SUR_main
+capital_region = SUR_paramaribo
+corruption = 0.6200
+debt = 419.0815
+inflation = 0.1050
+tax_revenue_share = 0.1681
+government = parliamentary_republic
+leader = Jennifer Geerlings-Simons (President)
+active_personnel = 2000
+military_gdp_share = 0.0172
 
 [country]
 id = SVK
 name = Slovakia
 iso2 = SK
-capital_region = SVK_main
+capital_region = SVK_region_of_bratislava
+corruption = 0.5200
+debt = 1236.6805
+inflation = 0.0360
+tax_revenue_share = 0.1914
+government = parliamentary_republic
+leader = Robert Fico (Prime Minister)
+active_personnel = 18000
+military_gdp_share = 0.0203
 
 [country]
 id = SVN
 name = Slovenia
 iso2 = SI
-capital_region = SVN_main
+capital_region = SVN_zahodna_slovenija
+corruption = 0.4200
+debt = 1653.2042
+inflation = 0.0350
+tax_revenue_share = 0.2099
+government = parliamentary_republic
+leader = Janez Janša (Prime Minister)
+active_personnel = 7000
+military_gdp_share = 0.0154
 
 [country]
 id = SWE
 name = Sweden
 iso2 = SE
-capital_region = SWE_main
+capital_region = SWE_stockholms_lan
+corruption = 0.2000
+debt = 1543.5560
+inflation = 0.0110
+tax_revenue_share = 0.2723
+government = constitutional_monarchy
+leader = Ulf Kristersson (Prime Minister)
+active_personnel = 15000
+military_gdp_share = 0.0247
 
 [country]
 id = SWZ
 name = Eswatini
 iso2 = SZ
-capital_region = SWZ_main
+capital_region = SWZ_hhohho
+corruption = 0.7700
+debt = 150.2359
+inflation = 0.0290
+tax_revenue_share = 0.2435
+government = absolute_monarchy
+leader = Mswati III (King)
+active_personnel = 3000
+military_gdp_share = 0.0160
 
 [country]
 id = SYC
 name = Seychelles
 iso2 = SC
-capital_region = SYC_main
+capital_region = SYC_mont_buxton
+corruption = 0.3200
+debt = 713.9599
+inflation = 0.0090
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Patrick Herminie (President)
+active_personnel = 0
+military_gdp_share = 0.0124
 
 [country]
 id = SYR
 name = Syrian Arab Republic
 iso2 = SY
-capital_region = SYR_main
+capital_region = SYR_damascus
+corruption = 0.8500
+debt = 39.0139
+inflation = 0.1342
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Ahmed al-Sharaa (President)
+active_personnel = 269000
+military_gdp_share = 0.0172
 
 [country]
 id = TCD
 name = Chad
 iso2 = TD
-capital_region = TCD_main
+capital_region = TCD_ville_de_ndjamena
+corruption = 0.7800
+debt = 22.1468
+inflation = -0.0070
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Mahamat Déby (President)
+active_personnel = 45000
+military_gdp_share = 0.0319
 
 [country]
 id = TGO
 name = Togo
 iso2 = TG
-capital_region = TGO_main
+capital_region = TGO_maritime_region
+corruption = 0.6800
+debt = 62.3686
+inflation = 0.0110
+tax_revenue_share = 0.1392
+government = parliamentary_republic
+leader = Faure Gnassingbé (Prime Minister)
+active_personnel = 10000
+military_gdp_share = 0.0187
 
 [country]
 id = THA
 name = Thailand
 iso2 = TH
-capital_region = THA_main
+capital_region = THA_bangkok
+corruption = 0.6700
+debt = 377.1173
+inflation = 0.0210
+tax_revenue_share = 0.1518
+government = constitutional_monarchy
+leader = Anutin Charnvirakul (Prime Minister)
+active_personnel = 455000
+military_gdp_share = 0.0104
 
 [country]
 id = TJK
 name = Tajikistan
 iso2 = TJ
-capital_region = TJK_main
+capital_region = TJK_dushanbe
+corruption = 0.8100
+debt = 20.8701
+inflation = 0.0410
+tax_revenue_share = 0.1071
+government = presidential_republic
+leader = Emomali Rahmon (President)
+active_personnel = 17000
+military_gdp_share = 0.0147
 
 [country]
 id = TKM
 name = Turkmenistan
 iso2 = TM
-capital_region = TKM_main
+capital_region = TKM_ahai
+corruption = 0.8300
+debt = 13.2113
+inflation = 0.0560
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Serdar Berdimuhamedow (President)
+active_personnel = 57000
+military_gdp_share = 0.0172
 
 [country]
 id = TLS
 name = Timor-Leste
 iso2 = TL
-capital_region = TLS_main
+capital_region = TLS_dili
+corruption = 0.5600
+debt = 12.9834
+inflation = 0.0210
+tax_revenue_share = 0.2164
+government = presidential_republic
+leader = Xanana Gusmão (Prime Minister)
+active_personnel = 2000
+military_gdp_share = 0.0225
 
 [country]
 id = TON
 name = Tonga
 iso2 = TO
-capital_region = TON_main
+capital_region = TON_tongatapu
+debt = 109.4519
+inflation = 0.0380
+tax_revenue_share = 0.2045
+government = constitutional_monarchy
+leader = Fatafehi Fakafānua (Prime Minister)
+active_personnel = 750
+military_gdp_share = 0.0172
 
 [country]
 id = TTO
 name = Trinidad and Tobago
 iso2 = TT
-capital_region = TTO_main
+capital_region = TTO_port_of_spain
+corruption = 0.5900
+debt = 1117.7189
+inflation = 0.0080
+tax_revenue_share = 0.1676
+government = parliamentary_republic
+leader = Kamla Persad-Bissessar (Prime Minister)
+active_personnel = 5000
+military_gdp_share = 0.0094
 
 [country]
 id = TUN
 name = Tunisia
 iso2 = TN
-capital_region = TUN_main
+capital_region = TUN_tunis
+corruption = 0.6100
+debt = 279.2756
+inflation = 0.0550
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Kais Saied (President)
+active_personnel = 48000
+military_gdp_share = 0.0249
 
 [country]
 id = TUR
 name = Türkiye
 iso2 = TR
-capital_region = TUR_main
+capital_region = TUR_ankara
+corruption = 0.6900
+debt = 291.5008
+inflation = 0.3120
+tax_revenue_share = 0.1762
+government = presidential_republic
+leader = Recep Tayyip Erdoğan (President)
+active_personnel = 512000
+military_gdp_share = 0.0191
 
 [country]
 id = TUV
 name = Tuvalu
 iso2 = TV
-capital_region = TUV_main
+capital_region = TUV_funafuti
+debt = 10.5206
+inflation = 0.0430
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Feleti Teo (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = TZA
 name = United Republic of Tanzania
 iso2 = TZ
-capital_region = TZA_main
+capital_region = TZA_dar_es_salaam
+corruption = 0.6000
+debt = 42.8120
+inflation = 0.0400
+tax_revenue_share = 0.1226
+government = presidential_republic
+leader = Samia Suluhu Hassan (President)
+active_personnel = 28000
+military_gdp_share = 0.0116
 
 [country]
 id = UGA
 name = Uganda
 iso2 = UG
-capital_region = UGA_main
+capital_region = UGA_central_region
+corruption = 0.7500
+debt = 46.2984
+inflation = 0.0420
+tax_revenue_share = 0.1263
+government = presidential_republic
+leader = Yoweri Museveni (President)
+active_personnel = 46000
+military_gdp_share = 0.0196
 
 [country]
 id = UKR
 name = Ukraine
 iso2 = UA
-capital_region = UKR_main
+capital_region = UKR_kyiv
+corruption = 0.6400
+debt = 427.9964
+inflation = 0.0890
+tax_revenue_share = 0.2102
+government = presidential_republic
+leader = Volodymyr Zelenskyy (President)
+active_personnel = 298000
+military_gdp_share = 0.3956
 
 [country]
 id = URY
 name = Uruguay
 iso2 = UY
-capital_region = URY_main
+capital_region = URY_montevideo
+corruption = 0.2700
+debt = 1189.1023
+inflation = 0.0400
+tax_revenue_share = 0.1786
+government = presidential_republic
+leader = Yamandú Orsi (President)
+active_personnel = 22000
+military_gdp_share = 0.0228
 
 [country]
 id = USA
 name = United States of America
 iso2 = US
-capital_region = USA_main
+capital_region = USA_district_of_columbia
+corruption = 0.3600
+debt = 7951.4636
+inflation = 0.0360
+tax_revenue_share = 0.1077
+government = presidential_republic
+leader = Donald Trump (President)
+active_personnel = 1395000
+military_gdp_share = 0.0312
 
 [country]
 id = UZB
 name = Uzbekistan
 iso2 = UZ
-capital_region = UZB_main
+capital_region = UZB_tashkent
+corruption = 0.6900
+debt = 76.2900
+inflation = 0.0690
+tax_revenue_share = 0.1101
+government = presidential_republic
+leader = Shavkat Mirziyoyev (President)
+active_personnel = 68000
+military_gdp_share = 0.0249
 
 [country]
 id = VAT
 name = Holy See
 iso2 = VA
 capital_region = VAT_main
+debt = 530.0000
+inflation = 0.0390
+tax_revenue_share = 0.1681
+government = absolute_monarchy
+leader = Leo XIV (Pope)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = VCT
 name = Saint Vincent and the Grenadines
 iso2 = VC
-capital_region = VCT_main
+capital_region = VCT_saint_george
+corruption = 0.3700
+debt = 976.5003
+inflation = 0.0270
+tax_revenue_share = 0.1681
+government = constitutional_monarchy
+leader = Godwin Friday (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = VEN
 name = Venezuela (Bolivarian Republic of)
 iso2 = VE
-capital_region = VEN_main
+capital_region = VEN_distrito_capital
+corruption = 0.9000
+debt = 129.0201
+inflation = 1.0000
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Delcy Rodríguez (Acting President)
+active_personnel = 343000
+military_gdp_share = 0.0050
 
 [country]
 id = VNM
 name = Viet Nam
 iso2 = VN
-capital_region = VNM_main
+capital_region = VNM_ha_noi
+corruption = 0.5900
+debt = 99.8638
+inflation = 0.0470
+tax_revenue_share = 0.1681
+government = one_party_state
+leader = Tô Lâm (General Secretary of the Communist Party)
+active_personnel = 522000
+military_gdp_share = 0.0215
 
 [country]
 id = VUT
 name = Vanuatu
 iso2 = VU
-capital_region = VUT_main
+capital_region = VUT_shefa_province
+corruption = 0.5300
+debt = 102.9636
+inflation = 0.0280
+tax_revenue_share = 0.1650
+government = parliamentary_republic
+leader = Jotham Napat (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = WSM
 name = Samoa
 iso2 = WS
-capital_region = WSM_main
+capital_region = WSM_tuamasaga
+debt = 76.0877
+inflation = 0.0140
+tax_revenue_share = 0.2396
+government = parliamentary_republic
+leader = Laʻauli Leuatea Schmidt (Prime Minister)
+active_personnel = 0
+military_gdp_share = 0.0000
 
 [country]
 id = YEM
 name = Yemen
 iso2 = YE
-capital_region = YEM_main
+capital_region = YEM_san_a
+corruption = 0.8700
+debt = 23.4016
+inflation = 0.0500
+tax_revenue_share = 0.1681
+government = presidential_republic
+leader = Rashad al-Alimi (President of the Presidential Leadership Council)
+active_personnel = 40000
+military_gdp_share = 0.0172
 
 [country]
 id = ZAF
 name = South Africa
 iso2 = ZA
-capital_region = ZAF_main
+capital_region = ZAF_gauteng
+corruption = 0.5900
+debt = 358.4640
+inflation = 0.0440
+tax_revenue_share = 0.2588
+government = parliamentary_republic
+leader = Cyril Ramaphosa (President)
+active_personnel = 89000
+military_gdp_share = 0.0074
 
 [country]
 id = ZMB
 name = Zambia
 iso2 = ZM
-capital_region = ZMB_main
+capital_region = ZMB_lusaka
+corruption = 0.6300
+debt = 75.3660
+inflation = 0.0800
+tax_revenue_share = 0.1883
+government = presidential_republic
+leader = Hakainde Hichilema (President)
+active_personnel = 16000
+military_gdp_share = 0.0126
 
 [country]
 id = ZWE
 name = Zimbabwe
 iso2 = ZW
-capital_region = ZWE_main
-
+capital_region = ZWE_harare
+corruption = 0.7800
+debt = 70.5042
+inflation = 0.0400
+tax_revenue_share = 0.0721
+government = parliamentary_republic
+leader = Emmerson Mnangagwa (President)
+active_personnel = 51000
+military_gdp_share = 0.0056

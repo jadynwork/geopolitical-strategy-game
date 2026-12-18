@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -25,8 +26,32 @@ struct RawCountry {
   std::optional<double> approval;
   std::optional<double> inflation;
   std::optional<double> interest_rate;
+  std::optional<double> tax_revenue_share;
+  std::optional<GovernmentType> government;
+  std::optional<std::string> leader;
+  std::optional<double> active_personnel;
+  std::optional<double> military_gdp_share;
   std::unordered_map<std::string, int> field_lines;
 };
+
+[[nodiscard]] std::optional<GovernmentType> parse_government(std::string_view value) {
+  if (value == "presidential_republic") {
+    return GovernmentType::presidential_republic;
+  }
+  if (value == "parliamentary_republic") {
+    return GovernmentType::parliamentary_republic;
+  }
+  if (value == "constitutional_monarchy") {
+    return GovernmentType::constitutional_monarchy;
+  }
+  if (value == "absolute_monarchy") {
+    return GovernmentType::absolute_monarchy;
+  }
+  if (value == "one_party_state") {
+    return GovernmentType::one_party_state;
+  }
+  return std::nullopt;
+}
 
 struct RawRegion {
   int start_line = 0;
@@ -74,8 +99,16 @@ bool is_valid_id(std::string_view id) {
 bool parse_double(std::string_view text, double& out) {
   const auto* begin = text.data();
   const auto* end = begin + text.size();
-  auto [ptr, ec] = std::from_chars(begin, end, out);
-  return ec == std::errc{} && ptr == end;
+  double value = 0.0;
+  auto [ptr, ec] = std::from_chars(begin, end, value);
+  // from_chars accepts "nan", "inf" and "infinity". Reject them here, the
+  // same way the save loader does, so no field can carry a non-finite value
+  // into world state.
+  if (ec != std::errc{} || ptr != end || !std::isfinite(value)) {
+    return false;
+  }
+  out = value;
+  return true;
 }
 
 void push_error(std::vector<LoadError>& errors, std::string file, int line,
@@ -236,6 +269,56 @@ bool parse_file_into_raw(const std::string& path,
                      "interest_rate must be in [0, 1], got '" + value + "'");
         } else {
           country->interest_rate = parsed;
+        }
+      } else if (key == "tax_revenue_share") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "tax_revenue_share must be a number, got '" + value + "'");
+        } else if (parsed < 0.0 || parsed > 1.0) {
+          push_error(errors, path, line_no,
+                     "tax_revenue_share must be in [0, 1], got '" + value + "'");
+        } else {
+          country->tax_revenue_share = parsed;
+        }
+      } else if (key == "government") {
+        const auto parsed = parse_government(value);
+        if (!parsed) {
+          push_error(errors, path, line_no,
+                     "government must be presidential_republic, "
+                     "parliamentary_republic, constitutional_monarchy, "
+                     "absolute_monarchy, or one_party_state, got '" +
+                         value + "'");
+        } else {
+          country->government = parsed;
+        }
+      } else if (key == "leader") {
+        if (value.empty()) {
+          push_error(errors, path, line_no, "leader must be non-empty");
+        } else {
+          country->leader = value;
+        }
+      } else if (key == "active_personnel") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "active_personnel must be a number, got '" + value + "'");
+        } else if (parsed < 0.0) {
+          push_error(errors, path, line_no,
+                     "active_personnel must be >= 0, got '" + value + "'");
+        } else {
+          country->active_personnel = parsed;
+        }
+      } else if (key == "military_gdp_share") {
+        double parsed = 0.0;
+        if (!parse_double(value, parsed)) {
+          push_error(errors, path, line_no,
+                     "military_gdp_share must be a number, got '" + value + "'");
+        } else if (parsed < 0.0 || parsed > 1.0) {
+          push_error(errors, path, line_no,
+                     "military_gdp_share must be in [0, 1], got '" + value + "'");
+        } else {
+          country->military_gdp_share = parsed;
         }
       } else {
         push_error(errors, path, line_no,
@@ -456,6 +539,21 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.interest_rate.has_value()) {
       country.interest_rate = *raw.interest_rate;
+    }
+    if (raw.tax_revenue_share.has_value()) {
+      country.tax_revenue_share = *raw.tax_revenue_share;
+    }
+    if (raw.government.has_value()) {
+      country.government = *raw.government;
+    }
+    if (raw.leader.has_value()) {
+      country.leader = *raw.leader;
+    }
+    if (raw.active_personnel.has_value()) {
+      country.active_personnel = *raw.active_personnel;
+    }
+    if (raw.military_gdp_share.has_value()) {
+      country.military_gdp_share = *raw.military_gdp_share;
     }
     world.countries.push_back(std::move(country));
   }

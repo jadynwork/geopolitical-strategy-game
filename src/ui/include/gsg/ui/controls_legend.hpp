@@ -7,36 +7,41 @@
 
 namespace gsg::ui {
 
-/// Compact on-screen controls legend (panel + labels). Uses the retained UI
-/// layer and built-in bitmap text. Place in a corner away from the status panel.
+/// One controls row: the key in its own column, the action in the next.
+struct LegendRow {
+  std::string key;
+  std::string action;
+};
+
+/// Compact controls legend. Hidden until H is pressed. While open it is an
+/// opaque panel in the bottom-right: one key and one action per row.
 struct ControlsLegend {
   WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  std::vector<WidgetId> keys;
   std::vector<WidgetId> labels;
-  /// Tiny "H help" cue shown only while the full legend is hidden.
-  WidgetId hint = k_invalid_id;
-  bool visible = true;
+  bool visible = false;
 
   /// Margin from the chosen corner (pixels).
-  int margin = 8;
+  int margin = 12;
   int padding = 8;
   int z_panel = 20;
   int z_label = 21;
-  int z_hint = 21;
 };
 
-/// Control lines shown in the legend (ASCII, single-line bitmap font).
-[[nodiscard]] std::vector<std::string> controls_legend_lines() noexcept;
+/// Key and action for each control. H shows or hides this legend.
+[[nodiscard]] std::vector<LegendRow> controls_legend_rows() noexcept;
 
-/// Create legend widgets on `ui`. Positions for a `width`×`height` framebuffer
-/// in the bottom-right corner (status panel stays top-left).
+/// Create the legend on `ui`, hidden. Laid out in the bottom-right so that,
+/// when H shows it, it does not sit on the left panels.
 void build_controls_legend(Ui& ui, ControlsLegend& legend, int width,
                            int height);
 
-/// Reposition an existing legend after a resize.
+/// Reposition an existing legend after a resize. Does not change visibility.
 void layout_controls_legend(Ui& ui, ControlsLegend& legend, int width,
                             int height);
 
-/// Show or hide the full legend; when hidden, shows the small H hint instead.
+/// Show or hide the legend. Hidden draws nothing, so the globe stays clear.
 void set_controls_legend_visible(Ui& ui, ControlsLegend& legend, bool visible);
 
 /// Toggle visibility; returns the new `legend.visible` state.

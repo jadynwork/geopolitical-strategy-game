@@ -34,6 +34,11 @@ add_library(gsg_ui
   src/ui.cpp
   src/sim_time.cpp
   src/controls_legend.cpp
+  src/play_hud.cpp
+  src/sample_history.cpp
+  src/line_graph.cpp
+  src/cause_list.cpp
+  src/stat_label.cpp
 )
 add_library(gsg::ui ALIAS gsg_ui)
 
@@ -71,6 +76,14 @@ add_executable(gsg_ui_tests
   tests/test_ui.cpp
 )
 target_link_libraries(gsg_ui_tests PRIVATE gsg_ui)
+# Layout tests run with the shipped TrueType face when it is present.
+get_filename_component(GSG_UI_TEST_FONT
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../data/fonts/Inter-Variable.ttf" ABSOLUTE)
+get_filename_component(GSG_UI_TEST_ICON_FONT
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../data/fonts/tabler-icons-subset.ttf" ABSOLUTE)
+target_compile_definitions(gsg_ui_tests PRIVATE
+  GSG_UI_TEST_FONT="${GSG_UI_TEST_FONT}"
+  GSG_UI_TEST_ICON_FONT="${GSG_UI_TEST_ICON_FONT}")
 if(MSVC)
   target_compile_options(gsg_ui_tests PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()
@@ -78,3 +91,39 @@ else()
 endif()
 
 add_test(NAME gsg_ui_cpu COMMAND gsg_ui_tests)
+
+add_executable(gsg_ui_graph_tests
+  tests/test_graphs.cpp
+)
+target_link_libraries(gsg_ui_graph_tests PRIVATE gsg_ui)
+if(MSVC)
+  target_compile_options(gsg_ui_graph_tests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_ui_graph_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_test(NAME gsg_ui_graphs COMMAND gsg_ui_graph_tests)
+
+add_executable(gsg_ui_cause_tests
+  tests/test_causes.cpp
+)
+target_link_libraries(gsg_ui_cause_tests PRIVATE gsg_ui)
+if(MSVC)
+  target_compile_options(gsg_ui_cause_tests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_ui_cause_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_test(NAME gsg_ui_causes COMMAND gsg_ui_cause_tests)
+
+add_executable(gsg_ui_stat_tests
+  tests/test_stat_label.cpp
+)
+target_link_libraries(gsg_ui_stat_tests PRIVATE gsg_ui)
+if(MSVC)
+  target_compile_options(gsg_ui_stat_tests PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+  target_compile_options(gsg_ui_stat_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_test(NAME gsg_ui_stat_labels COMMAND gsg_ui_stat_tests)

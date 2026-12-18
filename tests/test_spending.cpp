@@ -106,7 +106,7 @@ GSG_TEST(spending_save_load_preserves_level) {
   GSG_EXPECT(original.world().set_spending_level("mex", 0.25));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=48") != std::string::npos);
   GSG_EXPECT(text.find("spending_level") != std::string::npos);
 
   gsg::Simulation restored{};

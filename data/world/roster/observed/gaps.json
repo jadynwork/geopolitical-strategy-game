@@ -1,0 +1,188 @@
+{
+  "no_adm1": [
+    "VAT"
+  ],
+  "area_fallback": [
+    "MCO",
+    "NRU"
+  ],
+  "area_gap": [
+    "STP"
+  ],
+  "gaps": {
+    "population": [
+      "VAT"
+    ],
+    "gdp": [],
+    "unemployment": [
+      "AND",
+      "ATG",
+      "DMA",
+      "FSM",
+      "GRD",
+      "KIR",
+      "KNA",
+      "LIE",
+      "MCO",
+      "MHL",
+      "NRU",
+      "PLW",
+      "SMR",
+      "SYC",
+      "TUV",
+      "VAT"
+    ],
+    "healthcare": [
+      "LIE",
+      "VAT"
+    ],
+    "corruption": [
+      "AND",
+      "ATG",
+      "FSM",
+      "KIR",
+      "KNA",
+      "LIE",
+      "MCO",
+      "MHL",
+      "NRU",
+      "PLW",
+      "PSE",
+      "SMR",
+      "TON",
+      "TUV",
+      "VAT",
+      "WSM"
+    ]
+  },
+  "region_count": 3360,
+  "allocated_people": 8164849234,
+  "ghsl_cell_sum": 8191986080.480398,
+  "economy": {
+    "retrieved": "2026-12-16",
+    "min_year": 2018,
+    "inflation_median_percent": 3.9,
+    "debt_to_gdp_median_percent": 53.0,
+    "tax_revenue_median_percent": 16.805859,
+    "inflation_fallback": [
+      "CUB",
+      "MCO",
+      "PRK",
+      "VAT"
+    ],
+    "debt_fallback": [
+      "CUB",
+      "MCO",
+      "PRK",
+      "SYR",
+      "VAT",
+      "VEN",
+      "YEM"
+    ],
+    "tax_fallback": [
+      "AFG",
+      "ATG",
+      "BEN",
+      "BLZ",
+      "BOL",
+      "BRB",
+      "BRN",
+      "COM",
+      "CUB",
+      "DJI",
+      "DMA",
+      "DZA",
+      "EGY",
+      "ERI",
+      "GIN",
+      "GMB",
+      "GRD",
+      "GUY",
+      "HTI",
+      "IDN",
+      "IRN",
+      "JPN",
+      "KWT",
+      "LBR",
+      "LBY",
+      "LCA",
+      "LIE",
+      "MCO",
+      "MNE",
+      "MRT",
+      "NER",
+      "NGA",
+      "OMN",
+      "PAK",
+      "PRK",
+      "PSE",
+      "QAT",
+      "SDN",
+      "SLE",
+      "SSD",
+      "STP",
+      "SUR",
+      "SYC",
+      "SYR",
+      "TCD",
+      "TKM",
+      "TUN",
+      "TUV",
+      "VAT",
+      "VCT",
+      "VEN",
+      "VNM",
+      "YEM"
+    ],
+    "inflation_clamped": [
+      {
+        "iso3": "VEN",
+        "raw_percent": 467.9,
+        "game": 1.0
+      }
+    ],
+    "pre_2018_tax_not_used": [
+      "AFG",
+      "BEN",
+      "BLZ",
+      "BOL",
+      "BRB",
+      "EGY",
+      "GIN",
+      "GMB",
+      "IDN",
+      "IRN",
+      "JPN",
+      "KWT",
+      "LCA",
+      "NER",
+      "SDN",
+      "SYC",
+      "TUN",
+      "VCT"
+    ]
+  },
+  "population_within_old_region": [
+    "AZE",
+    "ETH",
+    "GRC",
+    "ITA",
+    "MKD",
+    "MMR",
+    "NIC",
+    "PSE",
+    "STP"
+  ],
+  "reshaped_countries": [
+    "HUN",
+    "KGZ",
+    "NER",
+    "OMN"
+  ],
+  "gdp_model_default": [
+    "ERI",
+    "PRK",
+    "SSD",
+    "VAT"
+  ]
+}

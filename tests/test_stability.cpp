@@ -79,8 +79,10 @@ GSG_TEST(stability_positive_treasury_recovers_toward_baseline) {
   world.set_regions({region});
   world.apply_stability_day();
 
+  // The gap (0.15) is far from baseline, so the proportional pull (1% of the
+  // gap, balance D-008) is larger than the flat step and sets the day's move.
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest,
-                          0.25 - gsg::EconomyParams::k_placeholder_stable_unrest_recover));
+                          0.25 - gsg::EconomyParams::k_unrest_recover_rate * 0.15));
 }
 
 GSG_TEST(stability_unrest_stays_in_range) {
@@ -156,7 +158,7 @@ GSG_TEST(stability_save_load_preserves_unrest) {
   original.world().apply_stability_day();
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=48") != std::string::npos);
   GSG_EXPECT(text.find("baseline_unrest") != std::string::npos);
 
   gsg::Simulation restored{};
@@ -165,4 +167,32 @@ GSG_TEST(stability_save_load_preserves_unrest) {
   GSG_EXPECT(restored.world().regions()[0].unrest == original.world().regions()[0].unrest);
   GSG_EXPECT(restored.world().regions()[0].baseline_unrest ==
              original.world().regions()[0].baseline_unrest);
+}
+
+GSG_TEST(unrest_recovers_a_share_of_the_gap_far_from_baseline) {
+  // Balance D-008: far from baseline, unrest recovers 1% of the gap each day,
+  // which is more than the flat step. A chronic pressure therefore settles at
+  // baseline + pressure / rate instead of climbing until the region rebels.
+  gsg::WorldState world;
+  gsg::CountryState country;
+  country.id = "ok";
+  country.name = "OK";
+  country.iso2 = "OK";
+  country.capital_region = "ok_a";
+  country.treasury = 50.0;
+
+  gsg::RegionState region;
+  region.id = "ok_a";
+  region.country = "ok";
+  region.name = "A";
+  region.baseline_unrest = 0.10;
+  region.unrest = 0.80;
+  region.production = 10.0;
+
+  world.set_countries({country});
+  world.set_regions({region});
+  world.apply_stability_day();
+
+  GSG_EXPECT(nearly_equal(world.regions()[0].unrest,
+                          0.80 - gsg::EconomyParams::k_unrest_recover_rate * 0.70));
 }

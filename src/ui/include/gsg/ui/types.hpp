@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gsg/text/icons.hpp"
+
 #include <cstdint>
 #include <string>
 
@@ -28,7 +30,21 @@ struct PointerInput {
   bool primary_down = false;  ///< e.g. left mouse button held
 };
 
-enum class WidgetKind : std::uint8_t { Panel, Label, Button };
+/// Icon draws `icon` in its bounds height; its color comes from `style`.
+enum class WidgetKind : std::uint8_t { Panel, Label, Button, Icon };
+
+/// One bitmap face. Heading, body, and muted are roles on that face
+/// (weight and color), not a second font.
+/// Title is the same colour as Heading at a larger pixel size (see
+/// style_pixel_size); the other styles use the default size. Accent is the
+/// cyan used for panel titles.
+enum class TextStyle : std::uint8_t { Body, Heading, Muted, Good, Warning, Bad, Title, Accent };
+
+/// Pixel height for a label's text: 0 is the text module's default size.
+inline constexpr int k_title_px = 22;
+[[nodiscard]] constexpr int style_pixel_size(TextStyle style) noexcept {
+  return style == TextStyle::Title ? k_title_px : 0;
+}
 
 struct Widget {
   WidgetId id = k_invalid_id;
@@ -37,10 +53,22 @@ struct Widget {
   std::string text;
   int z = 0;           ///< Higher draws/hits above lower
   bool visible = true;
+  TextStyle style = TextStyle::Body;
+  /// Glyph for an Icon widget (unused by other kinds).
+  gsg::text::Icon icon = gsg::text::Icon::Target;
+  /// Pixels from the top of a panel to a 1px rule. 0 draws none.
+  int divider = 0;
 
   /// Updated each `Ui::update` for buttons (false for other kinds).
   bool hovered = false;
   bool pressed = false;
+  /// Sticky selection (active speed, open policy). `update` does not clear it.
+  bool selected = false;
+  /// Panel fill override. Alpha 0 keeps the theme panel color.
+  std::uint8_t fill_r = 0;
+  std::uint8_t fill_g = 0;
+  std::uint8_t fill_b = 0;
+  std::uint8_t fill_a = 0;
 };
 
 }  // namespace gsg::ui

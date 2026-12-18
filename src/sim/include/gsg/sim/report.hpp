@@ -3,6 +3,8 @@
 #include "gsg/sim/calendar.hpp"
 #include "gsg/sim/world_state.hpp"
 
+#include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,6 +28,12 @@ struct CountryReport {
   double treasury{0.0};
   double debt{0.0};
   double debt_interest{0.0}; // interest charged on the last economy day (0 if debt was 0)
+  /// Collected tax by base for the last economy day (before the inflation haircut).
+  double income_tax{0.0};
+  double production_tax{0.0};
+  double consumption_tax{0.0};
+  /// Cash revenue − costs − interest charged on the last economy day.
+  double budget_balance{0.0};
   double trade_balance{0.0}; // net cash from last international trade day (exports − imports)
   double food_exported{0.0};
   double food_imported{0.0};
@@ -33,6 +41,10 @@ struct CountryReport {
   double energy_imported{0.0};
   double materials_exported{0.0};
   double materials_imported{0.0};
+  /// Sector-and-stock goods trade in output units (not the bilateral cash above).
+  double goods_exports{0.0};
+  double goods_imports{0.0};
+  double net_exports{0.0}; // goods_exports − goods_imports
   double aid_sent{0.0};
   double aid_received{0.0};
   /// Partners with relation <= hostile threshold (deterministic country order).
@@ -48,6 +60,9 @@ struct CountryReport {
   /// Countries this country is at war with (deterministic country order).
   std::vector<std::string> wars;
   double gdp{0.0};          // sum of owned regional gdp
+  double agriculture_output{0.0}; // sum of owned regional agriculture output
+  double industry_output{0.0};    // sum of owned regional industry output
+  double services_output{0.0};    // sum of owned regional services output
   double population{0.0};   // sum of owned regional population
   double food{0.0};         // sum of owned regional food
   double energy{0.0};       // sum of owned regional energy
@@ -55,6 +70,13 @@ struct CountryReport {
   double unrest{0.0};       // mean unrest over owned regions (0 if none)
   std::size_t rebelling_regions{0};
   double rebelling_gdp_lost{0.0}; // GDP rebelling owned regions would have contributed that day
+  /// Owned regions in each unrest stage, indexed by UnrestStage (calm first).
+  std::array<std::size_t, 6> regions_by_stage{};
+  /// Highest unrest stage among owned regions (Calm if none).
+  UnrestStage worst_stage{UnrestStage::Calm};
+  /// Latest day's unrest change by cause, averaged over owned regions (the
+  /// same average as `unrest`). Sums to the day's change in that average.
+  UnrestCauses unrest_causes{};
   /// Parent id if this country is a breakaway; empty otherwise.
   std::string seceded_from;
   /// Country ids that list this country as seceded_from (deterministic order).
@@ -64,9 +86,41 @@ struct CountryReport {
   double healthcare{0.0};   // mean healthcare over owned regions (0 if none)
   double approval{0.0};
   double corruption{0.0};
+  // Macro core (economy stage 1; see macro.hpp)
+  double inflation{0.0};
+  double interest_rate{0.0};
+  double policy_rate{0.0};
+  double expected_inflation{0.0};
+  double output_gap{0.0};
+  double potential_output{0.0};
+  double natural_unemployment{0.0};
+  double capital{0.0};
+  // External sector (economy stage 5; see external.hpp). All 0 and
+  // trade_active false when the statistics pack has no trade data.
+  bool trade_active{false};
+  double real_exchange_rate{0.0};  ///< 1 at start; above 1 is a depreciation
+  double exchange_rate{0.0};       ///< local currency per US dollar; 0 if unknown
+  double exports_share{0.0};       ///< of potential output
+  double imports_share{0.0};
+  double current_account_share{0.0};
+  double reserve_months{0.0};      ///< months of imports; 0 if unknown
+  // Sector accounts and supply chains (stage 6a; see industry.hpp). Shares
+  // are all 0 when the statistics pack lacks value-added data.
+  double agriculture_share{0.0};
+  double extraction_share{0.0};
+  double manufacturing_share{0.0};
+  double other_industry_share{0.0};
+  double services_share{0.0};
+  double supply_factor{1.0};       ///< 1 = no imported inputs missing
+  double trade_blocked_share{0.0}; ///< share of world trade blocked (GDP-weighted)
   double military{0.0};  // military_spending
   double army_strength{0.0};
   double army_tied_down{0.0}; // army reduced by rebelling regions on the last rebellion day
+  double readiness{0.0};
+  /// Upkeep the current army would charge today (GDP scale included).
+  double army_upkeep{0.0};
+  double deterrence{0.0};
+  double power_projection{0.0};
   double stability_spending{0.0};
 
   // Current spending / decision levels
@@ -107,6 +161,7 @@ struct CountrySummary {
   double gdp{0.0};
   double unrest{0.0}; // mean unrest over owned regions
   std::size_t rebelling_regions{0};
+  UnrestStage worst_stage{UnrestStage::Calm};
   std::vector<std::string> allies;
   std::vector<std::string> wars;
   std::vector<std::string> sanctioning;
@@ -119,5 +174,28 @@ make_country_summary(const WorldState& world, CalendarDate date, std::string_vie
 
 /// Format a country summary for stdout / UI binding.
 [[nodiscard]] std::string format_country_summary(const CountrySummary& summary);
+
+/// One signed contribution for the current period. Positive increases the stock.
+struct ContributionLine {
+  std::string key;
+  double amount{0.0};
+};
+
+/// Why treasury, debt, or GDP changed in the current period. Empty line lists
+/// mean that stock had no recorded flow. Not saved.
+struct PeriodContributions {
+  std::string id;
+  std::vector<ContributionLine> treasury;
+  std::vector<ContributionLine> debt;
+  std::vector<ContributionLine> gdp;
+  /// Terms of today's inflation target (Phillips curve), yearly rate.
+  std::vector<ContributionLine> inflation_target;
+  /// Terms of today's interest-rate target (Taylor rule + risk premium).
+  std::vector<ContributionLine> interest_target;
+};
+
+/// Read-only period contributions for `iso` (`id` or `iso2`). nullopt if unknown.
+[[nodiscard]] std::optional<PeriodContributions>
+make_period_contributions(const WorldState& world, std::string_view iso);
 
 } // namespace gsg

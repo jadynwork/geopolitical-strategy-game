@@ -133,19 +133,146 @@ GSG_TEST(military_save_load_preserves_values) {
   original.load_world_data(data);
   GSG_EXPECT(original.world().set_military_spending("mex", 0.6));
   original.world().find_country("mex")->army_strength = 12.5;
+  original.world().find_country("mex")->readiness = 0.4;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=48") != std::string::npos);
   GSG_EXPECT(text.find("military_spending") != std::string::npos);
   GSG_EXPECT(text.find("army_strength") != std::string::npos);
+  GSG_EXPECT(text.find("readiness") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);
   GSG_EXPECT(restored == original);
   GSG_EXPECT(restored.world().find_country("mex")->military_spending == 0.6);
   GSG_EXPECT(restored.world().find_country("mex")->army_strength == 12.5);
+  GSG_EXPECT(restored.world().find_country("mex")->readiness == 0.4);
   GSG_EXPECT(restored.world().find_country("usa")->military_spending ==
              gsg::EconomyParams::k_default_military_spending);
   GSG_EXPECT(restored.world().find_country("usa")->army_strength ==
              gsg::EconomyParams::k_placeholder_initial_army_strength);
+  GSG_EXPECT(restored.world().find_country("usa")->readiness ==
+             gsg::EconomyParams::k_default_readiness);
+}
+
+GSG_TEST(military_v40_save_loads_default_readiness) {
+  const auto data = load_example_world();
+  gsg::Simulation original{};
+  original.load_world_data(data);
+  original.world().find_country("mex")->readiness = 0.8;
+  auto text = gsg::serialize_simulation(original);
+  const auto ver = text.find("version=48");
+  GSG_EXPECT(ver != std::string::npos);
+  text.replace(ver, std::string("version=48").size(), "version=40");
+
+  gsg::Simulation old{};
+  gsg::deserialize_simulation(old, text);
+  GSG_EXPECT(old.world().find_country("mex")->readiness ==
+             gsg::EconomyParams::k_default_readiness);
+  GSG_EXPECT(old.world().find_country("mex")->army_strength ==
+             gsg::EconomyParams::k_placeholder_initial_army_strength);
+  const auto upgraded = gsg::serialize_simulation(old);
+  GSG_EXPECT(upgraded.find("version=48") != std::string::npos);
+}
+
+GSG_TEST(military_placeholder_does_not_suppress_unrest) {
+  auto base = make_two_region_country(0.40);
+  auto none = make_two_region_country(0.40);
+  none.countries()[0].army_strength = 0.0;
+  base.apply_economy_day();
+  none.apply_economy_day();
+  GSG_EXPECT(base.regions()[0].unrest == none.regions()[0].unrest);
+  GSG_EXPECT(base.countries()[0].army_strength ==
+             gsg::EconomyParams::k_placeholder_initial_army_strength);
+  GSG_EXPECT(base.countries()[0].readiness == gsg::EconomyParams::k_default_readiness);
+}
+
+GSG_TEST(military_deterrence_suppresses_unrest) {
+  auto calm = make_two_region_country(0.40);
+  auto base = make_two_region_country(0.40);
+  calm.countries()[0].army_strength = 80.0;
+  calm.countries()[0].readiness = 1.0;
+  calm.apply_economy_day();
+  base.apply_economy_day();
+  GSG_EXPECT(calm.regions()[0].unrest < base.regions()[0].unrest);
+  GSG_EXPECT(calm.regions()[1].unrest < base.regions()[1].unrest);
+  GSG_EXPECT(gsg::military_deterrence(calm.countries()[0]) >
+             gsg::military_deterrence(base.countries()[0]));
+  GSG_EXPECT(gsg::military_power_projection(calm.countries()[0]) >
+             gsg::military_deterrence(calm.countries()[0]) * 0.2);
+}
+
+GSG_TEST(military_readiness_rises_with_spending_and_research) {
+  auto plain = make_two_region_country(0.20);
+  auto spend = make_two_region_country(0.20);
+  auto study = make_two_region_country(0.20);
+  GSG_EXPECT(spend.set_military_spending("testland", 1.0));
+  study.countries()[0].research_level = 2.0;
+
+  plain.apply_economy_day();
+  spend.apply_economy_day();
+  study.apply_economy_day();
+
+  GSG_EXPECT(plain.countries()[0].readiness == gsg::EconomyParams::k_default_readiness);
+  GSG_EXPECT(spend.countries()[0].readiness > gsg::EconomyParams::k_default_readiness);
+  GSG_EXPECT(study.countries()[0].readiness > gsg::EconomyParams::k_default_readiness);
+  GSG_EXPECT(study.countries()[0].military_spending ==
+             gsg::EconomyParams::k_default_military_spending);
+}
+
+GSG_TEST(military_recruitment_stops_at_population_and_budget) {
+  auto capped = make_two_region_country(0.0);
+  capped.regions()[0].population = 10000.0;
+  capped.regions()[1].population = 0.0;
+  capped.countries()[0].army_strength = 0.0;
+  capped.countries()[0].treasury = 100000.0;
+  GSG_EXPECT(capped.set_military_spending("testland", 1.0));
+  capped.apply_economy_day();
+  // 20% of 10,000 people / 10,000 per point. The uncapped step is larger.
+  const double cap = 10000.0 * gsg::EconomyParams::k_max_mobilization /
+                     gsg::EconomyParams::k_personnel_per_strength;
+  GSG_EXPECT(capped.countries()[0].army_strength == cap);
+
+  auto broke = make_two_region_country(0.0);
+  broke.countries()[0].army_strength = 0.0;
+  broke.countries()[0].treasury = 0.0;
+  broke.countries()[0].tax_rate = 0.0;
+  broke.regions()[0].production = 0.0;
+  broke.regions()[1].production = 0.0;
+  GSG_EXPECT(broke.set_military_spending("testland", 1.0));
+  broke.apply_economy_day();
+  GSG_EXPECT(broke.countries()[0].army_strength == 0.0);
+}
+
+GSG_TEST(military_ai_tracks_spending_player_does_not) {
+  auto world = make_two_region_country(0.0);
+  gsg::CountryState other;
+  other.id = "other";
+  other.name = "Other";
+  other.iso2 = "OT";
+  other.capital_region = "other_a";
+  other.treasury = 100.0;
+  other.military_spending = gsg::EconomyParams::k_default_military_spending;
+  other.army_strength = 0.0;
+  other.readiness = gsg::EconomyParams::k_default_readiness;
+  gsg::RegionState region;
+  region.id = "other_a";
+  region.country = "other";
+  region.name = "OA";
+  region.production = 10.0;
+  auto countries = world.countries();
+  countries.push_back(other);
+  auto regions = world.regions();
+  regions.push_back(region);
+  world.set_countries(countries);
+  world.set_regions(regions);
+  world.countries()[0].army_strength = 0.0;
+  GSG_EXPECT(world.set_player_country("testland"));
+
+  world.apply_economy_day();
+
+  // Default spending supports 10 per region. The AI steps 0.5 toward that.
+  GSG_EXPECT(world.find_country("other")->army_strength == 0.5);
+  // The player at default spending does not recruit from zero.
+  GSG_EXPECT(world.find_country("testland")->army_strength == 0.0);
 }

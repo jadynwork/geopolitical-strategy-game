@@ -68,12 +68,42 @@ public:
                             std::span<const std::uint32_t> indices);
   void upload_globe_adm1(std::span<const GlobeGpuVertex> vertices,
                          std::span<const std::uint32_t> indices);
-  void upload_globe_country_hl(std::span<const GlobeGpuVertex> vertices,
+  /// Selected-country outline ribbon (triangle list on the highlight shell).
+  void upload_globe_country_hl(std::span<const GlobeGpuColorVertex> vertices,
                                std::span<const std::uint32_t> indices);
-  void upload_globe_region_hl(std::span<const GlobeGpuVertex> vertices,
+  /// Selected-region outline ribbon (triangle list on the highlight shell).
+  void upload_globe_region_hl(std::span<const GlobeGpuColorVertex> vertices,
                               std::span<const std::uint32_t> indices);
+  /// Warm fill triangles for the selected country.
+  void upload_globe_country_fill(std::span<const GlobeGpuVertex> vertices,
+                                 std::span<const std::uint32_t> indices);
+  /// Fill triangles for the selected first-level region.
+  void upload_globe_region_fill(std::span<const GlobeGpuVertex> vertices,
+                                std::span<const std::uint32_t> indices);
   void clear_globe_country_hl();
   void clear_globe_region_hl();
+  void clear_globe_country_fill();
+  void clear_globe_region_fill();
+  /// The player's own country: outline and fill, in their own tint.
+  void upload_globe_player_hl(std::span<const GlobeGpuColorVertex> vertices,
+                              std::span<const std::uint32_t> indices);
+  void upload_globe_player_fill(std::span<const GlobeGpuVertex> vertices,
+                                std::span<const std::uint32_t> indices);
+  void clear_globe_player_hl();
+  void clear_globe_player_fill();
+
+  /// Terrain textures (world colour/elevation, active theater), the close-zoom
+  /// patch grid and sector borders. See GlobeGpu.
+  bool upload_globe_texture(GlobeTextureSlot slot, DXGI_FORMAT format,
+                            int width, int height,
+                            std::span<const GlobeGpuTextureMip> mips);
+  void upload_globe_patch_grid(int cells);
+  void upload_globe_sector_lines(std::span<const GlobeGpuColorVertex> vertices,
+                                 std::span<const std::uint32_t> indices);
+  void clear_globe_sector_lines();
+  void upload_globe_admin_lines(std::span<const GlobeGpuColorVertex> vertices,
+                                std::span<const std::uint32_t> indices);
+  void clear_globe_admin_lines();
 
   /// Upload a full-frame space backdrop (legacy screen-space underlay).
   /// Prefer upload_space_backdrop_* world meshes so the camera can orbit.

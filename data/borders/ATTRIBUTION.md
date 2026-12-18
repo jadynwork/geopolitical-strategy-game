@@ -476,3 +476,34 @@ must respect share-alike / ODbL terms):**
 | ZWE | ADM0 | Zimbabwe National Statistics Agency (ZIMSTAT www.zimstat.co.zw) Central Statistics Office, OCHA ROSEA | Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO) | https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/ZWE/ADM0/geoBoundaries-ZWE-ADM0.geojson |
 | ZWE | ADM1 | Zimbabwe National Statistics Agency (ZIMSTAT www.zimstat.co.zw) Central Statistics Office, OCHA ROSEA | Creative Commons Attribution 3.0 Intergovernmental Organisations (CC BY 3.0 IGO) | https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/ZWE/ADM1/geoBoundaries-ZWE-ADM1.geojson |
 
+## ADM1 overrides (`packs/adm1_overrides.gsgb`)
+
+Retrieved 2026-12-17 from the geoBoundaries gbOpen release mirror on GitHub
+(`wmgeolab/geoBoundaries`, `releaseData/gbOpen`). These replace the ADM1 rows above for the same ISO.
+Azerbaijan's ADM2 layer is CC BY-SA 3.0 (share-alike, like other CC BY-SA layers in this dataset).
+
+| ISO | Level | Source | License | URL |
+| --- | --- | --- | --- | --- |
+| AZE | ADM2 (override for ADM1) | Wikipedia | Creative Commons Attribution-ShareAlike 3.0 Unported | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/AZE/ADM2/geoBoundaries-AZE-ADM2.geojson |
+| ETH | ADM1 (override for ADM1) | Open Africa, Code for Ethiopia | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/ETH/ADM1/geoBoundaries-ETH-ADM1.geojson |
+| GRC | ADM2 (override for ADM1) | EuroGeoGraphics, Regional IM Working Group - Europe | Creative Commons Attribution 4.0 International (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/GRC/ADM2/geoBoundaries-GRC-ADM2.geojson |
+| ITA | ADM2 (override for ADM1) | ISTAT, National Institute of Statistics | Creative Commons Attribution 3.0 License | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/ITA/ADM2/geoBoundaries-ITA-ADM2.geojson |
+| MKD | ADM1 (override for ADM1) | EuroGeographics and NTES (Nomenclature of Territorial Units for Statistics - Republic of Macedonia State Statistical Office), Regional IM Working Group - Europe | Creative Commons Attribution 4.0 International (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MKD/ADM1/geoBoundaries-MKD-ADM1.geojson |
+| MMR | ADM1 (override for ADM1) | Myanmar Analytics Project, geoBoundaries | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson |
+| NIC | ADM1 (override for ADM1) | OpenStreetMap, Wambacher | Open Data Commons Open Database License 1.0 | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/NIC/ADM1/geoBoundaries-NIC-ADM1.geojson |
+| PSE | ADM2 (override for ADM1) | Open Data Watch | Creative Commons Attribution 4.0 (CC BY 4.0) | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/PSE/ADM2/geoBoundaries-PSE-ADM2.geojson |
+| STP | ADM2 (override for ADM1) | geoBoundaries, OpenStreetMap | Open Data Commons Open Database License 1.0 | https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/STP/ADM2/geoBoundaries-STP-ADM2.geojson |
+
+## Natural Earth admin-1 overrides (`packs/ne_adm1_overrides.gsgb`)
+
+Retrieved 2026-12-17 from the Natural Earth 10m admin-1 states and provinces layer
+(`nvkelso/natural-earth-vector`, `geojson/ne_10m_admin_1_states_provinces.geojson`).
+These replace the ADM1 rows above for the same ISO. Natural Earth data is in the public
+domain. Credit: "Made with Natural Earth." https://www.naturalearthdata.com/about/terms-of-use/
+
+| ISO | Level | Source | License | URL |
+| --- | --- | --- | --- | --- |
+| HUN | ADM1 (override for ADM1) | Natural Earth | Public domain | https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_10m_admin_1_states_provinces.geojson |
+| KGZ | ADM1 (override for ADM1) | Natural Earth | Public domain | same file |
+| NER | ADM1 (override for ADM1) | Natural Earth | Public domain | same file |
+| OMN | ADM1 (override for ADM1) | Natural Earth | Public domain | same file |

@@ -65,7 +65,8 @@ int main() {
     for (const auto& c : dataset.countries) {
       regions += c.regions.size();
     }
-    expect(regions == 3243, "ADM1 region count is 3243");
+    expect(regions == 3409,
+           "ADM1 region count is 3409 (after adm1_overrides and ne_adm1_overrides)");
     std::cout << "info: countries=" << dataset.countries.size()
               << " regions=" << regions
               << " snapshot=" << dataset.snapshot << '\n';
@@ -129,6 +130,60 @@ int main() {
              "Seattle in Washington");
       std::cout << "info: Seattle region=" << hit.region_name << " ("
                 << hit.region_id << ")\n";
+    }
+
+    // ADM1 overrides: units the snapshot had merged under one label.
+    {
+      const struct {
+        double lat;
+        double lon;
+        const char* iso;
+        const char* region;
+      } fixed[] = {
+          {12.0, 41.0, "ETH", "Afar"},
+          {6.5, 37.5, "ETH", "SNNPR"},
+          {8.0, 34.5, "ETH", "Gambela"},
+          {42.0, 21.43, "MKD", "Skopje"},
+          {41.2, 21.4, "MKD", "Pelagonia"},
+          {22.0, 93.5, "MMR", "Chin"},
+          {19.3, 97.2, "MMR", "Kayah"},
+          {11.2, -84.6, "NIC", "Rio San Juan"},
+          // gbOpen ADM2 used where gbOpen ADM1 is a statistical grouping.
+          {41.9, 12.5, "ITA", "Lazio"},
+          {45.5, 9.2, "ITA", "Lombardia"},
+          {37.98, 23.73, "GRC", "Attikis"},
+          {40.41, 49.87, "AZE", "Baku City"},
+          {31.53, 35.1, "PSE", "Hebron"},
+          // Natural Earth admin-1 for HUN, NER, OMN, KGZ. Each capital is a
+          // hole in the unit that surrounds it (Budapest in Pest, Niamey in
+          // Tillaberi, Bishkek in Chuy), so these also check hole handling.
+          {47.50, 19.08, "HUN", "Budapest"},
+          {13.52, 2.11, "NER", "Niamey"},
+          {23.59, 58.38, "OMN", "Muscat"},
+          {42.88, 74.58, "KGZ", "Bishkek"},
+      };
+      for (const auto& f : fixed) {
+        const auto hit = index.query(f.lat, f.lon);
+        expect(hit.found && hit.iso == f.iso && hit.has_region &&
+                   hit.region_name == f.region,
+               std::string(f.iso) + " point is in " + f.region + " (got " +
+                   hit.region_name + ")");
+      }
+      const auto* eth = gsg::borders::find_country(dataset, "ETH");
+      expect(eth != nullptr && eth->regions.size() == 11 && !eth->rings.empty(),
+             "ETH has 11 ADM1 regions from the override and keeps ADM0 rings");
+      const auto* ita = gsg::borders::find_country(dataset, "ITA");
+      expect(ita != nullptr && ita->regions.size() == 20, "ITA has its 20 regions");
+      const struct {
+        const char* iso;
+        std::size_t regions;
+      } ne_counts[] = {{"HUN", 43}, {"NER", 8}, {"OMN", 11}, {"KGZ", 8}};
+      for (const auto& c : ne_counts) {
+        const auto* country = gsg::borders::find_country(dataset, c.iso);
+        expect(country != nullptr && country->regions.size() == c.regions,
+               std::string(c.iso) + " has " + std::to_string(c.regions) +
+                   " Natural Earth ADM1 regions");
+      }
     }
 
     // Open ocean (mid-Pacific).

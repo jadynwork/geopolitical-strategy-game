@@ -16,7 +16,20 @@ struct OrbitCamera {
   float fovy_radians = 0.785398163f;  ///< ~45°
   float z_near = 0.1f;
   float z_far = 100.f;
+  /// Map tilt (0 = straight down at the globe). When > 0 the camera looks at
+  /// the surface point under (yaw, pitch) from `distance - surface_radius`
+  /// above it, leaned back toward the south by this angle, so close zooms
+  /// read as an angled operational map. See gsg/globe/map_view.hpp.
+  float tilt_radians = 0.f;
+  float surface_radius = 1.f;
 
+  /// Unit direction from `target` toward the point the camera orbits over.
+  [[nodiscard]] Vec3 focus_direction() const noexcept;
+  /// Point the view is aimed at: `target` when untilted, else the surface
+  /// point under the camera.
+  [[nodiscard]] Vec3 look_target() const noexcept;
+  /// Up hint used for the look-at basis (world +Y, or local north when tilted).
+  [[nodiscard]] Vec3 up_hint() const noexcept;
   [[nodiscard]] Vec3 eye_position() const noexcept;
   [[nodiscard]] Mat4 view_matrix() const noexcept;
   [[nodiscard]] Mat4 projection_matrix(float aspect) const noexcept;

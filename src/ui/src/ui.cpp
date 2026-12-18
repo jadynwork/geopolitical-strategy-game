@@ -18,27 +18,44 @@ WidgetId Ui::add_widget(Widget widget) {
 }
 
 void Ui::refresh_label_size(Widget& widget) {
-  const auto metrics = gsg::text::measure(widget.text);
+  const auto metrics =
+      gsg::text::measure(widget.text, style_pixel_size(widget.style));
   widget.bounds.width = metrics.width;
   widget.bounds.height = metrics.height;
 }
 
-WidgetId Ui::add_panel(Rect bounds, int z) {
+WidgetId Ui::add_panel(Rect bounds, int z, int divider) {
   Widget w{};
   w.kind = WidgetKind::Panel;
   w.bounds = bounds;
   w.z = z;
+  w.divider = divider;
   return add_widget(std::move(w));
 }
 
-WidgetId Ui::add_label(int x, int y, std::string text, int z) {
+WidgetId Ui::add_label(int x, int y, std::string text, int z, TextStyle style) {
   Widget w{};
   w.kind = WidgetKind::Label;
   w.bounds.x = x;
   w.bounds.y = y;
   w.text = std::move(text);
   w.z = z;
+  w.style = style;
   refresh_label_size(w);
+  return add_widget(std::move(w));
+}
+
+WidgetId Ui::add_icon(int x, int y, gsg::text::Icon icon, int size, int z,
+                      TextStyle style) {
+  Widget w{};
+  w.kind = WidgetKind::Icon;
+  w.bounds.x = x;
+  w.bounds.y = y;
+  w.bounds.width = gsg::text::measure_icon(icon, size).width;
+  w.bounds.height = size;
+  w.icon = icon;
+  w.z = z;
+  w.style = style;
   return add_widget(std::move(w));
 }
 
@@ -92,6 +109,28 @@ bool Ui::set_visible(WidgetId id, bool visible) {
     return false;
   }
   w->visible = visible;
+  return true;
+}
+
+bool Ui::set_label_style(WidgetId id, TextStyle style) {
+  Widget* w = find(id);
+  if (!w || w->kind != WidgetKind::Label) {
+    return false;
+  }
+  w->style = style;
+  return true;
+}
+
+bool Ui::set_fill(WidgetId id, std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                  std::uint8_t a) {
+  Widget* w = find(id);
+  if (!w) {
+    return false;
+  }
+  w->fill_r = r;
+  w->fill_g = g;
+  w->fill_b = b;
+  w->fill_a = a;
   return true;
 }
 

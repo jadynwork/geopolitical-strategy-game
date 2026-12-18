@@ -489,6 +489,8 @@ void Renderer::end_upload_list() {
   ID3D12CommandList* lists[] = {command_list_.Get()};
   command_queue_->ExecuteCommandLists(1, lists);
   wait_for_gpu();
+  // The copies have finished, so the UPLOAD staging buffers are no longer read.
+  globe_gpu_.release_staging();
 }
 
 bool Renderer::try_init_globe_gpu() {
@@ -546,7 +548,7 @@ void Renderer::upload_globe_adm1(std::span<const GlobeGpuVertex> vertices,
 }
 
 void Renderer::upload_globe_country_hl(
-    std::span<const GlobeGpuVertex> vertices,
+    std::span<const GlobeGpuColorVertex> vertices,
     std::span<const std::uint32_t> indices) {
   if (!globe_gpu_.ready()) {
     return;
@@ -557,7 +559,7 @@ void Renderer::upload_globe_country_hl(
   end_upload_list();
 }
 
-void Renderer::upload_globe_region_hl(std::span<const GlobeGpuVertex> vertices,
+void Renderer::upload_globe_region_hl(std::span<const GlobeGpuColorVertex> vertices,
                                       std::span<const std::uint32_t> indices) {
   if (!globe_gpu_.ready()) {
     return;
@@ -568,8 +570,112 @@ void Renderer::upload_globe_region_hl(std::span<const GlobeGpuVertex> vertices,
   end_upload_list();
 }
 
+void Renderer::upload_globe_country_fill(
+    std::span<const GlobeGpuVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_country_fill(device_.Get(), command_list_.Get(),
+                              command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_region_fill(
+    std::span<const GlobeGpuVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_region_fill(device_.Get(), command_list_.Get(),
+                             command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
 void Renderer::clear_globe_country_hl() { globe_gpu_.clear_country_hl(); }
 void Renderer::clear_globe_region_hl() { globe_gpu_.clear_region_hl(); }
+void Renderer::clear_globe_country_fill() { globe_gpu_.clear_country_fill(); }
+void Renderer::clear_globe_region_fill() { globe_gpu_.clear_region_fill(); }
+
+void Renderer::upload_globe_player_hl(
+    std::span<const GlobeGpuColorVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_player_hl_lines(device_.Get(), command_list_.Get(),
+                                 command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_player_fill(
+    std::span<const GlobeGpuVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_player_fill(device_.Get(), command_list_.Get(),
+                             command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+bool Renderer::upload_globe_texture(GlobeTextureSlot slot, DXGI_FORMAT format,
+                                    int width, int height,
+                                    std::span<const GlobeGpuTextureMip> mips) {
+  if (!globe_gpu_.ready()) {
+    return false;
+  }
+  begin_upload_list();
+  const bool ok = globe_gpu_.set_texture(device_.Get(), command_list_.Get(),
+                                         slot, format, width, height, mips);
+  end_upload_list();
+  return ok;
+}
+
+void Renderer::upload_globe_patch_grid(int cells) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_patch_grid(device_.Get(), command_list_.Get(),
+                            command_queue_.Get(), cells);
+  end_upload_list();
+}
+
+void Renderer::upload_globe_sector_lines(
+    std::span<const GlobeGpuColorVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_sector_lines(device_.Get(), command_list_.Get(),
+                              command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::clear_globe_sector_lines() { globe_gpu_.clear_sector_lines(); }
+
+void Renderer::upload_globe_admin_lines(
+    std::span<const GlobeGpuColorVertex> vertices,
+    std::span<const std::uint32_t> indices) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_admin_lines(device_.Get(), command_list_.Get(),
+                             command_queue_.Get(), vertices, indices);
+  end_upload_list();
+}
+
+void Renderer::clear_globe_admin_lines() { globe_gpu_.clear_admin_lines(); }
+
+void Renderer::clear_globe_player_hl() { globe_gpu_.clear_player_hl(); }
+void Renderer::clear_globe_player_fill() { globe_gpu_.clear_player_fill(); }
 
 void Renderer::upload_space_stars(
     std::span<const GlobeGpuColorVertex> points) {

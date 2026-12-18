@@ -1,8 +1,11 @@
+#include <algorithm>
 #include "gsg/draw/image.hpp"
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/controls.hpp"
+#include "gsg/globe/highlight.hpp"
 #include "gsg/globe/math.hpp"
+#include "gsg/globe/map_view.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
 #include "gsg/globe/polyline.hpp"
@@ -15,7 +18,9 @@
 #endif
 
 #include <cmath>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -138,15 +143,16 @@ void test_pick_yaw_moves_longitude() {
   const auto base = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
   expect(base.has_value(), "base pick hits");
 
-  // Positive yaw delta moves the eye from +X toward -Z; the facing point's
-  // longitude (atan2(z,x)) decreases (goes negative).
+  // Positive yaw delta moves the eye from +X toward -Z (east is -Z at lon 90 on
+  // the globe's convention), so the facing point's longitude (atan2(-z,x))
+  // increases.
   camera.yaw_radians += 0.4f;
   const auto rotated = gsg::globe::pick_globe(camera, cx, cy, w, h, 1.f);
   expect(rotated.has_value(), "rotated pick hits");
   if (!base || !rotated) {
     return;
   }
-  expect(rotated->longitude_deg < base->longitude_deg - 5.f,
+  expect(rotated->longitude_deg > base->longitude_deg + 5.f,
          "increasing yaw moves hit longitude in the expected direction");
   expect(rotated->latitude_deg >= -90.f && rotated->latitude_deg <= 90.f,
          "rotated latitude in [-90, 90]");
@@ -674,10 +680,19 @@ void test_selected_region_highlight() {
   expect(region_geom.vertex_count < country_geom.vertex_count,
          "region outline is smaller than country");
 
+  // Point the camera at the region's middle, so the test does not depend on
+  // which way the globe's longitude runs.
+  gsg::globe::Vec3 region_centre{0.f, 0.f, 0.f};
+  for (const auto& ring : region_rings) {
+    for (const auto& p : ring.points) {
+      region_centre = region_centre + gsg::globe::lat_lon_to_unit(p.latitude_deg, p.longitude_deg);
+    }
+  }
+  region_centre = gsg::globe::normalize(region_centre);
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
-  camera.yaw_radians = 1.570796327f + 1.71f;
-  camera.pitch_radians = 0.35f;
+  camera.yaw_radians = std::atan2(region_centre.x, region_centre.z);
+  camera.pitch_radians = std::asin(std::clamp(region_centre.y, -1.f, 1.f));
 
   constexpr int w = 320;
   constexpr int h = 240;
@@ -755,6 +770,388 @@ void test_selected_region_highlight() {
             << " amber_px=" << amber << '\n';
 #else
   expect(false, "GSG_BORDERS_MANIFEST is required for region highlight tests");
+#endif
+}
+
+gsg::globe::LatLonRing square_ring(float half_deg) {
+  gsg::globe::LatLonRing ring;
+  // CCW in (lon, lat): SW, SE, NE, NW. LatLon is (latitude, longitude).
+  ring.points.push_back({-half_deg, -half_deg});
+  ring.points.push_back({-half_deg, half_deg});
+  ring.points.push_back({half_deg, half_deg});
+  ring.points.push_back({half_deg, -half_deg});
+  return ring;
+}
+
+gsg::globe::LatLonRing concave_u_ring() {
+  // CCW U in (lon, lat). The notch above the base is outside the polygon.
+  gsg::globe::LatLonRing ring;
+  const gsg::globe::LatLon pts[] = {
+      {-6.f, -6.f}, {-6.f, 6.f}, {6.f, 6.f},  {6.f, 2.f},
+      {-2.f, 2.f},  {-2.f, -2.f}, {6.f, -2.f}, {6.f, -6.f},
+  };
+  for (const auto& p : pts) {
+    ring.points.push_back(p);
+  }
+  return ring;
+}
+
+int count_color(const gsg::draw::Image& image, gsg::draw::Rgba color) {
+  int n = 0;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      if (image.get(x, y) == color) {
+        ++n;
+      }
+    }
+  }
+  return n;
+}
+
+bool shell_rejected_by_border_lines(const gsg::globe::HighlightMesh& mesh) {
+  if (mesh.positions.empty()) {
+    return false;
+  }
+  for (const auto& p : mesh.positions) {
+    const float r2 = gsg::globe::dot(p, p);
+    if (gsg::globe::border_line_radius_accepts(r2)) {
+      return false;
+    }
+    if (r2 < gsg::globe::k_highlight_min_r2 ||
+        r2 > gsg::globe::k_highlight_max_r2) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void test_selection_highlight_shell_and_fill() {
+  // The build-1.0 miss: highlight lines were pushed to r=1.003/1.004 so they
+  // would sit off the unit sphere, then PSLine started clipping anything past
+  // radius^2 * 1.0002. Every highlight fragment was discarded.
+  expect(!gsg::globe::border_line_radius_accepts(1.003f * 1.003f),
+         "old country highlight radius is rejected by PSLine");
+  expect(!gsg::globe::border_line_radius_accepts(1.004f * 1.004f),
+         "old region highlight radius is rejected by PSLine");
+  expect(gsg::globe::border_line_radius_accepts(1.f),
+         "unit-sphere ADM0 still passes the PSLine radius cap");
+
+  const auto square = square_ring(8.f);
+  const std::vector<gsg::globe::LatLonRing> rings{square};
+  const auto hl = gsg::globe::build_selection_highlight(
+      rings, gsg::globe::country_highlight_style());
+  expect(hl.fill.indices.size() >= 3, "country fill has triangles");
+  expect(hl.outline.indices.size() >= 6, "country outline ribbon has triangles");
+  expect(hl.fill.indices.size() % 3 == 0, "fill indices are a triangle list");
+  expect(hl.outline.indices.size() % 3 == 0,
+         "outline indices are a triangle list");
+  expect(shell_rejected_by_border_lines(hl.fill),
+         "fill shell would be invisible if drawn with PSLine");
+  expect(shell_rejected_by_border_lines(hl.outline),
+         "outline shell would be invisible if drawn with PSLine");
+
+  const auto inside = gsg::globe::lat_lon_to_unit(0.f, 0.f);
+  const auto outside = gsg::globe::lat_lon_to_unit(0.f, 20.f);
+  expect(gsg::globe::highlight_mesh_covers_direction(hl.fill, inside),
+         "fill covers the interior of the selected country");
+  expect(!gsg::globe::highlight_mesh_covers_direction(hl.fill, outside),
+         "fill does not cover a point outside the country");
+
+  // Concave ring: a fan from one vertex would paint the notch. Ear clipping
+  // must leave it empty.
+  const auto u_hl = gsg::globe::build_selection_highlight(
+      std::vector<gsg::globe::LatLonRing>{concave_u_ring()},
+      gsg::globe::country_highlight_style());
+  expect(gsg::globe::highlight_mesh_covers_direction(
+             u_hl.fill, gsg::globe::lat_lon_to_unit(-4.f, 0.f)),
+         "concave fill covers the base of the U");
+  expect(!gsg::globe::highlight_mesh_covers_direction(
+             u_hl.fill, gsg::globe::lat_lon_to_unit(2.f, 0.f)),
+         "concave fill leaves the notch empty");
+
+  float max_outline_edge = 0.f;
+  for (std::size_t i = 0; i + 2 < hl.outline.indices.size(); i += 3) {
+    const auto& a = hl.outline.positions[hl.outline.indices[i]];
+    const auto& b = hl.outline.positions[hl.outline.indices[i + 1]];
+    const auto& c = hl.outline.positions[hl.outline.indices[i + 2]];
+    max_outline_edge = std::max(max_outline_edge, gsg::globe::length(b - a));
+    max_outline_edge = std::max(max_outline_edge, gsg::globe::length(c - b));
+    max_outline_edge = std::max(max_outline_edge, gsg::globe::length(a - c));
+  }
+  expect(max_outline_edge > gsg::globe::k_country_outline_half_width,
+         "outline ribbon is wider than a 1px line");
+
+  gsg::globe::OrbitCamera camera;
+  camera.distance = 2.8f;
+  const gsg::globe::Vec3 eye = camera.eye_position();
+  int front = 0;
+  for (const auto& p : hl.fill.positions) {
+    if (gsg::globe::highlight_shell_visible(p, eye, camera.target, 1.f)) {
+      ++front;
+    }
+  }
+  expect(front > static_cast<int>(hl.fill.positions.size()) / 2,
+         "highlight faces the default camera");
+
+  gsg::globe::OrbitCamera turned = camera;
+  turned.yaw_radians += 3.14159265f;
+  int front_back = 0;
+  for (const auto& p : hl.fill.positions) {
+    if (gsg::globe::highlight_shell_visible(p, turned.eye_position(),
+                                           turned.target, 1.f)) {
+      ++front_back;
+    }
+  }
+  expect(front_back == 0,
+         "highlight on the far side is hidden after a half turn");
+
+  const gsg::globe::Vec3 sample =
+      gsg::globe::lat_lon_to_unit(1.f, 1.f) * gsg::globe::k_country_fill_radius;
+  constexpr int w = 160;
+  constexpr int h = 120;
+  const auto vp0 = camera.view_projection_matrix(static_cast<float>(w) / h);
+  gsg::globe::OrbitCamera slid = camera;
+  slid.yaw_radians += 0.55f;
+  const auto vp1 = slid.view_projection_matrix(static_cast<float>(w) / h);
+  float x0 = 0.f;
+  float y0 = 0.f;
+  float x1 = 0.f;
+  float y1 = 0.f;
+  expect(gsg::globe::project_to_pixel(vp0, sample, w, h, x0, y0),
+         "interior sample projects before the turn");
+  expect(gsg::globe::project_to_pixel(vp1, sample, w, h, x1, y1),
+         "interior sample projects after a small turn");
+  expect(std::fabs(x0 - x1) > 2.f || std::fabs(y0 - y1) > 2.f,
+         "highlight follows the country when the globe rotates");
+  expect(gsg::globe::highlight_shell_visible(sample, slid.eye_position(),
+                                            slid.target, 1.f),
+         "small turn keeps the country on the near side");
+
+  gsg::draw::Rgba solid = gsg::globe::k_country_fill_tint;
+  solid.a = 255;
+  gsg::draw::Rgba outline = gsg::globe::k_country_outline_color;
+  gsg::draw::Image image(w, h, gsg::draw::Rgba{0, 0, 0, 255});
+  gsg::globe::paint_highlight_mesh(image, camera, hl.fill, solid);
+  gsg::globe::paint_highlight_mesh(image, camera, hl.outline, outline);
+  const int fill_px = count_color(image, solid);
+  const int outline_px = count_color(image, outline);
+  expect(fill_px > 30, "fill paints a warm interior");
+  expect(outline_px > 8, "outline paints a distinct stroke");
+  const int cx = static_cast<int>(std::lround(x0));
+  const int cy = static_cast<int>(std::lround(y0));
+  expect(image.get(cx, cy) == solid, "projected interior pixel is the fill");
+
+  gsg::draw::Image slid_image(w, h, gsg::draw::Rgba{0, 0, 0, 255});
+  gsg::globe::paint_highlight_mesh(slid_image, slid, hl.fill, solid);
+  const int sx = static_cast<int>(std::lround(x1));
+  const int sy = static_cast<int>(std::lround(y1));
+  expect(slid_image.get(sx, sy) == solid,
+         "after rotating, the fill is on the country's new pixels");
+  expect(std::abs(sx - cx) > 2 || std::abs(sy - cy) > 2,
+         "rotated fill is not stuck to the old screen position");
+
+  gsg::draw::Image far_image(w, h, gsg::draw::Rgba{0, 0, 0, 255});
+  gsg::globe::paint_highlight_mesh(far_image, turned, hl.fill, solid);
+  gsg::globe::paint_highlight_mesh(far_image, turned, hl.outline, outline);
+  expect(count_color(far_image, solid) == 0,
+         "far-side fill does not tint the near face of the globe");
+  expect(count_color(far_image, outline) == 0,
+         "far-side outline does not draw on the near face");
+
+  gsg::draw::Image cleared(w, h, gsg::draw::Rgba{0, 0, 0, 255});
+  gsg::globe::SelectionHighlight empty;
+  gsg::globe::paint_highlight_mesh(cleared, camera, empty.fill, solid);
+  expect(count_color(cleared, solid) == 0, "cleared highlight paints nothing");
+
+  const auto region = gsg::globe::build_selection_highlight(
+      rings, gsg::globe::region_highlight_style());
+  expect(shell_rejected_by_border_lines(region.fill),
+         "region fill is outside the PSLine cap");
+  expect(shell_rejected_by_border_lines(region.outline),
+         "region outline is outside the PSLine cap");
+  expect(region.outline.positions.size() >= 4, "region outline has a ribbon");
+  float region_width = 0.f;
+  if (region.outline.positions.size() >= 2) {
+    region_width = gsg::globe::length(region.outline.positions[1] -
+                                      region.outline.positions[0]);
+  }
+  float country_width = 0.f;
+  if (hl.outline.positions.size() >= 2) {
+    country_width =
+        gsg::globe::length(hl.outline.positions[1] - hl.outline.positions[0]);
+  }
+  expect(region_width + 0.001f < country_width,
+         "region outline is narrower than the country outline");
+  expect(gsg::globe::k_region_outline_color != gsg::globe::k_country_outline_color,
+         "region mark color differs from the country outline");
+  expect(gsg::globe::k_country_fill_tint != gsg::globe::k_country_outline_color,
+         "country fill tint differs from the outline");
+}
+
+void test_selection_highlight_tracks_real_borders() {
+#ifdef GSG_BORDERS_MANIFEST
+  const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+  const gsg::borders::BorderIndex index(dataset);
+
+  auto rings_of = [](const std::vector<gsg::borders::Ring>& rings) {
+    std::vector<gsg::globe::LatLonRing> out;
+    out.reserve(rings.size());
+    for (const auto& ring : rings) {
+      gsg::globe::LatLonRing ll;
+      ll.points.reserve(ring.points.size());
+      for (const auto& p : ring.points) {
+        ll.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
+                                               static_cast<float>(p.lon)});
+      }
+      out.push_back(std::move(ll));
+    }
+    return out;
+  };
+
+  const auto gao = index.query(17.0, -1.0);
+  expect(gao.found && gao.iso == "MLI", "Gao-area point is Mali");
+  const auto* mli = gsg::borders::find_country(dataset, "MLI");
+  expect(mli != nullptr, "MLI borders present");
+  if (mli && gao.iso == "MLI") {
+    const auto hl = gsg::globe::build_selection_highlight(
+        rings_of(mli->rings), gsg::globe::country_highlight_style());
+    expect(gsg::globe::highlight_mesh_covers_direction(
+               hl.fill, gsg::globe::lat_lon_to_unit(17.f, -1.f)),
+           "Mali fill covers the selected interior");
+    expect(!gsg::globe::highlight_mesh_covers_direction(
+               hl.fill, gsg::globe::lat_lon_to_unit(0.f, 0.f)),
+           "Mali fill does not cover the Gulf of Guinea");
+    expect(shell_rejected_by_border_lines(hl.outline),
+           "Mali outline is a shell PSLine would drop");
+    expect(!hl.outline.positions.empty(), "Mali outline is non-empty");
+
+    gsg::globe::OrbitCamera camera;
+    camera.distance = 2.8f;
+    const gsg::globe::Vec3 sample = gsg::globe::lat_lon_to_unit(17.f, -1.f);
+    constexpr int w = 200;
+    constexpr int h = 150;
+    float x0 = 0.f;
+    float y0 = 0.f;
+    float x1 = 0.f;
+    float y1 = 0.f;
+    const auto vp0 = camera.view_projection_matrix(static_cast<float>(w) / h);
+    gsg::globe::OrbitCamera slid = camera;
+    slid.yaw_radians += 0.4f;
+    const auto vp1 = slid.view_projection_matrix(static_cast<float>(w) / h);
+    expect(gsg::globe::project_to_pixel(vp0, sample, w, h, x0, y0) &&
+               gsg::globe::project_to_pixel(vp1, sample, w, h, x1, y1),
+           "Mali sample projects under both cameras");
+    expect(std::fabs(x0 - x1) > 1.f || std::fabs(y0 - y1) > 1.f,
+           "Mali highlight moves with the globe");
+    gsg::draw::Rgba solid = gsg::globe::k_country_fill_tint;
+    solid.a = 255;
+    auto near_solid = [&](const gsg::draw::Image& img, float x, float y) {
+      const int cx = static_cast<int>(std::lround(x));
+      const int cy = static_cast<int>(std::lround(y));
+      for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+          if (img.get(cx + dx, cy + dy) == solid) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    gsg::draw::Image image(w, h);
+    gsg::globe::paint_highlight_mesh(image, camera, hl.fill, solid);
+    expect(near_solid(image, x0, y0), "painted Mali fill hits the sample pixel");
+    gsg::draw::Image slid_image(w, h);
+    gsg::globe::paint_highlight_mesh(slid_image, slid, hl.fill, solid);
+    expect(near_solid(slid_image, x1, y1),
+           "painted Mali fill follows the rotated sample");
+  }
+
+  const auto kansas = index.query(38.5, -98.0);
+  expect(kansas.found && kansas.iso == "USA" && kansas.has_region,
+         "Kansas point resolves to a USA region");
+  const auto* usa = gsg::borders::find_country(dataset, "USA");
+  const gsg::borders::Region* region = nullptr;
+  if (usa && kansas.has_region) {
+    for (const auto& r : usa->regions) {
+      if (r.id == kansas.region_id) {
+        region = &r;
+        break;
+      }
+    }
+  }
+  expect(region != nullptr, "Kansas region geometry resolves");
+  if (region) {
+    const auto region_hl = gsg::globe::build_selection_highlight(
+        rings_of(region->rings), gsg::globe::region_highlight_style());
+    expect(gsg::globe::highlight_mesh_covers_direction(
+               region_hl.fill, gsg::globe::lat_lon_to_unit(38.5f, -98.f)),
+           "region fill covers the selected region");
+    expect(!gsg::globe::highlight_mesh_covers_direction(
+               region_hl.fill, gsg::globe::lat_lon_to_unit(25.8f, -80.2f)),
+           "region fill does not cover a distant state");
+    expect(!region_hl.outline.positions.empty(), "region outline is non-empty");
+    expect(shell_rejected_by_border_lines(region_hl.outline),
+           "region outline stays off the PSLine path");
+  }
+#else
+  expect(false, "GSG_BORDERS_MANIFEST is required for real highlight tests");
+#endif
+}
+
+void test_highlight_shader_stays_off_the_border_clip() {
+#ifdef GSG_GLOBE_GPU_SRC
+  std::ifstream gpu(GSG_GLOBE_GPU_SRC);
+  std::stringstream gpu_buf;
+  gpu_buf << gpu.rdbuf();
+  const std::string src = gpu_buf.str();
+  expect(!src.empty(), "globe GPU shader source is readable");
+  const auto ps_line = src.find("float4 PSLine");
+  const auto ps_hl = src.find("float4 PSHighlight");
+  expect(ps_line != std::string::npos, "PSLine still clips border strokes");
+  expect(ps_hl != std::string::npos, "PSHighlight draws the selection shell");
+  expect(ps_line < ps_hl, "border shader is separate from the highlight shader");
+  const auto line_cap = src.find("clip(radiusSq * 1.0002 - lenP2)", ps_line);
+  expect(line_cap != std::string::npos && line_cap < ps_hl,
+         "PSLine still caps the unit shell at 1.0002");
+  expect(src.find("clip(lenP2 - radiusSq * 1.0004)", ps_hl) != std::string::npos,
+         "PSHighlight accepts the outer shell");
+  expect(src.find("clip(radiusSq * 1.04 - lenP2)", ps_hl) != std::string::npos,
+         "PSHighlight rejects a detached halo");
+  const auto borders = src.find("draw_slot(borders_, 0)");
+  const auto fill = src.find("draw_hl_tris(country_fill_, 4)");
+  // Outlines are screen-width lines (VSThick), drawn after the fills.
+  const auto outline = src.find("draw_hl_lines(country_hl_, 2)");
+  const auto region = src.find("draw_hl_lines(region_hl_, 3)");
+  expect(borders != std::string::npos && fill != std::string::npos &&
+             outline != std::string::npos && region != std::string::npos,
+         "GPU draws country fill, country outline, and region outline");
+  expect(borders < fill && fill < outline && outline < region,
+         "fill sits on the globe and the outlines draw above it");
+  expect(src.find("1.f, 148.f / 255.f, 40.f / 255.f") != std::string::npos,
+         "GPU country fill matches the warm tint");
+  expect(src.find("1.f, 196.f / 255.f, 64.f / 255.f, 1.f") != std::string::npos,
+         "GPU country outline stays amber");
+#else
+  expect(false, "GSG_GLOBE_GPU_SRC is required");
+#endif
+
+#ifdef GSG_BLANK_MAIN_SRC
+  std::ifstream blank(GSG_BLANK_MAIN_SRC);
+  std::stringstream blank_buf;
+  blank_buf << blank.rdbuf();
+  const std::string main_src = blank_buf.str();
+  expect(main_src.find("build_selection_highlight") != std::string::npos,
+         "window builds a selection mesh on click");
+  expect(main_src.find("upload_globe_country_fill") != std::string::npos,
+         "window uploads the country fill");
+  expect(main_src.find("k_gpu_country_hl_radius") == std::string::npos,
+         "window no longer uploads the clipped 1.003 highlight lines");
+  expect(main_src.find("k_gpu_region_hl_radius") == std::string::npos,
+         "window no longer uploads the clipped 1.004 region lines");
+  expect(main_src.find("paint_highlight_mesh") != std::string::npos,
+         "CPU fallback paints the selection fill");
+#else
+  expect(false, "GSG_BLANK_MAIN_SRC is required");
 #endif
 }
 
@@ -1518,7 +1915,175 @@ void test_night_side_ambient_readable() {
   expect(luma < 240, "night side is still darker than day");
 }
 
+void test_dissolve_drops_shared_edge() {
+  gsg::globe::LatLonRing a;
+  gsg::globe::LatLonRing b;
+  // Two unit squares sharing the edge at longitude 1.
+  a.points = {{0.f, 0.f}, {0.f, 1.f}, {1.f, 1.f}, {1.f, 0.f}, {0.f, 0.f}};
+  b.points = {{0.f, 1.f}, {0.f, 2.f}, {1.f, 2.f}, {1.f, 1.f}, {0.f, 1.f}};
+  const auto loops = gsg::globe::dissolve_shared_edges(std::vector{a, b});
+  expect(loops.size() == 1, "two squares dissolve to one outline");
+  if (loops.size() != 1) {
+    return;
+  }
+  const auto& pts = loops[0].points;
+  expect(pts.size() == 7, "outer rectangle keeps six corners plus close");
+  bool shared = false;
+  for (std::size_t i = 1; i < pts.size(); ++i) {
+    const bool vertical = std::fabs(pts[i].longitude_deg - 1.f) < 1e-4f &&
+                          std::fabs(pts[i - 1].longitude_deg - 1.f) < 1e-4f;
+    const float dlat = std::fabs(pts[i].latitude_deg - pts[i - 1].latitude_deg);
+    if (vertical && dlat > 0.5f) {
+      shared = true;
+    }
+  }
+  expect(!shared, "shared ADM1 edge is not drawn");
+
+  const auto alone = gsg::globe::dissolve_shared_edges(std::vector{a});
+  expect(alone.size() == 1 && alone[0].points.size() == 5,
+         "a single ring is unchanged");
+}
+
+gsg::globe::LatLonRing unit_square(float lat0, float lon0) {
+  gsg::globe::LatLonRing r;
+  r.points = {{lat0, lon0},
+              {lat0, lon0 + 1.f},
+              {lat0 + 1.f, lon0 + 1.f},
+              {lat0 + 1.f, lon0},
+              {lat0, lon0}};
+  return r;
+}
+
+// Every output loop is closed, and the loops together use each surviving
+// edge exactly once.
+std::size_t closed_segment_count(const std::vector<gsg::globe::LatLonRing>& loops,
+                                 bool& all_closed) {
+  all_closed = true;
+  std::size_t segments = 0;
+  for (const auto& loop : loops) {
+    const auto& p = loop.points;
+    if (p.size() < 4 || p.front().latitude_deg != p.back().latitude_deg ||
+        p.front().longitude_deg != p.back().longitude_deg) {
+      all_closed = false;
+    }
+    segments += p.empty() ? 0 : p.size() - 1;
+  }
+  return segments;
+}
+
+void test_dissolve_grid_and_pinch() {
+  bool closed = false;
+  // 2x2 grid: the four interior edges vanish, the 8-edge outline remains.
+  const auto grid = gsg::globe::dissolve_shared_edges(std::vector{
+      unit_square(0.f, 0.f), unit_square(0.f, 1.f), unit_square(1.f, 0.f),
+      unit_square(1.f, 1.f)});
+  expect(grid.size() == 1, "2x2 grid dissolves to one outline");
+  expect(closed_segment_count(grid, closed) == 8 && closed,
+         "2x2 grid outline has 8 edges and is closed");
+
+  // Two squares touching at one corner share no edge: all 8 edges remain,
+  // split into closed loops even through the degree-4 pinch vertex.
+  const auto pinch = gsg::globe::dissolve_shared_edges(
+      std::vector{unit_square(0.f, 0.f), unit_square(1.f, 1.f)});
+  expect(closed_segment_count(pinch, closed) == 8 && closed,
+         "corner-touching squares keep all 8 edges in closed loops");
+
+  // Fully shared input leaves nothing.
+  const auto twice = gsg::globe::dissolve_shared_edges(
+      std::vector{unit_square(0.f, 0.f), unit_square(0.f, 0.f)});
+  expect(twice.empty(), "a ring duplicated exactly dissolves away");
+  expect(gsg::globe::dissolve_shared_edges({}).empty(), "empty input");
+}
+
 }  // namespace
+
+// Viewed from outside with north up, east is on the right. A camera over
+// India should show Odisha (east) right of centre and Gujarat (west) left.
+void test_east_is_right_of_centre() {
+  const auto centre = gsg::globe::lat_lon_to_unit(22.f, 79.f);
+  const float sin_pitch = std::clamp(centre.y, -1.f, 1.f);
+  gsg::globe::OrbitCamera camera;
+  camera.yaw_radians = std::atan2(centre.x, centre.z);
+  camera.pitch_radians = std::asin(sin_pitch);
+  const auto vp = camera.view_projection_matrix(16.f / 9.f);
+  float cx = 0.f;
+  float cy = 0.f;
+  float ox = 0.f;
+  float oy = 0.f;
+  float gx = 0.f;
+  float gy = 0.f;
+  const bool c_ok = gsg::globe::project_to_pixel(vp, centre, 1280, 720, cx, cy);
+  const bool o_ok = gsg::globe::project_to_pixel(
+      vp, gsg::globe::lat_lon_to_unit(18.4f, 85.1f), 1280, 720, ox, oy);
+  const bool g_ok = gsg::globe::project_to_pixel(
+      vp, gsg::globe::lat_lon_to_unit(22.3f, 71.2f), 1280, 720, gx, gy);
+  expect(c_ok && o_ok && g_ok, "India points project in front of the camera");
+  expect(ox > cx, "Odisha (east) projects right of the centre");
+  expect(gx < cx, "Gujarat (west) projects left of the centre");
+}
+
+void test_map_view_tilted_camera() {
+  using namespace gsg::globe;
+  OrbitCamera cam;
+  const Vec3 d = lat_lon_to_unit(16.27, -0.04);
+  cam.pitch_radians = std::asin(d.y);
+  cam.yaw_radians = std::atan2(d.x, d.z);
+  cam.distance = 1.f + 0.004f;
+  update_map_camera(cam);
+  expect(cam.tilt_radians > 0.5f, "close zoom tilts the camera");
+  expect(map_detail(cam) > 0.8f, "close zoom has high map detail");
+  const Vec3 eye = cam.eye_position();
+  expect(std::abs(length(eye - cam.look_target()) - 0.004f) < 1e-4f,
+         "tilted eye keeps the altitude as range");
+  expect(dot(eye, lat_lon_to_unit(16.27 + 0.1, -0.04)) <
+             dot(eye, lat_lon_to_unit(16.27 - 0.1, -0.04)),
+         "tilted camera leans back to the south");
+  const int w = 1600;
+  const int h = 900;
+  const auto hit = pick_globe(cam, w / 2, h / 2, w, h, 1.f);
+  expect(hit.has_value() && std::abs(hit->latitude_deg - 16.27f) < 0.01f &&
+             std::abs(hit->longitude_deg + 0.04f) < 0.01f,
+         "centre pixel of a tilted view picks the focus point");
+  float px = 0;
+  float py = 0;
+  expect(project_lat_lon(cam, w, h, 16.27, -0.04, px, py) &&
+             std::abs(px - w / 2.f) < 2.f && std::abs(py - h / 2.f) < 2.f,
+         "focus point projects to the image centre");
+  expect(project_lat_lon(cam, w, h, 16.29, -0.04, px, py) && py < h / 2.f,
+         "north is up on the tilted map");
+  expect(!project_lat_lon(cam, w, h, -16.0, 179.0, px, py),
+         "far side of the globe does not project");
+  const auto lifted = [](double, double, float ex) { return 0.0001f * ex; };
+  float lx = 0;
+  float ly = 0;
+  expect(project_lat_lon(cam, w, h, 16.25, -0.04, lx, ly, lifted),
+         "projection with terrain height works");
+
+  OrbitCamera far_cam;
+  far_cam.distance = 2.8f;
+  update_map_camera(far_cam);
+  expect(far_cam.tilt_radians == 0.f && map_detail(far_cam) == 0.f,
+         "globe view stays untilted");
+}
+
+void test_map_zoom_is_altitude_based() {
+  using namespace gsg::globe;
+  OrbitCamera cam;
+  const auto cfg = map_control_config();
+  cam.distance = 1.f + 0.01f;
+  apply_orbit_zoom(cam, 1.f, cfg);
+  const float a1 = cam.distance - 1.f;
+  expect(a1 < 0.01f && a1 > 0.005f, "one wheel notch scales altitude near the ground");
+  for (int i = 0; i < 100; ++i) {
+    apply_orbit_zoom(cam, 1.f, cfg);
+  }
+  expect(cam.distance >= 1.f + k_map_min_altitude - 1e-6f,
+         "zoom stops at the sector altitude");
+  for (int i = 0; i < 100; ++i) {
+    apply_orbit_zoom(cam, -1.f, cfg);
+  }
+  expect(cam.distance <= 1.f + k_map_max_altitude + 1e-3f, "zoom out clamps");
+}
 
 int main() {
   test_vertex_index_counts();
@@ -1529,6 +2094,7 @@ int main() {
   test_pick_miss_outside();
   test_pick_yaw_moves_longitude();
   test_pick_latitude_bounds();
+  test_east_is_right_of_centre();
   test_polyline_front_facing_segment();
   test_polyline_back_facing_segment();
   test_polyline_horizon_crossing_segment();
@@ -1539,11 +2105,18 @@ int main() {
   test_controls_pitch_clamp();
   test_controls_zoom_clamp();
   test_grab_orbit_tracks_cursor();
+  test_map_view_tilted_camera();
+  test_map_zoom_is_altitude_based();
   test_border_overlay_cache_and_draw();
   test_interactive_lod_faster_than_full();
   test_borders_remain_after_rotation();
   test_selected_country_highlight();
   test_selected_region_highlight();
+  test_dissolve_drops_shared_edge();
+  test_dissolve_grid_and_pinch();
+  test_selection_highlight_shell_and_fill();
+  test_selection_highlight_tracks_real_borders();
+  test_highlight_shader_stays_off_the_border_clip();
   test_lookup_land_and_ocean_clicks();
   test_day_of_year_known_dates();
   test_orbital_periods_ordering();

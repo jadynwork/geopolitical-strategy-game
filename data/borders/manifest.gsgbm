@@ -2,7 +2,7 @@ GSGBMANIFEST 1
 snapshot 1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc
 coord_scale 10000000
 countries 233
-regions 3243
+regions 3409
 packs 9
 pack packs/borders_000.gsgb
 pack packs/borders_001.gsgb
@@ -13,3 +13,5 @@ pack packs/borders_005.gsgb
 pack packs/borders_006.gsgb
 pack packs/borders_007.gsgb
 pack packs/borders_008.gsgb
+override packs/adm1_overrides.gsgb
+override packs/ne_adm1_overrides.gsgb

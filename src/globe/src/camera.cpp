@@ -5,22 +5,63 @@
 
 namespace gsg::globe {
 
-Vec3 OrbitCamera::eye_position() const noexcept {
+Vec3 OrbitCamera::focus_direction() const noexcept {
   constexpr float k_half_pi = 1.5707963267948966f;
   const float pitch =
       std::clamp(pitch_radians, -k_half_pi + 0.01f, k_half_pi - 0.01f);
-  const float dist = distance > 0.01f ? distance : 0.01f;
   const float cp = std::cos(pitch);
   const float sp = std::sin(pitch);
   const float cy = std::cos(yaw_radians);
   const float sy = std::sin(yaw_radians);
   // Y-up: yaw around Y, pitch elevates.
-  const Vec3 offset{dist * cp * sy, dist * sp, dist * cp * cy};
-  return target + offset;
+  return Vec3{cp * sy, sp, cp * cy};
+}
+
+namespace {
+
+/// Local north at unit direction `d` (tangent toward +Y).
+Vec3 local_north(Vec3 d) noexcept {
+  const Vec3 y{0.f, 1.f, 0.f};
+  Vec3 n = y - d * dot(y, d);
+  const float len = length(n);
+  return len > 1e-6f ? n * (1.f / len) : Vec3{1.f, 0.f, 0.f};
+}
+
+}  // namespace
+
+Vec3 OrbitCamera::look_target() const noexcept {
+  if (tilt_radians <= 0.f) {
+    return target;
+  }
+  return target + focus_direction() * surface_radius;
+}
+
+Vec3 OrbitCamera::up_hint() const noexcept {
+  if (tilt_radians <= 0.f) {
+    return Vec3{0.f, 1.f, 0.f};
+  }
+  // Local north: same screen orientation as world +Y when untilted, and
+  // never parallel to the view direction for tilts below 90 degrees.
+  return local_north(focus_direction());
+}
+
+Vec3 OrbitCamera::eye_position() const noexcept {
+  const float dist = distance > 0.01f ? distance : 0.01f;
+  const Vec3 d = focus_direction();
+  if (tilt_radians <= 0.f) {
+    return target + d * dist;
+  }
+  // Lean back from the focus point toward local south, keeping the same
+  // straight-line range as the untilted altitude.
+  const float alt = std::max(dist - surface_radius, 1e-5f);
+  const Vec3 back = local_north(d) * -1.f;
+  const float ct = std::cos(tilt_radians);
+  const float st = std::sin(tilt_radians);
+  return look_target() + (d * ct + back * st) * alt;
 }
 
 Mat4 OrbitCamera::view_matrix() const noexcept {
-  return mat4_look_at(eye_position(), target, Vec3{0.f, 1.f, 0.f});
+  return mat4_look_at(eye_position(), look_target(), up_hint());
 }
 
 Mat4 OrbitCamera::projection_matrix(float aspect) const noexcept {

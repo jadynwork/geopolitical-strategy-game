@@ -14,9 +14,52 @@ struct TextMetrics {
   int height = 0;  ///< Glyph cell height (0 if empty)
 };
 
-/// Measure a single-line string using the built-in font.
-/// Unsupported bytes still consume a full advance (drawn as missing).
+/// Load a TrueType (or OpenType) font file for all text drawn after this call.
+/// Returns false and keeps the built-in 5x7 bitmap face when the file cannot
+/// be read or parsed. Safe to call again to switch files.
+[[nodiscard]] bool load_font_file(const char* path) noexcept;
+
+/// Extra text faces. Ui is the face load_font_file loads; Mono and MonoBold
+/// are the monospaced faces of the military map (JetBrains Mono, OFL).
+enum class Face : int { Ui = 0, Mono = 2, MonoBold = 3 };
+
+/// Load a face from a file. Ui is the same as load_font_file.
+[[nodiscard]] bool load_face_file(Face face, const char* path) noexcept;
+[[nodiscard]] bool face_loaded(Face face) noexcept;
+
+/// Makes measure / rasterize / cell_height use `face` until destroyed, when
+/// that face is loaded (else the current face stays). Not thread-safe: text
+/// state is global, like load_font_file.
+class ScopedFace {
+public:
+  explicit ScopedFace(Face face) noexcept;
+  ~ScopedFace();
+  ScopedFace(const ScopedFace&) = delete;
+  ScopedFace& operator=(const ScopedFace&) = delete;
+
+private:
+  int previous_;
+};
+
+/// True when a TrueType face is active (see load_font_file).
+[[nodiscard]] bool truetype_enabled() noexcept;
+
+/// Line box height for layout: ascent plus descent of the active face. Text
+/// starts at the top of this box. Bitmap face: glyph height.
+[[nodiscard]] int cell_height() noexcept;
+/// Same for a pixel height (TrueType face). pixel_size <= 0 is the default.
+[[nodiscard]] int cell_height(int pixel_size) noexcept;
+
+/// Typical advance for slot-based layout (average lowercase advance). Use for
+/// reserving space; `measure` gives the exact width of a real string.
+[[nodiscard]] int cell_advance() noexcept;
+
+/// Measure a single-line UTF-8 string with the active face.
+/// Unsupported code points draw as missing glyphs.
 [[nodiscard]] TextMetrics measure(std::string_view text) noexcept;
+/// Measure at a pixel height (TrueType face; ignored by the bitmap face).
+/// pixel_size <= 0 is the default size.
+[[nodiscard]] TextMetrics measure(std::string_view text, int pixel_size) noexcept;
 
 /// Row-major 8-bit coverage buffer (0 = empty, 255 = full coverage).
 struct CoverageBuffer {
@@ -42,5 +85,8 @@ struct CoverageBuffer {
 /// Coverage values are max-blended with existing pixels.
 void rasterize(std::string_view text, CoverageBuffer& buffer, int origin_x,
                int origin_y, std::uint8_t coverage = 255) noexcept;
+/// Same, at a pixel height (TrueType face). pixel_size <= 0 is the default.
+void rasterize(std::string_view text, CoverageBuffer& buffer, int origin_x,
+               int origin_y, std::uint8_t coverage, int pixel_size) noexcept;
 
 }  // namespace gsg::text

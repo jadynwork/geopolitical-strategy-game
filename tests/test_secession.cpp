@@ -90,6 +90,29 @@ GSG_TEST(secession_default_new_game_unchanged) {
   }
 }
 
+GSG_TEST(a_country_does_not_secede_from_itself) {
+  // D-012: both regions ready to secede on the same day → no breakaway.
+  auto world = make_two_region_parent();
+  const auto ready = gsg::EconomyParams::k_secession_rebelling_days_required;
+  force_rebelling(world.regions()[0], ready);
+  force_rebelling(world.regions()[1], ready);
+  world.apply_rebellion_day();
+  GSG_EXPECT(world.country_count() == 1);
+  GSG_EXPECT(world.regions()[0].country == "parent");
+  GSG_EXPECT(world.regions()[1].country == "parent");
+
+  // A breakaway that rebels in turn does not spawn another country from its
+  // only region.
+  auto split = make_two_region_parent();
+  force_rebelling(split.regions()[1], ready);
+  split.apply_rebellion_day();
+  GSG_EXPECT(split.country_count() == 2);
+  force_rebelling(split.regions()[1], ready);
+  split.apply_rebellion_day();
+  GSG_EXPECT(split.country_count() == 2);
+  GSG_EXPECT(split.regions()[1].country == "s_leave");
+}
+
 GSG_TEST(secession_on_documented_day_not_before) {
   // Start two days before the threshold: first day must not secede.
   auto world = make_two_region_parent();
@@ -123,9 +146,11 @@ GSG_TEST(secession_conserves_treasury_debt_and_army) {
   force_rebelling(world.regions()[1],
                   gsg::EconomyParams::k_secession_rebelling_days_required - 1);
   world.regions()[1].unrest = 0.80;
-  // Same-day tie-down happens before the split.
+  // Same-day tie-down happens before the split. A region this far into its
+  // rebellion is in civil war, which ties down extra army on top.
   const double army_after_tie =
-      20.0 - gsg::EconomyParams::k_rebellion_army_tie_down_per_region;
+      20.0 - 0.5 * (gsg::EconomyParams::k_rebellion_army_tie_down_share +
+                    gsg::EconomyParams::k_civil_war_army_tie_down_share);
   world.apply_rebellion_day();
 
   GSG_EXPECT(world.country_count() == 2);
@@ -189,10 +214,23 @@ GSG_TEST(secession_two_same_day_conserves_army) {
   force_rebelling(world.regions()[2],
                   gsg::EconomyParams::k_secession_rebelling_days_required - 1);
 
+  // Both regions are in civil war by now: insurgency plus civil-war tie-down.
   const double army_after_tie =
-      30.0 - 2.0 * gsg::EconomyParams::k_rebellion_army_tie_down_per_region;
+      30.0 - (2.0 / 3.0) * (gsg::EconomyParams::k_rebellion_army_tie_down_share +
+                            gsg::EconomyParams::k_civil_war_army_tie_down_share);
   world.apply_rebellion_day();
-  GSG_EXPECT(world.country_count() == 3);
+  // Same parent, same day: one breakaway state holds both regions.
+  GSG_EXPECT(world.country_count() == 2);
+  GSG_EXPECT(world.regions()[1].country == world.regions()[2].country);
+  GSG_EXPECT(world.regions()[1].country != "parent");
+  double treasury_sum = 0.0;
+  double debt_sum = 0.0;
+  for (const auto& c : world.countries()) {
+    treasury_sum += c.treasury;
+    debt_sum += c.debt;
+  }
+  GSG_EXPECT(nearly_equal(treasury_sum, 90.0));
+  GSG_EXPECT(nearly_equal(debt_sum, 30.0));
   double army_sum = 0.0;
   for (const auto& c : world.countries()) {
     army_sum += c.army_strength;
@@ -215,9 +253,9 @@ GSG_TEST(rebellion_ties_down_army_calm_unchanged) {
   rebel.regions()[1].unrest = 0.80;
   rebel.apply_rebellion_day();
   GSG_EXPECT(nearly_equal(rebel.countries()[0].last_army_tied_down,
-                          gsg::EconomyParams::k_rebellion_army_tie_down_per_region));
+                          0.5 * gsg::EconomyParams::k_rebellion_army_tie_down_share));
   GSG_EXPECT(nearly_equal(rebel.countries()[0].army_strength,
-                          10.0 - gsg::EconomyParams::k_rebellion_army_tie_down_per_region));
+                          10.0 - 0.5 * gsg::EconomyParams::k_rebellion_army_tie_down_share));
   // Floored at zero.
   auto tiny = make_two_region_parent();
   tiny.countries()[0].army_strength = 0.01;
@@ -279,7 +317,7 @@ GSG_TEST(secession_save_load_and_old_save) {
     original.replace_state(std::move(clock), std::move(rng), std::move(world));
   }
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=48") != std::string::npos);
   GSG_EXPECT(text.find("rebelling_days=") != std::string::npos);
   GSG_EXPECT(text.find("seceded_from=") != std::string::npos);
 
@@ -360,7 +398,7 @@ region0_gdp=0x1.f4p+9
   GSG_EXPECT(old.world().regions()[0].rebelling_days == 0);
   GSG_EXPECT(old.world().regions()[0].country == "aaa");
   const auto upgraded = gsg::serialize_simulation(old);
-  GSG_EXPECT(upgraded.find("version=40") != std::string::npos);
+  GSG_EXPECT(upgraded.find("version=48") != std::string::npos);
 }
 
 GSG_TEST(secession_determinism) {
@@ -405,4 +443,64 @@ GSG_TEST(secession_report_fields) {
   GSG_EXPECT(text.find("seceded_from=") != std::string::npos);
   GSG_EXPECT(text.find("breakaway_countries=s_leave") != std::string::npos);
   GSG_EXPECT(text.find("army_tied_down=") != std::string::npos);
+}
+
+GSG_TEST(secession_keeps_a_countrys_last_region) {
+  // A country's only region cannot secede from its own country. That would
+  // found a new state, leave the old one empty, and the new state, still in
+  // revolt, would secede again 90 days later: the roster grew without end.
+  gsg::WorldState world;
+  gsg::CountryState solo;
+  solo.id = "solo";
+  solo.name = "Solo";
+  solo.iso2 = "SO";
+  solo.capital_region = "only";
+  solo.treasury = 100.0;
+  solo.debt = 40.0;
+  solo.army_strength = 10.0;
+
+  gsg::RegionState only;
+  only.id = "only";
+  only.country = "solo";
+  only.name = "Only";
+  only.unrest = 0.80;
+  only.baseline_unrest = 0.80;
+  only.gdp = 1000.0;
+  only.population = gsg::EconomyParams::k_default_region_population;
+  only.food = 9000.0;
+  only.energy = 9000.0;
+  only.materials = 9000.0;
+
+  world.set_countries({solo});
+  world.set_regions({only});
+  force_rebelling(world.regions()[0], 0);
+
+  // Well past the secession day: the region keeps its country. Its revolt
+  // ends in a change of government (flags reset, approval back to default)
+  // and may restart, but it never founds a state of its own.
+  for (std::uint32_t day = 0;
+       day < 3 * gsg::EconomyParams::k_secession_rebelling_days_required; ++day) {
+    world.regions()[0].unrest = 0.80;
+    world.apply_rebellion_day();
+  }
+  GSG_EXPECT(world.country_count() == 1);
+  GSG_EXPECT(world.regions()[0].country == "solo");
+}
+
+GSG_TEST(full_rebellion_changes_government_instead_of_dissolving) {
+  // Every region of the country is ready to secede: there is no parent left to
+  // break away from, so the country keeps its regions and changes government
+  // (gameplay call, stage 3.1). Approval resets and the revolt ends.
+  auto world = make_two_region_parent();
+  world.countries()[0].approval = 0.10;
+  for (auto& region : world.regions()) {
+    force_rebelling(region, gsg::EconomyParams::k_secession_rebelling_days_required - 1);
+  }
+  world.apply_rebellion_day();
+  GSG_EXPECT(world.country_count() == 1);
+  GSG_EXPECT(world.regions()[0].country == "parent");
+  GSG_EXPECT(world.regions()[1].country == "parent");
+  GSG_EXPECT(!world.regions()[0].rebelling);
+  GSG_EXPECT(!world.regions()[1].rebelling);
+  GSG_EXPECT(nearly_equal(world.countries()[0].approval, gsg::EconomyParams::k_default_approval));
 }

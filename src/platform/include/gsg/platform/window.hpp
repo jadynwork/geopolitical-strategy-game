@@ -38,6 +38,10 @@ struct PointerFrame {
   bool click = false;
   int click_x = 0;  ///< Client coords of the click
   int click_y = 0;
+  /// Right button released without a drag (move order on the map).
+  bool right_click = false;
+  int right_click_x = 0;
+  int right_click_y = 0;
 };
 
 /// Keyboard edges since the last consume.
@@ -56,7 +60,7 @@ struct KeyFrame {
   bool speed_slower = false;
   /// H — show / hide the on-screen controls legend.
   bool toggle_legend = false;
-  /// D — show / hide the in-game decisions panel.
+  /// D — show / hide the in-game policy and diplomacy panels.
   bool toggle_decisions = false;
   /// S — save the current game (in-game only).
   bool save_game = false;
@@ -64,6 +68,12 @@ struct KeyFrame {
   bool menu_back = false;
   /// X — request application exit.
   bool quit = false;
+  /// Military command letter pressed this frame (M F T E W C G), else 0.
+  char command = 0;
+  /// Every key pressed since the last consume, in order: letters (upper
+  /// case), digits, '\t' (Tab), '\r' (Enter) and 27 (Escape). Screens that
+  /// need raw keys (the tactical battle) read this instead of the flags above.
+  std::string pressed;
 };
 
 /// Minimal Win32 window: create, pump messages, track client size, close cleanly.
@@ -97,6 +107,15 @@ public:
   /// Snapshot and clear key edges from `pump_events`.
   [[nodiscard]] KeyFrame consume_keys();
 
+  /// While on, the letter and digit hotkeys are off (so typing a search does
+  /// not toggle the game), and typed characters are collected for
+  /// consume_typed_text(). Escape still sets KeyFrame::menu_back.
+  void set_text_input(bool on) noexcept { text_input_ = on; }
+
+  /// Printable ASCII typed since the last call, with '\b' for Backspace and
+  /// '\r' for Enter. Only collected while set_text_input(true).
+  [[nodiscard]] std::string consume_typed_text();
+
   /// Ask the window to close (posts WM_CLOSE). Used by the X key.
   void request_close();
 
@@ -126,10 +145,15 @@ private:
   float accum_wheel_ = 0.f;
   bool pointer_event_ = false;
   bool pending_click_ = false;
+  bool pending_right_click_ = false;
+  int pending_right_x_ = 0;
+  int pending_right_y_ = 0;
+  char pending_command_ = 0;
   int pending_click_x_ = 0;
   int pending_click_y_ = 0;
 
   bool key_event_ = false;
+  std::string pressed_keys_;
   bool pending_toggle_adm1_ = false;
   bool pending_toggle_pause_ = false;
   bool pending_speed_1_ = false;
@@ -141,6 +165,8 @@ private:
   bool pending_toggle_decisions_ = false;
   bool pending_save_game_ = false;
   bool pending_menu_back_ = false;
+  bool text_input_ = false;
+  std::string typed_text_;
   bool pending_quit_ = false;
 };
 

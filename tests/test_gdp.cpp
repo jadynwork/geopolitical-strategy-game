@@ -280,7 +280,18 @@ GSG_TEST(gdp_empty_energy_reduces_gdp) {
   world.apply_gdp_day();
   GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 1000.025));
   world.apply_resource_gdp_penalties_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 1000.025 - 1000.025 * 0.0002));
+  const double grown = 1000.025;
+  const double after_empty =
+      grown - grown * gsg::EconomyParams::k_gdp_energy_empty_penalty_rate;
+  const double reserve = gsg::EconomyParams::k_default_region_population *
+                         gsg::EconomyParams::k_energy_consumption_per_population;
+  const double price = gsg::domestic_price_factor(0.0, reserve);
+  const double priced =
+      after_empty + after_empty * gsg::EconomyParams::k_gdp_domestic_price_rate * (1.0 - price);
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp,
+                          priced + world.countries()[0].period.gdp_net_exports));
+  GSG_EXPECT(world.countries()[0].period.gdp_net_exports < 0.0);
+  GSG_EXPECT(nearly_equal(world.countries()[0].domestic_energy_price, price));
   GSG_EXPECT(nearly_equal(world.regions()[0].energy, 0.0));
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.0));
 }
@@ -301,7 +312,18 @@ GSG_TEST(gdp_empty_materials_reduces_gdp) {
   world.apply_gdp_day();
   GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 1000.025));
   world.apply_resource_gdp_penalties_day();
-  GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 1000.025 - 1000.025 * 0.0002));
+  const double grown = 1000.025;
+  const double after_empty =
+      grown - grown * gsg::EconomyParams::k_gdp_materials_empty_penalty_rate;
+  const double reserve = gsg::EconomyParams::k_default_region_population *
+                         gsg::EconomyParams::k_materials_consumption_per_population;
+  const double price = gsg::domestic_price_factor(0.0, reserve);
+  const double priced =
+      after_empty + after_empty * gsg::EconomyParams::k_gdp_domestic_price_rate * (1.0 - price);
+  GSG_EXPECT(nearly_equal(world.regions()[0].gdp,
+                          priced + world.countries()[0].period.gdp_net_exports));
+  GSG_EXPECT(world.countries()[0].period.gdp_net_exports < 0.0);
+  GSG_EXPECT(nearly_equal(world.countries()[0].domestic_materials_price, price));
   GSG_EXPECT(nearly_equal(world.regions()[0].materials, 0.0));
   GSG_EXPECT(nearly_equal(world.regions()[0].unrest, 0.0));
 }
@@ -500,7 +522,7 @@ region0_crime=0x1.3333333333333p-2
   GSG_EXPECT(nearly_equal(restored.world().regions()[0].gdp, 1000.0));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=48") != std::string::npos);
   GSG_EXPECT(text.find("gdp") != std::string::npos);
 }
 
@@ -510,7 +532,7 @@ GSG_TEST(gdp_save_load_preserves_value) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=40") != std::string::npos);
+  GSG_EXPECT(text.find("version=48") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);
@@ -567,20 +589,20 @@ GSG_TEST(gdp_default_income_matches_prior_behavior) {
 }
 
 GSG_TEST(gdp_higher_raises_tax_income) {
-  // national_gdp = 4000; scale = 4000/(1000*2) = 2 → income = 34
-  // treasury = 100 + 34 - 10 = 124
+  // national_gdp = 4000; scale = 2 → income = 34, costs = 20
+  // treasury = 100 + 34 - 20 = 114
   auto world = make_income_gdp_world(2000.0, 2000.0);
   world.apply_economy_day();
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 124.0));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 114.0));
   GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 2000.0));
 }
 
 GSG_TEST(gdp_lower_lowers_tax_income) {
-  // national_gdp = 1000; scale = 0.5 → income = 8.5
-  // treasury = 100 + 8.5 - 10 = 98.5
+  // national_gdp = 1000; scale = 0.5 → income = 8.5, costs = 5
+  // treasury = 100 + 8.5 - 5 = 103.5
   auto world = make_income_gdp_world(500.0, 500.0);
   world.apply_economy_day();
-  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 98.5));
+  GSG_EXPECT(nearly_equal(world.countries()[0].treasury, 103.5));
   GSG_EXPECT(nearly_equal(world.regions()[0].gdp, 500.0));
 }
 

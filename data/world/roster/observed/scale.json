@@ -1,0 +1,10 @@
+{
+  "retrieval_date": "2026-12-16",
+  "gdp_game_at_reference": 1000.0,
+  "reference_gdp_per_capita_usd": 14356.303230233623,
+  "reference_definition": "Sum of World Bank GDP (current US$) divided by sum of population, over roster countries that have both values in the same latest year from 2018 through 2026.",
+  "reference_population": 8122482407.0,
+  "reference_gdp_current_usd": 116608820417129.88,
+  "sim_region_count": 1121,
+  "grouping_rule": "Every country is grouped. k scales with log land area and sqrt(ADM1 count), capped at 12. Area under 500 km2 \u2192 1; under 5,000 \u2192 at most 2; under 25,000 \u2192 at most 3. Seeds are farthest-point among populous units. Each other unit joins the nearest seed."
+}
