@@ -83,6 +83,14 @@ constexpr View k_views[] = {
     {"20_region_iowa", 42.0, -93.6, 0.f, true},
     {"21_region_gao_companies", 16.27, -0.04, 0.f, true, true},
     {"22_region_gao_companies_close", 16.27, -0.04, 0.0028f, true, true},
+    // Companies across biomes: the scene is staged in whatever region the
+    // view opens, with the owner as player and a neighbour as the enemy.
+    {"23_region_kupyansk_companies", 49.71, 37.62, 0.f, true, true},
+    {"24_region_kandahar_companies", 31.6, 65.7, 0.f, true, true},
+    {"25_region_alps_companies", 46.5, 8.0, 0.f, true, true},
+    {"26_region_amazon_companies", -3.1, -60.0, 0.f, true, true},
+    {"27_region_iowa_companies", 42.0, -93.6, 0.f, true, true},
+    {"28_region_nepal_companies", 28.2, 84.0, 0.f, true, true},
 };
 
 // geoBoundaries ADM1 id -> sim region id (roster/observed/region_members.csv).
@@ -399,33 +407,55 @@ int main(int argc, char** argv) {
       log("borders + player highlight uploaded");
     }
 
-    // War-room scene for the region-view frames.
+    // War-room scenes for the region-view frames: world data loaded once,
+    // a fresh simulation staged per view.
+    const std::string world_dir = GSG_DEFAULT_WORLD_DIR;
+    const auto loaded_world =
+        gsg::data::load_world(world_dir + "/countries.gsd", world_dir + "/regions.gsd");
+    const auto region_map = gsg::load_region_map(world_dir + "/region_geo.csv");
+    const auto war_dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+    const gsg::borders::BorderIndex war_index(war_dataset);
+    const auto to_sim = load_adm1_to_sim(world_dir + "/observed/region_members.csv");
+    auto region_at = [&](double lat, double lon) -> std::string {
+      const auto place = war_index.query(lat, lon);
+      if (!place.has_region) return {};
+      if (const auto it = to_sim.find(place.region_id); it != to_sim.end()) return it->second;
+      return place.region_id;
+    };
+    auto stage = [&](double lat, double lon, std::unique_ptr<gsg::Simulation>& sim,
+                     std::string& war_reg, gsg::warroom::DemoScene& demo) {
+      sim.reset();
+      demo = {};
+      war_reg = region_at(lat, lon);
+      if (!loaded_world.ok() || war_reg.empty()) return;
+      sim = std::make_unique<gsg::Simulation>();
+      sim->load_world_data(*loaded_world.world);
+      auto& world = sim->world();
+      world.forces().set_map(region_map);
+      world.forces().set_auto_resolve_player(false);
+      gsg::seed_starting_forces(world);
+      std::string owner;
+      for (const auto& r : world.regions()) {
+        if (r.id == war_reg) owner = r.country;
+      }
+      // Enemy: the owner of a neighbouring region in another country.
+      std::string enemy;
+      if (const auto* geo = region_map->find(war_reg)) {
+        for (const auto n : geo->neighbors) {
+          for (const auto& r : world.regions()) {
+            if (r.id == region_map->regions[n].id && r.country != owner) enemy = r.country;
+          }
+          if (!enemy.empty()) break;
+        }
+      }
+      if (enemy.empty()) enemy = owner == "RUS" ? "UKR" : "RUS";
+      demo = gsg::warroom::stage_demo_scene(*sim, owner, enemy, war_reg);
+      log("war room staged in " + war_reg + " (" + owner + " vs " + enemy + ")" +
+          (demo.ok ? "" : (": " + demo.error)));
+    };
     std::unique_ptr<gsg::Simulation> sim;
     std::string war_region;
     gsg::warroom::DemoScene demo;
-    {
-      const std::string world_dir = GSG_DEFAULT_WORLD_DIR;
-      const auto loaded = gsg::data::load_world(world_dir + "/countries.gsd", world_dir + "/regions.gsd");
-      if (loaded.ok() && !terrain.theaters().empty()) {
-        sim = std::make_unique<gsg::Simulation>();
-        sim->load_world_data(*loaded.world);
-        auto& world = sim->world();
-        world.forces().set_map(gsg::load_region_map(world_dir + "/region_geo.csv"));
-        world.forces().set_auto_resolve_player(false);
-        gsg::seed_starting_forces(world);
-        const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
-        const gsg::borders::BorderIndex index(dataset);
-        const auto to_sim = load_adm1_to_sim(world_dir + "/observed/region_members.csv");
-        const auto& t0 = terrain.theaters().front();
-        const auto place = index.query(t0.center.lat, t0.center.lon);
-        war_region = place.region_id;
-        if (const auto it = to_sim.find(war_region); it != to_sim.end()) war_region = it->second;
-        demo = gsg::warroom::stage_demo_scene(*sim, "MLI", "NER", war_region);
-        log("war room staged in " + war_region + (demo.ok ? "" : (": " + demo.error)));
-      } else {
-        log("war room: roster not loaded");
-      }
-    }
 
     std::string uploaded;
     for (const View& view : k_views) {
@@ -521,7 +551,18 @@ int main(int argc, char** argv) {
                                      view.region);
       }
       region.draw_overlay(hud);
+      if (view.companies) {
+        stage(view.lat, view.lon, sim, war_region, demo);
+      }
       if (view.companies && sim && demo.ok) {
+        // Sectors of this region view that lie in the company's sim region.
+        std::unordered_map<std::string, std::vector<std::size_t>> sectors_of;
+        if (theater) {
+          for (std::size_t i = 0; i < theater->sectors.size(); ++i) {
+            const auto& lb = theater->sectors[i].label;
+            sectors_of[region_at(lb.lat, lb.lon)].push_back(i);
+          }
+        }
         const gsg::globe::SurfaceHeightFn height_fn = [&terrain](double la, double lo, float ex) {
           return terrain.displacement_units(la, lo, ex);
         };
@@ -531,14 +572,10 @@ int main(int argc, char** argv) {
         };
         mp.detail = gsg::globe::map_detail(camera);
         mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
-          if (!theater || id != war_region || theater->sectors.empty()) return false;
-          const auto& sct = theater->sectors[gsg::warroom::pick_site(key, theater->sectors.size())];
-          out.lat = sct.label.lat;
-          out.lon = sct.label.lon;
-          out.name = "Sector " + sct.name;
-          out.ring.clear();
-          for (const auto& p : sct.ring) out.ring.emplace_back(p.lat, p.lon);
-          return true;
+          if (!theater) return false;
+          const auto it = sectors_of.find(id);
+          return it != sectors_of.end() &&
+                 gsg::warroom::sector_site(theater->sectors, it->second, key, out);
         };
         gsg::warroom::WarRoom room;
         room.set_manual_available(true);
