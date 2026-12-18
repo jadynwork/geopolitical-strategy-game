@@ -34,7 +34,7 @@ inline constexpr double k_cell_plate_deg = 0.288;
                                        const TheaterCell& cell) noexcept;
 
 struct SynthOptions {
-  int color_px = 2048;   ///< Colour texture edge (RGBA8, full mip chain)
+  int color_px = 3072;   ///< Colour texture edge (RGBA8, full mip chain)
   int height_px = 1024;  ///< Height texture edge (R16, metres + 32768)
 };
 

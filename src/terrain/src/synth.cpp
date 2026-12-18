@@ -514,22 +514,40 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
       g_water[k] = terrain.water(lat, lon);
     }
   }
-  // Local relief (spread of elevation) drives how rugged the detail is.
+  // Local relief (spread of world elevation within ~12 km) drives how
+  // rugged the detail is.
   std::vector<float> g_relief(static_cast<std::size_t>(ng) * ng);
-  for (int j = 0; j < ng; ++j) {
-    for (int i = 0; i < ng; ++i) {
-      float lo = 1e9f;
-      float hi = -1e9f;
-      for (int dj = -6; dj <= 6; ++dj) {
-        for (int di = -6; di <= 6; ++di) {
-          const int ii = std::clamp(i + di, 0, ng - 1);
-          const int jj = std::clamp(j + dj, 0, ng - 1);
-          const float e = g_elev[static_cast<std::size_t>(jj) * ng + ii];
-          lo = std::min(lo, e);
-          hi = std::max(hi, e);
+  {
+    const int nr = 16;  // coarse relief grid, upsampled below
+    std::vector<float> coarse(static_cast<std::size_t>(nr) * nr);
+    for (int j = 0; j < nr; ++j) {
+      for (int i = 0; i < nr; ++i) {
+        const double lat = cell.north - (j + 0.5) / nr * (cell.north - cell.south);
+        const double lon = cell.west + (i + 0.5) / nr * (cell.east - cell.west);
+        float lo = 1e9f;
+        float hi = -1e9f;
+        for (int dj = -3; dj <= 3; ++dj) {
+          for (int di = -3; di <= 3; ++di) {
+            const float e = terrain.world_height_m(lat + dj * 0.036, lon + di * 0.036 / f.coslat);
+            lo = std::min(lo, e);
+            hi = std::max(hi, e);
+          }
         }
+        coarse[static_cast<std::size_t>(j) * nr + i] = std::max(0.f, hi - std::max(lo, 0.f));
       }
-      g_relief[static_cast<std::size_t>(j) * ng + i] = hi - lo;
+    }
+    for (int j = 0; j < ng; ++j) {
+      for (int i = 0; i < ng; ++i) {
+        const double cx = std::clamp((i + 0.5) / ng * nr - 0.5, 0.0, nr - 1.0001);
+        const double cy = std::clamp((j + 0.5) / ng * nr - 0.5, 0.0, nr - 1.0001);
+        const int ix = static_cast<int>(cx);
+        const int iy = static_cast<int>(cy);
+        const auto fx = static_cast<float>(cx - ix);
+        const auto fy = static_cast<float>(cy - iy);
+        const auto at = [&](int a, int b) { return coarse[static_cast<std::size_t>(b) * nr + a]; };
+        g_relief[static_cast<std::size_t>(j) * ng + i] =
+            mix(mix(at(ix, iy), at(ix + 1, iy), fx), mix(at(ix, iy + 1), at(ix + 1, iy + 1), fx), fy);
+      }
     }
   }
   auto grid = [&](const auto& v, double x, double y) {
@@ -570,7 +588,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
       switch (ft.kind) {
         case FeatureKind::River: {
           const float wdt = ft.klass <= 1 ? 900.f : ft.klass <= 3 ? 480.f : ft.klass <= 5 ? 220.f
-                            : ft.klass <= 7 ? 90.f : 50.f;
+                            : ft.klass <= 7 ? 120.f : 100.f;
           for (std::size_t k = 0; k + 1 < n; ++k) {
             rivers.push_back({f.x_of(ft.lon[k]), f.y_of(ft.lat[k]), f.x_of(ft.lon[k + 1]),
                               f.y_of(ft.lat[k + 1]), wdt, ft.klass});
@@ -910,7 +928,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
         const auto strip = static_cast<std::int64_t>(std::floor(su / strip_w));
         const std::uint32_t fid = hash3(strip, row, seed + 48u);
         Rgb field = crops[fid % crops.size()];
-        field = mix(c, field, 0.6f);
+        field = mix(c, field, 0.78f);
         const double eu = std::min(su / strip_w - std::floor(su / strip_w),
                                    1.0 - (su / strip_w - std::floor(su / strip_w))) * strip_w;
         const double ev = std::min(fv / row_len - std::floor(fv / row_len),
@@ -930,7 +948,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
       if (g.woods > 0.01f) {
         const float crowns = vnoise(X / 11.0, Y / 11.0, seed + 75u);
         const float clump = vnoise(X / 70.0, Y / 70.0, seed + 76u);
-        const Rgb leaf = mix(Rgb{0.13f, 0.20f, 0.10f}, Rgb{0.22f, 0.29f, 0.14f}, clump);
+        const Rgb leaf = mix(Rgb{0.16f, 0.25f, 0.12f}, Rgb{0.27f, 0.35f, 0.17f}, clump);
         const Rgb tree = scale(leaf, 0.62f + 0.75f * crowns);
         const float edge_gap = sstep(0.05f, 0.25f, g.woods);
         c = mix(c, tree, std::clamp(g.woods * 1.15f, 0.f, 1.f) * edge_gap);
@@ -971,7 +989,21 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
         c = mix(c, scale(sand_light, 0.92f), sstep(55.f, 15.f, rd) * sstep(-5.f, 5.f, rd) * 0.5f);
       }
       // Built-up areas: dense blocks in the core, houses and gardens around.
-      const float urb_raw = urban_soft[k];
+      // Villages at some country-road crossings (see the rural roads below).
+      float village = 0.f;
+      {
+        const double gx = X / 3000.0;
+        const double gy = Y / 3000.0;
+        const auto nx = static_cast<std::int64_t>(std::llround(gx));
+        const auto ny = static_cast<std::int64_t>(std::llround(gy));
+        const std::uint32_t vh = hash3(nx, ny, seed + 80u);
+        if (unit(vh) < 0.3f && cv.arid < 0.9f) {
+          const double d = std::hypot(gx - nx, gy - ny) * 3000.0;
+          const double r = 250.0 + 350.0 * unit(vh * 5u + 1u);
+          village = sstep(static_cast<float>(r), static_cast<float>(r * 0.55), static_cast<float>(d + 120.0 * meso));
+        }
+      }
+      const float urb_raw = std::max(urban_soft[k], village * 0.8f);
       const float urb = sstep(0.35f, 0.6f, urb_raw + 0.55f * fbm(X, Y, 2400.0, 4, seed + 55u));
       if (urb > 0.01f) {
         const float core = sstep(0.82f, 0.98f, urban_core[k]);
@@ -1006,6 +1038,27 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
           u = asphalt;
         }
         c = mix(c, u, std::clamp(urb, 0.f, 0.97f));
+      }
+      // Country roads: an irregular grid of dirt roads between field blocks.
+      {
+        const double wx = X + fbm(X, Y, 6000.0, 2, seed + 81u) * 160.0;
+        const double wy = Y + fbm(X, Y, 6000.0, 2, seed + 82u) * 160.0;
+        const double fxr = wx / 3000.0 - std::round(wx / 3000.0);
+        const double fyr = wy / 3000.0 - std::round(wy / 3000.0);
+        const float dx = static_cast<float>(std::abs(fxr) * 3000.0);
+        const float dy = static_cast<float>(std::abs(fyr) * 3000.0);
+        const bool on_x = unit(hash3(static_cast<std::int64_t>(std::llround(wx / 3000.0)),
+                                     static_cast<std::int64_t>(std::floor(wy / 3000.0)), seed + 83u)) < 0.6f;
+        const bool on_y = unit(hash3(static_cast<std::int64_t>(std::floor(wx / 3000.0)),
+                                     static_cast<std::int64_t>(std::llround(wy / 3000.0)), seed + 84u)) < 0.6f;
+        const float half = static_cast<float>(px_m) * 1.3f;
+        float road = 0.f;
+        if (on_x) road = std::max(road, sstep(half + 2.f, half - 2.f, dx));
+        if (on_y) road = std::max(road, sstep(half + 2.f, half - 2.f, dy));
+        const float rural = (1.f - sstep(0.4f, 0.6f, g.water)) * (1.f - std::clamp(urb, 0.f, 1.f)) * (1.f - snowy) *
+                            (1.f - 0.8f * g.woods) * sstep(1800.f, 900.f, g.relief);
+        const Rgb dirt = mix(Rgb{0.66f, 0.60f, 0.48f}, Rgb{0.74f, 0.64f, 0.48f}, cv.arid);
+        c = mix(c, dirt, road * rural * 0.85f);
       }
       // Railways: pale ballast bed, dark track down the middle.
       if (w_rail[k] >= 0 && d_rail[k] < 50.f) {
@@ -1110,7 +1163,14 @@ void describe_sectors(Theater& theater, const TerrainSet& terrain,
   world.load(terrain.world_color(), theater.west - 0.1, theater.south - 0.1,
              theater.east + 0.1, theater.north + 0.1);
   std::map<std::string, int> used;
-  bool named_town = false;
+  int max_col = 0;
+  int max_row = 0;
+  for (const Sector& s : theater.sectors) {
+    if (s.name.size() > 2) {
+      max_col = std::max(max_col, s.name[0] - 'A');
+      max_row = std::max(max_row, s.name[2] - '1');
+    }
+  }
   for (Sector& s : theater.sectors) {
     if (s.ring.size() < 3) {
       continue;
@@ -1220,40 +1280,72 @@ void describe_sectors(Theater& theater, const TerrainSet& terrain,
     cover.snow /= nsamp;
     const float elev = terrain.height_m(s.label.lat, s.label.lon);
 
-    std::string sub;
-    if (airport) {
-      sub = military ? "Airbase" : "Airport";
-    } else if (!town.empty() && !named_town) {
-      sub = town;
-      named_town = true;
-    } else if (urban || !town.empty()) {
-      sub = used["Urban Center"] ? "Urban Outskirts" : "Urban Center";
-    } else if (crossing) {
-      sub = "River Crossing";
-    } else if (junction) {
-      sub = "Highway Junction";
-    } else if (water > 0.6f) {
-      sub = "Coastal Waters";
-    } else if (river_pts > 0) {
-      sub = water > 0.2f ? "Shoreline" : "Riverbank";
-    } else if (rail_pts > 0) {
-      sub = used["Rail Line"] ? "Rail Depot" : "Rail Line";
-    } else if (road_pts > 0) {
-      sub = "Highway";
-    } else if (cover.snow > 0.5f || elev > 4200.f) {
-      sub = "Snowfields";
-    } else if (elev_hi - elev_lo > 350.f || elev > 2500.f) {
-      sub = used["Ridge Line"] <= used["Highlands"] ? "Ridge Line" : "Highlands";
-    } else if (cover.forest > 0.4f) {
-      sub = "Forest";
-    } else if (cover.veg > 0.4f) {
-      sub = used["Farmland"] <= used["Grassland"] ? "Farmland" : "Grassland";
-    } else if (cover.arid > 0.4f) {
-      sub = used["Dunes"] <= used["Open Desert"] ? "Dunes" : "Open Desert";
-    } else if (water > 0.2f) {
-      sub = "Shoreline";
-    } else {
-      sub = used["Open Ground"] <= used["Scrubland"] ? "Open Ground" : "Scrubland";
+    // Direction from the sector's place in the grid, as an operations map
+    // would name it ("Southern Farmland", "West High Ground").
+    const int col = s.name.empty() ? 0 : s.name[0] - 'A';
+    const int row = s.name.size() > 2 ? s.name[2] - '1' : 0;
+    std::string dir = "Central";
+    if (row == 0) dir = "Northern";
+    else if (row >= max_row) dir = "Southern";
+    else if (col == 0) dir = "West";
+    else if (col >= max_col) dir = "East";
+
+    // Candidates, most telling first; each can be used a limited number of
+    // times per theater so neighbouring sectors read differently.
+    std::vector<std::pair<std::string, int>> cand;
+    if (airport) cand.push_back({military ? "Airbase" : "Airport", 1});
+    if (!town.empty()) cand.push_back({town, 1});
+    if (urban || !town.empty()) {
+      cand.push_back({"Urban Center", 1});
+      cand.push_back({"Industrial Outskirts", 1});
+      cand.push_back({dir + " Outskirts", 1});
+    }
+    if (crossing) {
+      cand.push_back({"River Crossing", 1});
+      cand.push_back({"Central Crossings", 1});
+    }
+    if (river_pts > 0 && road_pts > 0) cand.push_back({dir + " Bridgehead", 1});
+    if (junction) cand.push_back({"Highway Junction", 1});
+    if (rail_pts > 0) {
+      cand.push_back({"Rail Yard / Depot", 1});
+      cand.push_back({"Rail Line", 1});
+    }
+    if (water > 0.6f) cand.push_back({"Coastal Waters", 2});
+    if (river_pts > 0) {
+      cand.push_back({"River Bend", 1});
+      cand.push_back({water > 0.2f ? "Shoreline" : "Riverbank", 2});
+    }
+    if (road_pts > 0) cand.push_back({"Highway", 1});
+    const bool high = elev_hi - elev_lo > 350.f || elev > 2500.f;
+    if (cover.snow > 0.5f || elev > 4200.f) cand.push_back({"Snowfields", 2});
+    if (high) {
+      cand.push_back({dir + " High Ground", 1});
+      cand.push_back({"Ridge Line", 1});
+      cand.push_back({"Highlands", 2});
+    }
+    if (cover.forest > 0.4f) {
+      cand.push_back({elev_hi - elev_lo > 150.f ? "Forest Ridge" : dir + " Woods", 1});
+      cand.push_back({"Forest", 2});
+    }
+    if (cover.veg > 0.4f) {
+      cand.push_back({dir + " Farmland", 1});
+      cand.push_back({"Grassland", 1});
+      cand.push_back({"Farmland", 2});
+    }
+    if (cover.arid > 0.4f) {
+      cand.push_back({dir + " Dunes", 1});
+      cand.push_back({"Open Desert", 2});
+      cand.push_back({"Dune Field", 2});
+    }
+    if (water > 0.2f) cand.push_back({"Shoreline", 2});
+    cand.push_back({dir + " Plain", 1});
+    cand.push_back({"Open Ground", 3});
+    std::string sub = cand.back().first;
+    for (const auto& [name, limit] : cand) {
+      if (used[name] < limit) {
+        sub = name;
+        break;
+      }
     }
     ++used[sub];
     s.subtitle = sub;
