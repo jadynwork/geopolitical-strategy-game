@@ -2146,6 +2146,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       // The player chooses Fight / Auto-resolve on the engagement card.
       sim.world().forces().set_auto_resolve_player(false);
+      // One combat rule set (design doc): AI fights, the Auto-resolve button
+      // and the war room's estimate all run the headless tactical battle,
+      // the same rules as a fight the player commands. Loading a save
+      // replaces the world, so this is set again on every attach.
+      sim.world().forces().set_resolver([map = region_map](const gsg::EngagementInput& in) {
+        const auto setup = to_battle_setup(in, map ? map->find(in.region) : nullptr);
+        auto out = to_outcome(gsg::tactical::auto_resolve(setup));
+        out.played_manually = false;
+        return out;
+      });
     };
 
     AppScreen screen = AppScreen::MainMenu;
