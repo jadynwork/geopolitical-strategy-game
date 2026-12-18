@@ -84,6 +84,7 @@ constexpr std::uint8_t k_decor_debris = 2;
 constexpr std::uint8_t k_decor_tire_tracks = 3;
 constexpr std::uint8_t k_decor_pine = 4;
 constexpr std::uint8_t k_decor_boulder = 5;
+constexpr std::uint8_t k_decor_pebbles = 6;
 constexpr std::uint8_t k_decor_dry_grass = 7;
 constexpr std::uint8_t k_decor_broadleaf = 8;
 constexpr std::uint8_t k_decor_rail = 9;    // even variant: along x, odd: along z
@@ -437,16 +438,33 @@ void gen_open(Gen& g, Terrain terrain) {
       }
     }
   } else if (terrain == Terrain::Mountain) {
-    for (int i = 0; i < 18; ++i) {
+    // Rock outcrops: a solid core of two or three tiles with scree spilling
+    // around it, and pines in the sheltered ground between them.
+    for (int i = 0; i < 11; ++i) {
       const int cx = g.rng.range(2, m.width - 3);
       const int cy = g.rng.range(2, m.height - 3);
-      const int r = g.rng.range(1, 2);
-      for (int yy = cy - r; yy <= cy + r; ++yy) {
-        for (int xx = cx - r; xx <= cx + r; ++xx) {
-          if (g.free(xx, yy) && !g.in_deploy(xx, yy) && g.rng.roll(70)) {
-            g.set(xx, yy, TileKind::Rock);
-          }
+      const bool along_x = g.rng.roll(50);
+      const int len = g.rng.range(2, 3);
+      for (int k = 0; k < len; ++k) {
+        const int xx = cx + (along_x ? k : 0);
+        const int yy = cy + (along_x ? 0 : k);
+        if (g.free(xx, yy) && !g.in_deploy(xx, yy)) {
+          g.set(xx, yy, TileKind::Rock);
         }
+      }
+      for (int j = 0; j < 10; ++j) {
+        const float fx = static_cast<float>(cx) + 0.5f + (g.rng.unit() - 0.5f) * 4.f;
+        const float fy = static_cast<float>(cy) + 0.5f + (g.rng.unit() - 0.5f) * 4.f;
+        if (g.free(static_cast<int>(fx), static_cast<int>(fy))) {
+          g.decor(fx, fy, j % 3 == 0 ? k_decor_boulder : k_decor_pebbles);
+        }
+      }
+    }
+    for (int i = 0; i < 26; ++i) {
+      const int tx = g.rng.range(0, m.width - 1);
+      const int ty = g.rng.range(0, m.height - 1);
+      if (g.free(tx, ty) && !g.in_deploy(tx, ty) && !(tx >= 3 && tx <= 13 && ty >= m.height - 11)) {
+        g.set(tx, ty, TileKind::Tree);
       }
     }
   } else {
@@ -467,7 +485,7 @@ void gen_open(Gen& g, Terrain terrain) {
     }
   }
   const std::uint8_t dec = terrain == Terrain::Forest ? k_decor_bush
-                           : terrain == Terrain::Mountain ? k_decor_boulder
+                           : terrain == Terrain::Mountain ? k_decor_dry_grass
                            : terrain == Terrain::Jungle ? k_decor_fern
                            : terrain == Terrain::Arctic ? k_decor_boulder
                            : terrain == Terrain::Plains ? k_decor_green_grass
@@ -497,6 +515,13 @@ void gen_open(Gen& g, Terrain terrain) {
         t = k_decor_bush;
       }
       g.decor(fx, fy, t);
+    }
+  }
+  if (terrain == Terrain::Mountain) {
+    // Vehicle ruts pressed into the gravel.
+    for (int i = 0; i < 14; ++i) {
+      g.decor(g.rng.unit() * static_cast<float>(m.width), g.rng.unit() * static_cast<float>(m.height),
+              k_decor_tire_tracks);
     }
   }
   if (terrain == Terrain::Plains) {
