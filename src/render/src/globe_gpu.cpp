@@ -243,7 +243,7 @@ float3 reliefNormal(float2 ll, float lod, float stepDeg, float exag) {
   float dy = (hn - hs) / metres * exag;
   // Compress steep slopes so mountains keep detail without going black.
   float g = length(float2(dx, dy));
-  float k = 1.0 / (1.0 + 0.6 * g);
+  float k = 1.0 / (1.0 + 1.0 * g);
   return normalize(float3(-dx * k, -dy * k, 1.0));
 }
 
@@ -357,7 +357,7 @@ float4 shadeGround(VSOut i) {
   // reads, even on the night side.
   float3 mapL = normalize(float3(-0.55, 0.55, 0.65));
   float hill = dot(nl, mapL) / mapL.z;
-  hill = clamp(lerp(1.0, hill, 0.85), 0.5, 1.4);
+  hill = clamp(lerp(1.0, hill, 0.85), 0.55, 1.4);
 
   // Day/night from the real sun on the smooth globe, faded out up close so
   // the operational map is always lit.

@@ -59,9 +59,19 @@ float gnoise(double x, double y, std::uint32_t seed) noexcept {
   const auto iy = static_cast<std::int64_t>(fy);
   const auto tx = static_cast<float>(x - fx);
   const auto ty = static_cast<float>(y - fy);
+  // 256 unit gradients in a table: trig per lattice corner dominated the
+  // synthesis time.
+  static const auto table = [] {
+    std::array<std::array<float, 2>, 256> t{};
+    for (int i = 0; i < 256; ++i) {
+      const double a = (i + 0.5) / 256.0 * 6.283185307179586;
+      t[static_cast<std::size_t>(i)] = {static_cast<float>(std::cos(a)), static_cast<float>(std::sin(a))};
+    }
+    return t;
+  }();
   auto grad = [&](std::int64_t cx, std::int64_t cy, float dx, float dy) {
-    const float a = unit(hash3(cx, cy, seed)) * 6.2831853f;
-    return std::cos(a) * dx + std::sin(a) * dy;
+    const auto& g = table[hash3(cx, cy, seed) >> 24];
+    return g[0] * dx + g[1] * dy;
   };
   const float a = grad(ix, iy, tx, ty);
   const float b = grad(ix + 1, iy, tx - 1.f, ty);
@@ -688,6 +698,12 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
       }
     }
   }
+  // Built-up radius of a town with no outline, from its Natural Earth rank
+  // (rank 3, e.g. Kandahar, is about 5 km across).
+  auto town_radius = [](int klass) {
+    const double k = std::max(0, 10 - klass);
+    return 450.0 + k * k * 45.0;
+  };
   // No town on the plate: name it after the nearest one within ~50 km.
   if (best_town == 1000 && features && features->loaded()) {
     std::vector<std::uint32_t> ids;
@@ -727,7 +743,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
     if (covered) {
       continue;
     }
-    const double r = 450.0 + std::max(0, 10 - s.klass) * 160.0;
+    const double r = town_radius(s.klass);
     Ring ring;
     for (int a = 0; a < 24; ++a) {
       const double ang = a / 24.0 * 2.0 * k_pi;
@@ -1084,6 +1100,59 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
         // Wet sand and bars at the bank.
         c = mix(c, scale(sand_light, 0.92f), sstep(55.f, 15.f, rd) * sstep(-5.f, 5.f, rd) * 0.5f);
       }
+      // Irrigated land in dry country: small walled plots, orchards and
+      // green fields along rivers and wherever the world imagery shows
+      // green in the desert (Helmand, Nile, Indus, oases).
+      if (cv.arid > 0.05f) {
+        const float greenish = sstep(-0.07f, -0.01f, g.base.g - g.base.r) * sstep(0.62f, 0.45f, g.base.r);
+        float irr = greenish;
+        if (wr >= 0) {
+          const float reach = std::max(rw * 6.f, 1500.f) * (0.6f + 0.8f * (0.5f + 0.5f * macro));
+          irr = std::max(irr, sstep(reach, reach * 0.6f, rd));
+        }
+        // Towns in dry country sit in their own irrigated gardens.
+        for (const Spot& tw : towns) {
+          const auto tr = static_cast<float>(town_radius(tw.klass));
+          const auto td = static_cast<float>(std::hypot(x - tw.x, y - tw.y)) *
+                          (1.f + 0.45f * fbm(X, Y, 2200.0, 3, seed + 96u));
+          if (td < tr * 3.f) {
+            irr = std::max(irr, sstep(tr * 2.8f, tr * 1.3f, td));
+          }
+        }
+        irr *= sstep(-0.35f, 0.0f, fbm(X, Y, 1800.0, 3, seed + 93u) + 0.3f * irr) * (1.f - g.bare);
+        irr *= sstep(0.4f, 0.6f, 1.f - g.water) * sstep(1200.f, 500.f, g.relief);
+        if (irr > 0.01f) {
+          const auto ib = hash3(static_cast<std::int64_t>(std::floor(X / 1500.0)),
+                                static_cast<std::int64_t>(std::floor(Y / 1500.0)), seed + 94u);
+          const double ia = (unit(ib) - 0.5) * 0.8;
+          const double iu = X * std::cos(ia) + Y * std::sin(ia);
+          const double iv = -X * std::sin(ia) + Y * std::cos(ia);
+          const double pw = 70.0 + 60.0 * unit(ib >> 7);
+          const double ph = 110.0 + 90.0 * unit(ib >> 13);
+          const auto pid = hash3(static_cast<std::int64_t>(std::floor(iu / pw)),
+                                 static_cast<std::int64_t>(std::floor(iv / ph)), seed + 95u);
+          const float pick = unit(pid);
+          Rgb plot;
+          if (pick < 0.3f) {
+            // Orchard: rows of round crowns over bare soil.
+            const double ru = iu / 9.0 - std::floor(iu / 9.0);
+            const double rv = iv / 9.0 - std::floor(iv / 9.0);
+            const float crown = sstep(0.42f, 0.2f, static_cast<float>(std::hypot(ru - 0.5, rv - 0.5)));
+            plot = mix(Rgb{0.52f, 0.45f, 0.33f}, Rgb{0.18f, 0.27f, 0.11f}, crown);
+          } else if (pick < 0.62f) {
+            plot = scale(Rgb{0.36f, 0.48f, 0.17f}, 0.85f + 0.3f * unit(pid >> 9));  // wheat, green
+          } else if (pick < 0.8f) {
+            plot = scale(Rgb{0.47f, 0.52f, 0.24f}, 0.9f + 0.2f * unit(pid >> 9));  // young crop
+          } else {
+            plot = scale(Rgb{0.55f, 0.45f, 0.31f}, 0.85f + 0.25f * unit(pid >> 9));  // fallow
+          }
+          // Mud walls and ditches between plots.
+          const double eu = std::min(iu / pw - std::floor(iu / pw), 1.0 - (iu / pw - std::floor(iu / pw))) * pw;
+          const double ev = std::min(iv / ph - std::floor(iv / ph), 1.0 - (iv / ph - std::floor(iv / ph))) * ph;
+          plot = mix(plot, Rgb{0.60f, 0.52f, 0.40f}, sstep(5.f, 1.5f, static_cast<float>(std::min(eu, ev))) * 0.6f);
+          c = mix(c, plot, std::clamp(irr, 0.f, 1.f) * 0.9f);
+        }
+      }
       // Built-up areas: dense blocks in the core, houses and gardens around.
       // Villages at some country-road crossings (see the rural roads below).
       float village = 0.f;
@@ -1160,6 +1229,18 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
                                 static_cast<std::int64_t>(std::floor(uy / 60.0)), seed + 59u);
           u = unit(sh) < 0.55f ? scale(Rgb{0.68f, 0.68f, 0.66f}, 0.85f + 0.25f * unit(sh >> 8))
                                : scale(Rgb{0.48f, 0.46f, 0.42f}, 0.9f + 0.2f * crowns);
+          // Sheds stand a few metres tall: a shadow along the side away
+          // from the map light (north-west), on the yard next door.
+          const double su = ux / 90.0 - std::floor(ux / 90.0);
+          const double sv = uy / 60.0 - std::floor(uy / 60.0);
+          const auto west = hash3(static_cast<std::int64_t>(std::floor(ux / 90.0)) - 1,
+                                  static_cast<std::int64_t>(std::floor(uy / 60.0)), seed + 59u);
+          const auto north = hash3(static_cast<std::int64_t>(std::floor(ux / 90.0)),
+                                   static_cast<std::int64_t>(std::floor(uy / 60.0)) + 1, seed + 59u);
+          const bool shaded = unit(sh) >= 0.55f && ((su < 0.14 && unit(west) < 0.55f) || (sv > 0.8 && unit(north) < 0.55f));
+          if (shaded) {
+            u = scale(u, 0.55f);
+          }
         } else if (unit(blk) < 0.08f) {
           u = scale(Rgb{0.20f, 0.28f, 0.14f}, 0.7f + 0.6f * crowns);  // park
         } else if (core > 0.5f && unit(blk) > 0.88f) {
