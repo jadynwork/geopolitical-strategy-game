@@ -138,6 +138,12 @@ private:
   UnitCounts basket_{};
   bool manual_available_ = false;
   std::optional<std::uint32_t> manual_request_;
+  // Auto-resolve estimate for the open engagement card. Running the
+  // tactical rules takes milliseconds, so it is computed once per
+  // engagement, not every frame.
+  std::uint32_t estimate_engagement_ = 0;
+  std::uint64_t estimate_seed_ = 0;  // with the id, survives a loaded save
+  EngagementOutcome estimate_{};
   std::string status_;
 
   // Hit areas from the last paint.
