@@ -3,11 +3,22 @@
 // CI machines without a GPU, which makes map changes reviewable as images.
 //
 //   gsg_globe_snapshot <out_dir> [--hardware] [--no-borders] [--player ISO]
+//
+// The "region view" frames also stage a war-room scene (Mali companies in
+// Gao, a Niger company in contact, a selected company with a move order) and
+// draw the company overlay, engagement card and command bar over the map,
+// exactly as the game window composites them.
 
 #include "map_render.hpp"
 #include "region_view.hpp"
 
 #include "gsg/borders/borders.hpp"
+#include "gsg/borders/lookup.hpp"
+#include "gsg/data/loader.hpp"
+#include "gsg/sim/forces.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "gsg/warroom/demo.hpp"
+#include "gsg/warroom/warroom.hpp"
 #include "gsg/draw/image.hpp"
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
@@ -30,7 +41,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #pragma comment(lib, "d3d12.lib")
@@ -46,6 +59,7 @@ struct View {
   double lon;
   float altitude;
   bool region = false;  ///< Open the region view (bird's-eye sector map)
+  bool companies = false;  // stage the war room over this view
 };
 
 // Globe views, then the region view across biomes.
@@ -67,7 +81,25 @@ constexpr View k_views[] = {
     {"18_region_marseille_coast", 43.3, 5.4, 0.f, true},
     {"19_region_nepal", 28.2, 84.0, 0.f, true},
     {"20_region_iowa", 42.0, -93.6, 0.f, true},
+    {"21_region_gao_companies", 16.27, -0.04, 0.f, true, true},
+    {"22_region_gao_companies_close", 16.27, -0.04, 0.0028f, true, true},
 };
+
+// geoBoundaries ADM1 id -> sim region id (roster/observed/region_members.csv).
+std::unordered_map<std::string, std::string> load_adm1_to_sim(const std::string& path) {
+  std::unordered_map<std::string, std::string> out;
+  std::ifstream in(path);
+  std::string line;
+  std::getline(in, line);
+  while (std::getline(in, line)) {
+    const auto c1 = line.find(',');
+    const auto c2 = line.find(',', c1 + 1);
+    const auto c3 = line.find(',', c2 + 1);
+    if (c1 == std::string::npos || c2 == std::string::npos || c3 == std::string::npos) continue;
+    out[line.substr(c2 + 1, c3 - c2 - 1)] = line.substr(c1 + 1, c2 - c1 - 1);
+  }
+  return out;
+}
 
 constexpr int k_width = 1600;
 constexpr int k_height = 900;
@@ -232,6 +264,8 @@ int main(int argc, char** argv) {
     };
 
     (void)gsg::text::load_font_file(GSG_UI_FONT_PATH);
+    (void)gsg::text::load_face_file(gsg::text::Face::Mono, GSG_MONO_FONT_PATH);
+    (void)gsg::text::load_face_file(gsg::text::Face::MonoBold, GSG_MONO_BOLD_FONT_PATH);
     gsg::terrain::TerrainSet terrain;
     std::string err;
     if (!terrain.load(GSG_TERRAIN_DIR, err)) {
@@ -365,6 +399,34 @@ int main(int argc, char** argv) {
       log("borders + player highlight uploaded");
     }
 
+    // War-room scene for the region-view frames.
+    std::unique_ptr<gsg::Simulation> sim;
+    std::string war_region;
+    gsg::warroom::DemoScene demo;
+    {
+      const std::string world_dir = GSG_DEFAULT_WORLD_DIR;
+      const auto loaded = gsg::data::load_world(world_dir + "/countries.gsd", world_dir + "/regions.gsd");
+      if (loaded.ok() && !terrain.theaters().empty()) {
+        sim = std::make_unique<gsg::Simulation>();
+        sim->load_world_data(*loaded.world);
+        auto& world = sim->world();
+        world.forces().set_map(gsg::load_region_map(world_dir + "/region_geo.csv"));
+        world.forces().set_auto_resolve_player(false);
+        gsg::seed_starting_forces(world);
+        const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+        const gsg::borders::BorderIndex index(dataset);
+        const auto to_sim = load_adm1_to_sim(world_dir + "/observed/region_members.csv");
+        const auto& t0 = terrain.theaters().front();
+        const auto place = index.query(t0.center.lat, t0.center.lon);
+        war_region = place.region_id;
+        if (const auto it = to_sim.find(war_region); it != to_sim.end()) war_region = it->second;
+        demo = gsg::warroom::stage_demo_scene(*sim, "MLI", "NER", war_region);
+        log("war room staged in " + war_region + (demo.ok ? "" : (": " + demo.error)));
+      } else {
+        log("war room: roster not loaded");
+      }
+    }
+
     std::string uploaded;
     for (const View& view : k_views) {
       gsg::globe::OrbitCamera camera;
@@ -459,6 +521,33 @@ int main(int argc, char** argv) {
                                      view.region);
       }
       region.draw_overlay(hud);
+      if (view.companies && sim && demo.ok) {
+        const gsg::globe::SurfaceHeightFn height_fn = [&terrain](double la, double lo, float ex) {
+          return terrain.displacement_units(la, lo, ex);
+        };
+        gsg::warroom::MapProjector mp;
+        mp.project = [&](double la, double lo, float& x, float& y) {
+          return gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y, height_fn);
+        };
+        mp.detail = gsg::globe::map_detail(camera);
+        mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
+          if (!theater || id != war_region || theater->sectors.empty()) return false;
+          const auto& sct = theater->sectors[gsg::warroom::pick_site(key, theater->sectors.size())];
+          out.lat = sct.label.lat;
+          out.lon = sct.label.lon;
+          out.name = "Sector " + sct.name;
+          out.ring.clear();
+          for (const auto& p : sct.ring) out.ring.emplace_back(p.lat, p.lon);
+          return true;
+        };
+        gsg::warroom::WarRoom room;
+        room.set_manual_available(true);
+        room.select_company(demo.selected);
+        // First pass lays out the panels so badges keep clear of them.
+        gsg::draw::Image scratch = hud;
+        room.paint(scratch, sim->world(), mp, 0.3f);
+        room.paint(hud, sim->world(), mp, 0.3f);
+      }
       const auto path = out_dir / (std::string(view.name) + ".bmp");
       write_bmp(path, hud.bytes().data(), k_width, k_height,
                 static_cast<std::size_t>(k_width) * 4);

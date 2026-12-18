@@ -84,6 +84,35 @@ constexpr std::uint8_t k_decor_debris = 2;
 constexpr std::uint8_t k_decor_tire_tracks = 3;
 constexpr std::uint8_t k_decor_pine = 4;
 constexpr std::uint8_t k_decor_boulder = 5;
+constexpr std::uint8_t k_decor_dry_grass = 7;
+constexpr std::uint8_t k_decor_broadleaf = 8;
+constexpr std::uint8_t k_decor_rail = 9;    // even variant: along x, odd: along z
+constexpr std::uint8_t k_decor_fence = 10;  // even variant: along x, odd: along z
+constexpr std::uint8_t k_decor_jungle_tree = 11;
+constexpr std::uint8_t k_decor_snow_pine = 12;
+constexpr std::uint8_t k_decor_green_grass = 13;
+constexpr std::uint8_t k_decor_bush = 14;
+constexpr std::uint8_t k_decor_pole = 15;
+constexpr std::uint8_t k_decor_reeds = 16;
+constexpr std::uint8_t k_decor_fern = 17;
+constexpr std::uint8_t k_decor_birch = 18;
+
+// Tile variant flags read by the renderer.
+constexpr std::uint8_t k_variant_boxcar = 0x80;    // Container: railway boxcar
+constexpr std::uint8_t k_variant_concrete = 0x40;  // Wall: precast concrete panel
+
+std::uint8_t building_style(Terrain t, Rng& rng) {
+  switch (t) {
+    case Terrain::Forest: return static_cast<std::uint8_t>(rng.roll(50) ? 5 : 6);
+    case Terrain::Plains: return 5;
+    case Terrain::Mountain: return 8;
+    case Terrain::Industrial: return static_cast<std::uint8_t>(rng.roll(75) ? 4 : 9);
+    case Terrain::Jungle: return 7;
+    case Terrain::Arctic: return 12;
+    case Terrain::Coast: return 10;
+    default: return static_cast<std::uint8_t>(rng.range(0, 3));
+  }
+}
 
 struct Gen {
   BattleMap& m;
@@ -127,7 +156,7 @@ struct Gen {
     b.w = w;
     b.h = h;
     b.floors = floors;
-    b.style = static_cast<std::uint8_t>(rng.range(0, 3));
+    b.style = building_style(m.terrain, rng);
     m.buildings.push_back(b);
     for (int yy = y; yy < y + h; ++yy) {
       for (int xx = x; xx < x + w; ++xx) {
@@ -160,6 +189,12 @@ struct Gen {
     d.type = type;
     d.variant = static_cast<std::uint8_t>(rng.range(0, 255));
     m.decor.push_back(d);
+  }
+  // Decor with a fixed orientation (rails, fences): along x or along z.
+  void decor_aligned(float x, float y, std::uint8_t type, bool along_z) {
+    decor(x, y, type);
+    auto& v = m.decor.back().variant;
+    v = static_cast<std::uint8_t>((v & 0xFEu) | (along_z ? 1u : 0u));
   }
   // Keep deployment zones (south-west and north-east corners) open.
   bool in_deploy(int x, int y) const {
@@ -369,8 +404,9 @@ void gen_open(Gen& g, Terrain terrain) {
       ++i;
     }
   }
-  if (terrain == Terrain::Forest) {
-    for (int i = 0; i < 120; ++i) {
+  if (terrain == Terrain::Forest || terrain == Terrain::Jungle || terrain == Terrain::Arctic) {
+    const int trees = terrain == Terrain::Jungle ? 150 : terrain == Terrain::Arctic ? 70 : 120;
+    for (int i = 0; i < trees; ++i) {
       const int tx = g.rng.range(0, m.width - 1);
       const int ty = g.rng.range(0, m.height - 1);
       if (g.free(tx, ty) && !g.in_deploy(tx, ty)) {
@@ -409,7 +445,11 @@ void gen_open(Gen& g, Terrain terrain) {
   }
   const std::uint8_t dec = terrain == Terrain::Forest ? k_decor_pine
                            : terrain == Terrain::Mountain ? k_decor_boulder
-                                                          : k_decor_scrub;
+                           : terrain == Terrain::Jungle ? k_decor_fern
+                           : terrain == Terrain::Arctic ? k_decor_boulder
+                           : terrain == Terrain::Plains ? k_decor_green_grass
+                           : terrain == Terrain::Coast ? k_decor_dry_grass
+                                                       : k_decor_scrub;
   for (int i = 0; i < 110; ++i) {
     const float fx = g.rng.unit() * static_cast<float>(m.width);
     const float fy = g.rng.unit() * static_cast<float>(m.height);
@@ -417,11 +457,156 @@ void gen_open(Gen& g, Terrain terrain) {
       g.decor(fx, fy, i % 4 == 0 ? k_decor_debris : dec);
     }
   }
-  if (terrain == Terrain::Desert) {
+  if (terrain == Terrain::Plains) {
+    for (int i = 0; i < 12; ++i) {
+      const float fx = g.rng.unit() * static_cast<float>(m.width);
+      const float fy = g.rng.unit() * static_cast<float>(m.height);
+      if (g.free(static_cast<int>(fx), static_cast<int>(fy)) && !g.in_deploy(static_cast<int>(fx), static_cast<int>(fy))) {
+        g.decor(fx, fy, g.rng.roll(50) ? k_decor_broadleaf : k_decor_bush);
+      }
+    }
+  }
+  if (terrain == Terrain::Desert || terrain == Terrain::Coast) {
     for (int i = 0; i < 6; ++i) {
       const float fx = g.rng.unit() * static_cast<float>(m.width);
       const float fy = g.rng.unit() * static_cast<float>(m.height);
       g.decor(fx, fy, k_decor_palm);
+    }
+  }
+}
+
+
+// Industrial outskirts (temperate city): a rail line with a boxcar, brick
+// warehouses, a ruined factory hall held by the defenders, precast concrete
+// fences, an asphalt road, trenches and chain-link fences.
+void gen_industrial(Gen& g) {
+  BattleMap& m = g.m;
+  const int w = m.width;
+  const int h = m.height;
+  // Asphalt road down the east side.
+  const int road_x = w - 5;
+  for (int y = 0; y < h; ++y) {
+    g.set(road_x, y, TileKind::Road);
+    g.set(road_x + 1, y, TileKind::Road);
+  }
+  // Rail line across the sector, north of the attacker's deployment.
+  const int rail_y = h - 13;
+  for (int x = -6; x < w + 6; ++x) {
+    if (x < 0 || x >= w || m.at({x, rail_y}).kind != TileKind::Road) {
+      g.decor_aligned(static_cast<float>(x) + 0.5f, static_cast<float>(rail_y) + 0.5f,
+                      k_decor_rail, false);
+    }
+  }
+  // A boxcar standing on the rails.
+  {
+    const int bx = g.rng.range(2, 5);
+    for (int k = 0; k < 3; ++k) {
+      g.set(bx + k, rail_y, TileKind::Container);
+      m.at({bx + k, rail_y}).variant = static_cast<std::uint8_t>(k_variant_boxcar | k);
+    }
+  }
+  // Brick warehouses north of the line.
+  if (g.area_free(4, rail_y - 5, 5, 3, 0)) {
+    g.building(4, rail_y - 5, 5, 3, 2);
+  }
+  if (g.area_free(1, 2, 4, 3, 0)) {
+    g.building(1, 2, 4, 3, 1);
+  }
+  if (g.area_free(6, 1, 3, 2, 0)) {
+    g.building(6, 1, 3, 2, 1);
+  }
+  // Ruined factory hall: brick walls with blown-out gaps, rubble inside.
+  {
+    const int fx = 12, fy = 5, fw = 6, fh = 5;
+    for (int x = fx; x < fx + fw; ++x) {
+      for (int y = fy; y < fy + fh; ++y) {
+        const bool edge = x == fx || y == fy || x == fx + fw - 1 || y == fy + fh - 1;
+        if (!g.free(x, y)) {
+          continue;
+        }
+        if (edge) {
+          if (g.rng.roll(22)) {
+            continue;  // breach
+          }
+          g.set(x, y, g.rng.roll(35) ? TileKind::LowWall : TileKind::Wall);
+        } else if (g.rng.roll(25)) {
+          g.set(x, y, TileKind::Rubble);
+        }
+      }
+    }
+    // Defenders' MG nest and crates inside the hall.
+    if (g.free(fx + 2, fy + 2)) g.set(fx + 2, fy + 2, TileKind::Sandbags);
+    if (g.free(fx + 3, fy + 2)) g.set(fx + 3, fy + 2, TileKind::Sandbags);
+    if (g.free(fx + 4, fy + 1)) g.set(fx + 4, fy + 1, TileKind::Crate);
+  }
+  // Precast concrete fence panels along the west side and across the middle.
+  for (int y = h - 11; y < h - 1; ++y) {
+    if (g.free(1, y) && !g.rng.roll(12)) {
+      g.set(1, y, TileKind::Wall);
+      m.at({1, y}).variant |= k_variant_concrete;
+    }
+  }
+  for (int x = 8; x < 13; ++x) {
+    const int y = h - 15;
+    if (g.free(x, y) && !g.rng.roll(20)) {
+      g.set(x, y, TileKind::Wall);
+      m.at({x, y}).variant |= k_variant_concrete;
+    }
+  }
+  // Jersey barriers and a short brick wall by the attacker's line.
+  g.line(13, h - 12, 15, h - 12, TileKind::Barrier, 0);
+  g.line(6, h - 8, 7, h - 8, TileKind::LowWall, 0);
+  // Trench lines: the attacker's on the south-east, an allied one west of the boxcar.
+  g.line(14, h - 7, 17, h - 7, TileKind::Sandbags, 0);
+  g.line(14, h - 6, 14, h - 4, TileKind::Sandbags, 0);
+  g.line(0, rail_y - 2, 3, rail_y - 2, TileKind::Sandbags, 10);
+  // Cover props.
+  const TileKind props[] = {TileKind::Crate, TileKind::Barrels, TileKind::Barrier,
+                            TileKind::Crate, TileKind::Wreck};
+  scatter_cover(g, 16, props, 5);
+  // Chain-link fence along the south and the far east verge.
+  for (int x = 0; x < 13; ++x) {
+    g.decor_aligned(static_cast<float>(x) + 0.5f, static_cast<float>(h) - 0.3f, k_decor_fence, false);
+  }
+  for (int y = 0; y < h; y += 1) {
+    g.decor_aligned(static_cast<float>(w) - 0.6f, static_cast<float>(y) + 0.5f, k_decor_fence, true);
+  }
+  // Utility poles along the road, trees and grass.
+  for (int y = 1; y < h; y += 5) {
+    g.decor(static_cast<float>(road_x) - 0.3f, static_cast<float>(y), k_decor_pole);
+  }
+  for (int i = 0; i < 10; ++i) {
+    const float fx = g.rng.unit() * static_cast<float>(w);
+    const float fy = g.rng.unit() * static_cast<float>(h);
+    if (g.free(static_cast<int>(fx), static_cast<int>(fy)) &&
+        !g.in_deploy(static_cast<int>(fx), static_cast<int>(fy)) && (fx < 3.f || fy < 3.f || fx > w - 7.f)) {
+      g.decor(fx, fy, g.rng.roll(60) ? k_decor_broadleaf : k_decor_bush);
+    }
+  }
+  for (int i = 0; i < 220; ++i) {
+    const float fx = g.rng.unit() * static_cast<float>(w);
+    const float fy = g.rng.unit() * static_cast<float>(h);
+    if (g.free(static_cast<int>(fx), static_cast<int>(fy))) {
+      g.decor(fx, fy, i % 9 == 0 ? k_decor_debris : k_decor_green_grass);
+    }
+  }
+}
+
+// Coast: sea along the west edge, a beach, whitewashed houses and dunes.
+void gen_coast(Gen& g) {
+  BattleMap& m = g.m;
+  for (int y = 0; y < m.height; ++y) {
+    const int shore = 4 + static_cast<int>(std::lround(std::sin(static_cast<float>(y) * 0.45f) * 1.2f));
+    for (int x = 0; x <= shore; ++x) {
+      g.set(x, y, TileKind::Water);
+    }
+  }
+  gen_open(g, Terrain::Coast);
+  for (int i = 0; i < 40; ++i) {
+    const float fx = 5.5f + g.rng.unit() * 3.f;
+    const float fy = g.rng.unit() * static_cast<float>(m.height);
+    if (g.free(static_cast<int>(fx), static_cast<int>(fy))) {
+      g.decor(fx, fy, k_decor_reeds);
     }
   }
 }
@@ -439,16 +624,23 @@ BattleMap generate_map(Terrain terrain, std::uint64_t seed, int width,
   for (auto& t : m.tiles) {
     t.variant = static_cast<std::uint8_t>(g.rng.range(0, 255));
   }
-  if (terrain == Terrain::Urban) {
-    gen_urban(g);
-  } else {
-    gen_open(g, terrain);
+  switch (terrain) {
+    case Terrain::Urban: gen_urban(g); break;
+    case Terrain::Industrial: gen_industrial(g); break;
+    case Terrain::Coast: gen_coast(g); break;
+    default: gen_open(g, terrain); break;
   }
   // Control points: the sector's middle, plus two flanking objectives.
   const Point picks[] = {{m.width / 2, m.height / 2},
                          {m.width / 3, m.height / 3},
                          {2 * m.width / 3, 2 * m.height / 3}};
-  const char* names[] = {"CROSSROADS", "NORTH COMPOUND", "SOUTH MARKET"};
+  const char* names_urban[] = {"CROSSROADS", "NORTH COMPOUND", "SOUTH MARKET"};
+  const char* names_industrial[] = {"RAIL CROSSING", "FACTORY HALL", "LOADING YARD"};
+  const char* names_open[] = {"CROSSROADS", "NORTH FARM", "SOUTH TREELINE"};
+  const char* names_coast[] = {"BEACH ROAD", "HARBOUR HOUSES", "DUNE LINE"};
+  const char* const* names = terrain == Terrain::Urban || terrain == Terrain::Desert ? names_urban
+                           : terrain == Terrain::Industrial ? names_industrial
+                           : terrain == Terrain::Coast ? names_coast : names_open;
   for (int i = 0; i < 3; ++i) {
     Point p = picks[i];
     // Nudge onto a walkable tile.

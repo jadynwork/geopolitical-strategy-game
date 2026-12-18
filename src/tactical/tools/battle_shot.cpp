@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <string>
 
 #ifndef GSG_TACTICAL_FONT
@@ -32,9 +33,16 @@ int main(int argc, char** argv) {
   if (argc > 7) {
     const std::string t = argv[7];
     using gsg::tactical::Terrain;
-    setup.terrain = t == "desert" ? Terrain::Desert : t == "forest" ? Terrain::Forest
-                  : t == "plains" ? Terrain::Plains : t == "mountain" ? Terrain::Mountain
-                  : Terrain::Urban;
+    const Terrain all[] = {Terrain::Urban, Terrain::Desert, Terrain::Forest,
+                           Terrain::Plains, Terrain::Mountain, Terrain::Industrial,
+                           Terrain::Jungle, Terrain::Arctic, Terrain::Coast};
+    for (Terrain c : all) {
+      std::string n = gsg::tactical::terrain_name(c);
+      for (auto& ch : n) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      if (n == t || (t == "plains" && c == Terrain::Plains)) {
+        setup.terrain = c;
+      }
+    }
   }
   gsg::tactical::BattleScreen screen(setup, opt);
   gsg::draw::Image img(w, h);

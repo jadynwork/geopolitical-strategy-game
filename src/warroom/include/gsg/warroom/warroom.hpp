@@ -14,9 +14,20 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gsg::warroom {
+
+/// A finer place inside a region (an operational sector of a theater), so
+/// companies spread over the ground at close zoom instead of stacking on the
+/// region's centre.
+struct MapSite {
+  double lat = 0.0;
+  double lon = 0.0;
+  std::string name;                                   // "Sector B-4"
+  std::vector<std::pair<double, double>> ring;        // lat, lon (optional)
+};
 
 struct MapProjector {
   /// Latitude / longitude in degrees to a screen pixel. False when the point
@@ -24,6 +35,9 @@ struct MapProjector {
   std::function<bool(double lat, double lon, float& x, float& y)> project;
   /// Optional: screen-space outline of a region (for contested ground).
   std::function<std::vector<std::vector<tacmap::Pt>>(const std::string& region)> region_outline;
+  /// Optional: a site inside `region` for `key` (a company or engagement id).
+  /// Return false to use the region centre.
+  std::function<bool(const std::string& region, std::uint32_t key, MapSite& out)> site;
   /// 0 = whole globe, 1 = closest zoom.
   float detail = 1.f;
 };
@@ -127,6 +141,8 @@ private:
   int hovered_id_ = 0;
   bool panels_ready_ = false;
   tacmap::RectF engagement_rect_{};
+  std::string engagement_site_;
+  bool region_view_ = false;      // last paint_map was in the region view   // sector name of the player's contact, if any
   std::vector<tacmap::RectF> panel_rects_;
 };
 

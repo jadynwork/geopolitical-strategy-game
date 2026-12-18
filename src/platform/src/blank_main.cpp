@@ -38,6 +38,7 @@
 #include "gsg/ui/sample_history.hpp"
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
+#include "gsg/warroom/demo.hpp"
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
@@ -137,7 +138,8 @@ gsg::tactical::ForceDesc to_force_desc(const gsg::ForceSide& side) {
   return f;
 }
 
-gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in) {
+gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
+                                               const gsg::RegionGeo* geo = nullptr) {
   gsg::tactical::EngagementSetup s;
   s.engagement_id = std::to_string(in.id);
   s.region_id = in.region;
@@ -152,6 +154,13 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in) {
   case gsg::Terrain::Forest: s.terrain = gsg::tactical::Terrain::Forest; break;
   case gsg::Terrain::Mountain: s.terrain = gsg::tactical::Terrain::Mountain; break;
   default: s.terrain = gsg::tactical::Terrain::Plains; break;
+  }
+  // Pick the battlefield biome (arctic, jungle, industrial...) from geography.
+  if (geo != nullptr) {
+    s.terrain = gsg::tactical::refine_biome(
+        s.terrain, geo->lat,
+        geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Minerals)],
+        geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Timber)]);
   }
   s.seed = in.seed != 0 ? in.seed : 1;
   s.attacker = to_force_desc(in.attacker);
@@ -2444,6 +2453,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       return place.region_id;
     };
 
+    // Sim region at a latitude / longitude ("" over sea).
+    auto region_of_latlon = [&](double lat, double lon) -> std::string {
+      const auto place = border_index.query(lat, lon);
+      if (!place.has_region) {
+        return {};
+      }
+      if (const auto it = grouped.adm1_to_sim.find(place.region_id);
+          it != grouped.adm1_to_sim.end()) {
+        return it->second;
+      }
+      return place.region_id;
+    };
+    // Theater id -> the sim region it sits in (filled on first use).
+    std::unordered_map<std::string, std::string> theater_region;
+
     // Latitude / longitude to screen for the war-room overlay: the camera's
     // view-projection plus a front-face test on the unit globe.
     auto make_projector = [&] {
@@ -2494,6 +2518,33 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         return rings;
       };
+      // Region view: companies stand on the theater's sectors.
+      const gsg::terrain::Theater* th =
+          startup->terrain.loaded()
+              ? gsg::app::theater_for_camera(startup->terrain, camera)
+              : nullptr;
+      if (th && !th->sectors.empty()) {
+        auto& region = theater_region[th->id];
+        if (region.empty()) {
+          region = region_of_latlon(th->center.lat, th->center.lon);
+        }
+        proj.site = [th, region](const std::string& id, std::uint32_t key,
+                                 gsg::warroom::MapSite& out) {
+          if (id != region) {
+            return false;
+          }
+          const auto& sct =
+              th->sectors[gsg::warroom::pick_site(key, th->sectors.size())];
+          out.lat = sct.label.lat;
+          out.lon = sct.label.lon;
+          out.name = "Sector " + sct.name;
+          out.ring.clear();
+          for (const auto& p : sct.ring) {
+            out.ring.emplace_back(p.lat, p.lon);
+          }
+          return true;
+        };
+      }
       // 0 at the whole-globe view, 1 at the closest regional zoom.
       proj.detail = gsg::globe::map_detail(camera);
       return proj;
@@ -2824,8 +2875,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         // result is applied when the battle screen closes.
         if (const auto manual = warroom.take_manual_battle()) {
           if (const auto* e = sim.world().forces().find_engagement(*manual)) {
+            const auto& rmap = sim.world().forces().map();
+            const auto input = gsg::engagement_input(sim.world(), *e);
             const auto setup =
-                to_battle_setup(gsg::engagement_input(sim.world(), *e));
+                to_battle_setup(input, rmap ? rmap->find(input.region) : nullptr);
             battle = std::make_unique<gsg::tactical::BattleScreen>(
                 setup, battle_options());
             battle_engagement = *manual;

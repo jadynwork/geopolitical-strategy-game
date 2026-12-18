@@ -25,6 +25,34 @@ float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
 void draw_region(Canvas& cv, const RegionHighlight& r) {
   const Rgba c = side_color(r.side);
+  if (r.front) {
+    // Front line: faint wash, heavy glowing edge, barbs pointing outward.
+    std::vector<Polygon> polys(r.rings.begin(), r.rings.end());
+    cv.fill(polys, with_alpha(c, 0.10f));
+    for (const auto& ring : r.rings) {
+      if (ring.size() < 3) continue;
+      Pt centre{0.f, 0.f};
+      for (const auto& q : ring) centre = centre + q;
+      centre = centre * (1.f / static_cast<float>(ring.size()));
+      cv.glow_stroke(ring, 4.f, c, 10.f, true);
+      cv.stroke(ring, 3.6f, mix(c, k_white, 0.12f), true);
+      for (std::size_t i = 0; i < ring.size(); ++i) {
+        const Pt a = ring[i];
+        const Pt b = ring[(i + 1) % ring.size()];
+        const float len = std::hypot(b.x - a.x, b.y - a.y);
+        if (len < 1.f) continue;
+        const Pt d{(b.x - a.x) / len, (b.y - a.y) / len};
+        Pt n{-d.y, d.x};
+        const Pt mid{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+        if ((mid.x - centre.x) * n.x + (mid.y - centre.y) * n.y < 0.f) n = n * -1.f;
+        for (float t = 9.f; t < len - 4.f; t += 15.f) {
+          const Pt q{a.x + d.x * t, a.y + d.y * t};
+          cv.stroke({q, q + n * 9.f + d * 3.f}, 2.2f, with_alpha(mix(c, k_white, 0.1f), 0.85f));
+        }
+      }
+    }
+    return;
+  }
   if (r.filled) {
     std::vector<Polygon> polys(r.rings.begin(), r.rings.end());
     cv.fill(polys, with_alpha(c, 0.20f));
@@ -108,13 +136,15 @@ std::vector<std::string> marker_title_lines(const CompanyMarker& m) {
   return lines;
 }
 
-Placed layout_marker(const CompanyMarker& m, float detail, float dx, float dy) {
+Placed layout_marker(const CompanyMarker& m, float detail, float dx, float dy, bool flip = false,
+                     bool flags = false) {
   Placed p{};
   const bool full = detail >= 0.6f;
-  p.shield_h = full ? 62.f : 36.f;
-  const float lift = full ? 96.f : 42.f;
-  p.shield_c = {m.ground.x + dx, m.ground.y - lift + dy};
-  const float sw = p.shield_h * 0.86f;
+  p.shield_h = flags ? (full ? 42.f : 28.f) : (full ? 62.f : 36.f);
+  const float lift = full ? (flags ? 80.f : 84.f) : 42.f;
+  const float sw = flags ? p.shield_h * 1.3f : p.shield_h * 0.86f;
+  // Flags hang right of their pole, which stands on the ground point.
+  p.shield_c = {m.ground.x + dx + (flags ? sw * 0.5f : 0.f), m.ground.y - lift + dy};
   float plate_w = 0.f;
   float plate_h = 0.f;
   if (detail >= 0.35f) {
@@ -129,10 +159,12 @@ Placed layout_marker(const CompanyMarker& m, float detail, float dx, float dy) {
                   (Canvas::line_height(k_title_px) - 1.f) + 8.f;
     if (m.strength01 >= 0.f && full) plate_h += 6.f;
   }
-  p.plate = {p.shield_c.x + sw * 0.5f + 4.f, p.shield_c.y - p.shield_h * 0.5f + 2.f, plate_w, plate_h};
-  p.badge = {p.shield_c.x - sw * 0.5f - 4.f, p.shield_c.y - p.shield_h * 0.5f - 4.f,
-             sw + 8.f + (plate_w > 0.f ? plate_w + 6.f : 0.f),
-             std::max(p.shield_h + 8.f, plate_h + 8.f)};
+  // Plate right of the shield, or left of it when `flip` (near a panel).
+  p.plate = {flip ? p.shield_c.x - sw * 0.5f - 4.f - plate_w : p.shield_c.x + sw * 0.5f + 4.f,
+             p.shield_c.y - p.shield_h * 0.5f + 2.f, plate_w, plate_h};
+  const float extra = plate_w > 0.f ? plate_w + 6.f : 0.f;
+  p.badge = {p.shield_c.x - sw * 0.5f - 4.f - (flip ? extra : 0.f), p.shield_c.y - p.shield_h * 0.5f - 4.f,
+             sw + 8.f + extra, std::max(p.shield_h + 8.f, plate_h + 8.f)};
   p.has_order = m.selected && !m.order_lines.empty() && full;
   if (p.has_order) {
     float w = 0.f;
@@ -145,7 +177,8 @@ Placed layout_marker(const CompanyMarker& m, float detail, float dx, float dy) {
   return p;
 }
 
-void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float detail, float time_s) {
+void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float detail, float time_s,
+                 bool flags = false) {
   const Rgba c = side_color(m.side);
   const bool full = detail >= 0.6f;
   const bool lit = m.selected || m.hovered;
@@ -166,14 +199,31 @@ void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float deta
     }
     draw_miniature(cv, m.miniature, {m.ground.x, m.ground.y + 4.f}, m.miniature == Miniature::Soldier ? 70.f : 68.f, c,
                    m.side == Side::Enemy);
-    // Tether from badge to ground.
-    cv.stroke({{p.shield_c.x, p.shield_c.y + p.shield_h * 0.5f + 2.f}, {m.ground.x, m.ground.y - 30.f}},
-              1.2f, with_alpha(c, 0.45f));
+    if (flags) {
+      // Flag pole from the flag's hoist down to the ground ring.
+      const float sw = p.shield_h * 1.3f;
+      const Pt top{p.shield_c.x - sw * 0.5f, p.shield_c.y - p.shield_h * 0.5f - 4.f};
+      cv.stroke({top, {m.ground.x, m.ground.y - 2.f}}, 5.f, Rgba{0, 0, 0, 90});
+      cv.stroke({top, {m.ground.x, m.ground.y - 2.f}}, 2.6f, mix(c, k_white, 0.55f));
+    } else {
+      // Tether from badge to ground.
+      cv.stroke({{p.shield_c.x, p.shield_c.y + p.shield_h * 0.5f + 2.f}, {m.ground.x, m.ground.y - 30.f}},
+                1.2f, with_alpha(c, 0.45f));
+    }
   } else {
     cv.circle(m.ground, 4.f, with_alpha(c, 0.9f));
     cv.ring(m.ground, 7.f, 1.6f, with_alpha(c, 0.6f));
   }
-  draw_shield_badge(cv, p.shield_c, p.shield_h, m.glyph, c, lit);
+  if (flags) {
+    const float sw = p.shield_h * 1.3f;
+    if (!full) {
+      cv.stroke({{p.shield_c.x - sw * 0.5f, p.shield_c.y - p.shield_h * 0.5f - 3.f}, m.ground}, 2.f,
+                mix(c, k_white, 0.5f));
+    }
+    draw_flag_badge(cv, {p.shield_c.x - sw * 0.5f, p.shield_c.y - p.shield_h * 0.5f}, p.shield_h, m.glyph, c, lit);
+  } else {
+    draw_shield_badge(cv, p.shield_c, p.shield_h, m.glyph, c, lit);
+  }
   if (p.plate.w <= 0.f) return;
   const bool enemy = m.side == Side::Enemy;
   cv.panel(p.plate, enemy ? k_plate_enemy : k_plate, with_alpha(c, lit ? 0.95f : 0.7f), lit ? 4.f : 0.f);
@@ -207,6 +257,50 @@ void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float deta
   }
 }
 
+RectF contact_box(const ContactMarker& k, bool flags = false) {
+  if (flags) {
+    const float lh = Canvas::line_height(k_sub_px) - 1.f;
+    const float w = std::max(Canvas::text_width(k.line1, k_sub_px, text::Face::MonoBold),
+                             Canvas::text_width(k.line2, k_sub_px, text::Face::MonoBold)) + 16.f;
+    return {k.at.x - 24.f, k.at.y + 40.f, w, lh * 2.f + 10.f};
+  }
+  const float w = std::max(Canvas::text_width(k.line1, k_title_px),
+                           Canvas::text_width(k.line2, k_sub_px)) + 24.f;
+  const float lh = Canvas::line_height(k_title_px) - 1.f;
+  return {k.at.x - w * 0.5f, k.at.y + 34.f, w, lh * 2.f + 10.f};
+}
+
+void draw_target_contact(Canvas& cv, const ContactMarker& k, float time_s) {
+  // Target reticle with a muzzle burst (region view).
+  const float pulse = 0.5f + 0.5f * std::sin(time_s * 4.f);
+  const Rgba hot{255, 96, 70, 255};
+  for (int i = 0; i < 10; ++i) {
+    const float a = i * 0.628f + 0.3f;
+    const float r1 = (i % 2 == 0 ? 34.f : 24.f) + 5.f * pulse;
+    const Pt d{std::cos(a), std::sin(a)};
+    const Pt n{-d.y, d.x};
+    const Pt c{k.at.x + 14.f, k.at.y - 16.f};
+    cv.fill(Polygon{c + n * 5.f, c + d * r1, c - n * 5.f}, with_alpha(Rgba{255, 190, 90, 255}, 0.75f));
+  }
+  cv.circle({k.at.x + 14.f, k.at.y - 16.f}, 9.f, Rgba{255, 236, 190, 230});
+  cv.ring(k.at, 22.f, 3.f, hot);
+  cv.ring(k.at, 12.f, 2.f, with_alpha(hot, 0.8f));
+  for (int i = 0; i < 4; ++i) {
+    const float a = i * 1.5708f;
+    const Pt d{std::cos(a), std::sin(a)};
+    cv.stroke({k.at + d * 14.f, k.at + d * 32.f}, 2.6f, hot);
+  }
+  if (k.line1.empty()) return;
+  const float lh = Canvas::line_height(k_sub_px) - 1.f;
+  const float w = std::max(Canvas::text_width(k.line1, k_sub_px, text::Face::MonoBold),
+                           Canvas::text_width(k.line2, k_sub_px, text::Face::MonoBold)) + 16.f;
+  const RectF box{k.at.x - 24.f, k.at.y + 40.f, w, lh * 2.f + 10.f};
+  cv.rect(box, Rgba{14, 12, 14, 170});
+  const Rgba red{255, 92, 84, 255};
+  cv.text(k.line1, box.x + 8.f, box.y + 5.f, k_sub_px, red, text::Face::MonoBold);
+  cv.text(k.line2, box.x + 8.f, box.y + 5.f + lh, k_sub_px, red, text::Face::MonoBold);
+}
+
 void draw_contact(Canvas& cv, const ContactMarker& k, float time_s) {
   const float pulse = 0.5f + 0.5f * std::sin(time_s * 4.f);
   // Burst behind the swords.
@@ -223,10 +317,8 @@ void draw_contact(Canvas& cv, const ContactMarker& k, float time_s) {
   draw_glyph(cv, Glyph::Swords, k.at, 46.f, Rgba{0, 0, 0, 120});
   draw_glyph(cv, Glyph::Swords, {k.at.x - 1.f, k.at.y - 1.f}, 46.f, k_white);
   if (k.line1.empty()) return;
-  const float w = std::max(Canvas::text_width(k.line1, k_title_px),
-                           Canvas::text_width(k.line2, k_sub_px)) + 24.f;
   const float lh = Canvas::line_height(k_title_px) - 1.f;
-  const RectF box{k.at.x - w * 0.5f, k.at.y + 34.f, w, lh * 2.f + 10.f};
+  const RectF box = contact_box(k);
   cv.panel(box, Rgba{12, 18, 24, 230}, Rgba{220, 228, 232, 200});
   cv.text(k.line1, k.at.x - Canvas::text_width(k.line1, k_title_px) * 0.5f, box.y + 5.f, k_title_px, k_white);
   cv.text(k.line2, k.at.x - Canvas::text_width(k.line2, k_sub_px) * 0.5f, box.y + 5.f + lh, k_sub_px, k_white);
@@ -257,27 +349,57 @@ std::vector<MarkerHit> paint_overlay(draw::Image& image, const OverlayScene& s) 
   for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
   std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
     if (s.companies[a].selected != s.companies[b].selected) return s.companies[a].selected;
+    // Hostiles in contact next, so they stay beside the fight.
+    const bool fa = s.companies[a].in_combat && s.companies[a].side == Side::Enemy;
+    const bool fb = s.companies[b].in_combat && s.companies[b].side == Side::Enemy;
+    if (fa != fb) return fa;
     return s.companies[a].ground.y < s.companies[b].ground.y;
   });
   std::vector<Placed> placed(s.companies.size());
   std::vector<RectF> taken;
-  const float step = s.detail >= 0.6f ? 58.f : 40.f;
+  for (const auto& r : s.keep_clear) taken.push_back(r);
+  // Contact markers keep their place; badges move around them.
+  for (const auto& k : s.contacts) {
+    taken.push_back({k.at.x - 32.f, k.at.y - 32.f, 64.f, 64.f});
+    if (!k.line1.empty()) taken.push_back(contact_box(k, s.flags));
+  }
+  const float step = s.detail >= 0.6f ? 34.f : 24.f;
+  // Candidate offsets, nearest first: up, sideways, then down.
+  constexpr float k_dirs[][2] = {{0.f, -1.f}, {1.5f, 0.f}, {-1.5f, 0.f}, {1.f, -1.f},
+                                 {-1.f, -1.f}, {0.f, 1.f}, {1.f, 1.f}, {-1.f, 1.f}};
   for (const auto i : order) {
     const auto& m = s.companies[i];
-    Placed best = layout_marker(m, s.detail, 0.f, 0.f);
-    for (int attempt = 0; attempt < 8; ++attempt) {
-      const float dy = -step * static_cast<float>(attempt);
-      const float dx = (attempt % 2 == 1) ? 26.f : 0.f;
-      Placed p = layout_marker(m, s.detail, dx, dy);
-      bool clash = false;
-      for (const auto& t : taken) {
-        if (t.overlaps(p.badge) || (p.has_order && t.overlaps(p.order_box))) {
-          clash = true;
-          break;
+    const Placed first = layout_marker(m, s.detail, 0.f, 0.f, false, s.flags);
+    Placed best = first;
+    bool found = false;
+    for (int ring = 0; ring < 7 && !found; ++ring) {
+      for (const auto& d : k_dirs) {
+        const float r = step * static_cast<float>(ring);
+        for (const bool flip : {false, true}) {
+          Placed p = layout_marker(m, s.detail, d[0] * r, d[1] * r, flip, s.flags);
+          bool clash = false;
+          for (const auto& t : taken) {
+            if (t.overlaps(p.badge) || (p.has_order && t.overlaps(p.order_box))) {
+              clash = true;
+              break;
+            }
+          }
+          // Keep off the other companies' miniatures (full detail).
+          for (std::size_t j = 0; j < s.companies.size() && !clash && s.detail >= 0.6f; ++j) {
+            if (j == i) continue;
+            const Pt g = s.companies[j].ground;
+            const RectF mini{g.x - 34.f, g.y - 50.f, 68.f, 66.f};
+            clash = mini.overlaps(p.badge) || (p.has_order && mini.overlaps(p.order_box));
+          }
+          if (!clash) {
+            best = p;
+            found = true;
+            break;
+          }
         }
+        if (found) break;
+        if (ring == 0) break;
       }
-      best = p;
-      if (!clash) break;
     }
     taken.push_back(best.badge);
     if (best.has_order) taken.push_back(best.order_box);
@@ -286,10 +408,21 @@ std::vector<MarkerHit> paint_overlay(draw::Image& image, const OverlayScene& s) 
   std::vector<MarkerHit> hits;
   // Draw back to front: unselected first.
   for (auto it = order.rbegin(); it != order.rend(); ++it) {
-    draw_marker(cv, s.companies[*it], placed[*it], s.detail, s.time_s);
+    draw_marker(cv, s.companies[*it], placed[*it], s.detail, s.time_s, s.flags);
     hits.push_back({s.companies[*it].id, placed[*it].badge});
   }
-  for (const auto& k : s.contacts) draw_contact(cv, k, s.time_s);
+  for (auto k : s.contacts) {
+    // Slide the label left out from under a panel.
+    for (const auto& r : s.keep_clear) {
+      const RectF b = contact_box(k, s.flags);
+      if (b.overlaps(r) && b.x < r.x) k.at.x -= (b.x + b.w) - r.x + 8.f;
+    }
+    if (s.flags) {
+      draw_target_contact(cv, k, s.time_s);
+    } else {
+      draw_contact(cv, k, s.time_s);
+    }
+  }
   if (s.hint.visible && !s.hint.text.empty()) {
     const float w = Canvas::text_width(s.hint.text, k_sub_px, text::Face::Mono) + 16.f;
     const RectF r{s.hint.at.x - w - 6.f, s.hint.at.y - 34.f, w, Canvas::line_height(k_sub_px) + 6.f};
@@ -354,8 +487,13 @@ std::vector<ButtonHit> paint_engagement_panel(draw::Image& image, RectF a,
   y += 14.f;
   auto force = [&](const ForceLine& f) {
     const Rgba c = side_color(f.side);
-    draw_shield_badge(cv, {x + 24.f, y + 26.f}, 52.f, f.glyph, c, false);
-    cv.text(f.name, x + 62.f, y, 22, k_white);
+    if (v.flags) {
+      draw_flag_badge(cv, {x + 2.f, y + 8.f}, 34.f, f.glyph, c, false);
+      cv.text(f.name, x + 62.f, y, 22, mix(c, k_white, 0.25f));
+    } else {
+      draw_shield_badge(cv, {x + 24.f, y + 26.f}, 52.f, f.glyph, c, false);
+      cv.text(f.name, x + 62.f, y, 22, k_white);
+    }
     cv.text(f.detail, x + 62.f, y + 28.f, 18, f.side == Side::Enemy ? k_red : k_sub,
             text::Face::Mono);
     y += 62.f;

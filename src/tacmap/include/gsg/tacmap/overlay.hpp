@@ -55,6 +55,8 @@ struct RegionHighlight {
   std::vector<std::vector<Pt>> rings;
   Side side = Side::Enemy;
   bool filled = true;
+  /// Draw as a front line: heavy glowing edge with barbs, faint fill.
+  bool front = false;
 };
 
 /// Text on the map: place names ("Sector B-3" style) or corner tags.
@@ -84,6 +86,12 @@ struct OverlayScene {
   float detail = 1.f;
   /// Animation time in seconds (dash crawl, pulse).
   float time_s = 0.f;
+  /// Region view style (Kupyansk reference): flag badges on poles, target
+  /// reticle contacts with red "engagement commencing" text. Otherwise
+  /// shield badges (Gao reference).
+  bool flags = false;
+  /// Screen areas badges should stay out of (panels drawn over the map).
+  std::vector<RectF> keep_clear;
 };
 
 /// Where each company badge ended up, for clicks.
@@ -120,6 +128,8 @@ struct EngagementPanelView {
   std::vector<std::string> feedback_lines;
   bool fight_available = true;
   int hovered_button = 0;      // 1 = fight, 2 = auto
+  /// Region-view style: flag icons and side-coloured force names.
+  bool flags = false;
 };
 
 inline constexpr int k_button_fight = 1;
