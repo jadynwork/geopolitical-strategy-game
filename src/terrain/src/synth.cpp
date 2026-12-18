@@ -421,6 +421,28 @@ bool segments_cross(double ax, double ay, double bx, double by, double cx,
 
 // ---------------------------------------------------------------------------
 
+namespace {
+// The world water mask is coarse and can sit a few km off the coast; ground
+// below sea level next to open water is sea as well (but not inland
+// depressions such as Qattara, far from any water).
+float sea_or_water(const TerrainSet& terrain, double lat, double lon) noexcept {
+  float wv = terrain.water(lat, lon);
+  const float e = terrain.world_height_m(lat, lon);
+  if (e < -4.f && wv < 0.99f) {
+    const double coslat = std::max(0.15, std::cos(lat * k_pi / 180.0));
+    float near_water = 0.f;
+    for (int a = 0; a < 8 && near_water < 0.5f; ++a) {
+      const double ang = a * k_pi / 4.0;
+      near_water = std::max(near_water, terrain.water(lat + 0.3 * std::sin(ang), lon + 0.3 * std::cos(ang) / coslat));
+    }
+    if (near_water >= 0.5f) {
+      wv = std::max(wv, sstep(-4.f, -20.f, e));
+    }
+  }
+  return wv;
+}
+}  // namespace
+
 TheaterCell theater_cell(double lat, double lon) noexcept {
   TheaterCell c;
   const double step = k_cell_plate_deg;
@@ -455,7 +477,7 @@ float cell_land_fraction(const TerrainSet& terrain, const TheaterCell& cell) noe
     for (int i = 0; i < 9; ++i) {
       const double lat = cell.south + (cell.north - cell.south) * (1.0 / 6.0 + (j + 0.5) / 9.0 * 2.0 / 3.0);
       const double lon = cell.west + (cell.east - cell.west) * (1.0 / 6.0 + (i + 0.5) / 9.0 * 2.0 / 3.0);
-      land += terrain.water(lat, lon) < 0.5f ? 1 : 0;
+      land += sea_or_water(terrain, lat, lon) < 0.5f ? 1 : 0;
       ++total;
     }
   }
@@ -511,22 +533,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
       const std::size_t k = static_cast<std::size_t>(j) * ng + i;
       g_col[k] = world.rgb.empty() ? Rgb{0.6f, 0.5f, 0.35f} : world.at(lat, lon);
       g_elev[k] = terrain.world_height_m(f.lat_of(y), f.lon_of(x));
-      float wv = terrain.water(lat, lon);
-      // The world water mask is coarse and can sit a few km off the coast;
-      // ground below sea level next to open water is sea as well (not
-      // inland depressions such as Qattara, far from any water).
-      const float e = terrain.world_height_m(lat, lon);
-      if (e < -4.f && wv < 0.99f) {
-        float near_water = 0.f;
-        for (int a = 0; a < 8 && near_water < 0.5f; ++a) {
-          const double ang = a * k_pi / 4.0;
-          near_water = std::max(near_water, terrain.water(lat + 0.3 * std::sin(ang), lon + 0.3 * std::cos(ang) / f.coslat));
-        }
-        if (near_water >= 0.5f) {
-          wv = std::max(wv, sstep(-4.f, -20.f, e));
-        }
-      }
-      g_water[k] = wv;
+      g_water[k] = sea_or_water(terrain, lat, lon);
     }
   }
   // Local relief (spread of world elevation within ~12 km) drives how
@@ -648,6 +655,26 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
             t.name = ft.name;
           }
           break;
+      }
+    }
+  }
+  // No town on the plate: name it after the nearest one within ~50 km.
+  if (best_town == 1000 && features && features->loaded()) {
+    std::vector<std::uint32_t> ids;
+    const double m = 0.45;
+    features->query(cell.west - m, cell.south - m, cell.east + m, cell.north + m, ids);
+    double best_d = 1e18;
+    for (std::uint32_t id : ids) {
+      const Feature& ft = features->at(id);
+      if (ft.kind != FeatureKind::Town || ft.name.empty()) {
+        continue;
+      }
+      const double dx = f.x_of(ft.lon[0]);
+      const double dy = f.y_of(ft.lat[0]);
+      const double d = dx * dx + dy * dy;
+      if (d < best_d) {
+        best_d = d;
+        t.name = ft.name;
       }
     }
   }
@@ -882,7 +909,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
   const Rgb riparian{0.20f, 0.25f, 0.14f};
   const Rgb water_c{0.24f, 0.32f, 0.34f};
   const Rgb ocean_c{0.11f, 0.20f, 0.25f};
-  const Rgb rock{0.42f, 0.38f, 0.34f};
+  const Rgb rock{0.52f, 0.49f, 0.45f};
   const Rgb snow_c{0.88f, 0.90f, 0.92f};
   const std::array<Rgb, 11> crops = {Rgb{0.30f, 0.42f, 0.17f}, Rgb{0.44f, 0.50f, 0.22f},
                                      Rgb{0.25f, 0.35f, 0.15f}, Rgb{0.62f, 0.55f, 0.33f},
@@ -979,7 +1006,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
       if (g.woods > 0.01f) {
         const float crowns = vnoise(X / 11.0, Y / 11.0, seed + 75u);
         const float clump = vnoise(X / 70.0, Y / 70.0, seed + 76u);
-        const Rgb leaf = mix(Rgb{0.16f, 0.25f, 0.12f}, Rgb{0.27f, 0.35f, 0.17f}, clump);
+        const Rgb leaf = mix(Rgb{0.19f, 0.29f, 0.13f}, Rgb{0.31f, 0.40f, 0.19f}, clump);
         const Rgb tree = scale(leaf, 0.62f + 0.75f * crowns);
         const float edge_gap = sstep(0.05f, 0.25f, g.woods);
         c = mix(c, tree, std::clamp(g.woods * 1.15f, 0.f, 1.f) * edge_gap);
@@ -1333,7 +1360,7 @@ void describe_sectors(Theater& theater, const TerrainSet& terrain,
       for (int i = 0; i < ns; ++i) {
         const double lat = s.label.lat + (j - 2) * 0.012;
         const double lon = s.label.lon + (i - 2) * 0.012;
-        water += terrain.water(lat, lon);
+        water += sea_or_water(terrain, lat, lon);
         const float e = terrain.height_m(lat, lon);
         elev_lo = std::min(elev_lo, e);
         elev_hi = std::max(elev_hi, e);
@@ -1353,6 +1380,26 @@ void describe_sectors(Theater& theater, const TerrainSet& terrain,
     cover.forest /= nsamp;
     cover.snow /= nsamp;
     const float elev = terrain.height_m(s.label.lat, s.label.lon);
+    {
+      // Humid mid-latitude mountains (as in the imagery): pale world
+      // texels there are rock and snow, not desert.
+      float lo = 1e9f;
+      float hi = -1e9f;
+      for (int j = -2; j <= 2; ++j) {
+        for (int i = -2; i <= 2; ++i) {
+          const float e = terrain.world_height_m(s.label.lat + j * 0.05, s.label.lon + i * 0.05);
+          lo = std::min(lo, e);
+          hi = std::max(hi, e);
+        }
+      }
+      const float wet = sstep(300.f, 800.f, hi - std::max(lo, 0.f)) *
+                        sstep(40.f, 45.f, static_cast<float>(std::abs(s.label.lat)));
+      cover.snow = std::max(cover.snow, cover.arid * wet * sstep(1800.f, 2600.f, elev));
+      cover.veg = std::max(cover.veg, cover.arid * wet);
+      cover.arid *= 1.f - wet;
+      elev_lo = std::min(elev_lo, lo);
+      elev_hi = std::max(elev_hi, hi);
+    }
 
     // Direction from the sector's place in the grid, as an operations map
     // would name it ("Southern Farmland", "West High Ground").
@@ -1367,6 +1414,13 @@ void describe_sectors(Theater& theater, const TerrainSet& terrain,
     // Candidates, most telling first; each can be used a limited number of
     // times per theater so neighbouring sectors read differently.
     std::vector<std::pair<std::string, int>> cand;
+    if (water > 0.6f) {
+      // Open water: never name it after land cover.
+      cand.push_back({"Coastal Waters", 1});
+      cand.push_back({dir + " Waters", 1});
+      cand.push_back({"Approaches", 1});
+      cand.push_back({"Open Sea", 99});  // always wins over land names below
+    }
     if (airport) cand.push_back({military ? "Airbase" : "Airport", 1});
     if (!town.empty()) cand.push_back({town, 1});
     if (urban || !town.empty()) {
@@ -1384,7 +1438,6 @@ void describe_sectors(Theater& theater, const TerrainSet& terrain,
       cand.push_back({"Rail Yard / Depot", 1});
       cand.push_back({"Rail Line", 1});
     }
-    if (water > 0.6f) cand.push_back({"Coastal Waters", 2});
     if (river_pts > 0) {
       cand.push_back({"River Bend", 1});
       cand.push_back({water > 0.2f ? "Shoreline" : "Riverbank", 2});
