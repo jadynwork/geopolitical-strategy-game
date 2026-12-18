@@ -154,6 +154,58 @@ void Battle::add_unit(Unit u) {
   units_.push_back(std::move(u));
 }
 
+
+namespace {
+
+// Roles for the rest of a company's infantry (fix log item 6). Unknown mix:
+// the old generic pattern, so battles without unit data play as before.
+// Known mix: one rocket team per anti-tank team and one marksman per recon
+// section (each capped at a quarter of the line), an MG team per three
+// rifle or mechanized platoons (at least one), one assault man in a line
+// of six or more, riflemen for the rest.
+std::vector<UnitRole> mix_roles(const ForceDesc& f, int count, bool enemy) {
+  std::vector<UnitRole> roles(static_cast<std::size_t>(std::max(0, count)), UnitRole::Rifleman);
+  if (!f.mix.known()) {
+    for (int i = 0; i < count; ++i) {
+      UnitRole role = UnitRole::Rifleman;
+      if (enemy) {
+        if (i == 1 || i == 6) {
+          role = UnitRole::Heavy;
+        } else if (i == 3) {
+          role = UnitRole::Marksman;
+        } else if (i == 5) {
+          role = UnitRole::AntiTank;
+        } else if (i == 8) {
+          role = UnitRole::Assault;
+        }
+      } else if (i == 1) {
+        role = UnitRole::Heavy;
+      }
+      roles[static_cast<std::size_t>(i)] = role;
+    }
+    return roles;
+  }
+  const int cap = std::max(1, count / 4);
+  const int at = std::min(cap, f.mix.antitank);
+  const int marksmen = std::min(cap, f.mix.recon);
+  const int heavy = std::min(cap, std::max(1, (f.mix.rifle + f.mix.mechanized) / 3));
+  const int assault = count >= 6 ? 1 : 0;
+  std::size_t k = 0;
+  auto put = [&](UnitRole role, int n) {
+    for (int i = 0; i < n && k < roles.size(); ++i) {
+      roles[k++] = role;
+    }
+  };
+  // Interleave with riflemen so specialists are spread through the line.
+  put(UnitRole::Rifleman, 1);
+  put(UnitRole::Heavy, heavy);
+  put(UnitRole::AntiTank, at);
+  put(UnitRole::Marksman, marksmen);
+  put(UnitRole::Assault, assault);
+  return roles;
+}
+
+} // namespace
 void Battle::spawn_forces() {
   const ForceDesc& mine = setup_.player_is_attacker ? setup_.attacker
                                                     : setup_.defender;
@@ -230,6 +282,11 @@ void Battle::spawn_forces() {
       UnitRole::Marksman, UnitRole::Assault,  UnitRole::Rifleman,
       UnitRole::Rifleman, UnitRole::AntiTank, UnitRole::Vehicle};
   std::vector<SquadMember> squad = mine.lead_squad;
+  // A company whose units are known brings what it has (fix log item 6):
+  // no rocket team without anti-tank teams, no marksman without recon, and
+  // its vehicle is a tank when it has tanks but no IFVs.
+  const bool mine_mix = mine.mix.known();
+  const bool lead_tank = mine_mix && mine.mix.tank > 0 && mine.mix.mechanized == 0;
   if (squad.empty()) {
     const int base = pick.range(0, 23);
     int slot = 0;
@@ -238,10 +295,18 @@ void Battle::spawn_forces() {
       if (role == UnitRole::Vehicle && mine.vehicles <= 0) {
         continue;
       }
+      if (mine_mix && role == UnitRole::AntiTank && mine.mix.antitank <= 0) {
+        role = UnitRole::Rifleman;
+      }
+      if (mine_mix && role == UnitRole::Marksman && mine.mix.recon <= 0) {
+        role = UnitRole::Rifleman;
+      }
       SquadMember m;
       m.role = role;
+      m.experience01 = std::clamp(mine.experience01, 0.f, 1.f);
       if (role == UnitRole::Vehicle) {
         m.name = mine.company_id.empty() ? "TECHNICAL"
+                 : lead_tank ? "T-72 TANK"
                  : arid_terrain(setup_.terrain) ? "BTR-60 APC" : "BMP-2 IFV";
       } else {
         m.name = std::string(rank_for(role, slot)) + " " +
@@ -259,14 +324,20 @@ void Battle::spawn_forces() {
   const bool theirs_militia = theirs.company_id.empty();
 
   auto make_unit = [&](UnitRole role, Side side, float quality, bool militia,
-                       float exp01, float health01) {
+                       float exp01, float health01, bool tank = false) {
     Unit u;
     u.side = side;
     u.role = role;
     u.militia = militia;
     u.aim = static_cast<int>(std::lround(
         (militia ? 44.f : 50.f) + quality * 15.f + exp01 * 10.f));
-    if (role == UnitRole::Vehicle) {
+    if (role == UnitRole::Vehicle && tank && !militia) {
+      // Main battle tank: tougher and slower than an IFV.
+      u.max_hp = 22;
+      u.armor = 3;
+      u.mobility = 6;
+      u.grenades = 0;
+    } else if (role == UnitRole::Vehicle) {
       u.max_hp = militia ? 10 : 16;
       u.armor = militia ? 1 : 2;
       u.mobility = 8;
@@ -287,8 +358,9 @@ void Battle::spawn_forces() {
   int slot = 0;
   for (const auto& m : squad) {
     ++slot;
+    const bool tank_member = m.role == UnitRole::Vehicle && lead_tank;
     Unit u = make_unit(m.role, Side::Player, q_mine, mine_militia,
-                       m.experience01, m.health01);
+                       m.experience01, m.health01, tank_member);
     u.name = m.name;
     u.number = slot;
     u.pos = place(player_zone, true);
@@ -297,38 +369,35 @@ void Battle::spawn_forces() {
 
   // --- allied AI units from the rest of the company ------------------------
   const int allied_inf = std::clamp(mine.troops / 24, 2, 6);
+  const float exp_mine = std::clamp(mine.experience01, 0.f, 1.f);
+  const float exp_theirs = std::clamp(theirs.experience01, 0.f, 1.f);
+  const auto allied_roles = mix_roles(mine, allied_inf, false);
   for (int i = 0; i < allied_inf; ++i) {
-    const UnitRole role = i == 1 ? UnitRole::Heavy : UnitRole::Rifleman;
-    Unit u = make_unit(role, Side::Allied, q_mine, mine_militia, 0.f, 1.f);
+    const UnitRole role = allied_roles[static_cast<std::size_t>(i)];
+    Unit u = make_unit(role, Side::Allied, q_mine, mine_militia, exp_mine, 1.f);
     u.group = i < allied_inf / 2 ? "ALLIED SQUAD 2" : "ALLIED PLATOON B";
     u.name = "PVT. " + std::string(k_surnames[(i * 5 + 11) % 24]);
     u.pos = place(allied_zone, true);
     add_unit(std::move(u));
   }
   if (mine.vehicles >= 2) {
-    Unit u = make_unit(UnitRole::Vehicle, Side::Allied, q_mine, true, 0.f, 1.f);
+    // A known tank platoon sends a tank; otherwise the IFV or technical.
+    const bool tank = mine_mix && !mine_militia && mine.mix.tank > 0;
+    Unit u = make_unit(UnitRole::Vehicle, Side::Allied, q_mine, !tank, exp_mine, 1.f, tank);
     u.militia = mine_militia;
     const bool ifv = !mine_militia && !arid_terrain(setup_.terrain);
-    u.group = ifv ? "ALLIED BMP-2" : "ALLIED TECHNICAL";
-    u.name = ifv ? "IFV" : "TECHNICAL";
+    u.group = tank ? "ALLIED TANK" : ifv ? "ALLIED BMP-2" : "ALLIED TECHNICAL";
+    u.name = tank ? "TANK" : ifv ? "IFV" : "TECHNICAL";
     u.pos = place(allied_zone, false);
     add_unit(std::move(u));
   }
 
   // --- enemy force --------------------------------------------------------
   const int enemy_inf = setup_.patrol ? 0 : std::clamp(theirs.troops / 12, 6, 13);
+  const auto enemy_roles = mix_roles(theirs, enemy_inf, true);
   for (int i = 0; i < enemy_inf; ++i) {
-    UnitRole role = UnitRole::Rifleman;
-    if (i == 1 || i == 6) {
-      role = UnitRole::Heavy;
-    } else if (i == 3) {
-      role = UnitRole::Marksman;
-    } else if (i == 5) {
-      role = UnitRole::AntiTank;
-    } else if (i == 8) {
-      role = UnitRole::Assault;
-    }
-    Unit u = make_unit(role, Side::Enemy, q_theirs, theirs_militia, 0.f, 1.f);
+    const UnitRole role = enemy_roles[static_cast<std::size_t>(i)];
+    Unit u = make_unit(role, Side::Enemy, q_theirs, theirs_militia, exp_theirs, 1.f);
     if (theirs_militia) {
       u.group = role == UnitRole::Heavy ? "HOSTILE MG POSITION" : "REBEL MILITIA";
     } else {
@@ -339,11 +408,15 @@ void Battle::spawn_forces() {
     add_unit(std::move(u));
   }
   const int enemy_veh = setup_.patrol ? 0 : std::min(theirs.vehicles, 2);
+  // Tanks first when the enemy company has tank platoons.
+  const int enemy_tanks =
+      theirs.mix.known() && !theirs_militia ? std::min(enemy_veh, theirs.mix.tank) : 0;
   for (int i = 0; i < enemy_veh; ++i) {
+    const bool tank = i < enemy_tanks;
     Unit u = make_unit(UnitRole::Vehicle, Side::Enemy, q_theirs, theirs_militia,
-                       0.f, 1.f);
-    u.group = theirs_militia ? "INSURGENT TECHNICAL" : "ENEMY APC";
-    u.name = theirs_militia ? "TECHNICAL" : "APC";
+                       exp_theirs, 1.f, tank);
+    u.group = theirs_militia ? "INSURGENT TECHNICAL" : tank ? "ENEMY TANK" : "ENEMY APC";
+    u.name = theirs_militia ? "TECHNICAL" : tank ? "TANK" : "APC";
     u.pos = place(enemy_zone, false, 2.f);
     add_unit(std::move(u));
   }

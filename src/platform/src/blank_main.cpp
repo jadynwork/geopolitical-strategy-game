@@ -135,6 +135,16 @@ gsg::tactical::ForceDesc to_force_desc(const gsg::ForceSide& side) {
   f.vehicles = std::max(0, side.vehicles);
   f.quality01 = static_cast<float>(std::clamp(side.quality01, 0.0, 1.0));
   f.morale01 = static_cast<float>(std::clamp(side.morale01, 0.0, 1.0));
+  // The company's own units and veterans (fix log item 6). A garrison has
+  // no unit list, so its mix stays unknown.
+  auto n = [&](gsg::UnitKind k) { return static_cast<int>(side.units[static_cast<std::size_t>(k)]); };
+  f.mix.rifle = n(gsg::UnitKind::Rifle);
+  f.mix.mechanized = n(gsg::UnitKind::Mechanized);
+  f.mix.tank = n(gsg::UnitKind::Tank);
+  f.mix.recon = n(gsg::UnitKind::Recon);
+  f.mix.artillery = n(gsg::UnitKind::Artillery);
+  f.mix.antitank = n(gsg::UnitKind::AntiTank);
+  f.experience01 = static_cast<float>(std::clamp(side.experience01, 0.0, 1.0));
   return f;
 }
 
