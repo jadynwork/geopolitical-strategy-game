@@ -30,9 +30,13 @@ struct BattleScreenOptions {
   std::string player_label = "PLAYER";
   /// Game title text at the top-left.
   std::string build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
-  /// Army strength (troops) of the player's country, for the "-x% Army
-  /// Strength" line. 0 hides the percentage.
-  int army_strength = 0;
+  /// The player's national army strength (sim points), for the "-x% Army
+  /// Strength" line. 0 shows losses against the company instead.
+  double army_strength = 0.0;
+  /// National army strength the sim removes per soldier killed
+  /// (ForcesParams::k_strength_per_soldier). 0 shows losses against the
+  /// company instead.
+  double strength_per_soldier = 0.0;
 };
 
 /// Load the monospaced HUD faces used by the battle screen (call once at

@@ -1581,9 +1581,11 @@ struct BattleScreen::Impl {
       cy += lh;
       adv = text.draw(out, lx, cy, "Casualties: ", px, hc::text);
       char cas[96];
-      if (opt.army_strength > 0) {
-        std::snprintf(cas, sizeof(cas), "%d KIA, %d WIA (-%.1f%% Army Strength)", my_killed, my_wounded,
-                      100.0 * static_cast<double>(my_killed + my_wounded) / static_cast<double>(opt.army_strength));
+      if (opt.army_strength > 0.0 && opt.strength_per_soldier > 0.0) {
+        // Share of national army strength, as the sim takes it: the killed
+        // leave national strength, the wounded return to their company.
+        std::snprintf(cas, sizeof(cas), "%d KIA, %d WIA (-%.2f%% Army Strength)", my_killed, my_wounded,
+                      100.0 * static_cast<double>(my_killed) * opt.strength_per_soldier / opt.army_strength);
       } else {
         std::snprintf(cas, sizeof(cas), "%d KIA, %d WIA (-%.1f%% Company)", my_killed, my_wounded,
                       100.0 * static_cast<double>(my_killed + my_wounded) / std::max(1, mine.troops));
