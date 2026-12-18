@@ -580,9 +580,9 @@ Col material_detail(Mat mat, Col base, V3 wp, V3 lp, V3 n) {
     case Mat::Camo: {
       const float f = fbm2(lp.x * 9.f + lp.y * 5.f, lp.z * 9.f - lp.y * 4.f, 2);
       const float g = fbm2(lp.x * 13.f - lp.z * 6.f + 7.f, lp.y * 11.f + 3.f, 2);
-      const Col brown = base * Col{0.80f, 0.72f, 0.62f};
-      const Col olive = base * Col{0.76f, 0.78f, 0.64f};
-      const Col light = base * Col{1.12f, 1.08f, 0.98f};
+      const Col brown = base * Col{0.72f, 0.62f, 0.52f};
+      const Col olive = base * Col{0.68f, 0.74f, 0.56f};
+      const Col light = base * Col{1.2f, 1.16f, 1.04f};
       if (f < 0.4f) {
         return brown;
       }

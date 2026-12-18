@@ -563,6 +563,10 @@ struct BattleScreen::Impl {
         show_menu = false;
       } else if (menu_retreat.contains(mx, my)) {
         show_menu = false;
+        if (setup.patrol) {
+          is_done = true;  // nothing to concede: just go back to the map
+          return true;
+        }
         battle.retreat_player();
         pull_events();
       } else if (menu_auto.contains(mx, my)) {
@@ -1102,7 +1106,7 @@ struct BattleScreen::Impl {
       build_unit_mesh(units, u, d);
     }
     renderer.draw_shadow(units, 0.4f);
-    renderer.draw_lit(units);
+    renderer.draw_lit_outlined(units);
     renderer.resolve(out);
 
     draw_effects(out);
@@ -1483,7 +1487,7 @@ struct BattleScreen::Impl {
                                              "JUNGLE",             "ARCTIC TUNDRA",   "COASTLINE"};
     const auto ti = static_cast<std::size_t>(setup.terrain);
     const std::string setting = ti < std::size(k_setting) ? k_setting[ti] : "OPEN GROUND";
-    const std::string center = upper(setup.sector_name) + " // " + setting + " // COMPANY ENGAGEMENT";
+    const std::string center = upper(setup.sector_name) + " // " + setting + (setup.patrol ? " // PATROL - NO CONTACT" : " // COMPANY ENGAGEMENT");
     text.draw(out, (W - text.width(center, px)) / 2, ty, center, px, hc::text);
     char right[160];
     std::snprintf(right, sizeof(right), "CPU %.1f ms // %d FPS // PLAYER: %s", frame_ms,
@@ -1523,8 +1527,12 @@ struct BattleScreen::Impl {
       x -= gap + w2;
       btn_squad = {x, y, w2, bh};
       x -= gap + w1;
-      btn_auto = {x, y, w1, bh};
-      button(out, btn_auto, "AUTO-RESOLVE REMAINING", false, btn_auto.contains(mouse_x, mouse_y), px);
+      if (setup.patrol) {
+        btn_auto = {};  // nothing to resolve on a patrol
+      } else {
+        btn_auto = {x, y, w1, bh};
+        button(out, btn_auto, "AUTO-RESOLVE REMAINING", false, btn_auto.contains(mouse_x, mouse_y), px);
+      }
       button(out, btn_squad, "SQUAD LIST", show_squad, btn_squad.contains(mouse_x, mouse_y), px);
       button(out, btn_menu, "ESC MENU", show_menu, btn_menu.contains(mouse_x, mouse_y), px);
     }
@@ -1569,7 +1577,7 @@ struct BattleScreen::Impl {
       hud::fill(out, {lx, cy, w - static_cast<int>(28 * s), 1}, hc::edge);
       cy += static_cast<int>(8 * s);
       int adv = text.draw(out, lx, cy, "FEEDBACK TO STRATEGIC GAME: ", px, hc::text);
-      text.draw(out, lx + adv, cy, auto_resolved ? "AUTO-RESOLVED" : "ACTIVE", px, hc::green);
+      text.draw(out, lx + adv, cy, setup.patrol ? "OFF (PATROL)" : auto_resolved ? "AUTO-RESOLVED" : "ACTIVE", px, setup.patrol ? hc::text : hc::green);
       cy += lh;
       adv = text.draw(out, lx, cy, "Casualties: ", px, hc::text);
       char cas[96];
@@ -1936,10 +1944,15 @@ struct BattleScreen::Impl {
     button(out, menu_resume, "RESUME", false, menu_resume.contains(mouse_x, mouse_y), px);
     cy += bh + static_cast<int>(10 * s);
     menu_auto = {x + static_cast<int>(18 * s), cy, w - static_cast<int>(36 * s), bh};
-    button(out, menu_auto, "AUTO-RESOLVE THE REST", false, menu_auto.contains(mouse_x, mouse_y), px);
+    if (setup.patrol) {
+      menu_auto = {};
+    } else {
+      button(out, menu_auto, "AUTO-RESOLVE THE REST", false, menu_auto.contains(mouse_x, mouse_y), px);
+    }
     cy += bh + static_cast<int>(10 * s);
     menu_retreat = {x + static_cast<int>(18 * s), cy, w - static_cast<int>(36 * s), bh};
-    button(out, menu_retreat, "RETREAT (CONCEDE SECTOR)", false, menu_retreat.contains(mouse_x, mouse_y), px);
+    button(out, menu_retreat, setup.patrol ? "RETURN TO MAP" : "RETREAT (CONCEDE SECTOR)", false,
+           menu_retreat.contains(mouse_x, mouse_y), px);
   }
 
   void draw_result(Image& out, const EngagementResult& r) {

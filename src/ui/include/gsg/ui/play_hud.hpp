@@ -15,9 +15,11 @@ namespace gsg::ui {
 
 /// In-game panels: top bar with the player badge, a tab bar, and one page of
 /// cards at a time. Built from the retained UI (no third-party widgets).
-/// Policy row order matches the player spending knobs:
-/// agriculture, energy, materials, research, military, tax, stability,
-/// education, healthcare.
+/// Policy row order matches the player's policy levers, five per column:
+/// economy (agriculture, energy, materials, research, infrastructure),
+/// revenue and security (tax, public spending, debt repayment, military,
+/// policing), society (stability, education, healthcare, welfare,
+/// anti-corruption).
 struct PlayPolicyRow {
   WidgetId name = k_invalid_id;
   WidgetId value = k_invalid_id;
@@ -138,7 +140,7 @@ struct PlayHud {
   WidgetId policy_treasury = k_invalid_id;
   /// Sectors, revenue and security, and society: one column each.
   std::vector<PlayCardSection> policy_sections;
-  std::array<PlayPolicyRow, 9> rows{};
+  std::array<PlayPolicyRow, 15> rows{};
 
   WidgetId diplo_panel = k_invalid_id;
   WidgetId diplo_title = k_invalid_id;

@@ -501,6 +501,36 @@ void BattleRenderer::draw_lit(const Mesh& mesh) {
   render(frame_, frame_cam_, meshes, ctx);
 }
 
+void BattleRenderer::draw_lit_outlined(const Mesh& mesh, float lift, float outline) {
+  const int w = frame_.width();
+  const int h = frame_.height();
+  outline_depth_ = frame_.depth;
+  draw_lit(mesh);
+  const std::size_t n = frame_.depth.size();
+  outline_mask_.assign(n, 0);
+  for (std::size_t i = 0; i < n; ++i) {
+    if (frame_.depth[i] < outline_depth_[i]) {
+      outline_mask_[i] = 1;
+      frame_.color[i] = frame_.color[i] * lift;
+    }
+  }
+  const Col ink = rgb(14, 18, 16);
+  for (int y = 1; y < h - 1; ++y) {
+    for (int x = 1; x < w - 1; ++x) {
+      const std::size_t i = static_cast<std::size_t>(y * w + x);
+      if (outline_mask_[i] != 0) {
+        continue;
+      }
+      const int nb = outline_mask_[i - 1] + outline_mask_[i + 1] +
+                     outline_mask_[i - static_cast<std::size_t>(w)] +
+                     outline_mask_[i + static_cast<std::size_t>(w)];
+      if (nb > 0) {
+        frame_.color[i] = mix(frame_.color[i], ink, outline * std::min(1.f, 0.5f + 0.25f * static_cast<float>(nb)));
+      }
+    }
+  }
+}
+
 void BattleRenderer::draw_shadow(const Mesh& mesh, float strength) {
   planar_shadow(frame_, frame_cam_, mesh, scene_.light, strength);
 }

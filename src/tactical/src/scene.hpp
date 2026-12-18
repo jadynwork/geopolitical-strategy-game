@@ -43,6 +43,9 @@ public:
   [[nodiscard]] RenderTarget& frame() { return frame_; }
 
   void draw_lit(const Mesh& mesh);
+  /// Draw units lit, then lift them a little and trace a thin dark outline
+  /// around what was drawn, so figures read against busy ground.
+  void draw_lit_outlined(const Mesh& mesh, float lift = 1.12f, float outline = 0.55f);
   void draw_shadow(const Mesh& mesh, float strength = 0.42f);
   void draw_overlay(const Mesh& mesh, float alpha, bool additive,
                     float bias = 0.03f);
@@ -61,6 +64,8 @@ private:
   bool cache_valid_ = false;
   int margin_ = 360;
   RenderTarget frame_;
+  std::vector<float> outline_depth_;
+  std::vector<std::uint8_t> outline_mask_;
   Camera frame_cam_;
   double static_ms_ = 0.0;
 };
