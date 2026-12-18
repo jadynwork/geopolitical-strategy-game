@@ -9,6 +9,10 @@
 
 namespace gsg::tactical {
 
+bool arid_terrain(Terrain t) noexcept {
+  return t == Terrain::Urban || t == Terrain::Desert || t == Terrain::Coast;
+}
+
 const char* action_error_text(ActionError error) noexcept {
   switch (error) {
     case ActionError::None: return "";
@@ -237,7 +241,8 @@ void Battle::spawn_forces() {
       SquadMember m;
       m.role = role;
       if (role == UnitRole::Vehicle) {
-        m.name = mine.company_id.empty() ? "TECHNICAL" : "BTR-60 APC";
+        m.name = mine.company_id.empty() ? "TECHNICAL"
+                 : arid_terrain(setup_.terrain) ? "BTR-60 APC" : "BMP-2 IFV";
       } else {
         m.name = std::string(rank_for(role, slot)) + " " +
                  k_surnames[(base + slot * 7) % 24];
@@ -303,8 +308,9 @@ void Battle::spawn_forces() {
   if (mine.vehicles >= 2) {
     Unit u = make_unit(UnitRole::Vehicle, Side::Allied, q_mine, true, 0.f, 1.f);
     u.militia = mine_militia;
-    u.group = "ALLIED TECHNICAL";
-    u.name = "TECHNICAL";
+    const bool ifv = !mine_militia && !arid_terrain(setup_.terrain);
+    u.group = ifv ? "ALLIED BMP-2" : "ALLIED TECHNICAL";
+    u.name = ifv ? "IFV" : "TECHNICAL";
     u.pos = place(allied_zone, false);
     add_unit(std::move(u));
   }

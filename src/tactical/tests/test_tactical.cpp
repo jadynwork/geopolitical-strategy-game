@@ -46,7 +46,8 @@ void test_rng() {
 
 void test_map() {
   for (Terrain t : {Terrain::Urban, Terrain::Desert, Terrain::Forest, Terrain::Plains,
-                    Terrain::Mountain}) {
+                    Terrain::Mountain, Terrain::Industrial, Terrain::Jungle, Terrain::Arctic,
+                    Terrain::Coast}) {
     const BattleMap m1 = generate_map(t, 11);
     const BattleMap m2 = generate_map(t, 11);
     CHECK(m1.width == 24 && m1.height == 24);
@@ -63,6 +64,27 @@ void test_map() {
   CHECK(tile_blocks_sight(TileKind::Building));
   CHECK(tile_cover(TileKind::Sandbags) != Cover::None);
   CHECK(tile_cover(TileKind::Ground) == Cover::None);
+}
+
+void test_biomes() {
+  // Every biome spawns a full squad on walkable tiles and resolves.
+  for (Terrain t : {Terrain::Forest, Terrain::Industrial, Terrain::Jungle, Terrain::Arctic,
+                    Terrain::Coast, Terrain::Mountain}) {
+    auto setup = make_sample_setup(3);
+    setup.terrain = t;
+    const Battle b{setup};
+    CHECK(b.player_squad().size() >= 8);
+    for (const auto& u : b.units()) {
+      CHECK(tile_walkable(b.map().at(u.pos).kind));
+    }
+    const EngagementResult r = auto_resolve(setup);
+    CHECK(r.turns >= 1 && r.turns <= 24);
+  }
+  CHECK(refine_biome(Terrain::Plains, 70.0, 0.0, 0.0) == Terrain::Arctic);
+  CHECK(refine_biome(Terrain::Forest, 3.0, 0.0, 0.5) == Terrain::Jungle);
+  CHECK(refine_biome(Terrain::Urban, 49.7, 0.2, 0.1) == Terrain::Industrial);
+  CHECK(refine_biome(Terrain::Urban, 16.3, 0.2, 0.0) == Terrain::Urban);
+  CHECK(refine_biome(Terrain::Desert, 25.0, 0.0, 0.0) == Terrain::Desert);
 }
 
 void test_spawn_and_squad() {
@@ -205,6 +227,7 @@ void test_end_turn_cycles() {
 int main() {
   test_rng();
   test_map();
+  test_biomes();
   test_spawn_and_squad();
   test_move_and_ap();
   test_overwatch_and_reload();

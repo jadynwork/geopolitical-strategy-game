@@ -267,9 +267,8 @@ struct BattleScreen::Impl {
 
   // --- helpers -----------------------------------------------------------------
 
-  [[nodiscard]] bool woodland_camo() const {
-    const Terrain t = battle.setup().terrain;
-    return t == Terrain::Forest || t == Terrain::Plains;
+  [[nodiscard]] gfx::Camo squad_camo() const {
+    return gfx::biome_style(battle.setup().terrain).camo;
   }
 
   [[nodiscard]] const Unit& U(int id) const { return battle.units()[static_cast<std::size_t>(id)]; }
@@ -333,14 +332,18 @@ struct BattleScreen::Impl {
       cam.height = sz;
       Mesh m;
       if (u.is_vehicle()) {
-        gfx::build_apc(m, false);
+        if (arid_terrain(battle.setup().terrain)) {
+          gfx::build_apc(m, false);
+        } else {
+          gfx::build_ifv(m, false);
+        }
         cam.yaw = 1.0f;
         cam.pitch = 0.35f;
         cam.zoom = 34.f;
         cam.target = {0.f, 0.55f, 0.f};
       } else {
         gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5),
-                            woodland_camo()};
+                            squad_camo()};
         gfx::SoldierPose pose;
         pose.aim = 0.f;
         gfx::build_soldier(m, look, pose);
@@ -1033,14 +1036,17 @@ struct BattleScreen::Impl {
     if (u.is_vehicle()) {
       const bool insurgent = u.side == Side::Enemy && u.militia;
       const bool apc = !u.militia && u.side != Side::Enemy ? u.group.empty() : !u.militia;
-      if (apc) {
+      const bool tracked = !arid_terrain(battle.setup().terrain) && friendly(u.side) && !u.militia;
+      if (tracked) {
+        gfx::build_ifv(m, !d.alive);
+      } else if (apc) {
         gfx::build_apc(m, !d.alive);
       } else {
         gfx::build_technical(m, insurgent, !d.alive);
       }
     } else {
       gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5),
-                            woodland_camo()};
+                            squad_camo()};
       gfx::SoldierPose pose;
       pose.crouch = d.crouch;
       pose.walk = d.walk;
