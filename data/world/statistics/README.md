@@ -6,9 +6,12 @@ Nothing here is invented: a value is either published by the named provider
 or the row says it is missing.
 
 This pack is reference data for the simulation and for the roster build.
-The game loader does not read it yet. The economy model (and the roster
-build) should take numbers from here rather than from new hand-typed
-constants.
+The game and `gsg_headless` read `indicators.csv` at start: it seeds the
+external sector (economy stage 5) and the sector accounts (stage 6a), and the
+country overview shows its figures with their sourced or estimated tag. A
+missing file leaves those parts off rather than stopping the game. The
+economy model (and the roster build) should take numbers from here rather
+than from new hand-typed constants.
 
 ## Files
 
