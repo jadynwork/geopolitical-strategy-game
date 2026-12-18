@@ -78,7 +78,7 @@ constexpr View k_views[] = {
     {"15_region_alps", 46.5, 8.0, 0.f, true},
     {"16_region_amazon", -3.1, -60.0, 0.f, true},
     {"17_region_siberia", 66.5, 76.6, 0.f, true},
-    {"18_region_marseille_coast", 43.3, 5.4, 0.f, true},
+    {"18_region_marseille_coast", 43.28, 5.25, 0.f, true},
     {"19_region_nepal", 28.2, 84.0, 0.f, true},
     {"20_region_iowa", 42.0, -93.6, 0.f, true},
     {"21_region_gao_companies", 16.27, -0.04, 0.f, true, true},
