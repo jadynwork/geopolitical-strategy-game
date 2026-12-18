@@ -187,6 +187,10 @@ float TerrainSet::height_m(double lat, double lon) const noexcept {
   return decode_elevation(sample_u8(elev_code_, elev_w_, elev_h_, lat, lon));
 }
 
+float TerrainSet::world_height_m(double lat, double lon) const noexcept {
+  return decode_elevation(sample_u8(elev_code_, elev_w_, elev_h_, lat, lon));
+}
+
 float TerrainSet::water(double lat, double lon) const noexcept {
   return sample_u8(water_, elev_w_, elev_h_, lat, lon) / 255.f;
 }

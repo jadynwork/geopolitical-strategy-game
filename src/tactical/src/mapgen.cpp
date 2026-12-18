@@ -84,6 +84,7 @@ constexpr std::uint8_t k_decor_debris = 2;
 constexpr std::uint8_t k_decor_tire_tracks = 3;
 constexpr std::uint8_t k_decor_pine = 4;
 constexpr std::uint8_t k_decor_boulder = 5;
+constexpr std::uint8_t k_decor_pebbles = 6;
 constexpr std::uint8_t k_decor_dry_grass = 7;
 constexpr std::uint8_t k_decor_broadleaf = 8;
 constexpr std::uint8_t k_decor_rail = 9;    // even variant: along x, odd: along z
@@ -405,25 +406,65 @@ void gen_open(Gen& g, Terrain terrain) {
     }
   }
   if (terrain == Terrain::Forest || terrain == Terrain::Jungle || terrain == Terrain::Arctic) {
-    const int trees = terrain == Terrain::Jungle ? 150 : terrain == Terrain::Arctic ? 70 : 120;
-    for (int i = 0; i < trees; ++i) {
+    // Trees grow in stands with open clearings between them, and the
+    // ground around the player's deployment stays clear so the squad and
+    // its move grid are not hidden under canopy.
+    const int stands = terrain == Terrain::Jungle ? 13 : terrain == Terrain::Arctic ? 9 : 13;
+    const auto clearing = [&](int x, int y) {
+      return x >= 3 && x <= 13 && y >= m.height - 11;
+    };
+    for (int i = 0; i < stands; ++i) {
+      const int cx = g.rng.range(0, m.width - 1);
+      const int cy = g.rng.range(0, m.height - 1);
+      const int r = g.rng.range(2, 3);
+      for (int yy = cy - r; yy <= cy + r; ++yy) {
+        for (int xx = cx - r; xx <= cx + r; ++xx) {
+          const int d2 = (xx - cx) * (xx - cx) + (yy - cy) * (yy - cy);
+          if (d2 > r * r + 1 || !g.free(xx, yy) || g.in_deploy(xx, yy) || clearing(xx, yy)) {
+            continue;
+          }
+          if (g.rng.roll(d2 <= 2 ? 80 : 50)) {
+            g.set(xx, yy, TileKind::Tree);
+          }
+        }
+      }
+    }
+    // A few lone trees in the open.
+    for (int i = 0; i < 12; ++i) {
       const int tx = g.rng.range(0, m.width - 1);
       const int ty = g.rng.range(0, m.height - 1);
-      if (g.free(tx, ty) && !g.in_deploy(tx, ty)) {
+      if (g.free(tx, ty) && !g.in_deploy(tx, ty) && !clearing(tx, ty)) {
         g.set(tx, ty, TileKind::Tree);
       }
     }
   } else if (terrain == Terrain::Mountain) {
-    for (int i = 0; i < 18; ++i) {
+    // Rock outcrops: a solid core of two or three tiles with scree spilling
+    // around it, and pines in the sheltered ground between them.
+    for (int i = 0; i < 11; ++i) {
       const int cx = g.rng.range(2, m.width - 3);
       const int cy = g.rng.range(2, m.height - 3);
-      const int r = g.rng.range(1, 2);
-      for (int yy = cy - r; yy <= cy + r; ++yy) {
-        for (int xx = cx - r; xx <= cx + r; ++xx) {
-          if (g.free(xx, yy) && !g.in_deploy(xx, yy) && g.rng.roll(70)) {
-            g.set(xx, yy, TileKind::Rock);
-          }
+      const bool along_x = g.rng.roll(50);
+      const int len = g.rng.range(2, 3);
+      for (int k = 0; k < len; ++k) {
+        const int xx = cx + (along_x ? k : 0);
+        const int yy = cy + (along_x ? 0 : k);
+        if (g.free(xx, yy) && !g.in_deploy(xx, yy)) {
+          g.set(xx, yy, TileKind::Rock);
         }
+      }
+      for (int j = 0; j < 10; ++j) {
+        const float fx = static_cast<float>(cx) + 0.5f + (g.rng.unit() - 0.5f) * 4.f;
+        const float fy = static_cast<float>(cy) + 0.5f + (g.rng.unit() - 0.5f) * 4.f;
+        if (g.free(static_cast<int>(fx), static_cast<int>(fy))) {
+          g.decor(fx, fy, j % 3 == 0 ? k_decor_boulder : k_decor_pebbles);
+        }
+      }
+    }
+    for (int i = 0; i < 26; ++i) {
+      const int tx = g.rng.range(0, m.width - 1);
+      const int ty = g.rng.range(0, m.height - 1);
+      if (g.free(tx, ty) && !g.in_deploy(tx, ty) && !(tx >= 3 && tx <= 13 && ty >= m.height - 11)) {
+        g.set(tx, ty, TileKind::Tree);
       }
     }
   } else {
@@ -443,8 +484,8 @@ void gen_open(Gen& g, Terrain terrain) {
       emplacement(g, cx, cy, i % 2 == 0);
     }
   }
-  const std::uint8_t dec = terrain == Terrain::Forest ? k_decor_pine
-                           : terrain == Terrain::Mountain ? k_decor_boulder
+  const std::uint8_t dec = terrain == Terrain::Forest ? k_decor_bush
+                           : terrain == Terrain::Mountain ? k_decor_dry_grass
                            : terrain == Terrain::Jungle ? k_decor_fern
                            : terrain == Terrain::Arctic ? k_decor_boulder
                            : terrain == Terrain::Plains ? k_decor_green_grass
@@ -455,6 +496,32 @@ void gen_open(Gen& g, Terrain terrain) {
     const float fy = g.rng.unit() * static_cast<float>(m.height);
     if (g.free(static_cast<int>(fx), static_cast<int>(fy))) {
       g.decor(fx, fy, i % 4 == 0 ? k_decor_debris : dec);
+    }
+  }
+  // Ground cover: grass tufts and undergrowth so green ground never reads as
+  // a flat colour.
+  if (terrain == Terrain::Forest || terrain == Terrain::Jungle || terrain == Terrain::Plains) {
+    const int n = terrain == Terrain::Jungle ? 320 : 220;
+    for (int i = 0; i < n; ++i) {
+      const float fx = g.rng.unit() * static_cast<float>(m.width);
+      const float fy = g.rng.unit() * static_cast<float>(m.height);
+      if (!g.free(static_cast<int>(fx), static_cast<int>(fy))) {
+        continue;
+      }
+      std::uint8_t t = k_decor_green_grass;
+      if (terrain == Terrain::Jungle) {
+        t = i % 3 == 0 ? k_decor_fern : i % 7 == 0 ? k_decor_bush : k_decor_green_grass;
+      } else if (i % 9 == 0) {
+        t = k_decor_bush;
+      }
+      g.decor(fx, fy, t);
+    }
+  }
+  if (terrain == Terrain::Mountain) {
+    // Vehicle ruts pressed into the gravel.
+    for (int i = 0; i < 14; ++i) {
+      g.decor(g.rng.unit() * static_cast<float>(m.width), g.rng.unit() * static_cast<float>(m.height),
+              k_decor_tire_tracks);
     }
   }
   if (terrain == Terrain::Plains) {

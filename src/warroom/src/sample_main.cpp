@@ -171,16 +171,12 @@ int run_theater(const std::string& out_path, int W, int H) {
   gsg::warroom::MapProjector mp;
   mp.project = proj;
   mp.detail = gsg::globe::map_detail(camera);
+  std::vector<std::size_t> all(theater.sectors.size());
+  for (std::size_t i = 0; i < all.size(); ++i) all[i] = i;
   mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
-    if (id != region || theater.sectors.empty()) return false;
-    const auto& sct = theater.sectors[gsg::warroom::pick_site(key, theater.sectors.size())];
-    out.lat = sct.label.lat;
-    out.lon = sct.label.lon;
-    out.name = "Sector " + sct.name;
-    out.ring.clear();
-    for (const auto& p : sct.ring) out.ring.emplace_back(p.lat, p.lon);
-    return true;
+    return id == region && gsg::warroom::sector_site(theater.sectors, all, key, out);
   };
+
   room.on_pointer_move(W / 2 + 160, H / 2 + 140, "");
   {
     gsg::draw::Image scratch = image;

@@ -8,7 +8,13 @@
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/terrain/terrain.hpp"
 
+#include "gsg/terrain/features.hpp"
+
 #include <cstdint>
+#include <deque>
+#include <future>
+#include <memory>
+#include <string>
 #include <vector>
 
 namespace gsg::app {
@@ -26,8 +32,37 @@ void build_sector_lines(const terrain::Theater& theater,
                         std::vector<std::uint32_t>& indices);
 
 /// Theater whose detail should be streamed for this camera, or nullptr.
+/// Real imagery packs only (see TheaterStream for any region).
 [[nodiscard]] const terrain::Theater* theater_for_camera(
     const terrain::TerrainSet& terrain, const globe::OrbitCamera& camera);
+
+/// Sector map for wherever the camera is: the real imagery pack when the
+/// camera is over one, otherwise a theater synthesized for the grid cell
+/// under the camera (built on a worker thread, a few cached).
+class TheaterStream {
+public:
+  TheaterStream(const terrain::TerrainSet& terrain,
+                const terrain::FeatureSet* features);
+  ~TheaterStream();
+  TheaterStream(const TheaterStream&) = delete;
+  TheaterStream& operator=(const TheaterStream&) = delete;
+
+  /// Theater to show for this camera, or nullptr (zoomed out, over open
+  /// sea, or the first build still running). `wait` builds synchronously.
+  [[nodiscard]] const terrain::Theater* update(const globe::OrbitCamera& camera,
+                                               bool wait = false);
+
+private:
+  const terrain::Theater* cached(const std::string& id) const;
+  void collect();
+
+  const terrain::TerrainSet& terrain_;
+  const terrain::FeatureSet* features_;
+  std::deque<std::unique_ptr<terrain::Theater>> cache_;
+  std::future<std::unique_ptr<terrain::Theater>> job_;
+  std::string job_id_;
+  const terrain::Theater* last_ = nullptr;
+};
 
 /// Set the camera tilt and clip planes for its zoom (and keep it above the
 /// ground). Call before building the view matrix for the frame.
@@ -55,10 +90,13 @@ class Image;
 
 namespace gsg::app {
 
-/// Sector names ("Sector A-1") over the theater, in the HUD image. Labels
-/// fade with `alpha` (use GlobeGpuConstants::sector_alpha).
+/// Sector names ("Sector A-1" and a subtitle) over the theater, in the HUD
+/// image. Labels fade with `alpha` (use GlobeGpuConstants::sector_alpha).
+/// `region_style`: the region view's large "SECTOR A-1" labels without the
+/// edge tags of the plate view.
 void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
                         const terrain::TerrainSet& terrain,
-                        const terrain::Theater& theater, float alpha);
+                        const terrain::Theater& theater, float alpha,
+                        bool region_style = false);
 
 }  // namespace gsg::app
