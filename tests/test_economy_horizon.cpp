@@ -106,6 +106,16 @@ GSG_TEST(default_sliders_five_year_economy_stays_in_bounds) {
     for (int day = 0; day < k_days_per_year; ++day) {
       sim.tick_one_day();
     }
+    // Default play keeps every country whole (D-018): no breakaways and no
+    // region in revolt. The harsh-policy unrest terms sit outside the AI's
+    // slider range, so they must not show up here.
+    require_range(sim.world().countries().size() == previous.size(),
+                  "year " + std::to_string(year) + ": a region broke away in default play");
+    for (const auto& region : sim.world().regions()) {
+      require_range(!region.rebelling,
+                    region.country + " year " + std::to_string(year) +
+                        ": a region is rebelling in default play");
+    }
     // Only the original roster: breakaway countries have no starting figures.
     for (std::size_t i = 0; i < previous.size(); ++i) {
       const auto& country = sim.world().countries()[i];

@@ -169,6 +169,68 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
   return s;
 }
 
+// A free tactical view of `region` with no engagement: the player's company
+// there (or a patrol of the player's army) on the region's ground, no enemy.
+gsg::tactical::EngagementSetup patrol_setup(const gsg::WorldState& world,
+                                            const std::string& region,
+                                            const gsg::RegionGeo* geo,
+                                            std::uint64_t seed) {
+  gsg::tactical::EngagementSetup s = gsg::tactical::make_sample_setup(seed);
+  s.patrol = true;
+  s.engagement_id.clear();
+  s.region_id = region;
+  s.player_is_attacker = true;
+  std::string name = region;
+  for (const auto& r : world.regions()) {
+    if (r.id == region) {
+      name = r.name.empty() ? r.id : r.name;
+      break;
+    }
+  }
+  std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) {
+    return static_cast<char>(std::toupper(ch));
+  });
+  s.sector_name = name + " // SECTOR " + std::to_string(seed % 9 + 1);
+  gsg::tactical::Terrain base = gsg::tactical::Terrain::Plains;
+  if (geo != nullptr) {
+    switch (geo->terrain) {
+    case gsg::Terrain::Urban: base = gsg::tactical::Terrain::Urban; break;
+    case gsg::Terrain::Desert: base = gsg::tactical::Terrain::Desert; break;
+    case gsg::Terrain::Forest: base = gsg::tactical::Terrain::Forest; break;
+    case gsg::Terrain::Mountain: base = gsg::tactical::Terrain::Mountain; break;
+    default: break;
+    }
+    base = gsg::tactical::refine_biome(
+        base, geo->lat, geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Minerals)],
+        geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Timber)]);
+  }
+  s.terrain = base;
+  const std::string& player = world.player_country();
+  s.attacker.country_id = player;
+  s.attacker.company_id.clear();
+  if (const auto* c = world.find_country(player)) {
+    s.attacker.display_name = c->name + " Patrol";
+  }
+  // Prefer the strongest of the player's companies standing in the region.
+  const gsg::Company* best = nullptr;
+  for (const auto& c : world.forces().companies()) {
+    if (c.owner == player && c.region == region && (best == nullptr || c.troops > best->troops)) {
+      best = &c;
+    }
+  }
+  if (best != nullptr) {
+    s.attacker.company_id = std::to_string(best->id);
+    s.attacker.display_name = best->name;
+    s.attacker.troops = std::max(1, best->troops);
+    s.attacker.vehicles = std::max(0, best->vehicles);
+    s.attacker.quality01 = static_cast<float>(std::clamp(best->experience, 0.0, 1.0));
+    s.attacker.morale01 = static_cast<float>(std::clamp(best->morale, 0.0, 1.0));
+  }
+  s.defender.troops = 0;
+  s.defender.vehicles = 0;
+  return s;
+}
+
 gsg::EngagementOutcome to_outcome(const gsg::tactical::EngagementResult& r) {
   gsg::EngagementOutcome o;
   switch (r.outcome) {
@@ -239,14 +301,14 @@ void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
   char buf[160];
   const double pop = live->population;
   if (pop >= 1000000.0) {
-    std::snprintf(buf, sizeof(buf), "%s  %.1fM  u%.2f", name.c_str(),
-                  pop / 1000000.0, live->unrest);
+    std::snprintf(buf, sizeof(buf), "%s  %.1fM  unrest %.0f%%", name.c_str(),
+                  pop / 1000000.0, live->unrest * 100.0);
   } else if (pop >= 1000.0) {
-    std::snprintf(buf, sizeof(buf), "%s  %.0fk  u%.2f", name.c_str(),
-                  pop / 1000.0, live->unrest);
+    std::snprintf(buf, sizeof(buf), "%s  %.0fk  unrest %.0f%%", name.c_str(),
+                  pop / 1000.0, live->unrest * 100.0);
   } else {
-    std::snprintf(buf, sizeof(buf), "%s  %.0f  u%.2f", name.c_str(), pop,
-                  live->unrest);
+    std::snprintf(buf, sizeof(buf), "%s  %.0f  unrest %.0f%%", name.c_str(), pop,
+                  live->unrest * 100.0);
   }
   const gsg::UnrestStage stage = gsg::unrest_stage(*live);
   if (stage == gsg::UnrestStage::Calm) {
@@ -871,6 +933,12 @@ enum class DecisionField : std::uint8_t {
   Stability,
   Education,
   Healthcare,
+  Infrastructure,
+  PublicSpending,
+  DebtRepayment,
+  Policing,
+  Welfare,
+  AntiCorruption,
 };
 
 constexpr double k_decision_step = 0.05;
@@ -913,6 +981,18 @@ constexpr double k_aid_amount = 10.0;
       return c.education_investment;
     case DecisionField::Healthcare:
       return c.healthcare_investment;
+    case DecisionField::Infrastructure:
+      return c.infrastructure_investment;
+    case DecisionField::PublicSpending:
+      return c.spending_level;
+    case DecisionField::DebtRepayment:
+      return c.debt_repayment;
+    case DecisionField::Policing:
+      return c.policing_spending;
+    case DecisionField::Welfare:
+      return c.welfare_spending;
+    case DecisionField::AntiCorruption:
+      return c.anti_corruption_spending;
   }
   return 0.0;
 }
@@ -938,23 +1018,44 @@ bool apply_decision_value(gsg::WorldState& world, std::string_view country_id,
       return world.set_education_investment(country_id, value);
     case DecisionField::Healthcare:
       return world.set_healthcare_investment(country_id, value);
+    case DecisionField::Infrastructure:
+      return world.set_infrastructure_investment(country_id, value);
+    case DecisionField::PublicSpending:
+      return world.set_spending_level(country_id, value);
+    case DecisionField::DebtRepayment:
+      return world.set_debt_repayment(country_id, value);
+    case DecisionField::Policing:
+      return world.set_policing_spending(country_id, value);
+    case DecisionField::Welfare:
+      return world.set_welfare_spending(country_id, value);
+    case DecisionField::AntiCorruption:
+      return world.set_anti_corruption_spending(country_id, value);
   }
   return false;
 }
 
+// Slider levels run from 0 to 1 and show as a whole percentage.
 [[nodiscard]] std::string format_decision_value(double v) {
   char buf[16];
-  std::snprintf(buf, sizeof(buf), "%.2f", v);
+  std::snprintf(buf, sizeof(buf), "%.0f%%", v * 100.0);
   return buf;
 }
 
+// Same order as the policy page rows (play_hud.hpp): five per column.
 constexpr DecisionField k_policy_fields[] = {
     DecisionField::Agriculture, DecisionField::Energy,
     DecisionField::Materials,   DecisionField::Research,
-    DecisionField::Military,    DecisionField::Tax,
+    DecisionField::Infrastructure,
+    DecisionField::Tax,         DecisionField::PublicSpending,
+    DecisionField::DebtRepayment, DecisionField::Military,
+    DecisionField::Policing,
     DecisionField::Stability,   DecisionField::Education,
-    DecisionField::Healthcare,
+    DecisionField::Healthcare,  DecisionField::Welfare,
+    DecisionField::AntiCorruption,
 };
+static_assert(std::size(k_policy_fields) ==
+                  std::tuple_size_v<decltype(gsg::ui::PlayHud::rows)>,
+              "one policy field per policy page row");
 
 constexpr const char* k_unavailable = "unavailable";
 
@@ -1272,6 +1373,11 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
   return buf;
 }
 
+// A 0-to-1 share (unrest, approval, a slider level) as a whole percentage.
+[[nodiscard]] std::string format_percent(double share) {
+  return format_fixed(share * 100.0, 0) + "%";
+}
+
 // Population in a short form, so a large count does not run into the next
 // column: 1.46 bn, 42.6 m, 384 k, or the whole number below a thousand.
 [[nodiscard]] std::string format_people(double n) {
@@ -1586,20 +1692,20 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   set_overview_value(hud, hud.overview_treasury_value,
                      format_fixed(report->treasury, 1));
   set_overview_value(hud, hud.overview_approval_value,
-                     format_fixed(report->approval, 3));
+                     format_percent(report->approval));
   set_overview_value(hud, hud.overview_stability_value,
-                     format_fixed(report->stability_spending, 2));
+                     format_percent(report->stability_spending));
   set_overview_value(hud, hud.overview_debt_value,
                      debt_value_text(report->debt, debt_index, country->id));
   set_overview_value(hud, hud.overview_army_value,
                      format_fixed(report->army_strength, 1) + " rdy " +
-                         format_fixed(report->readiness, 2));
+                         format_percent(report->readiness));
   // Period costs are per simulated day; the overview shows per year.
   set_overview_value(hud, hud.overview_upkeep_value,
                      format_fixed(report->army_upkeep * gsg::MacroParams::k_days_per_year, 1));
   // Mean unrest, plus the worst stage any region has reached (five stages:
   // grumbling, protests, strikes and riots, insurgency, civil war).
-  std::string unrest_text = format_fixed(report->unrest, 3);
+  std::string unrest_text = format_percent(report->unrest);
   if (report->worst_stage != gsg::UnrestStage::Calm) {
     unrest_text += " ";
     unrest_text += gsg::unrest_stage_name(report->worst_stage);
@@ -1709,11 +1815,11 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   const auto& mil = hud.military.rows;
   set_value(mil[0].second, format_fixed(c->army_strength, 1) + " units");
   set_value(mil[1].second,
-            format_fixed(c->readiness * 100.0, 0) + "%");
+            format_percent(c->readiness));
   (void)hud.ui.set_label_style(
       mil[1].second, c->readiness < 0.5 ? gsg::ui::TextStyle::Warning
                                         : gsg::ui::TextStyle::Body);
-  set_value(mil[2].second, format_fixed(c->military_spending, 2));
+  set_value(mil[2].second, format_percent(c->military_spending));
   set_value(mil[3].second,
             format_fixed(c->army_strength * c->readiness, 1));
   set_value(mil[4].second, format_fixed(c->last_army_tied_down, 1) + " units");
@@ -2789,6 +2895,34 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           battle = std::make_unique<gsg::tactical::BattleScreen>(setup, bopt);
           battle_engagement = 0;
           continue;
+        }
+
+        // V drops into the tactical view of the open region (or the region
+        // under the cursor on the globe) at any time, battle or not.
+        if (keys.had_input && keys.pressed.find('V') != std::string::npos) {
+          std::string region;
+          if (region_view.active()) {
+            region = region_of_latlon(region_view.center_lat(), region_view.center_lon());
+          }
+          if (region.empty()) {
+            region = region_at(pointer.x, pointer.y);
+          }
+          if (region.empty()) {
+            if (const auto* c = sim.world().find_country(sim.world().player_country())) {
+              region = c->capital_region;
+            }
+          }
+          if (!region.empty()) {
+            const auto& rmap = sim.world().forces().map();
+            ++battle_counter;
+            const auto setup = patrol_setup(
+                sim.world(), region, rmap ? rmap->find(region) : nullptr,
+                static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
+            sim_time.pause();
+            battle = std::make_unique<gsg::tactical::BattleScreen>(setup, battle_options());
+            battle_engagement = 0;
+            continue;
+          }
         }
 
         if (keys.had_input) {

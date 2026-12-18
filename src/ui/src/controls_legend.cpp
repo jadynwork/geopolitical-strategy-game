@@ -45,6 +45,7 @@ std::vector<LegendRow> controls_legend_rows() noexcept {
       {"R/1", "regions"}, {"Space", "pause"},  {"2/3/4", "speed"},
       {"+/-", "speed"},   {"D", "policy"},     {"S", "save"},
       {"Esc", "menu"},    {"H", "show"},       {"X", "exit"},
+      {"V", "tactical"},
   };
 }
 
