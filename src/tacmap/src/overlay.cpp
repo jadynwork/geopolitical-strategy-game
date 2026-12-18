@@ -112,7 +112,7 @@ void draw_path(Canvas& cv, const MovePath& p, float time_s) {
     cv.stroke(body, 4.f, with_alpha(mix(c, k_white, 0.2f), 0.92f));
     cv.arrow_head(from, tip, 22.f, 11.f, mix(c, k_white, 0.2f));
     // Waypoint dots past the arrow, like a planned leg.
-    if (p.points.size() > 2) {
+    if (p.points.size() > 2 && !p.attack) {
       for (std::size_t i = 1; i + 1 < p.points.size(); ++i) {
         cv.circle(p.points[i], 5.5f, with_alpha(c, 0.5f));
         cv.circle(p.points[i], 3.5f, mix(c, k_white, 0.4f));
@@ -228,7 +228,7 @@ void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float deta
   const bool enemy = m.side == Side::Enemy;
   if (flags) {
     // Region view: light translucent tag with a thin edge (Kupyansk style).
-    cv.rect(p.plate, enemy ? Rgba{34, 12, 14, 165} : Rgba{10, 20, 28, 165});
+    cv.rect(p.plate, enemy ? Rgba{34, 12, 14, 196} : Rgba{10, 20, 28, 196});
     cv.rect_outline(p.plate, 1.f, with_alpha(c, lit ? 0.8f : 0.35f));
   } else {
     cv.panel(p.plate, enemy ? k_plate_enemy : k_plate, with_alpha(c, lit ? 0.95f : 0.7f), lit ? 4.f : 0.f);
@@ -257,7 +257,7 @@ void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float deta
   }
   if (p.has_order) {
     if (flags) {
-      cv.rect(p.order_box, Rgba{10, 20, 28, 165});
+      cv.rect(p.order_box, Rgba{10, 20, 28, 196});
     } else {
       cv.panel(p.order_box, Rgba{10, 22, 30, 225}, with_alpha(c, 0.55f));
     }
@@ -274,7 +274,7 @@ RectF contact_box(const ContactMarker& k, bool flags = false) {
     const float lh = Canvas::line_height(k_sub_px) - 1.f;
     const float w = std::max(Canvas::text_width(k.line1, k_sub_px, text::Face::MonoBold),
                              Canvas::text_width(k.line2, k_sub_px, text::Face::MonoBold)) + 16.f;
-    return {k.at.x - 24.f, k.at.y + 40.f, w, lh * 2.f + 10.f};
+    return {k.at.x - 24.f, k.at.y + 100.f, w, lh * 2.f + 10.f};
   }
   const float w = std::max(Canvas::text_width(k.line1, k_title_px),
                            Canvas::text_width(k.line2, k_sub_px)) + 24.f;
@@ -304,9 +304,7 @@ void draw_target_contact(Canvas& cv, const ContactMarker& k, float time_s) {
   }
   if (k.line1.empty()) return;
   const float lh = Canvas::line_height(k_sub_px) - 1.f;
-  const float w = std::max(Canvas::text_width(k.line1, k_sub_px, text::Face::MonoBold),
-                           Canvas::text_width(k.line2, k_sub_px, text::Face::MonoBold)) + 16.f;
-  const RectF box{k.at.x - 24.f, k.at.y + 40.f, w, lh * 2.f + 10.f};
+  const RectF box = contact_box(k, true);
   cv.rect(box, Rgba{14, 12, 14, 170});
   const Rgba red{255, 92, 84, 255};
   cv.text(k.line1, box.x + 8.f, box.y + 5.f, k_sub_px, red, text::Face::MonoBold);
@@ -370,6 +368,11 @@ std::vector<MarkerHit> paint_overlay(draw::Image& image, const OverlayScene& s) 
   std::vector<Placed> placed(s.companies.size());
   std::vector<RectF> taken;
   for (const auto& r : s.keep_clear) taken.push_back(r);
+  const float img_w = static_cast<float>(image.width());
+  const float img_h = static_cast<float>(image.height());
+  auto off_screen = [&](const RectF& r) {
+    return r.x < 4.f || r.y < 4.f || r.x + r.w > img_w - 4.f || r.y + r.h > img_h - 4.f;
+  };
   // Contact markers keep their place; badges move around them.
   for (const auto& k : s.contacts) {
     taken.push_back({k.at.x - 32.f, k.at.y - 32.f, 64.f, 64.f});
@@ -384,34 +387,38 @@ std::vector<MarkerHit> paint_overlay(draw::Image& image, const OverlayScene& s) 
     const Placed first = layout_marker(m, s.detail, 0.f, 0.f, false, s.flags);
     Placed best = first;
     bool found = false;
-    for (int ring = 0; ring < 7 && !found; ++ring) {
-      for (const auto& d : k_dirs) {
-        const float r = step * static_cast<float>(ring);
-        for (const bool flip : {false, true}) {
-          Placed p = layout_marker(m, s.detail, d[0] * r, d[1] * r, flip, s.flags);
-          bool clash = false;
-          for (const auto& t : taken) {
-            if (t.overlaps(p.badge) || (p.has_order && t.overlaps(p.order_box))) {
-              clash = true;
+    // Strict pass first (clear of everything); if the spot is crowded, a
+    // second pass only keeps off the panels and the screen edges.
+    for (const bool strict : {true, false}) {
+      const std::vector<RectF>& avoid = strict ? taken : s.keep_clear;
+      for (int ring = 0; ring < 7 && !found; ++ring) {
+        for (const auto& d : k_dirs) {
+          const float r = step * static_cast<float>(ring);
+          for (const bool flip : {false, true}) {
+            Placed p = layout_marker(m, s.detail, d[0] * r, d[1] * r, flip, s.flags);
+            bool clash = off_screen(p.badge) || (p.has_order && off_screen(p.order_box));
+            for (const auto& t : avoid) {
+              if (clash) break;
+              if (t.overlaps(p.badge) || (p.has_order && t.overlaps(p.order_box))) clash = true;
+            }
+            // Keep off the other companies' miniatures (full detail).
+            for (std::size_t j = 0; strict && j < s.companies.size() && !clash && s.detail >= 0.6f; ++j) {
+              if (j == i) continue;
+              const Pt g = s.companies[j].ground;
+              const RectF mini{g.x - 34.f, g.y - 50.f, 68.f, 66.f};
+              clash = mini.overlaps(p.badge) || (p.has_order && mini.overlaps(p.order_box));
+            }
+            if (!clash) {
+              best = p;
+              found = true;
               break;
             }
           }
-          // Keep off the other companies' miniatures (full detail).
-          for (std::size_t j = 0; j < s.companies.size() && !clash && s.detail >= 0.6f; ++j) {
-            if (j == i) continue;
-            const Pt g = s.companies[j].ground;
-            const RectF mini{g.x - 34.f, g.y - 50.f, 68.f, 66.f};
-            clash = mini.overlaps(p.badge) || (p.has_order && mini.overlaps(p.order_box));
-          }
-          if (!clash) {
-            best = p;
-            found = true;
-            break;
-          }
+          if (found) break;
+          if (ring == 0) break;
         }
-        if (found) break;
-        if (ring == 0) break;
       }
+      if (found) break;
     }
     taken.push_back(best.badge);
     if (best.has_order) taken.push_back(best.order_box);

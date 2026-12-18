@@ -104,16 +104,24 @@ DemoScene stage_demo_scene(Simulation& sim, const std::string& player, const std
   std::sort(targets.begin(), targets.end(), [&](const std::string& a, const std::string& b) {
     return map->find(a)->lat < map->find(b)->lat;
   });
+  std::uint32_t mover = 0;
   for (const auto id : own) {
     auto* c = f.find_company(id);
     if (!c || c->engagement != 0) continue;
     for (const auto& to : targets) {
       if (order_move(world, id, to) == ForcesError::None) {
-        out.selected = id;
+        mover = id;
         break;
       }
     }
-    if (out.selected != 0) break;
+    if (mover != 0) break;
+  }
+  // The player's company in the fight is the one selected (its attack
+  // order and the engagement card), else the one on the move.
+  out.selected = mover;
+  if (const auto* e = f.find_engagement(out.engagement)) {
+    const auto* c = f.find_company(e->attacker);
+    out.selected = c && c->owner == player ? e->attacker : e->defender != 0 ? e->defender : mover;
   }
   out.ok = true;
   return out;

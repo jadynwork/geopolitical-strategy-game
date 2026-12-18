@@ -14,6 +14,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -147,7 +148,10 @@ private:
   tacmap::RectF engagement_rect_{};
   std::string engagement_site_;
   std::string engagement_site_detail_;
-  bool region_view_ = false;      // last paint_map was in the region view   // sector name of the player's contact, if any
+  bool region_view_ = false;      // last paint_map was in the region view
+  // Region view: the sector key each engagement was placed at (chosen once,
+  // on screen and clear of the panels).
+  std::unordered_map<std::uint32_t, std::uint32_t> engagement_keys_;
   std::vector<tacmap::RectF> panel_rects_;
 };
 
