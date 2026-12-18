@@ -630,7 +630,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       } else if (attacking) {
         const auto e = engagement_of.find(c.engagement);
         const bool attacker = e == engagement_of.end() || e->second->attacker == c.id;
-        m.order_lines.push_back(std::string("ORDER: ") + (attacker ? "ATTACK " : "HOLD ") +
+        m.order_lines.push_back(std::string("ORDER: ") + (attacker ? "ATTACK " : "DEFEND ") +
                                 tacmap::upper(contact_site.name));
         if (!contact_site.detail.empty()) m.order_lines.push_back("(" + tacmap::upper(contact_site.detail) + ") //");
         m.order_lines.emplace_back(e != engagement_of.end() && e->second->awaiting_player ? "IN CONTACT // AWAITING ORDERS"
