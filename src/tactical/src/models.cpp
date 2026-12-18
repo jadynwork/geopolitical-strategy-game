@@ -538,7 +538,7 @@ const BiomeStyle& biome_style(Terrain terrain) {
        false, 70, 35, 8, 8, {decor::boulder, decor::pine, decor::dry_grass}, 200,
        Camo::Woodland, rgb(160, 148, 120), rgb(235, 240, 250), 1.05f},
       // Industrial (temperate city outskirts).
-      {rgb(116, 126, 68), rgb(140, 134, 82), rgb(112, 94, 70), rgb(86, 86, 84), Mat::Grass, true,
+      {rgb(104, 112, 62), rgb(128, 120, 80), rgb(106, 88, 66), rgb(86, 86, 84), Mat::Grass, true,
        200, 80, 4, 4, {decor::broadleaf, decor::bush, decor::green_grass}, 150, Camo::Woodland,
        rgb(150, 138, 104), rgb(220, 230, 242), 0.92f},
       // Jungle.

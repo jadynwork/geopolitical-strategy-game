@@ -98,7 +98,10 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
       const float tint = fbm2(x * 0.18f + 3.f, z * 0.18f, 3);
       Col c = mix(sand * 0.94f, bio.ground_alt, tint);
       // Trodden earth in patches and around dug-in positions.
-      float mud = std::clamp((fbm2(x * 0.5f - 7.f, z * 0.5f + 2.f, 3) - 0.6f) * 3.f, 0.f, 0.75f);
+      // Industrial yards are churned up far more than open country.
+      const bool churned = map.terrain == Terrain::Industrial;
+      float mud = std::clamp((fbm2(x * 0.5f - 7.f, z * 0.5f + 2.f, 3) - (churned ? 0.47f : 0.6f)) * 3.f,
+                             0.f, churned ? 0.85f : 0.75f);
       {
         const int tx = static_cast<int>(std::floor(x));
         const int tz = static_cast<int>(std::floor(z));

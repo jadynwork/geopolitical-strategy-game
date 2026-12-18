@@ -217,7 +217,7 @@ struct BattleScreen::Impl {
   std::string toast;
   float toast_t = 0.f;
   float clock = 0.f;
-  int zoom_level = 3;
+  int zoom_level = 1;
   float ambient_timer = 0.5f;
   std::uint32_t ambient_seed = 12345u;
   bool follow = false;
