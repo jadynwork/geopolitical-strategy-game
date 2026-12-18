@@ -2910,8 +2910,10 @@ void WorldState::secede_region_at(std::size_t region_index) {
   brk.capital_region = region.id;
   brk.treasury = move_treasury;
   brk.debt = move_debt;
-  // Army is only the GDP share — do not also grant the default starting army.
-  brk.army_strength = move_army;
+  // Army is the GDP share plus the region's own rebel force — do not also
+  // grant the default starting army.
+  brk.army_strength = move_army + clamp_low_zero(region.rebel_strength);
+  region.rebel_strength = 0.0;
   brk.readiness = parent->readiness;
   brk.seceded_from = parent_id;
   // Spending / tax use CountryState defaults (placeholder).
@@ -3012,6 +3014,7 @@ UnrestStage unrest_stage(const RegionState& region) noexcept {
 void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     const double unrest = clamp01(region.unrest);
+    const bool was_rebelling = region.rebelling;
     if (unrest >= EconomyParams::k_rebellion_unrest_threshold) {
       ++region.high_unrest_days;
     } else {
@@ -3023,8 +3026,30 @@ void WorldState::apply_rebellion_day() noexcept {
     if (unrest < EconomyParams::k_rebellion_end_unrest) {
       region.rebelling = false;
       region.rebelling_days = 0;
+      // The rebellion is over: whatever is left of its force disbands.
+      region.rebel_strength = 0.0;
     } else if (region.rebelling) {
       ++region.rebelling_days;
+    }
+    if (region.rebelling && !was_rebelling) {
+      // The region's share of the army goes over to the rebels.
+      if (CountryState* owner = find_country(region.country)) {
+        double people = 0.0;
+        std::size_t owned = 0;
+        for (const auto& r : regions_) {
+          if (r.country == region.country) {
+            people += clamp_low_zero(r.population);
+            ++owned;
+          }
+        }
+        const double share =
+            people > 0.0 ? clamp_low_zero(region.population) / people
+                         : (owned > 0 ? 1.0 / static_cast<double>(owned) : 0.0);
+        const double defect = clamp_low_zero(owner->army_strength) *
+                              EconomyParams::k_rebel_army_share * (share > 1.0 ? 1.0 : share);
+        owner->army_strength = clamp_low_zero(owner->army_strength - defect);
+        region.rebel_strength += defect;
+      }
     }
   }
 
@@ -3201,13 +3226,19 @@ void WorldState::apply_rebellion_day() noexcept {
       }
     }
     if (group.size() >= owned) {
-      if (CountryState* ruler = find_country(parent_id)) {
+      CountryState* ruler = find_country(parent_id);
+      if (ruler != nullptr) {
         ruler->approval = EconomyParams::k_default_approval;
       }
       for (auto& r : regions_) {
         if (r.country != parent_id) {
           continue;
         }
+        // The rebels are the new government: their force rejoins the army.
+        if (ruler != nullptr) {
+          ruler->army_strength += clamp_low_zero(r.rebel_strength);
+        }
+        r.rebel_strength = 0.0;
         r.rebelling = false;
         r.rebelling_days = 0;
         r.high_unrest_days = 0;
@@ -3277,7 +3308,8 @@ void WorldState::join_breakaway_at(std::size_t region_index,
   parent->army_strength = clamp_low_zero(parent->army_strength - move_army);
   breakaway->treasury += move_treasury;
   breakaway->debt += move_debt;
-  breakaway->army_strength += move_army;
+  breakaway->army_strength += move_army + clamp_low_zero(region.rebel_strength);
+  region.rebel_strength = 0.0;
 
   region.country = breakaway_id;
   region.rebelling = false;

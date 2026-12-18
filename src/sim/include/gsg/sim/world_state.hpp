@@ -442,7 +442,7 @@ namespace gsg {
 ///   inflation, treasury, debt, unemployment, energy, or materials
 ///   (tax income uses national_gdp derived from current gdp; see Tax above)
 ///
-/// Rebellion (after gdp; placeholder — no battles):
+/// Rebellion (after gdp; placeholder; rebels fight in forces.hpp):
 ///   if unrest >= k_rebellion_unrest_threshold (0.75): high_unrest_days += 1
 ///   else: high_unrest_days = 0
 ///   if high_unrest_days >= k_rebellion_days_required (30): rebelling = true
@@ -472,6 +472,13 @@ namespace gsg {
 ///       relation(parent, breakaway) = k_relation_hostile_threshold
 ///       region clears rebelling / rebelling_days / high_unrest_days
 ///       completed secession is not reversed if unrest later falls
+///   rebel force (fix log items 2 and 3): the day a region starts rebelling,
+///     k_rebel_army_share * its population share of the owner's
+///     army_strength defects to it (region.rebel_strength, saved). The owner
+///     fights it with companies (forces.hpp); securing the region lowers its
+///     unrest. When the rebellion ends the force disbands; when the owner's
+///     government changes it rejoins the army; on secession the breakaway
+///     keeps it on top of its GDP share of the owner's remaining army.
 ///   each owned rebelling region (before same-day secession) ties down
 ///     k_rebellion_army_tie_down_share * share army from the owner (clamp ≥ 0);
 ///     last_army_tied_down records that day's total (ephemeral; --report)
@@ -711,6 +718,9 @@ struct EconomyParams {
   /// PLACEHOLDER army tied down per owned rebelling region each day.
   /// Daily army strength tied down when the whole population rebels.
   static constexpr double k_rebellion_army_tie_down_share = 0.25;
+  /// Share of a rebelling region's population share of the owner's army
+  /// that defects to the rebels the day the rebellion starts. PLACEHOLDER.
+  static constexpr double k_rebel_army_share = 1.0;
   /// Five unrest stages (DESIGN.md "Stability and rebellion"): grumbling ->
   /// protests -> strikes/riots -> insurgency -> civil war, then secession.
   /// Grumbling and protests are read from today's unrest; strikes/riots is
@@ -1280,6 +1290,9 @@ struct RegionState {
   bool rebelling{false};
   /// Consecutive days spent rebelling (resets when rebellion ends).
   std::uint32_t rebelling_days{0};
+  /// Army strength held by this region's rebels (saved from v48). Taken from
+  /// the owner when the rebellion starts; fought down in engagements.
+  double rebel_strength{0.0};
   double population{EconomyParams::k_default_region_population};
   double infrastructure{EconomyParams::k_default_infrastructure};
   double unemployment{EconomyParams::k_default_unemployment};
@@ -1322,6 +1335,7 @@ struct RegionState {
            a.baseline_unrest == b.baseline_unrest && a.production == b.production &&
            a.high_unrest_days == b.high_unrest_days && a.rebelling == b.rebelling &&
            a.rebelling_days == b.rebelling_days &&
+           a.rebel_strength == b.rebel_strength &&
            a.population == b.population && a.infrastructure == b.infrastructure &&
            a.unemployment == b.unemployment && a.food == b.food && a.energy == b.energy &&
            a.materials == b.materials && a.education == b.education &&

@@ -1,11 +1,15 @@
 // Balance diagnostic for the real roster: runs the default-slider world and
 // reports, per year, how many starting countries break each bound of
 // default_sliders_five_year_economy_stays_in_bounds, plus the worst cases and
-// their yearly cash-flow components. Measurement only.
+// their yearly cash-flow components. Measurement only. It starts the game and
+// judges the bounds exactly as the test does (horizon_bounds.hpp), so a clean
+// run here means the test passes.
 //
 // Usage: gsg_diag_balance [--years N] [--show K] [--country ISO]
 
 #include "gsg/data/loader.hpp"
+#include "gsg/data/statistics.hpp"
+#include "horizon_bounds.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
 
@@ -67,10 +71,22 @@ int main(int argc, char** argv) {
   if (!loaded.ok()) { std::fprintf(stderr, "load failed\n"); return 2; }
   gsg::Simulation sim{};
   sim.load_world_data(*loaded.world);
+  {
+    std::string error;
+    const auto rows = gsg::data::load_statistics_file(
+        (root.parent_path() / "statistics" / "indicators.csv").string(), error);
+    if (!error.empty()) { std::fprintf(stderr, "statistics: %s\n", error.c_str()); return 2; }
+    (void)gsg::test::horizon::seed_new_game(sim.world(), rows);
+  }
   const auto& w = sim.world();
   const std::size_t n0 = w.countries().size();
   std::vector<double> prev(n0);
-  for (std::size_t i = 0; i < n0; ++i) prev[i] = owned_gdp(w, w.countries()[i].id);
+  std::vector<gsg::test::horizon::Start> start(n0);
+  for (std::size_t i = 0; i < n0; ++i) {
+    const auto& c = w.countries()[i];
+    prev[i] = owned_gdp(w, c.id);
+    start[i] = {mean_unemp(w, c.id), c.inflation, prev[i] > 0 ? c.debt / prev[i] : 0.0};
+  }
 
   std::printf("start: countries=%zu regions=%zu\n", n0, w.regions().size());
   if (!focus.empty()) {
@@ -151,12 +167,10 @@ int main(int argc, char** argv) {
       const double growth = prev[i] > 0 ? gdp / prev[i] - 1 : -1;
       const double un = mean_unemp(w, c.id);
       std::vector<std::string> why;
-      if (!(growth >= -0.03 && growth <= 0.06)) why.push_back("growth");
-      if (!(c.inflation >= 0 && c.inflation <= 0.15)) why.push_back("inflation");
-      if (!(un >= 0.02 && un <= 0.25)) why.push_back("unemployment");
-      if (!(gdp > 0 && c.debt / gdp >= 0 && c.debt / gdp <= 1)) why.push_back("debt");
-      if (!(c.treasury > 0 && gdp > 0 && c.treasury / gdp <= 10)) why.push_back("treasury");
-      if (!(c.approval >= 0.2 && c.approval <= 0.9)) why.push_back("approval");
+      if (!gsg::test::horizon::is_crisis_exempt(c.id)) {
+        why = gsg::test::horizon::broken_bounds(growth, un, c.inflation, c.debt, c.treasury,
+                                                gdp, c.approval, start[i]);
+      }
       for (auto& k : why) ++fails[k];
       if (!why.empty()) {
         ++any;
