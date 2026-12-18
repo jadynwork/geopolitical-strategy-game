@@ -499,6 +499,23 @@ SelectionHighlight build_selection_highlight(std::span<const LatLonRing> rings,
   for (const auto& ring : rings) {
     append_outline(out.outline, ring, style);
     append_fill(out.fill, ring_to_poly(ring), style);
+    Vec3 prev{};
+    bool have = false;
+    for (const auto& ll : ring.points) {
+      const Vec3 p = lat_lon_to_unit(ll.latitude_deg, ll.longitude_deg);
+      if (have && chord_len(prev, p) > 1e-6f) {
+        out.edges.push_back({prev, p});
+      }
+      prev = p;
+      have = true;
+    }
+    if (ring.points.size() > 2) {
+      const auto& f = ring.points.front();
+      const Vec3 p = lat_lon_to_unit(f.latitude_deg, f.longitude_deg);
+      if (chord_len(prev, p) > 1e-6f) {
+        out.edges.push_back({prev, p});
+      }
+    }
   }
   return out;
 }

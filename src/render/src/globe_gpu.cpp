@@ -243,7 +243,7 @@ float3 reliefNormal(float2 ll, float lod, float stepDeg, float exag) {
   float dy = (hn - hs) / metres * exag;
   // Compress steep slopes so mountains keep detail without going black.
   float g = length(float2(dx, dy));
-  float k = 1.0 / (1.0 + 0.6 * g);
+  float k = 1.0 / (1.0 + 1.0 * g);
   return normalize(float3(-dx * k, -dy * k, 1.0));
 }
 
@@ -357,7 +357,7 @@ float4 shadeGround(VSOut i) {
   // reads, even on the night side.
   float3 mapL = normalize(float3(-0.55, 0.55, 0.65));
   float hill = dot(nl, mapL) / mapL.z;
-  hill = clamp(lerp(1.0, hill, 0.85), 0.5, 1.4);
+  hill = clamp(lerp(1.0, hill, 0.85), 0.55, 1.4);
 
   // Day/night from the real sun on the smooth globe, faded out up close so
   // the operational map is always lit.
@@ -1339,26 +1339,26 @@ void GlobeGpu::set_adm1_lines(ID3D12Device* device,
 void GlobeGpu::set_country_hl_lines(ID3D12Device* device,
                                     ID3D12GraphicsCommandList* upload_list,
                                     ID3D12CommandQueue* queue,
-                                    std::span<const GlobeGpuVertex> positions,
+                                    std::span<const GlobeGpuColorVertex> positions,
                                     std::span<const std::uint32_t> indices) {
-  // Triangle ribbon (not a line list). Drawn with PSHighlight.
+  // Screen-width ribbon (see VSThick).
   upload_mesh(device, upload_list, queue, country_hl_, positions.data(),
-              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuColorVertex)),
               indices.data(),
               static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
 }
 
 void GlobeGpu::set_region_hl_lines(ID3D12Device* device,
                                    ID3D12GraphicsCommandList* upload_list,
                                    ID3D12CommandQueue* queue,
-                                   std::span<const GlobeGpuVertex> positions,
+                                   std::span<const GlobeGpuColorVertex> positions,
                                    std::span<const std::uint32_t> indices) {
   upload_mesh(device, upload_list, queue, region_hl_, positions.data(),
-              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuColorVertex)),
               indices.data(),
               static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
 }
 
 void GlobeGpu::set_country_fill(ID3D12Device* device,
@@ -1388,13 +1388,13 @@ void GlobeGpu::set_region_fill(ID3D12Device* device,
 void GlobeGpu::set_player_hl_lines(ID3D12Device* device,
                                    ID3D12GraphicsCommandList* upload_list,
                                    ID3D12CommandQueue* queue,
-                                   std::span<const GlobeGpuVertex> positions,
+                                   std::span<const GlobeGpuColorVertex> positions,
                                    std::span<const std::uint32_t> indices) {
   upload_mesh(device, upload_list, queue, player_hl_, positions.data(),
-              static_cast<UINT>(positions.size() * sizeof(GlobeGpuVertex)),
+              static_cast<UINT>(positions.size() * sizeof(GlobeGpuColorVertex)),
               indices.data(),
               static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-              static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex));
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
 }
 
 void GlobeGpu::set_player_fill(ID3D12Device* device,
@@ -1603,11 +1603,30 @@ void GlobeGpu::set_sector_lines(ID3D12Device* device,
 
 void GlobeGpu::clear_sector_lines() { sector_lines_.index_count = 0; }
 
+void GlobeGpu::set_admin_lines(ID3D12Device* device,
+                               ID3D12GraphicsCommandList* upload_list,
+                               ID3D12CommandQueue* queue,
+                               std::span<const GlobeGpuColorVertex> vertices,
+                               std::span<const std::uint32_t> indices) {
+  if (vertices.empty() || indices.empty()) {
+    admin_lines_.index_count = 0;
+    return;
+  }
+  upload_mesh(device, upload_list, queue, admin_lines_, vertices.data(),
+              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuColorVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
+}
+
+void GlobeGpu::clear_admin_lines() { admin_lines_.index_count = 0; }
+
 void GlobeGpu::release_staging() {
   for (GpuMesh* mesh :
        {&sphere_, &borders_, &adm1_, &country_hl_, &region_hl_, &country_fill_,
         &region_fill_, &player_hl_, &player_fill_, &space_stars_, &space_orbits_, &space_sun_,
-        &space_sun_glow_, &space_bodies_, &space_rings_, &patch_, &sector_lines_}) {
+        &space_sun_glow_, &space_bodies_, &space_rings_, &patch_, &sector_lines_,
+        &admin_lines_}) {
     mesh->upload.Reset();
   }
   for (Texture& tex : textures_) {
@@ -1784,28 +1803,34 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   const float region[4] = {64.f / 255.f, 210.f / 255.f, 230.f / 255.f, 1.f};
   // Match gsg::globe::k_country_fill_tint / k_region_fill_tint.
   const float country_fill[4] = {1.f, 148.f / 255.f, 40.f / 255.f,
-                                 140.f / 255.f};
+                                 60.f / 255.f};
   const float region_fill[4] = {64.f / 255.f, 210.f / 255.f, 230.f / 255.f,
-                                110.f / 255.f};
+                                50.f / 255.f};
 
   auto* slots = static_cast<std::uint8_t*>(cb_mapped_);
-  auto write_slot = [&](int slot, const float color[4]) {
+  auto write_slot = [&](int slot, const float color[4], float line_px = -1.f) {
     Packed local = packed;
     std::memcpy(local.line_color, color, sizeof(float) * 4);
+    if (line_px > 0.f) {
+      local.misc[2] = line_px;
+    }
     std::memcpy(slots + static_cast<std::size_t>(slot) * 256u, &local,
                 sizeof(Packed));
   };
   write_slot(0, adm0);
   write_slot(1, adm1c);
-  write_slot(2, country);
-  write_slot(3, region);
+  // Selection outlines are thin screen-width lines (VSThick), so they never
+  // swamp a country when zoomed in.
+  write_slot(2, country, 2.2f);
+  write_slot(3, region, 1.6f);
   // Up close the tints would wash over the imagery: keep outlines, fade fills.
   // Fill fades from country zoom on; outlines thin out toward sector zoom.
   // (The ribbon is ~50 km wide, right for the globe and too heavy below.)
   const float fd = std::clamp((constants.detail - 0.05f) / 0.3f, 0.f, 1.f);
   const float fd_s = fd * fd * (3.f - 2.f * fd);
   const float fill_keep = 1.f - 0.9f * fd_s;
-  const float line_keep = 1.f - fd_s;
+  // Screen-width outlines stay readable at every zoom.
+  const float line_keep = 1.f - 0.25f * fd_s;
   float country_fill_k[4] = {country_fill[0], country_fill[1], country_fill[2],
                              country_fill[3] * fill_keep};
   float region_fill_k[4] = {region_fill[0], region_fill[1], region_fill[2],
@@ -1815,15 +1840,19 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // The player's country keeps its own teal tint, so it stays marked while a
   // target is selected in the amber click tint.
   const float player_fill[4] = {64.f / 255.f, 240.f / 255.f, 180.f / 255.f,
-                                130.f / 255.f * fill_keep};
+                                50.f / 255.f * fill_keep};
   const float player_line[4] = {120.f / 255.f, 255.f / 255.f, 200.f / 255.f,
                                 line_keep};
   write_slot(6, player_fill);
-  write_slot(7, player_line);
+  write_slot(7, player_line, 2.2f);
   // Sector borders: pale glassy white, fading in with zoom.
   const float sector_alpha = constants.sector_alpha;
   const float sector_line[4] = {0.84f, 0.86f, 0.85f, 0.9f * sector_alpha};
   write_slot(8, sector_line);
+  // State / province borders on the sector map: warm and a little heavier
+  // than the sector lines, so each area reads as one block of sectors.
+  const float admin_line[4] = {1.f, 0.80f, 0.45f, 0.95f * sector_alpha};
+  write_slot(9, admin_line, constants.sector_line_px * 1.25f);
 
   cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
   cmd->OMSetStencilRef(1);
@@ -1910,14 +1939,39 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetIndexBuffer(&sector_lines_.ibv);
     cmd->DrawIndexedInstanced(sector_lines_.index_count, 1, 0, 0, 0);
   }
+  if (theater_on && admin_lines_.index_count > 0 && pso_thick_ &&
+      constants.sector_alpha > 0.f) {
+    cmd->SetGraphicsRootConstantBufferView(
+        0, cb_upload_->GetGPUVirtualAddress() + 9ull * 256ull);
+    cmd->SetPipelineState(pso_thick_.Get());
+    cmd->OMSetStencilRef(1);
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &admin_lines_.vbv);
+    cmd->IASetIndexBuffer(&admin_lines_.ibv);
+    cmd->DrawIndexedInstanced(admin_lines_.index_count, 1, 0, 0, 0);
+  }
   if (overlays) {
     draw_hl_tris(player_fill_, 6);
     draw_hl_tris(country_fill_, 4);
     draw_hl_tris(region_fill_, 5);
-    draw_hl_tris(player_hl_, 7);
-    draw_hl_tris(country_hl_, 2);
-    draw_hl_tris(region_hl_, 3);
   }
+  auto draw_hl_lines = [&](GpuMesh& mesh, int slot) {
+    if (mesh.index_count == 0 || !pso_thick_) {
+      return;
+    }
+    cmd->SetGraphicsRootConstantBufferView(
+        0, cb_upload_->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * 256ull);
+    cmd->SetPipelineState(pso_thick_.Get());
+    cmd->OMSetStencilRef(1);
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &mesh.vbv);
+    cmd->IASetIndexBuffer(&mesh.ibv);
+    cmd->DrawIndexedInstanced(mesh.index_count, 1, 0, 0, 0);
+  };
+  // Outlines also show in the region view, so the country keeps its shape.
+  draw_hl_lines(player_hl_, 7);
+  draw_hl_lines(country_hl_, 2);
+  draw_hl_lines(region_hl_, 3);
 }
 
 }  // namespace gsg::render
