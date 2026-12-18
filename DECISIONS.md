@@ -151,3 +151,35 @@ furthest austerity.
 
 Reopen this when a sourced unrest model replaces the placeholder levers, or if
 playtesting finds the 0.95 / 0.0 collapse too fast to react to.
+
+## D-019: Rebels are a force the owner fights in its own region (2026-12-18)
+
+Fix log items 2 and 3. The design map says rebel regions take their share of
+industry, tax, army units and resources, and the Gao reference is a fight
+against rebels where securing sectors lowers unrest. Before this a rebelling
+region could not be fought and any capture raised unrest.
+
+- The day a region starts rebelling, its population share of the owner's
+  army strength defects to it (`RegionState::rebel_strength`,
+  `k_rebel_army_share` = 1.0). Rebel regions already paid no tax and their
+  resource sites already paid the owner nothing; that stays.
+- A company of the owner that enters, or stands in, a rebelling region with a
+  rebel force starts an engagement against "<region> rebels"
+  (`Engagement::rebels`). Rebel fighters scale with the rebel strength like a
+  garrison does (2 points is one full garrison), at militia quality.
+- An owner win removes `k_secure_unrest_relief` (0.20) × territory secured
+  from the region's unrest; a rebel win adds `k_rebel_win_unrest` (0.02). Rebel
+  dead come off the rebel strength. The region never changes hands in these
+  fights; the rebellion ends through the existing rule (unrest under 0.40).
+- When a rebellion ends the force disbands. When the whole country rebels and
+  the government changes, it rejoins the army. On secession the breakaway
+  keeps it on top of its GDP share of the owner's army.
+- AI countries send idle companies, keeping one at the capital, against their
+  largest rebel force.
+
+Rebels are not a country, so they have no treasury, diplomacy or companies of
+their own, and they never attack out of their region. The save format is v48;
+older saves load with no rebel force.
+
+Reopen this when rebels need to raise companies of their own, take
+neighbouring regions, or be supplied by a foreign country.
