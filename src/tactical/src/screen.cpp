@@ -267,6 +267,11 @@ struct BattleScreen::Impl {
 
   // --- helpers -----------------------------------------------------------------
 
+  [[nodiscard]] bool woodland_camo() const {
+    const Terrain t = battle.setup().terrain;
+    return t == Terrain::Forest || t == Terrain::Plains;
+  }
+
   [[nodiscard]] const Unit& U(int id) const { return battle.units()[static_cast<std::size_t>(id)]; }
 
   void center_on_squad() {
@@ -334,7 +339,8 @@ struct BattleScreen::Impl {
         cam.zoom = 34.f;
         cam.target = {0.f, 0.55f, 0.f};
       } else {
-        gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5)};
+        gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5),
+                            woodland_camo()};
         gfx::SoldierPose pose;
         pose.aim = 0.f;
         gfx::build_soldier(m, look, pose);
@@ -1033,7 +1039,8 @@ struct BattleScreen::Impl {
         gfx::build_technical(m, insurgent, !d.alive);
       }
     } else {
-      gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5)};
+      gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5),
+                            woodland_camo()};
       gfx::SoldierPose pose;
       pose.crouch = d.crouch;
       pose.walk = d.walk;
