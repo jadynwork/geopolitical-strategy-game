@@ -239,14 +239,14 @@ void reset_default_camera(gsg::globe::OrbitCamera& camera) noexcept {
   char buf[160];
   const double pop = live->population;
   if (pop >= 1000000.0) {
-    std::snprintf(buf, sizeof(buf), "%s  %.1fM  u%.2f", name.c_str(),
-                  pop / 1000000.0, live->unrest);
+    std::snprintf(buf, sizeof(buf), "%s  %.1fM  unrest %.0f%%", name.c_str(),
+                  pop / 1000000.0, live->unrest * 100.0);
   } else if (pop >= 1000.0) {
-    std::snprintf(buf, sizeof(buf), "%s  %.0fk  u%.2f", name.c_str(),
-                  pop / 1000.0, live->unrest);
+    std::snprintf(buf, sizeof(buf), "%s  %.0fk  unrest %.0f%%", name.c_str(),
+                  pop / 1000.0, live->unrest * 100.0);
   } else {
-    std::snprintf(buf, sizeof(buf), "%s  %.0f  u%.2f", name.c_str(), pop,
-                  live->unrest);
+    std::snprintf(buf, sizeof(buf), "%s  %.0f  unrest %.0f%%", name.c_str(), pop,
+                  live->unrest * 100.0);
   }
   const gsg::UnrestStage stage = gsg::unrest_stage(*live);
   if (stage == gsg::UnrestStage::Calm) {
@@ -942,9 +942,10 @@ bool apply_decision_value(gsg::WorldState& world, std::string_view country_id,
   return false;
 }
 
+// Slider levels run from 0 to 1 and show as a whole percentage.
 [[nodiscard]] std::string format_decision_value(double v) {
   char buf[16];
-  std::snprintf(buf, sizeof(buf), "%.2f", v);
+  std::snprintf(buf, sizeof(buf), "%.0f%%", v * 100.0);
   return buf;
 }
 
@@ -1272,6 +1273,11 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
   return buf;
 }
 
+// A 0-to-1 share (unrest, approval, a slider level) as a whole percentage.
+[[nodiscard]] std::string format_percent(double share) {
+  return format_fixed(share * 100.0, 0) + "%";
+}
+
 // Population in a short form, so a large count does not run into the next
 // column: 1.46 bn, 42.6 m, 384 k, or the whole number below a thousand.
 [[nodiscard]] std::string format_people(double n) {
@@ -1586,20 +1592,20 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   set_overview_value(hud, hud.overview_treasury_value,
                      format_fixed(report->treasury, 1));
   set_overview_value(hud, hud.overview_approval_value,
-                     format_fixed(report->approval, 3));
+                     format_percent(report->approval));
   set_overview_value(hud, hud.overview_stability_value,
-                     format_fixed(report->stability_spending, 2));
+                     format_percent(report->stability_spending));
   set_overview_value(hud, hud.overview_debt_value,
                      debt_value_text(report->debt, debt_index, country->id));
   set_overview_value(hud, hud.overview_army_value,
                      format_fixed(report->army_strength, 1) + " rdy " +
-                         format_fixed(report->readiness, 2));
+                         format_percent(report->readiness));
   // Period costs are per simulated day; the overview shows per year.
   set_overview_value(hud, hud.overview_upkeep_value,
                      format_fixed(report->army_upkeep * gsg::MacroParams::k_days_per_year, 1));
   // Mean unrest, plus the worst stage any region has reached (five stages:
   // grumbling, protests, strikes and riots, insurgency, civil war).
-  std::string unrest_text = format_fixed(report->unrest, 3);
+  std::string unrest_text = format_percent(report->unrest);
   if (report->worst_stage != gsg::UnrestStage::Calm) {
     unrest_text += " ";
     unrest_text += gsg::unrest_stage_name(report->worst_stage);
@@ -1709,11 +1715,11 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   const auto& mil = hud.military.rows;
   set_value(mil[0].second, format_fixed(c->army_strength, 1) + " units");
   set_value(mil[1].second,
-            format_fixed(c->readiness * 100.0, 0) + "%");
+            format_percent(c->readiness));
   (void)hud.ui.set_label_style(
       mil[1].second, c->readiness < 0.5 ? gsg::ui::TextStyle::Warning
                                         : gsg::ui::TextStyle::Body);
-  set_value(mil[2].second, format_fixed(c->military_spending, 2));
+  set_value(mil[2].second, format_percent(c->military_spending));
   set_value(mil[3].second,
             format_fixed(c->army_strength * c->readiness, 1));
   set_value(mil[4].second, format_fixed(c->last_army_tied_down, 1) + " units");
