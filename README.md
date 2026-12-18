@@ -10,9 +10,8 @@ UI library: the window, DirectX 12 renderer, UI, text, map drawing and battle
 rasterizer are written in this repo.
 
 > **Which branch?** Day-to-day work merges into
-> [`integration/playable-build`](https://github.com/jadynwork/geopolitical-strategy-game/tree/integration/playable-build). This
-> README describes that branch. `main` still holds build 1.0 (Dec 15) and has
-> not been updated since.
+> [`integration/playable-build`](https://github.com/jadynwork/geopolitical-strategy-game/tree/integration/playable-build),
+> and `main` is brought up to date from it. On Dec 18, 2026 the two matched.
 
 ## What you can do now
 
