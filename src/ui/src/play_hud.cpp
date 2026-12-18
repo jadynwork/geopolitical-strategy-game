@@ -597,9 +597,15 @@ PlayHud build_play_hud(int width, int height) {
       ui.add_label(0, 0, "National policy", k_z_label, TextStyle::Heading);
   hud.policy_treasury = ui.add_label(0, 0, "Treasury  unavailable", k_z_label);
   static constexpr const char* k_names[] = {
-      "Agriculture", "Energy",    "Materials", "Research", "Military",
-      "Tax rate",    "Stability", "Education", "Healthcare",
+      "Agriculture", "Energy",          "Materials",      "Research",
+      "Infrastructure",
+      "Tax rate",    "Public spending", "Debt repayment", "Military",
+      "Policing",
+      "Stability",   "Education",       "Healthcare",     "Welfare",
+      "Anti-corruption",
   };
+  static_assert(std::size(k_names) == std::tuple_size_v<decltype(hud.rows)>,
+                "one name per policy row");
   for (std::size_t i = 0; i < hud.rows.size(); ++i) {
     auto& row = hud.rows[i];
     row.name = ui.add_label(0, 0, k_names[i], k_z_label);
@@ -645,9 +651,9 @@ PlayHud build_play_hud(int width, int height) {
     }
   };
   make_sections(hud.policy_sections,
-                {{"Sectors", gsg::text::Icon::Factory, 0, 4},
-                 {"Revenue & security", gsg::text::Icon::Coins, 4, 2},
-                 {"Society", gsg::text::Icon::Users, 6, 3}});
+                {{"Economy", gsg::text::Icon::Factory, 0, 5},
+                 {"Revenue & security", gsg::text::Icon::Coins, 5, 5},
+                 {"Society", gsg::text::Icon::Users, 10, 5}});
   auto build_card = [&](PlayInfoCard& card,
                         std::initializer_list<SectionSpec> specs,
                         std::initializer_list<const char*> labels) {
