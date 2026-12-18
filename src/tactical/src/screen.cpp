@@ -1102,7 +1102,7 @@ struct BattleScreen::Impl {
       build_unit_mesh(units, u, d);
     }
     renderer.draw_shadow(units, 0.4f);
-    renderer.draw_lit(units);
+    renderer.draw_lit_outlined(units);
     renderer.resolve(out);
 
     draw_effects(out);
