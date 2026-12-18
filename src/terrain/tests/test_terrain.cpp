@@ -1,4 +1,5 @@
 #include "gsg/terrain/dds.hpp"
+#include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
 
 #include <cmath>
@@ -123,9 +124,75 @@ void test_repo_data() {
   expect(set.displacement_units(0.0, -30.0, 3.f) == 0.f, "sea is not lifted");
 }
 
+void test_cells() {
+  using gsg::terrain::theater_cell;
+  const auto a = theater_cell(16.27, -0.04);
+  const auto b = theater_cell(16.27, -0.04);
+  expect(a.id == b.id && a.center.lat == b.center.lat, "cells are stable");
+  expect(a.south < 16.27 && a.north > 16.27 && a.west < -0.04 && a.east > -0.04,
+         "cell pack contains the point");
+  // Plates (central third) of neighbouring cells meet edge to edge.
+  const double plate_n = a.north - (a.north - a.south) / 6.0;
+  const auto up = theater_cell(plate_n + 1e-6, a.center.lon);
+  expect(up.row == a.row + 1, "next row starts at the plate edge");
+  const auto far = theater_cell(16.27, 179.999);
+  const auto wrap = theater_cell(16.27, -180.0);
+  expect(far.col != wrap.col && wrap.col == 0, "columns wrap at the dateline");
+}
+
+void test_synth() {
+  gsg::terrain::TerrainSet set;
+  std::string err;
+  if (!set.load(GSG_TERRAIN_DATA_DIR, err)) {
+    expect(false, "load repo terrain for synth: " + err);
+    return;
+  }
+  gsg::terrain::FeatureSet features;
+  expect(features.load(std::string(GSG_TERRAIN_DATA_DIR) + "/world/features.bin", err),
+         "features.bin loads");
+  std::vector<std::uint32_t> ids;
+  features.query(-0.3, 16.0, 0.2, 16.5, ids);
+  bool niger = false;
+  bool gao_town = false;
+  for (auto id : ids) {
+    const auto& f = features.at(id);
+    niger = niger || (f.kind == gsg::terrain::FeatureKind::River && f.name == "Niger");
+    gao_town = gao_town || (f.kind == gsg::terrain::FeatureKind::Town && f.name == "Gao");
+  }
+  expect(niger, "Niger river near Gao");
+  expect(gao_town, "Gao town point");
+
+  gsg::terrain::SynthOptions opt;
+  opt.color_px = 256;
+  opt.height_px = 128;
+  const auto cell = gsg::terrain::theater_cell(31.6, 65.7);
+  const auto t = gsg::terrain::synthesize_theater(set, &features, cell, opt);
+  expect(t.synthetic && t.id == cell.id, "synth theater id");
+  expect(t.color.width == 256 && t.color.format == gsg::terrain::TexFormat::Rgba8 &&
+             t.color.mips.size() == 9,
+         "synth colour 256 RGBA8 with mips");
+  expect(t.height.width == 128 && t.height.format == gsg::terrain::TexFormat::R16,
+         "synth height 128 R16");
+  const float h = t.height_m(31.6, 65.7);
+  expect(h > 700.f && h < 1400.f, "Kandahar ground about 1000 m");
+  expect(t.sectors.size() == 20, "synth theater has 20 sectors");
+  bool kandahar = false;
+  for (const auto& s : t.sectors) {
+    kandahar = kandahar || s.subtitle == "Kandahar";
+    expect(!s.subtitle.empty(), "sector " + s.name + " has a subtitle");
+  }
+  expect(kandahar, "a sector is named after Kandahar");
+  const auto again = gsg::terrain::synthesize_theater(set, &features, cell, opt);
+  expect(again.color.bytes == t.color.bytes, "synthesis is deterministic");
+  expect(gsg::terrain::cell_land_fraction(set, gsg::terrain::theater_cell(0.0, -30.0)) < 0.05f,
+         "mid Atlantic cell is sea");
+}
+
 }  // namespace
 
 int main() {
+  test_cells();
+  test_synth();
   test_parse_and_bc4();
   test_elevation_code();
   test_sectors();

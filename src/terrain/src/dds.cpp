@@ -190,45 +190,67 @@ bool decode_bc_channel(const Texture& tex, int channel,
   return true;
 }
 
+namespace {
+
+/// Palette of one BC1 block and its 2-bit indices.
+void bc1_block(const std::uint8_t* b, int pal[4][3], std::uint32_t& idx) {
+  const std::uint32_t q0 = b[0] | (b[1] << 8);
+  const std::uint32_t q1 = b[2] | (b[3] << 8);
+  rgb565(q0, pal[0]);
+  rgb565(q1, pal[1]);
+  for (int c = 0; c < 3; ++c) {
+    if (q0 > q1) {
+      pal[2][c] = (2 * pal[0][c] + pal[1][c]) / 3;
+      pal[3][c] = (pal[0][c] + 2 * pal[1][c]) / 3;
+    } else {
+      pal[2][c] = (pal[0][c] + pal[1][c]) / 2;
+      pal[3][c] = 0;
+    }
+  }
+  idx = rd32(b + 4);
+}
+
+}  // namespace
+
 bool decode_bc1_rgb(const Texture& tex, std::size_t level,
                     std::vector<std::uint8_t>& out) {
   if (tex.format != TexFormat::Bc1 || level >= tex.mips.size()) {
     return false;
   }
   const MipLevel& m = tex.mips[level];
-  out.assign(static_cast<std::size_t>(m.width) * m.height * 3, 0);
+  return decode_bc1_region(tex, level, 0, 0, m.width, m.height, out);
+}
+
+bool decode_bc1_region(const Texture& tex, std::size_t level, int x0, int y0,
+                       int w, int h, std::vector<std::uint8_t>& out) {
+  if (tex.format != TexFormat::Bc1 || level >= tex.mips.size() || w <= 0 || h <= 0) {
+    return false;
+  }
+  const MipLevel& m = tex.mips[level];
+  out.assign(static_cast<std::size_t>(w) * h * 3, 0);
   const int bw = (m.width + 3) / 4;
   const std::uint8_t* base = tex.level_data(level);
-  for (int by = 0; by < m.rows; ++by) {
-    for (int bx = 0; bx < bw; ++bx) {
-      const std::uint8_t* b = base + (static_cast<std::size_t>(by) * bw + bx) * 8;
-      const std::uint32_t q0 = b[0] | (b[1] << 8);
-      const std::uint32_t q1 = b[2] | (b[3] << 8);
-      int pal[4][3];
-      rgb565(q0, pal[0]);
-      rgb565(q1, pal[1]);
-      for (int c = 0; c < 3; ++c) {
-        if (q0 > q1) {
-          pal[2][c] = (2 * pal[0][c] + pal[1][c]) / 3;
-          pal[3][c] = (pal[0][c] + 2 * pal[1][c]) / 3;
-        } else {
-          pal[2][c] = (pal[0][c] + pal[1][c]) / 2;
-          pal[3][c] = 0;
-        }
+  int cached_bx = -1;
+  int cached_by = -1;
+  int pal[4][3] = {};
+  std::uint32_t idx = 0;
+  for (int y = 0; y < h; ++y) {
+    const int py = std::clamp(y0 + y, 0, m.height - 1);
+    for (int x = 0; x < w; ++x) {
+      const int px = (((x0 + x) % m.width) + m.width) % m.width;
+      const int bx = px / 4;
+      const int by = py / 4;
+      if (bx != cached_bx || by != cached_by) {
+        bc1_block(base + (static_cast<std::size_t>(by) * bw + bx) * 8, pal, idx);
+        cached_bx = bx;
+        cached_by = by;
       }
-      const std::uint32_t idx = rd32(b + 4);
-      for (int i = 0; i < 16; ++i) {
-        const int px = bx * 4 + (i & 3);
-        const int py = by * 4 + (i >> 2);
-        if (px >= m.width || py >= m.height) {
-          continue;
-        }
-        const int* c = pal[(idx >> (2 * i)) & 3u];
-        std::uint8_t* o = out.data() + (static_cast<std::size_t>(py) * m.width + px) * 3;
-        o[0] = static_cast<std::uint8_t>(c[0]);
-        o[1] = static_cast<std::uint8_t>(c[1]);
-        o[2] = static_cast<std::uint8_t>(c[2]);
-      }
+      const int i = (px & 3) + 4 * (py & 3);
+      const int* c = pal[(idx >> (2 * i)) & 3u];
+      std::uint8_t* o = out.data() + (static_cast<std::size_t>(y) * w + x) * 3;
+      o[0] = static_cast<std::uint8_t>(c[0]);
+      o[1] = static_cast<std::uint8_t>(c[1]);
+      o[2] = static_cast<std::uint8_t>(c[2]);
     }
   }
   return true;
