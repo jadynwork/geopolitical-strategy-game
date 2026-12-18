@@ -35,6 +35,11 @@ void draw_glyph(Canvas& cv, Glyph glyph, Pt c, float size, Rgba color);
 void draw_shield_badge(Canvas& cv, Pt center, float height, Glyph glyph, Rgba accent,
                        bool highlighted);
 
+/// Unit flag (region view): a rectangular field `height` tall and
+/// 1.3 * height wide whose top-left corner hangs from `pole_top`, with the
+/// unit glyph on it. The pole itself is drawn by the caller.
+void draw_flag_badge(Canvas& cv, Pt pole_top, float height, Glyph glyph, Rgba accent,
+                     bool highlighted);
 /// Small 3D-ish miniature standing on the map at a ground point: a soldier
 /// (infantry kinds) or a vehicle (armour kinds), seen from above at an angle.
 enum class Miniature : std::uint8_t { Soldier, Tank, Apc, Gun, Technical };

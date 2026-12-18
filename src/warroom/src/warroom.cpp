@@ -421,6 +421,8 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     if (in_rect(h.rect, pointer_x_, pointer_y_)) hovered_id_ = h.id;
   }
   button_hits_.clear();
+  // Last frame's panels: badges keep out from under them.
+  const std::vector<tacmap::RectF> last_panels = panel_rects_;
   panel_rects_.clear();
   engagement_rect_ = {};
   const auto& player = world.player_country();
@@ -442,10 +444,37 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     if (!g) return false;
     return proj.project(g->lat, g->lon, out.x, out.y);
   };
+  // Site inside a region for a company / engagement (theater sectors at
+  // close zoom), else the region centre.
+  auto site_of = [&](const std::string& id, std::uint32_t key, MapSite& out) -> bool {
+    if (proj.site && proj.site(id, key, out)) return true;
+    const auto* g = map->find(id);
+    if (!g) return false;
+    out = MapSite{g->lat, g->lon, {}, {}};
+    return true;
+  };
+  auto project_ring = [&](const MapSite& s) {
+    std::vector<std::vector<Pt>> rings;
+    std::vector<Pt> pts;
+    for (const auto& [la, lo] : s.ring) {
+      Pt q;
+      if (!proj.project(la, lo, q.x, q.y)) return rings;
+      pts.push_back(q);
+    }
+    if (pts.size() >= 3) rings.push_back(std::move(pts));
+    return rings;
+  };
+  constexpr std::uint32_t k_engagement_key = 0x80000000u;
+  engagement_site_.clear();
 
   tacmap::OverlayScene scene;
-  scene.detail = proj.detail;
+  // Full badges, miniatures and order boxes belong to the region view (a
+  // theater with sectors). On the globe companies are compact markers.
+  scene.detail = proj.site ? proj.detail : std::min(proj.detail, 0.3f);
+  scene.flags = static_cast<bool>(proj.site);
+  region_view_ = scene.flags;
   scene.time_s = time_s;
+  scene.keep_clear = last_panels;
   const float W = static_cast<float>(image.width());
   const float H = static_cast<float>(image.height());
 
@@ -463,8 +492,14 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     Pt ground;
     const auto* g0 = map->find(c.region);
     if (!g0) continue;
-    double lat = g0->lat;
-    double lon = g0->lon;
+    // Hostile companies in a fight stand at the contact; the player's and
+    // allies' companies keep their own site next to it.
+    const std::uint32_t key =
+        (c.engagement != 0 && side == Side::Enemy) ? (k_engagement_key | c.engagement) : c.id;
+    MapSite here;
+    (void)site_of(c.region, key, here);
+    double lat = here.lat;
+    double lon = here.lon;
     if (!c.path.empty() && c.progress_km > 0.0) {
       if (const auto* g1 = map->find(c.path.front())) {
         const double leg = std::max(1.0, region_distance_km(*g0, *g1));
@@ -478,8 +513,8 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     }
     if (!proj.project(lat, lon, ground.x, ground.y)) continue;
     if (ground.x < -100.f || ground.y < -100.f || ground.x > W + 100.f || ground.y > H + 100.f) continue;
-    // Spread several companies in one region around its centre.
-    const int k = per_region[c.region]++;
+    // Spread several companies at one place around it.
+    const int k = per_region[c.region + "/" + here.name]++;
     if (k > 0) {
       const float a = 0.9f + k * 2.1f;
       const float r = 30.f + 8.f * (k / 3);
@@ -503,9 +538,10 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       if (oc) m.title = oc->name + " " + c.name;
       m.strength01 = -1.f;
     } else if (c.training_days > 0) {
-      m.subtitle = region_name(world, c.region) + " // training " + std::to_string(c.training_days) + "d";
+      m.subtitle = (here.name.empty() ? region_name(world, c.region) : here.name) + " // training " +
+                   std::to_string(c.training_days) + "d";
     } else {
-      m.subtitle = region_name(world, c.region);
+      m.subtitle = here.name.empty() ? region_name(world, c.region) : region_name(world, c.region) + ", " + here.name;
     }
     if (m.selected) {
       const auto dest = company_destination(c);
@@ -532,19 +568,49 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     if (side == Side::Own) add_label_region(c.region);
 
     // Paths of own companies (and enemies at high zoom).
-    if (!c.path.empty() && (side == Side::Own || proj.detail > 0.6f)) {
+    if (!c.path.empty() && (side == Side::Own || scene.detail > 0.6f)) {
       tacmap::MovePath p;
       p.side = side;
       p.selected = c.id == selected_;
       p.points.push_back(ground);
       bool ok = true;
+      double plat = lat;
+      double plon = lon;
       for (const auto& id : c.path) {
-        Pt q;
-        if (!project_region(id, q)) {
+        MapSite st;
+        if (!site_of(id, c.id, st)) {
           ok = false;
           break;
         }
-        p.points.push_back(q);
+        Pt q;
+        if (proj.project(st.lat, st.lon, q.x, q.y)) {
+          p.points.push_back(q);
+          plat = st.lat;
+          plon = st.lon;
+          continue;
+        }
+        // Off screen (close zoom): run the route to the furthest visible
+        // point toward the next stop, so it leaves the view in its direction.
+        double dlon = st.lon - plon;
+        if (dlon > 180.0) dlon -= 360.0;
+        if (dlon < -180.0) dlon += 360.0;
+        double lo = 0.0;
+        double hi = 1.0;
+        Pt last{};
+        bool any = false;
+        for (int it = 0; it < 18; ++it) {
+          const double t = 0.5 * (lo + hi);
+          Pt r;
+          if (proj.project(plat + (st.lat - plat) * t, plon + dlon * t, r.x, r.y)) {
+            lo = t;
+            last = r;
+            any = true;
+          } else {
+            hi = t;
+          }
+        }
+        if (any) p.points.push_back(last);
+        break;
       }
       const auto* dest = find_region(world, c.path.back());
       p.attack = dest && world.at_war(c.owner, dest->country);
@@ -573,7 +639,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   // Preview of the route under the cursor for the selected company.
   if (const auto* sel = f.find_company(selected_);
       sel && sel->owner == player && !hovered_region_.empty() && hovered_region_ != sel->region &&
-      sel->engagement == 0 && proj.detail >= 0.35f) {
+      sel->engagement == 0 && scene.detail >= 0.35f) {
     const auto* hr = find_region(world, hovered_region_);
     const bool enemy = hr && world.at_war(player, hr->country);
     std::string hint;
@@ -605,34 +671,50 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   }
 
   // Contacts: pending player engagements and fresh battle reports.
-  auto add_contact = [&](const std::string& region, const std::string& a, const std::string& d) {
+  // Contact names: the enemy side carries its country ("NIGER 1ST INFANTRY CO.").
+  auto contact_name = [&](const std::string& name, const std::string& country) {
+    std::string n = short_name(name);
+    if (country != player) {
+      if (const auto* oc = world.find_country(country)) n = tacmap::upper(oc->name) + " " + n;
+    }
+    return n;
+  };
+  auto add_contact = [&](const std::string& region, std::uint32_t engagement, const std::string& a,
+                         const std::string& d) -> std::string {
+    MapSite s;
     Pt q;
-    if (!project_region(region, q)) return;
+    if (!site_of(region, k_engagement_key | engagement, s) || !proj.project(s.lat, s.lon, q.x, q.y)) return {};
     tacmap::ContactMarker k;
     k.at = {q.x - 70.f, q.y - 6.f};
-    k.line1 = "CONTACT IN " + tacmap::upper(region_name(world, region));
-    k.line2 = short_name(a) + " VS " + short_name(d);
+    const std::string where = tacmap::upper(s.name.empty() ? region_name(world, region) : s.name);
+    k.line1 = scene.flags ? "ENGAGEMENT COMMENCING AT " + where + " //" : "CONTACT IN " + where;
+    k.line2 = a + " VS " + d;
     scene.contacts.push_back(std::move(k));
-    if (proj.region_outline) {
-      tacmap::RegionHighlight h;
-      h.rings = proj.region_outline(region);
-      h.side = Side::Enemy;
-      if (!h.rings.empty()) scene.regions.push_back(std::move(h));
-    }
+    tacmap::RegionHighlight h;
+    h.rings = s.ring.empty() ? (proj.region_outline ? proj.region_outline(region)
+                                                    : std::vector<std::vector<Pt>>{})
+                             : project_ring(s);
+    h.side = Side::Enemy;
+    h.front = !s.ring.empty();
+    if (!h.rings.empty()) scene.regions.push_back(std::move(h));
+    return s.name;
   };
   for (const auto& e : f.engagements()) {
     if (e.attacker_country != player && e.defender_country != player) continue;
     const auto in = engagement_input(world, e);
-    add_contact(e.region, in.attacker.name, in.defender.name);
+    const auto name = add_contact(e.region, e.id, contact_name(in.attacker.name, e.attacker_country),
+                                  contact_name(in.defender.name, e.defender_country));
+    if (e.awaiting_player && engagement_site_.empty()) engagement_site_ = name;
   }
   for (const auto& r : f.recent_reports()) {
     if (r.attacker_country != player && r.defender_country != player) continue;
     if (f.day() > r.day + 2) continue;
-    add_contact(r.region, r.attacker_name, r.defender_name);
+    (void)add_contact(r.region, r.id, contact_name(r.attacker_name, r.attacker_country),
+                      contact_name(r.defender_name, r.defender_country));
   }
 
   // Place names for the regions in play.
-  if (proj.detail >= 0.5f) {
+  if (scene.detail >= 0.5f) {
     for (const auto& id : label_regions) {
       Pt q;
       const auto* g = map->find(id);
@@ -660,9 +742,12 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
   if (const auto* e = player_engagement(world)) {
     const auto in = engagement_input(world, *e);
     tacmap::EngagementPanelView v;
+    v.flags = region_view_;
     v.title = "COMPANY ENGAGEMENT //";
     const auto* g = map->find(e->region);
-    v.subtitle = tacmap::upper(region_name(world, e->region)) + ": " +
+    v.subtitle = tacmap::upper(engagement_site_.empty() ? region_name(world, e->region)
+                                                        : engagement_site_ + ", " + region_name(world, e->region)) +
+                 ": " +
                  tacmap::upper(g ? title_case_terrain(g->terrain) : std::string("plains"));
     const bool player_attacks = in.player_is_attacker;
     const auto& mine = player_attacks ? in.attacker : in.defender;
@@ -688,6 +773,9 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
     };
     v.attacker = line(mine, Side::Own);
     v.defender = line(theirs, Side::Enemy);
+    if (theirs.company != 0) {
+      if (const auto* oc = world.find_country(theirs.country)) v.defender.name = oc->name + " " + theirs.name;
+    }
     v.intro = tacmap::wrap_text(
         "Engagement split into company-sized tactical combat. You can fight this company "
         "battle yourself or auto-resolve:",

@@ -117,7 +117,8 @@ add_executable(gsg_globe_snapshot
   src/map_render.cpp
 )
 target_link_libraries(gsg_globe_snapshot PRIVATE gsg::render gsg::globe
-                      gsg::borders gsg::draw gsg::terrain gsg::text)
+                      gsg::borders gsg::draw gsg::terrain gsg::text
+                      gsg::sim gsg::data gsg::warroom)
 target_compile_features(gsg_globe_snapshot PRIVATE cxx_std_20)
 if(MSVC)
   target_compile_options(gsg_globe_snapshot PRIVATE /W4 /permissive- /Zc:__cplusplus)
@@ -131,4 +132,7 @@ target_compile_definitions(gsg_blank PRIVATE
 target_compile_definitions(gsg_globe_snapshot PRIVATE
   GSG_TERRAIN_DIR="${GSG_TERRAIN_DIR}"
   GSG_BORDERS_MANIFEST="${GSG_BORDERS_DATA_DIR}/manifest.gsgbm"
-  GSG_UI_FONT_PATH="${GSG_DATA_ROOT}/fonts/Inter-Variable.ttf")
+  GSG_UI_FONT_PATH="${GSG_DATA_ROOT}/fonts/Inter-Variable.ttf"
+  GSG_DEFAULT_WORLD_DIR="${GSG_DATA_ROOT}/world/roster"
+  GSG_MONO_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Regular.ttf"
+  GSG_MONO_BOLD_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Bold.ttf")

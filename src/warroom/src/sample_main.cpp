@@ -4,11 +4,21 @@
 // renders the globe zoomed on the front with the war room overlay.
 //
 //   gsg_warroom_sample out.ppm [PLAYER_ISO3 ENEMY_ISO3 [width height]]
+//   gsg_warroom_sample out.ppm --theater [width height]
+//
+// --theater stages the demo scene (gsg/warroom/demo.hpp) in the Gao theater
+// and draws its imagery on the CPU (no relief): a quick local preview of what
+// gsg_globe_snapshot renders with the real DX12 shaders.
 //
 // The region fills here are a stand-in for the world-map renderer: a flat
 // colour per terrain class so the overlay can be judged on a map.
 
 #include "gsg/borders/borders.hpp"
+#include "gsg/borders/lookup.hpp"
+#include "gsg/globe/map_view.hpp"
+#include "gsg/globe/pick.hpp"
+#include "gsg/terrain/terrain.hpp"
+#include "gsg/warroom/demo.hpp"
 #include "gsg/data/loader.hpp"
 #include "gsg/draw/ppm.hpp"
 #include "gsg/globe/camera.hpp"
@@ -47,18 +57,154 @@ std::unordered_map<std::string, std::string> adm1_to_sim() {
   return out;
 }
 
+// Colour of the ground at (lat, lon): theater imagery inside, world outside.
+struct Imagery {
+  std::vector<std::uint8_t> world;
+  int ww = 0, wh = 0;
+  std::vector<std::uint8_t> theater;
+  int tw = 0, th = 0;
+  const gsg::terrain::Theater* t = nullptr;
+
+  gsg::draw::Rgba at(double lat, double lon) const {
+    if (t && t->contains(lat, lon) && tw > 0) {
+      const double u = (lon - t->west) / (t->east - t->west);
+      const double v = (t->north - lat) / (t->north - t->south);
+      const int x = std::clamp(static_cast<int>(u * tw), 0, tw - 1);
+      const int y = std::clamp(static_cast<int>(v * th), 0, th - 1);
+      const auto* p = &theater[(static_cast<std::size_t>(y) * tw + x) * 3];
+      return {p[0], p[1], p[2], 255};
+    }
+    if (ww == 0) return {120, 110, 90, 255};
+    const int x = std::clamp(static_cast<int>((lon + 180.0) / 360.0 * ww), 0, ww - 1);
+    const int y = std::clamp(static_cast<int>((90.0 - lat) / 180.0 * wh), 0, wh - 1);
+    const auto* p = &world[(static_cast<std::size_t>(y) * ww + x) * 3];
+    return {p[0], p[1], p[2], 255};
+  }
+};
+
+int run_theater(const std::string& out_path, int W, int H) {
+  gsg::terrain::TerrainSet terrain;
+  std::string err;
+  if (!terrain.load(k_root + "/terrain", err) || terrain.theaters().empty()) {
+    std::cerr << "terrain: " << err << "\n";
+    return 2;
+  }
+  const auto& theater = terrain.theaters().front();
+  Imagery img;
+  img.t = &theater;
+  if (gsg::terrain::decode_bc1_rgb(theater.color, 0, img.theater)) {
+    img.tw = theater.color.mips[0].width;
+    img.th = theater.color.mips[0].height;
+  }
+  {
+    const auto& wc = terrain.world_color();
+    const std::size_t lvl = std::min<std::size_t>(1, wc.mips.size() - 1);
+    if (gsg::terrain::decode_bc1_rgb(wc, lvl, img.world)) {
+      img.ww = wc.mips[lvl].width;
+      img.wh = wc.mips[lvl].height;
+    }
+  }
+
+  const auto loaded = gsg::data::load_world(k_root + "/world/roster/countries.gsd",
+                                            k_root + "/world/roster/regions.gsd");
+  if (!loaded.ok()) return 1;
+  gsg::Simulation sim{};
+  sim.load_world_data(*loaded.world);
+  auto& world = sim.world();
+  world.forces().set_map(gsg::load_region_map(k_root + "/world/roster/region_geo.csv"));
+  world.forces().set_auto_resolve_player(false);
+  gsg::seed_starting_forces(world);
+
+  // Sim region under the theater centre.
+  const auto dataset = gsg::borders::load_manifest(k_root + "/borders/manifest.gsgbm");
+  const gsg::borders::BorderIndex index(dataset);
+  const auto to_sim = adm1_to_sim();
+  const auto place = index.query(theater.center.lat, theater.center.lon);
+  std::string region = place.region_id;
+  if (const auto it = to_sim.find(region); it != to_sim.end()) region = it->second;
+  const auto scene = gsg::warroom::stage_demo_scene(sim, "MLI", "NER", region);
+  std::cerr << "theater region " << region << " staged=" << scene.ok << " " << scene.error
+            << " selected=" << scene.selected << " engagement=" << scene.engagement << "\n";
+
+  gsg::globe::OrbitCamera camera;
+  const double lat0 = 16.24, lon0 = 0.02;
+  const auto dir = gsg::globe::lat_lon_to_unit(lat0, lon0);
+  camera.pitch_radians = std::asin(std::clamp(dir.y, -1.f, 1.f));
+  camera.yaw_radians = std::atan2(dir.x, dir.z);
+  camera.distance = 1.f + 0.0058f;
+  gsg::globe::update_map_camera(camera, terrain.displacement_units(lat0, lon0, gsg::globe::map_exaggeration(camera)));
+
+  gsg::draw::Image image(W, H, {8, 12, 18, 255});
+  // Ground: pick every other pixel, fill 2x2.
+  for (int y = 0; y < H; y += 2) {
+    for (int x = 0; x < W; x += 2) {
+      const auto hit = gsg::globe::pick_globe(camera, x, y, W, H, 1.f);
+      const gsg::draw::Rgba c = hit ? img.at(hit->latitude_deg, hit->longitude_deg) : gsg::draw::Rgba{6, 8, 12, 255};
+      for (int dy = 0; dy < 2 && y + dy < H; ++dy)
+        for (int dx = 0; dx < 2 && x + dx < W; ++dx) image.set(x + dx, y + dy, c);
+    }
+  }
+  // Sector lines and names, as the map draws them.
+  gsg::tacmap::Canvas cv(image);
+  auto proj = [&](double la, double lo, float& px, float& py) {
+    return gsg::globe::project_lat_lon(camera, W, H, la, lo, px, py);
+  };
+  for (const auto& sct : theater.sectors) {
+    std::vector<gsg::tacmap::Pt> pts;
+    for (const auto& p : sct.ring) {
+      float px = 0, py = 0;
+      if (proj(p.lat, p.lon, px, py)) pts.push_back({px, py});
+    }
+    if (pts.size() >= 3) {
+      pts.push_back(pts.front());
+      cv.stroke(pts, 2.f, {235, 238, 240, 150});
+    }
+    float lx = 0, ly = 0;
+    if (proj(sct.label.lat, sct.label.lon, lx, ly)) {
+      cv.text("Sector " + sct.name, lx - 50.f, ly - 10.f, 22, {240, 243, 244, 235}, gsg::text::Face::MonoBold);
+    }
+  }
+
+  gsg::warroom::WarRoom room;
+  room.set_manual_available(true);
+  room.select_company(scene.selected);
+  gsg::warroom::MapProjector mp;
+  mp.project = proj;
+  mp.detail = gsg::globe::map_detail(camera);
+  mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
+    if (id != region || theater.sectors.empty()) return false;
+    const auto& sct = theater.sectors[gsg::warroom::pick_site(key, theater.sectors.size())];
+    out.lat = sct.label.lat;
+    out.lon = sct.label.lon;
+    out.name = "Sector " + sct.name;
+    out.ring.clear();
+    for (const auto& p : sct.ring) out.ring.emplace_back(p.lat, p.lon);
+    return true;
+  };
+  room.on_pointer_move(W / 2 + 160, H / 2 + 140, "");
+  {
+    gsg::draw::Image scratch = image;
+    room.paint(scratch, world, mp, 0.3f);
+  }
+  room.paint(image, world, mp, 0.3f);
+  return gsg::draw::write_ppm(image, out_path) ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
   const std::string out_path = argc > 1 ? argv[1] : "warroom.ppm";
+  (void)gsg::text::load_font_file((k_root + "/fonts/Inter-Variable.ttf").c_str());
+  (void)gsg::text::load_face_file(gsg::text::Face::Mono, (k_root + "/fonts/JetBrainsMono-Regular.ttf").c_str());
+  (void)gsg::text::load_face_file(gsg::text::Face::MonoBold, (k_root + "/fonts/JetBrainsMono-Bold.ttf").c_str());
+  if (argc > 2 && std::string(argv[2]) == "--theater") {
+    return run_theater(out_path, argc > 4 ? std::stoi(argv[3]) : 1920, argc > 4 ? std::stoi(argv[4]) : 1080);
+  }
   const std::string player = argc > 3 ? argv[2] : "AFG";
   const std::string enemy = argc > 3 ? argv[3] : "PAK";
   const int W = argc > 5 ? std::stoi(argv[4]) : 1920;
   const int H = argc > 5 ? std::stoi(argv[5]) : 1080;
 
-  (void)gsg::text::load_font_file((k_root + "/fonts/Inter-Variable.ttf").c_str());
-  (void)gsg::text::load_face_file(gsg::text::Face::Mono, (k_root + "/fonts/JetBrainsMono-Regular.ttf").c_str());
-  (void)gsg::text::load_face_file(gsg::text::Face::MonoBold, (k_root + "/fonts/JetBrainsMono-Bold.ttf").c_str());
 
   const auto loaded = gsg::data::load_world(k_root + "/world/roster/countries.gsd",
                                             k_root + "/world/roster/regions.gsd");

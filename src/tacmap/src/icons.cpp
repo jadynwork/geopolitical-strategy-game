@@ -220,6 +220,19 @@ void draw_shield_badge(Canvas& cv, Pt center, float height, Glyph glyph, Rgba ac
              highlighted ? Rgba{235, 250, 255, 255} : mix(accent, Rgba{255, 255, 255, 255}, 0.55f));
 }
 
+void draw_flag_badge(Canvas& cv, Pt top, float height, Glyph glyph, Rgba accent, bool highlighted) {
+  const float w = height * 1.3f;
+  // A slight wave: the fly end dips a little.
+  const Polygon field{{top.x, top.y}, {top.x + w * 0.5f, top.y + height * 0.04f},
+                      {top.x + w, top.y - height * 0.02f}, {top.x + w, top.y + height * 0.98f},
+                      {top.x + w * 0.5f, top.y + height * 1.04f}, {top.x, top.y + height}};
+  cv.glow_stroke(field, 2.f, accent, highlighted ? 9.f : 5.f, true);
+  cv.fill(field, mix(Rgba{14, 26, 36, 232}, accent, 0.16f));
+  cv.stroke(field, highlighted ? 2.6f : 2.0f, accent, true);
+  draw_glyph(cv, glyph, {top.x + w * 0.5f, top.y + height * 0.5f}, height * 0.74f,
+             highlighted ? Rgba{235, 250, 255, 255} : mix(accent, Rgba{255, 255, 255, 255}, 0.45f));
+}
+
 namespace {
 
 // Tiny low-poly 3D renderer for the map miniatures: boxes and prisms seen

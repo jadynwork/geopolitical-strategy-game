@@ -36,6 +36,7 @@
 #include "gsg/ui/sample_history.hpp"
 #include "gsg/ui/sim_time.hpp"
 #include "gsg/ui/ui.hpp"
+#include "gsg/warroom/demo.hpp"
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
@@ -2429,6 +2430,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       return place.region_id;
     };
 
+    // Sim region at a latitude / longitude ("" over sea).
+    auto region_of_latlon = [&](double lat, double lon) -> std::string {
+      const auto place = border_index.query(lat, lon);
+      if (!place.has_region) {
+        return {};
+      }
+      if (const auto it = grouped.adm1_to_sim.find(place.region_id);
+          it != grouped.adm1_to_sim.end()) {
+        return it->second;
+      }
+      return place.region_id;
+    };
+    // Theater id -> the sim region it sits in (filled on first use).
+    std::unordered_map<std::string, std::string> theater_region;
+
     // Latitude / longitude to screen for the war-room overlay: the camera's
     // view-projection plus a front-face test on the unit globe.
     auto make_projector = [&] {
@@ -2479,6 +2495,33 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         return rings;
       };
+      // Region view: companies stand on the theater's sectors.
+      const gsg::terrain::Theater* th =
+          startup->terrain.loaded()
+              ? gsg::app::theater_for_camera(startup->terrain, camera)
+              : nullptr;
+      if (th && !th->sectors.empty()) {
+        auto& region = theater_region[th->id];
+        if (region.empty()) {
+          region = region_of_latlon(th->center.lat, th->center.lon);
+        }
+        proj.site = [th, region](const std::string& id, std::uint32_t key,
+                                 gsg::warroom::MapSite& out) {
+          if (id != region) {
+            return false;
+          }
+          const auto& sct =
+              th->sectors[gsg::warroom::pick_site(key, th->sectors.size())];
+          out.lat = sct.label.lat;
+          out.lon = sct.label.lon;
+          out.name = "Sector " + sct.name;
+          out.ring.clear();
+          for (const auto& p : sct.ring) {
+            out.ring.emplace_back(p.lat, p.lon);
+          }
+          return true;
+        };
+      }
       // 0 at the whole-globe view, 1 at the closest regional zoom.
       proj.detail = gsg::globe::map_detail(camera);
       return proj;
