@@ -77,12 +77,13 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
     if (look.camo == Camo::Woodland) {
       uniform = jitter(rgb(118, 124, 88), s, 0.05f);
       pants = jitter(rgb(110, 114, 82), s, 0.05f);
-      vest = jitter(rgb(88, 94, 66), s, 0.05f);
-      head_col = jitter(rgb(96, 102, 72), s, 0.04f);
+      // Coyote plate carrier over green multicam, as worn in the reference.
+      vest = jitter(rgb(136, 120, 88), s, 0.05f);
+      head_col = jitter(rgb(100, 106, 76), s, 0.04f);
     } else if (look.camo == Camo::Jungle) {
       uniform = jitter(rgb(96, 110, 70), s, 0.05f);
       pants = jitter(rgb(90, 102, 66), s, 0.05f);
-      vest = jitter(rgb(70, 80, 52), s, 0.05f);
+      vest = jitter(rgb(112, 104, 74), s, 0.05f);
       head_col = jitter(rgb(84, 96, 62), s, 0.04f);
     } else if (look.camo == Camo::Snow) {
       uniform = jitter(rgb(222, 224, 222), s, 0.03f);
