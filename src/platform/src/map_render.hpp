@@ -90,10 +90,13 @@ class Image;
 
 namespace gsg::app {
 
-/// Sector names ("Sector A-1") over the theater, in the HUD image. Labels
-/// fade with `alpha` (use GlobeGpuConstants::sector_alpha).
+/// Sector names ("Sector A-1" and a subtitle) over the theater, in the HUD
+/// image. Labels fade with `alpha` (use GlobeGpuConstants::sector_alpha).
+/// `region_style`: the region view's large "SECTOR A-1" labels without the
+/// edge tags of the plate view.
 void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
                         const terrain::TerrainSet& terrain,
-                        const terrain::Theater& theater, float alpha);
+                        const terrain::Theater& theater, float alpha,
+                        bool region_style = false);
 
 }  // namespace gsg::app

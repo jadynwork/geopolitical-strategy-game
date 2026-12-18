@@ -9,7 +9,8 @@ Source: Natural Earth (public domain), https://www.naturalearthdata.com/ via
 https://github.com/nvkelso/natural-earth-vector. Download these shapefile sets
 (.shp/.dbf/.shx) into one folder and pass it as --src:
   ne_10m_rivers_lake_centerlines, ne_10m_roads, ne_10m_lakes,
-  ne_10m_urban_areas, ne_10m_airports, ne_10m_populated_places_simple
+  ne_10m_urban_areas, ne_10m_airports, ne_10m_populated_places_simple,
+  ne_10m_railroads
 
 Format (little endian):
   "GSGF" u32 version(1) u32 record_count
@@ -18,7 +19,8 @@ Format (little endian):
           varints for the rest.
   kind: 1 river (class = scalerank), 2 road (0 expressway/major, 1 secondary,
         2 other), 3 lake ring, 4 urban ring, 5 airport (0 major, 1 mid,
-        2 small, 3 military), 6 town (class = scalerank, 0 = biggest).
+        2 small, 3 military), 6 town (class = scalerank, 0 = biggest),
+        7 railway (class = scalerank).
 Requires: pyshp (pip install pyshp).
 """
 import argparse
@@ -122,6 +124,11 @@ def main() -> None:
     for sr in r.iterShapeRecords():
         x, y = sr.shape.points[0]
         add(6, int(sr.record["scalerank"]), sr.record["nameascii"] or sr.record["name"] or "", [(x, y)])
+
+    r = shapefile.Reader(str(a.src / "ne_10m_railroads"))
+    for sr in r.iterShapeRecords():
+        for p in parts(sr.shape):
+            add(7, int(sr.record["scalerank"]), "", p)
 
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_bytes(b"GSGF" + struct.pack("<II", 1, n) + body)

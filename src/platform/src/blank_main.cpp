@@ -21,6 +21,7 @@
 #include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
 #include "map_render.hpp"
+#include "region_view.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
@@ -2090,6 +2091,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool gpu_adm1_uploaded = false;
     std::string uploaded_theater;  // id of the theater on the GPU
     gsg::app::TheaterStream theater_stream(startup->terrain, &startup->features);
+    // Globe (strategic overview) or region (bird's-eye sector map) state.
+    gsg::app::RegionView region_view;
     if (use_gpu) {
       std::vector<gsg::render::GlobeGpuVertex> verts;
       std::vector<std::uint32_t> indices;
@@ -2791,6 +2794,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (keys.menu_back) {
             if (warroom.on_key(sim.world(), 27)) {
               dirty = true;
+            } else if (region_view.active()) {
+              region_view.leave(camera);
+              grab_point.reset();
+              dirty = true;
+              borders_need_refresh = true;
             } else {
               return_to_menu();
             }
@@ -2952,8 +2960,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
         if (!clicked_ui && screen == AppScreen::Playing && pointer.had_input) {
           if (pointer.wheel_delta != 0.f) {
-            gsg::globe::apply_orbit_zoom(camera, pointer.wheel_delta,
-                                         gsg::globe::map_control_config());
+            // Zooming in at the globe's limit opens the region view; zooming
+            // out of a region returns to the globe.
+            if (region_view.on_wheel(camera, pointer.wheel_delta, startup->terrain)) {
+              grab_point.reset();
+            }
             dirty = true;
             borders_need_refresh = true;
           }
@@ -3112,8 +3123,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           // Map camera: tilt and clip planes for this zoom, then stream the
           // nearest theater's imagery when zoomed in close.
+          region_view.constrain(camera);
           gsg::app::prepare_map_camera(camera, &startup->terrain);
-          const gsg::terrain::Theater* theater = theater_stream.update(camera);
+          // Sector maps belong to the region view; the globe shows none.
+          const gsg::terrain::Theater* theater =
+              region_view.active() ? theater_stream.update(camera) : nullptr;
+          region_view.set_theater(theater);
           if (theater && theater->id != uploaded_theater) {
             renderer.upload_globe_texture(
                 gsg::render::GlobeTextureSlot::TheaterColor,
@@ -3136,10 +3151,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           auto constants = make_globe_constants(camera, map_aspect);
           gsg::app::apply_map_constants(constants, camera, &startup->terrain,
                                         theater);
+          constants.region_mode = region_view.active();
           if (theater) {
             gsg::app::draw_sector_labels(framebuffer, camera, startup->terrain,
-                                         *theater, constants.sector_alpha);
+                                         *theater, constants.sector_alpha,
+                                         region_view.active());
           }
+          region_view.draw_overlay(framebuffer);
           if (selection) {
             const float aspect = static_cast<float>(framebuffer.width()) /
                                  static_cast<float>(framebuffer.height());

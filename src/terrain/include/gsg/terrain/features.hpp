@@ -17,6 +17,7 @@ enum class FeatureKind : std::uint8_t {
   Urban = 4,
   Airport = 5,
   Town = 6,
+  Railway = 7,
 };
 
 struct Feature {

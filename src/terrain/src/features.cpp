@@ -107,7 +107,8 @@ bool FeatureSet::load(const std::string& path, std::string& error) {
       f.lat.push_back(y * 1e-5);
     }
     // Split long lines into short runs so each bounding box stays tight.
-    const bool line = f.kind == FeatureKind::River || f.kind == FeatureKind::Road;
+    const bool line = f.kind == FeatureKind::River || f.kind == FeatureKind::Road ||
+                      f.kind == FeatureKind::Railway;
     if (line && f.lon.size() > 48) {
       for (std::size_t s = 0; s + 1 < f.lon.size(); s += 47) {
         Feature part;

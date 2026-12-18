@@ -25,7 +25,7 @@ cbuffer GlobeCB : register(b0) {
   float3 center;
   float frontEps;
   float3 sunPos;
-  float _padSun;
+  float regionMode;  // 1 in the region view: no plate surround, map fills the screen
   // x: globe units of lift per metre (exaggeration / Earth radius)
   // y: map detail 0 (globe) .. 1 (sector zoom)
   // z: highlight shell lift scale (1 at the globe, small up close)
@@ -381,7 +381,7 @@ float4 shadeGround(VSOut i) {
   float2 gw = max(fwidth(gq), 1e-6);
   float2 g = abs(frac(gq) - 0.5) * 2.0;
   float grid = 1.0 - smoothstep(0.0, 1.2, min((1.0 - g.x) / gw.x, (1.0 - g.y) / gw.y) * 0.5);
-  float plate = smoothstep(0.5, 0.75, detail) * step(0.5, misc.x);
+  float plate = smoothstep(0.5, 0.75, detail) * step(0.5, misc.x) * (1.0 - regionMode);
   float2 q = abs(ll - plateC) / plateExt;
   float qm = max(q.x, q.y);
   float outside = smoothstep(1.0, 1.012, qm);
@@ -1705,6 +1705,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
                           has_texture(GlobeTextureSlot::TheaterColor) &&
                           has_texture(GlobeTextureSlot::TheaterHeight);
   const bool patch_on = terrain_on && constants.patch_on && patch_.index_count > 0;
+  packed.pad_sun = constants.region_mode ? 1.f : 0.f;
   packed.terrain_a[0] = constants.lift_per_metre;
   packed.terrain_a[1] = constants.detail;
   packed.terrain_a[2] = constants.highlight_lift;
@@ -1887,9 +1888,12 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // Pale borders stay on PSLine (unit sphere). Selection is a shell drawn
   // after them: warm fill, then the thicker outline on top. Region follows
   // country so a selected first-level region still reads inside the tint.
-  draw_slot(borders_, 0);
-  if (draw_adm1) {
-    draw_slot(adm1_, 1);
+  const bool overlays = !constants.region_mode;
+  if (overlays) {
+    draw_slot(borders_, 0);
+    if (draw_adm1) {
+      draw_slot(adm1_, 1);
+    }
   }
   if (theater_on && sector_lines_.index_count > 0 && pso_thick_ &&
       constants.sector_alpha > 0.f) {
@@ -1902,12 +1906,14 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetIndexBuffer(&sector_lines_.ibv);
     cmd->DrawIndexedInstanced(sector_lines_.index_count, 1, 0, 0, 0);
   }
-  draw_hl_tris(player_fill_, 6);
-  draw_hl_tris(country_fill_, 4);
-  draw_hl_tris(region_fill_, 5);
-  draw_hl_tris(player_hl_, 7);
-  draw_hl_tris(country_hl_, 2);
-  draw_hl_tris(region_hl_, 3);
+  if (overlays) {
+    draw_hl_tris(player_fill_, 6);
+    draw_hl_tris(country_fill_, 4);
+    draw_hl_tris(region_fill_, 5);
+    draw_hl_tris(player_hl_, 7);
+    draw_hl_tris(country_hl_, 2);
+    draw_hl_tris(region_hl_, 3);
+  }
 }
 
 }  // namespace gsg::render

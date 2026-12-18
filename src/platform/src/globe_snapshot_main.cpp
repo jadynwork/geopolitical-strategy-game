@@ -5,6 +5,7 @@
 //   gsg_globe_snapshot <out_dir> [--hardware] [--no-borders] [--player ISO]
 
 #include "map_render.hpp"
+#include "region_view.hpp"
 
 #include "gsg/borders/borders.hpp"
 #include "gsg/draw/image.hpp"
@@ -44,24 +45,28 @@ struct View {
   double lat;
   double lon;
   float altitude;
+  bool region = false;  ///< Open the region view (bird's-eye sector map)
 };
 
-// Whole globe, continent, country, theater approach, sector map.
+// Globe views, then the region view across biomes.
 constexpr View k_views[] = {
     {"01_globe_africa", 8.0, 10.0, 1.8f},
     {"02_globe_asia", 30.0, 85.0, 1.8f},
     {"03_continent_europe", 47.0, 12.0, 0.35f},
     {"04_himalaya_relief", 29.5, 85.0, 0.08f},
     {"05_country_mali", 16.0, -1.5, 0.12f},
-    {"06_theater_approach", 16.2, -0.04, 0.02f},
-    {"07_gao_operational", 16.24, -0.04, 0.0058f},
-    {"08_gao_close", 16.25, -0.01, 0.0026f},
-    {"09_gao_reference_framing", 16.245, -0.02, 0.0016f},
-    {"10_kandahar_sector", 31.51, 65.58, 0.0058f},
-    {"11_donetsk_sector", 47.92, 37.85, 0.0058f},
-    {"12_hindukush_sector", 35.54, 69.63, 0.0058f},
-    {"13_kandahar_approach", 31.50, 65.58, 0.02f},
-    {"14_donetsk_close", 47.93, 37.82, 0.0018f},
+    {"06_globe_zoom_limit", 16.2, -0.04, 0.03f},
+    {"10_region_gao", 16.27, -0.04, 0.f, true},
+    {"11_region_gao_close", 16.27, -0.04, 0.0018f, true},
+    {"12_region_kupyansk", 49.71, 37.62, 0.f, true},
+    {"13_region_kupyansk_close", 49.71, 37.62, 0.0018f, true},
+    {"14_region_kandahar", 31.6, 65.7, 0.f, true},
+    {"15_region_alps", 46.5, 8.0, 0.f, true},
+    {"16_region_amazon", -3.1, -60.0, 0.f, true},
+    {"17_region_siberia", 66.5, 76.6, 0.f, true},
+    {"18_region_marseille_coast", 43.3, 5.4, 0.f, true},
+    {"19_region_nepal", 28.2, 84.0, 0.f, true},
+    {"20_region_iowa", 42.0, -93.6, 0.f, true},
 };
 
 constexpr int k_width = 1600;
@@ -367,9 +372,17 @@ int main(int argc, char** argv) {
       camera.pitch_radians = std::asin(std::clamp(dir.y, -1.f, 1.f));
       camera.yaw_radians = std::atan2(dir.x, dir.z);
       camera.distance = 1.f + view.altitude;
+      gsg::app::RegionView region;
+      if (view.region) {
+        region.enter(camera, view.lat, view.lon, terrain);
+        if (view.altitude > 0.f) {
+          camera.distance = camera.surface_radius + view.altitude;
+        }
+      }
       gsg::app::prepare_map_camera(camera, &terrain);
 
-      const auto* theater = stream.update(camera, true);
+      const auto* theater = view.region ? stream.update(camera, true) : nullptr;
+      region.set_theater(theater);
       if (theater && theater->id != uploaded) {
         g.open();
         const auto cm = gsg::app::texture_mips(theater->color);
@@ -406,6 +419,7 @@ int main(int argc, char** argv) {
       c.light_dir[1] = light.y;
       c.light_dir[2] = light.z;
       gsg::app::apply_map_constants(c, camera, &terrain, theater);
+      c.region_mode = view.region;
 
       g.open();
       g.list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
@@ -441,8 +455,10 @@ int main(int argc, char** argv) {
       }
       readback->Unmap(0, nullptr);
       if (theater) {
-        gsg::app::draw_sector_labels(hud, camera, terrain, *theater, c.sector_alpha);
+        gsg::app::draw_sector_labels(hud, camera, terrain, *theater, c.sector_alpha,
+                                     view.region);
       }
+      region.draw_overlay(hud);
       const auto path = out_dir / (std::string(view.name) + ".bmp");
       write_bmp(path, hud.bytes().data(), k_width, k_height,
                 static_cast<std::size_t>(k_width) * 4);

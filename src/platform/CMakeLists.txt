@@ -81,6 +81,7 @@ endif()
 add_executable(gsg_blank WIN32
   src/blank_main.cpp
   src/map_render.cpp
+  src/region_view.cpp
 )
 target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render gsg::globe
                       gsg::borders gsg::sim gsg::data gsg::ui gsg::draw
@@ -115,6 +116,7 @@ target_compile_definitions(gsg_blank
 add_executable(gsg_globe_snapshot
   src/globe_snapshot_main.cpp
   src/map_render.cpp
+  src/region_view.cpp
 )
 target_link_libraries(gsg_globe_snapshot PRIVATE gsg::render gsg::globe
                       gsg::borders gsg::draw gsg::terrain gsg::text)

@@ -319,7 +319,8 @@ void tag(draw::Image& image, int x, int y, std::string_view text, std::uint8_t a
 
 void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
                         const terrain::TerrainSet& terrain,
-                        const terrain::Theater& theater, float alpha) {
+                        const terrain::Theater& theater, float alpha,
+                        bool region_style) {
   if (alpha <= 0.01f) {
     return;
   }
@@ -329,7 +330,10 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
   const auto a = static_cast<std::uint8_t>(std::clamp(alpha, 0.f, 1.f) * 255.f);
   // Label size follows the on-screen size of a sector.
   const float detail = globe::map_detail(camera);
-  const int size = static_cast<int>(std::lround(17.f + 11.f * std::clamp((detail - 0.7f) / 0.22f, 0.f, 1.f)));
+  int size = static_cast<int>(std::lround(17.f + 11.f * std::clamp((detail - 0.7f) / 0.22f, 0.f, 1.f)));
+  if (region_style) {
+    size = std::max(size + 3, 21);
+  }
   char last_col = 'A';
   for (const auto& s : theater.sectors) {
     last_col = std::max(last_col, s.name.empty() ? 'A' : s.name[0]);
@@ -340,8 +344,9 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
     if (globe::project_lat_lon(camera, image.width(), image.height(),
                                s.label.lat, s.label.lon, px, py, height)) {
       const int lift = s.subtitle.empty() ? 0 : size / 2;
-      label(image, static_cast<int>(px), static_cast<int>(py) - lift, "Sector " + s.name,
-            size, draw::Rgba{240, 243, 244, a});
+      label(image, static_cast<int>(px), static_cast<int>(py) - lift,
+            (region_style ? "SECTOR " : "Sector ") + s.name, size,
+            draw::Rgba{240, 243, 244, a});
       if (!s.subtitle.empty()) {
         const int sub = std::max(13, size * 4 / 5);
         label(image, static_cast<int>(px), static_cast<int>(py) - lift + size,
@@ -350,7 +355,7 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
     }
     // Edge tags on the outer columns, at the sector's outer frame edge.
     const char col = s.name.empty() ? ' ' : s.name[0];
-    if (col != 'A' && col != last_col) {
+    if (region_style || (col != 'A' && col != last_col)) {
       continue;
     }
     const auto& ring = s.ring;
