@@ -10,7 +10,7 @@ https://github.com/nvkelso/natural-earth-vector. Download these shapefile sets
 (.shp/.dbf/.shx) into one folder and pass it as --src:
   ne_10m_rivers_lake_centerlines, ne_10m_roads, ne_10m_lakes,
   ne_10m_urban_areas, ne_10m_airports, ne_10m_populated_places_simple,
-  ne_10m_railroads
+  ne_10m_railroads, ne_10m_rivers_europe, ne_10m_rivers_north_america
 
 Format (little endian):
   "GSGF" u32 version(1) u32 record_count
@@ -93,6 +93,14 @@ def main() -> None:
             continue
         for p in parts(sr.shape):
             add(1, int(sr.record["scalerank"]), sr.record["name"] or "", p)
+    # Regional supplements: many more mid-size rivers in Europe and North America.
+    for extra in ("ne_10m_rivers_europe", "ne_10m_rivers_north_america"):
+        r = shapefile.Reader(str(a.src / extra))
+        for sr in r.iterShapeRecords():
+            if "Lake" in (sr.record["featurecla"] or ""):
+                continue
+            for p in parts(sr.shape):
+                add(1, int(sr.record["scalerank"]), sr.record["name"] or "", p)
     r = shapefile.Reader(str(a.src / "ne_10m_roads"))
     for sr in r.iterShapeRecords():
         if sr.record["featurecla"] == "Ferry":
