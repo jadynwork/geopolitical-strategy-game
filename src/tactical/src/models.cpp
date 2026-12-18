@@ -196,9 +196,12 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
   const V3 stock{-0.02f, gun_y + 0.01f, 0.07f};
   switch (look.role) {
     case UnitRole::Heavy: {
-      const V3 muzzle{0.56f, gun_y + 0.02f, 0.03f};
-      torso.beam(stock, muzzle, 0.022f, 0.03f, gun, Mat::Flat);
-      torso.box(V3{0.12f, gun_y - 0.08f, 0.0f}, V3{0.2f, gun_y - 0.01f, 0.08f},
+      // PKM-style: slim stock and receiver, long thin barrel, box under it.
+      const V3 receiver{0.24f, gun_y + 0.015f, 0.035f};
+      const V3 muzzle{0.56f, gun_y + 0.025f, 0.03f};
+      torso.beam(stock, receiver, 0.015f, 0.024f, gun, Mat::Flat);
+      torso.beam(receiver, muzzle, 0.008f, 0.009f, gun, Mat::Flat);
+      torso.box(V3{0.13f, gun_y - 0.06f, 0.012f}, V3{0.19f, gun_y - 0.005f, 0.06f},
                 rgb(70, 72, 52), Mat::Flat);  // ammo box
       torso.beam(V3{0.46f, gun_y, 0.03f}, V3{0.52f, gun_y - 0.12f, 0.06f}, 0.008f,
                  0.008f, gun, Mat::Flat);  // bipod
