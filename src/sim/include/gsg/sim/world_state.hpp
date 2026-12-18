@@ -92,7 +92,9 @@ namespace gsg {
 ///     exports are financing or a later step, not part of this balance.
 ///     The balance does not add a second inflation or unrest rule.
 ///   tax_pressure = k_tax_unrest_pressure * (T - k_default_tax_rate)
+///                + k_harsh_policy_unrest * max(0, T - k_harsh_tax_rate)
 ///     applied to each owned region (higher tax → more unrest; lower → less).
+///     The second term is zero across the AI's slider range (D-018).
 ///
 /// Public spending (spending_level S in [0, 1], default 0.5):
 ///   budget_scale(C) = gdp_scale
@@ -105,6 +107,10 @@ namespace gsg {
 ///   upkeep(C)       = k_upkeep_per_region * owned * budget_scale
 ///   public_spend(C) = k_public_spend_per_region * S * owned * budget_scale
 ///   unrest_relief   = k_spend_unrest_relief * max(0, S - k_default_spending)
+///   cut_pressure    = k_spend_unrest_relief * max(0, k_default_spending - S)
+///                   + k_harsh_policy_unrest * max(0, k_harsh_spending_level - S)
+///     Cuts unsettle people at the same rate spending above default calms
+///     them; the harsh term is zero across the AI's slider range (D-018).
 ///
 /// Military (military_spending M in [0, 1], default 0.25; no combat):
 ///   military_cost(C) = k_military_cost_per_region * M * owned * budget_scale
@@ -646,6 +652,15 @@ struct EconomyParams {
   static constexpr double k_placeholder_spend_unrest_relief = 0.004;
   static constexpr double k_default_tax_rate = 0.5;
   static constexpr double k_placeholder_tax_unrest_pressure = 0.004;
+  /// Harsh policy (D-018): daily unrest per unit of tax above
+  /// k_harsh_tax_rate or spending below k_harsh_spending_level, on top of the
+  /// linear terms. With recovery pulling at k_unrest_recover_rate a day, one
+  /// harsh lever settles in protests and both together end in revolt. Both
+  /// limits sit outside the AI's slider range (k_ai_tax_max 0.80 is reachable
+  /// only in theory: the AI targets at most 0.62 tax and 0.35 spending).
+  static constexpr double k_harsh_policy_unrest = 0.015;
+  static constexpr double k_harsh_tax_rate = 0.70;
+  static constexpr double k_harsh_spending_level = 0.30;
   /// Share of statutory tax that is income tax. Exact in binary.
   static constexpr double k_revenue_income_share = 0.5;
   /// Share of statutory tax that is consumption tax. Production tax is the rest.
