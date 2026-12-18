@@ -295,10 +295,12 @@ GSG_TEST(forces_save_load_round_trip) {
     auto& first = w.forces().companies().front();
     first.path = {"x", "y"};
     first.progress_km = 3.5;
+    first.wounded = 7;
+    first.lead_squad = {{"SGT. KONE", 0, 0.45, 0.3}, {"BMP-2 IFV", 7, 1.0, 0.125}};
     w.forces().sites()[w.regions().front().id] = gsg::SiteLevels{1, 0, 2, 0, 0};
     for (int i = 0; i < 3; ++i) sim.tick_one_day();
     const auto text = gsg::serialize_simulation(sim);
-    GSG_EXPECT(text.find("version=48") != std::string::npos);
+    GSG_EXPECT(text.find("version=49") != std::string::npos);
     gsg::Simulation loaded{};
     gsg::deserialize_simulation(loaded, text);
     GSG_EXPECT(loaded.world().forces() == sim.world().forces());
@@ -507,4 +509,100 @@ GSG_TEST(rebel_state_survives_save_and_load) {
   GSG_EXPECT(r->rebel_strength == region(w, "aaa_2")->rebel_strength);
   GSG_EXPECT(loaded.world().forces().engagements().size() == 1);
   GSG_EXPECT(loaded.world().forces().engagements().front().rebels);
+}
+
+// ---------------------------------------------------------------- fix log item 7
+
+namespace {
+
+/// One engagement: aaa's company at aaa_2 walks into bbb_2's garrison and
+/// the given outcome is applied.
+std::uint32_t fight_once(gsg::WorldState& w, const gsg::EngagementOutcome& o) {
+  w.forces().set_resolver([o](const gsg::EngagementInput&) { return o; });
+  w.forces().set_auto_resolve_player(true);
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_2", units(3)).company;
+  w.forces().find_company(id)->training_days = 0;
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_2") == gsg::ForcesError::None);
+  for (int i = 0; i < 10 && w.forces().recent_reports().empty(); ++i) gsg::apply_forces_day(w);
+  GSG_EXPECT(!w.forces().recent_reports().empty());
+  return id;
+}
+
+} // namespace
+
+GSG_TEST(battle_wounded_leave_the_line_and_most_come_back) {
+  auto w = make_world();
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  o.attacker_killed = 5;
+  o.attacker_wounded = 20;
+  const auto id = fight_once(w, o);
+  const auto* c = w.forces().find_company(id);
+  GSG_EXPECT(c->wounded > 0);
+  GSG_EXPECT(c->troops + c->wounded <= 90 - 5);
+  const int line_after = c->troops;
+  run_days(w, 60);
+  c = w.forces().find_company(id);
+  GSG_EXPECT(c->wounded == 0);
+  // Most wounded returned; the dead never do.
+  GSG_EXPECT(c->troops > line_after + 12);
+  GSG_EXPECT(c->troops <= 90 - 5);
+}
+
+GSG_TEST(battle_experience_and_lead_squad_carry_over) {
+  auto w = make_world();
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  o.attacker_experience_gain = 0.12;
+  o.attacker_squad_known = true;
+  o.attacker_squad = {{"SGT. KONE", 0, 0.4, 0.2}, {"PVT. SY", 1, 1.0, 0.08}};
+  const auto id = fight_once(w, o);
+  const auto* c = w.forces().find_company(id);
+  GSG_EXPECT(std::abs(c->experience - 0.12) < 1e-9);
+  GSG_EXPECT(c->lead_squad.size() == 2);
+  GSG_EXPECT(c->lead_squad[0].name == "SGT. KONE");
+  const double hurt = c->lead_squad[0].health01;
+  GSG_EXPECT(hurt < 0.5);
+  run_days(w, 10);
+  c = w.forces().find_company(id);
+  GSG_EXPECT(c->lead_squad[0].health01 > hurt + 0.2);
+  GSG_EXPECT(std::abs(c->lead_squad[0].experience01 - 0.2) < 1e-9);
+}
+
+GSG_TEST(battle_without_given_experience_uses_the_default) {
+  auto w = make_world();
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  const auto id = fight_once(w, o);
+  GSG_EXPECT(std::abs(w.forces().find_company(id)->experience -
+                      gsg::ForcesParams::k_default_experience_gain) < 1e-9);
+  GSG_EXPECT(w.forces().find_company(id)->lead_squad.empty());
+}
+
+GSG_TEST(battle_damage_hurts_infrastructure_and_sites) {
+  {
+    auto w = make_world();
+    w.forces().sites()["bbb_2"] = gsg::SiteLevels{2, 0, 1, 0, 0};
+    gsg::EngagementOutcome o;
+    o.winner = gsg::EngagementWinner::Defender;
+    o.damage01 = 0.5;
+    (void)fight_once(w, o);
+    GSG_EXPECT(std::abs(region(w, "bbb_2")->infrastructure -
+                        (0.5 - 0.5 * gsg::ForcesParams::k_battle_infrastructure_damage)) < 1e-9);
+    // The best site lost a level.
+    GSG_EXPECT(w.forces().sites().at("bbb_2")[0] == 1);
+    GSG_EXPECT(w.forces().sites().at("bbb_2")[2] == 1);
+  }
+  {
+    auto w = make_world();
+    w.forces().sites()["bbb_2"] = gsg::SiteLevels{2, 0, 1, 0, 0};
+    gsg::EngagementOutcome o;
+    o.winner = gsg::EngagementWinner::Defender;
+    o.damage01 = 0.1;
+    (void)fight_once(w, o);
+    GSG_EXPECT(region(w, "bbb_2")->infrastructure < 0.5);
+    // A light battle leaves the sites standing.
+    GSG_EXPECT(w.forces().sites().at("bbb_2")[0] == 2);
+  }
 }

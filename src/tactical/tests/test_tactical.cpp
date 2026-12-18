@@ -241,8 +241,38 @@ void test_patrol() {
   CHECK(!b.finished());
 }
 
+// Fix log item 7: the result carries what the strategic layer keeps.
+void test_battle_feedback() {
+  const EngagementSetup s = make_sample_setup(11);
+  const EngagementResult r = auto_resolve(s);
+  CHECK(r.damage01 >= 0.f && r.damage01 <= 1.f);
+  CHECK(r.attacker_experience_gain > 0.f && r.attacker_experience_gain <= 0.1f);
+  CHECK(r.defender_experience_gain > 0.f && r.defender_experience_gain <= 0.1f);
+  CHECK(!r.lead_squad.empty());
+  for (const auto& m : r.lead_squad) {
+    CHECK(m.health01 > 0.f && m.health01 <= 1.f);
+    CHECK(m.experience01 > 0.f);  // every survivor learned something
+  }
+  // Fed back, the same squad walks into the next battle: same names, wounds
+  // and experience carried.
+  EngagementSetup next = make_sample_setup(12);
+  next.attacker.lead_squad = r.lead_squad;
+  const Battle b{next};
+  const auto squad = b.player_squad();
+  CHECK(squad.size() == r.lead_squad.size());
+  for (std::size_t i = 0; i < squad.size() && i < r.lead_squad.size(); ++i) {
+    const Unit* u = b.unit(squad[i]);
+    CHECK(u != nullptr && u->name == r.lead_squad[i].name);
+    CHECK(u != nullptr && u->experience01 == r.lead_squad[i].experience01);
+    if (r.lead_squad[i].health01 < 1.f) {
+      CHECK(u != nullptr && u->hp < u->max_hp);
+    }
+  }
+}
+
 int main() {
   test_rng();
+  test_battle_feedback();
   test_patrol();
   test_map();
   test_biomes();

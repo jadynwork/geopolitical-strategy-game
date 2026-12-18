@@ -135,6 +135,17 @@ gsg::tactical::ForceDesc to_force_desc(const gsg::ForceSide& side) {
   f.vehicles = std::max(0, side.vehicles);
   f.quality01 = static_cast<float>(std::clamp(side.quality01, 0.0, 1.0));
   f.morale01 = static_cast<float>(std::clamp(side.morale01, 0.0, 1.0));
+  // The company's named lead squad, wounds and experience carried over from
+  // its last battle (fix log item 7).
+  for (const auto& m : side.lead_squad) {
+    gsg::tactical::SquadMember t;
+    t.name = m.name;
+    t.role = static_cast<gsg::tactical::UnitRole>(
+        std::min<int>(m.role, static_cast<int>(gsg::tactical::UnitRole::Vehicle)));
+    t.health01 = static_cast<float>(std::clamp(m.health01, 0.0, 1.0));
+    t.experience01 = static_cast<float>(std::clamp(m.experience01, 0.0, 1.0));
+    f.lead_squad.push_back(std::move(t));
+  }
   return f;
 }
 
@@ -246,6 +257,22 @@ gsg::EngagementOutcome to_outcome(const gsg::tactical::EngagementResult& r) {
   o.defender_vehicles_lost = r.defender_vehicles_lost;
   o.territory_secured01 = static_cast<double>(r.territory_secured01);
   o.played_manually = true;
+  // Fix log item 7: experience, damage and the lead squad go back too.
+  o.attacker_experience_gain = static_cast<double>(r.attacker_experience_gain);
+  o.defender_experience_gain = static_cast<double>(r.defender_experience_gain);
+  o.damage01 = static_cast<double>(r.damage01);
+  std::vector<gsg::SquadMember> squad;
+  for (const auto& m : r.lead_squad) {
+    squad.push_back({m.name, static_cast<std::uint8_t>(m.role),
+                     static_cast<double>(m.health01), static_cast<double>(m.experience01)});
+  }
+  if (r.lead_squad_is_attacker) {
+    o.attacker_squad_known = true;
+    o.attacker_squad = std::move(squad);
+  } else {
+    o.defender_squad_known = true;
+    o.defender_squad = std::move(squad);
+  }
   return o;
 }
 

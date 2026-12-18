@@ -162,7 +162,7 @@ GSG_TEST(sector_output_is_not_saved) {
   GSG_EXPECT(original.world().regions()[0].agriculture_output > 0.0);
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=49") != std::string::npos);
   GSG_EXPECT(text.find("agriculture_output") == std::string::npos);
   GSG_EXPECT(text.find("industry_output") == std::string::npos);
   GSG_EXPECT(text.find("services_output") == std::string::npos);

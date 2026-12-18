@@ -205,7 +205,7 @@ GSG_TEST(relations_save_load_round_trip_and_old_save) {
   }
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=49") != std::string::npos);
   GSG_EXPECT(text.find("relation_pair_count=") != std::string::npos);
   GSG_EXPECT(text.find("stance_count=") != std::string::npos);
 
@@ -327,7 +327,7 @@ region1_gdp=0x1.f4p+9
   GSG_EXPECT(nearly_equal(old.world().relation_between("aaa", "bbb"), 0.0));
   GSG_EXPECT(nearly_equal(old.world().stance_toward("aaa", "bbb"), 0.0));
   const auto upgraded = gsg::serialize_simulation(old);
-  GSG_EXPECT(upgraded.find("version=48") != std::string::npos);
+  GSG_EXPECT(upgraded.find("version=49") != std::string::npos);
 }
 
 GSG_TEST(relations_determinism) {

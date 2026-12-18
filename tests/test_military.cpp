@@ -136,7 +136,7 @@ GSG_TEST(military_save_load_preserves_values) {
   original.world().find_country("mex")->readiness = 0.4;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=49") != std::string::npos);
   GSG_EXPECT(text.find("military_spending") != std::string::npos);
   GSG_EXPECT(text.find("army_strength") != std::string::npos);
   GSG_EXPECT(text.find("readiness") != std::string::npos);
@@ -161,9 +161,9 @@ GSG_TEST(military_v40_save_loads_default_readiness) {
   original.load_world_data(data);
   original.world().find_country("mex")->readiness = 0.8;
   auto text = gsg::serialize_simulation(original);
-  const auto ver = text.find("version=48");
+  const auto ver = text.find("version=49");
   GSG_EXPECT(ver != std::string::npos);
-  text.replace(ver, std::string("version=48").size(), "version=40");
+  text.replace(ver, std::string("version=49").size(), "version=40");
 
   gsg::Simulation old{};
   gsg::deserialize_simulation(old, text);
@@ -172,7 +172,7 @@ GSG_TEST(military_v40_save_loads_default_readiness) {
   GSG_EXPECT(old.world().find_country("mex")->army_strength ==
              gsg::EconomyParams::k_placeholder_initial_army_strength);
   const auto upgraded = gsg::serialize_simulation(old);
-  GSG_EXPECT(upgraded.find("version=48") != std::string::npos);
+  GSG_EXPECT(upgraded.find("version=49") != std::string::npos);
 }
 
 GSG_TEST(military_placeholder_does_not_suppress_unrest) {
