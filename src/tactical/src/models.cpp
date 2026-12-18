@@ -18,6 +18,37 @@ Col jitter(Col c, std::uint32_t& s, float amount) {
   return c * k;
 }
 
+// Angular low-poly rock: a squashed dome with jittered vertices and flat
+// facets, so it reads as broken stone rather than a smooth pebble.
+void faceted_rock(Mesh& m, V3 c, V3 r, Col col, std::uint32_t& s) {
+  constexpr int kSegs = 7;
+  constexpr int kRings = 3;
+  V3 v[kRings + 1][kSegs];
+  const float twist = frand(s) * 6.283f;
+  for (int k = 0; k <= kRings; ++k) {
+    const float phi = static_cast<float>(k) / static_cast<float>(kRings) * 1.45f;
+    for (int i = 0; i < kSegs; ++i) {
+      const float th = twist + static_cast<float>(i) / static_cast<float>(kSegs) * 6.283f;
+      const float j = 0.75f + frand(s) * 0.5f;
+      const float ring = std::cos(phi) * j;
+      v[k][i] = c + V3{std::cos(th) * ring * r.x, std::sin(phi) * r.y * (0.8f + frand(s) * 0.4f),
+                       std::sin(th) * ring * r.z};
+    }
+  }
+  const V3 top = c + V3{(frand(s) - 0.5f) * r.x * 0.4f, r.y * 1.02f, (frand(s) - 0.5f) * r.z * 0.4f};
+  for (int k = 0; k < kRings; ++k) {
+    for (int i = 0; i < kSegs; ++i) {
+      const int n = (i + 1) % kSegs;
+      const Col fc = jitter(col, s, 0.07f);
+      m.tri(v[k][i], v[k + 1][i], v[k][n], fc, Mat::Rock);
+      m.tri(v[k][n], v[k + 1][i], v[k + 1][n], fc, Mat::Rock);
+    }
+  }
+  for (int i = 0; i < kSegs; ++i) {
+    m.tri(v[kRings][i], top, v[kRings][(i + 1) % kSegs], jitter(col, s, 0.06f), Mat::Rock);
+  }
+}
+
 // Rotate a point around the z axis through `pivot` (pitching a limb or body
 // forward in the x-y plane).
 V3 rot_z(V3 p, V3 pivot, float ang) {
@@ -776,8 +807,7 @@ void build_prop(Mesh& m, TileKind kind, std::uint8_t variant, int connect,
       for (int i = 0; i < n; ++i) {
         const V3 c{(frand(s) - 0.5f) * 0.5f, 0.f, (frand(s) - 0.5f) * 0.5f};
         const float r = 0.25f + 0.2f * frand(s);
-        m.ellipsoid(c + V3{0, r * 0.5f, 0}, {r, r * (0.8f + frand(s) * 0.6f), r * 0.9f}, 4, 7,
-                    jitter(rgb(132, 120, 104), s, 0.1f), Mat::Rock);
+        faceted_rock(m, c, {r * 1.1f, r * (0.7f + frand(s) * 0.6f), r}, jitter(rgb(132, 124, 112), s, 0.1f), s);
       }
       break;
     }
@@ -1250,8 +1280,7 @@ void build_decor(Mesh& m, std::uint8_t type, std::uint8_t variant) {
     }
     case 5: {  // boulder
       const float r = 0.2f + frand(s) * 0.25f;
-      m.ellipsoid({0, r * 0.4f, 0}, {r, r * 0.7f, r * 0.85f}, 4, 7,
-                  jitter(rgb(136, 126, 110), s, 0.1f), Mat::Rock);
+      faceted_rock(m, {0, 0, 0}, {r, r * 0.75f, r * 0.85f}, jitter(rgb(136, 128, 116), s, 0.1f), s);
       break;
     }
     case 8:     // broadleaf tree
