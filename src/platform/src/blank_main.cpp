@@ -2465,8 +2465,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       return place.region_id;
     };
-    // Theater id -> the sim region it sits in (filled on first use).
-    std::unordered_map<std::string, std::string> theater_region;
+    // Theater id -> sim region -> indices of its sectors in that region
+    // (filled on first use; theater ids are stable, pointers are not).
+    std::unordered_map<std::string,
+                       std::unordered_map<std::string, std::vector<std::size_t>>>
+        theater_sectors;
 
     // Latitude / longitude to screen for the war-room overlay: the camera's
     // view-projection plus a front-face test on the unit globe.
@@ -2518,31 +2521,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         return rings;
       };
-      // Region view: companies stand on the theater's sectors.
-      const gsg::terrain::Theater* th =
-          startup->terrain.loaded()
-              ? gsg::app::theater_for_camera(startup->terrain, camera)
-              : nullptr;
+      // Region view: companies stand on the sectors of the open region that
+      // lie inside their sim region (keyed by theater id, which is stable).
+      const gsg::terrain::Theater* th = region_view.theater();
       if (th && !th->sectors.empty()) {
-        auto& region = theater_region[th->id];
-        if (region.empty()) {
-          region = region_of_latlon(th->center.lat, th->center.lon);
+        auto& by_region = theater_sectors[th->id];
+        if (by_region.empty()) {
+          for (std::size_t i = 0; i < th->sectors.size(); ++i) {
+            const auto& lb = th->sectors[i].label;
+            by_region[region_of_latlon(lb.lat, lb.lon)].push_back(i);
+          }
         }
-        proj.site = [th, region](const std::string& id, std::uint32_t key,
-                                 gsg::warroom::MapSite& out) {
-          if (id != region) {
-            return false;
-          }
-          const auto& sct =
-              th->sectors[gsg::warroom::pick_site(key, th->sectors.size())];
-          out.lat = sct.label.lat;
-          out.lon = sct.label.lon;
-          out.name = "Sector " + sct.name;
-          out.ring.clear();
-          for (const auto& p : sct.ring) {
-            out.ring.emplace_back(p.lat, p.lon);
-          }
-          return true;
+        const auto* sectors = &by_region;
+        proj.site = [th, sectors](const std::string& id, std::uint32_t key,
+                                  gsg::warroom::MapSite& out) {
+          const auto it = sectors->find(id);
+          return it != sectors->end() &&
+                 gsg::warroom::sector_site(th->sectors, it->second, key, out);
         };
       }
       // 0 at the whole-globe view, 1 at the closest regional zoom.
@@ -2900,6 +2895,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (r.consumed) {
             clicked_ui = true;
             dirty = true;
+          }
+          // A company marker on the globe opens its region view.
+          if (!r.open_region.empty() && !region_view.active()) {
+            const auto& rmap = sim.world().forces().map();
+            if (const auto* g = rmap ? rmap->find(r.open_region) : nullptr) {
+              region_view.enter(camera, g->lat, g->lon, startup->terrain);
+              grab_point.reset();
+              borders_need_refresh = true;
+            }
           }
         }
         if (pointer.click && !clicked_ui) {

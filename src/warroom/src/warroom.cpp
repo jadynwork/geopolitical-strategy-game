@@ -395,6 +395,8 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     if (const auto* co = world.forces().find_company(selected_)) {
       status_ = co->name + " selected. Right-click a region to move.";
       res.message = status_;
+      // On the globe a company marker opens its region view.
+      if (!region_view_) res.open_region = co->region;
     }
     return res;
   }
@@ -450,7 +452,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     if (proj.site && proj.site(id, key, out)) return true;
     const auto* g = map->find(id);
     if (!g) return false;
-    out = MapSite{g->lat, g->lon, {}, {}};
+    out = MapSite{}; out.lat = g->lat; out.lon = g->lon;
     return true;
   };
   auto project_ring = [&](const MapSite& s) {
@@ -466,6 +468,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   };
   constexpr std::uint32_t k_engagement_key = 0x80000000u;
   engagement_site_.clear();
+  engagement_site_detail_.clear();
 
   tacmap::OverlayScene scene;
   // Full badges, miniatures and order boxes belong to the region view (a
@@ -541,7 +544,9 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       m.subtitle = (here.name.empty() ? region_name(world, c.region) : here.name) + " // training " +
                    std::to_string(c.training_days) + "d";
     } else {
-      m.subtitle = here.name.empty() ? region_name(world, c.region) : region_name(world, c.region) + ", " + here.name;
+      m.subtitle = here.name.empty() ? region_name(world, c.region)
+                   : here.detail.empty() ? region_name(world, c.region) + ", " + here.name
+                                         : here.name + ": " + here.detail;
     }
     if (m.selected) {
       const auto dest = company_destination(c);
@@ -680,10 +685,10 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     return n;
   };
   auto add_contact = [&](const std::string& region, std::uint32_t engagement, const std::string& a,
-                         const std::string& d) -> std::string {
+                         const std::string& d) -> MapSite {
     MapSite s;
     Pt q;
-    if (!site_of(region, k_engagement_key | engagement, s) || !proj.project(s.lat, s.lon, q.x, q.y)) return {};
+    if (!site_of(region, k_engagement_key | engagement, s) || !proj.project(s.lat, s.lon, q.x, q.y)) return MapSite{};
     tacmap::ContactMarker k;
     k.at = {q.x - 70.f, q.y - 6.f};
     const std::string where = tacmap::upper(s.name.empty() ? region_name(world, region) : s.name);
@@ -697,14 +702,17 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     h.side = Side::Enemy;
     h.front = !s.ring.empty();
     if (!h.rings.empty()) scene.regions.push_back(std::move(h));
-    return s.name;
+    return s;
   };
   for (const auto& e : f.engagements()) {
     if (e.attacker_country != player && e.defender_country != player) continue;
     const auto in = engagement_input(world, e);
     const auto name = add_contact(e.region, e.id, contact_name(in.attacker.name, e.attacker_country),
                                   contact_name(in.defender.name, e.defender_country));
-    if (e.awaiting_player && engagement_site_.empty()) engagement_site_ = name;
+    if (e.awaiting_player && engagement_site_.empty()) {
+      engagement_site_ = name.name;
+      engagement_site_detail_ = name.detail;
+    }
   }
   for (const auto& r : f.recent_reports()) {
     if (r.attacker_country != player && r.defender_country != player) continue;
@@ -745,10 +753,15 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
     v.flags = region_view_;
     v.title = "COMPANY ENGAGEMENT //";
     const auto* g = map->find(e->region);
-    v.subtitle = tacmap::upper(engagement_site_.empty() ? region_name(world, e->region)
-                                                        : engagement_site_ + ", " + region_name(world, e->region)) +
-                 ": " +
-                 tacmap::upper(g ? title_case_terrain(g->terrain) : std::string("plains"));
+    // "SECTOR B-4: INDUSTRIAL OUTSKIRTS" in the region view, else the region
+    // and its terrain class.
+    const std::string terrain_word = g ? title_case_terrain(g->terrain) : std::string("plains");
+    v.subtitle = engagement_site_.empty()
+                     ? tacmap::upper(region_name(world, e->region)) + ": " + tacmap::upper(terrain_word)
+                     : tacmap::upper(engagement_site_) + ": " +
+                           tacmap::upper(engagement_site_detail_.empty() ? region_name(world, e->region) + " " +
+                                                                               terrain_word
+                                                                         : engagement_site_detail_);
     const bool player_attacks = in.player_is_attacker;
     const auto& mine = player_attacks ? in.attacker : in.defender;
     const auto& theirs = player_attacks ? in.defender : in.attacker;

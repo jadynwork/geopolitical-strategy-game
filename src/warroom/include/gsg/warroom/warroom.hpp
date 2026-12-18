@@ -26,6 +26,7 @@ struct MapSite {
   double lat = 0.0;
   double lon = 0.0;
   std::string name;                                   // "Sector B-4"
+  std::string detail;                                 // "Industrial Outskirts" (may be empty)
   std::vector<std::pair<double, double>> ring;        // lat, lon (optional)
 };
 
@@ -57,6 +58,9 @@ enum class Command : std::uint8_t {
 struct ClickResult {
   bool consumed = false;       // the map should not treat it as a selection
   std::string message;         // short status, empty = none
+  /// A company marker was clicked on the globe: open the region view on
+  /// this sim region.
+  std::string open_region;
 };
 
 class WarRoom {
@@ -142,6 +146,7 @@ private:
   bool panels_ready_ = false;
   tacmap::RectF engagement_rect_{};
   std::string engagement_site_;
+  std::string engagement_site_detail_;
   bool region_view_ = false;      // last paint_map was in the region view   // sector name of the player's contact, if any
   std::vector<tacmap::RectF> panel_rects_;
 };
