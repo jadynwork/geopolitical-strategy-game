@@ -933,6 +933,12 @@ enum class DecisionField : std::uint8_t {
   Stability,
   Education,
   Healthcare,
+  Infrastructure,
+  PublicSpending,
+  DebtRepayment,
+  Policing,
+  Welfare,
+  AntiCorruption,
 };
 
 constexpr double k_decision_step = 0.05;
@@ -975,6 +981,18 @@ constexpr double k_aid_amount = 10.0;
       return c.education_investment;
     case DecisionField::Healthcare:
       return c.healthcare_investment;
+    case DecisionField::Infrastructure:
+      return c.infrastructure_investment;
+    case DecisionField::PublicSpending:
+      return c.spending_level;
+    case DecisionField::DebtRepayment:
+      return c.debt_repayment;
+    case DecisionField::Policing:
+      return c.policing_spending;
+    case DecisionField::Welfare:
+      return c.welfare_spending;
+    case DecisionField::AntiCorruption:
+      return c.anti_corruption_spending;
   }
   return 0.0;
 }
@@ -1000,6 +1018,18 @@ bool apply_decision_value(gsg::WorldState& world, std::string_view country_id,
       return world.set_education_investment(country_id, value);
     case DecisionField::Healthcare:
       return world.set_healthcare_investment(country_id, value);
+    case DecisionField::Infrastructure:
+      return world.set_infrastructure_investment(country_id, value);
+    case DecisionField::PublicSpending:
+      return world.set_spending_level(country_id, value);
+    case DecisionField::DebtRepayment:
+      return world.set_debt_repayment(country_id, value);
+    case DecisionField::Policing:
+      return world.set_policing_spending(country_id, value);
+    case DecisionField::Welfare:
+      return world.set_welfare_spending(country_id, value);
+    case DecisionField::AntiCorruption:
+      return world.set_anti_corruption_spending(country_id, value);
   }
   return false;
 }
@@ -1011,13 +1041,21 @@ bool apply_decision_value(gsg::WorldState& world, std::string_view country_id,
   return buf;
 }
 
+// Same order as the policy page rows (play_hud.hpp): five per column.
 constexpr DecisionField k_policy_fields[] = {
     DecisionField::Agriculture, DecisionField::Energy,
     DecisionField::Materials,   DecisionField::Research,
-    DecisionField::Military,    DecisionField::Tax,
+    DecisionField::Infrastructure,
+    DecisionField::Tax,         DecisionField::PublicSpending,
+    DecisionField::DebtRepayment, DecisionField::Military,
+    DecisionField::Policing,
     DecisionField::Stability,   DecisionField::Education,
-    DecisionField::Healthcare,
+    DecisionField::Healthcare,  DecisionField::Welfare,
+    DecisionField::AntiCorruption,
 };
+static_assert(std::size(k_policy_fields) ==
+                  std::tuple_size_v<decltype(gsg::ui::PlayHud::rows)>,
+              "one policy field per policy page row");
 
 constexpr const char* k_unavailable = "unavailable";
 
