@@ -196,9 +196,12 @@ void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) 
   const V3 stock{-0.02f, gun_y + 0.01f, 0.07f};
   switch (look.role) {
     case UnitRole::Heavy: {
-      const V3 muzzle{0.56f, gun_y + 0.02f, 0.03f};
-      torso.beam(stock, muzzle, 0.022f, 0.03f, gun, Mat::Flat);
-      torso.box(V3{0.12f, gun_y - 0.08f, 0.0f}, V3{0.2f, gun_y - 0.01f, 0.08f},
+      // PKM-style: slim stock and receiver, long thin barrel, box under it.
+      const V3 receiver{0.24f, gun_y + 0.015f, 0.035f};
+      const V3 muzzle{0.56f, gun_y + 0.025f, 0.03f};
+      torso.beam(stock, receiver, 0.015f, 0.024f, gun, Mat::Flat);
+      torso.beam(receiver, muzzle, 0.008f, 0.009f, gun, Mat::Flat);
+      torso.box(V3{0.13f, gun_y - 0.06f, 0.012f}, V3{0.19f, gun_y - 0.005f, 0.06f},
                 rgb(70, 72, 52), Mat::Flat);  // ammo box
       torso.beam(V3{0.46f, gun_y, 0.03f}, V3{0.52f, gun_y - 0.12f, 0.06f}, 0.008f,
                  0.008f, gun, Mat::Flat);  // bipod
@@ -1364,15 +1367,21 @@ void build_decor(Mesh& m, std::uint8_t type, std::uint8_t variant) {
       break;
     }
     case 13: {  // green grass tuft
+      // A clump of a few tufts, some dried at the tips, so grass reads as
+      // texture across the ground instead of lone spikes.
       const Col g = jitter(rgb(96, 120, 56), s, 0.15f);
-      for (int i = 0; i < 9; ++i) {
+      const Col dry = rgb(150, 140, 86);
+      for (int i = 0; i < 22; ++i) {
         const float a = frand(s) * 6.283f;
-        const float h = 0.1f + 0.12f * frand(s);
-        const V3 b{std::cos(a) * 0.04f, 0.f, std::sin(a) * 0.04f};
-        const V3 tip = b * 2.5f + V3{0, h, 0};
+        const float h = 0.08f + 0.14f * frand(s);
+        const float spread = 0.03f + 0.16f * frand(s);
+        const float ca = frand(s) * 6.283f;
+        const V3 b{std::cos(ca) * spread + std::cos(a) * 0.03f, 0.f, std::sin(ca) * spread + std::sin(a) * 0.03f};
+        const Col gc = i % 4 == 0 ? mix(g, dry, 0.6f) : g;
+        const V3 tip = b + V3{std::cos(a) * 0.06f, h, std::sin(a) * 0.06f};
         const V3 side{-std::sin(a) * 0.014f, 0.f, std::cos(a) * 0.014f};
-        m.tri(b - side, b + side, tip, g, Mat::Foliage);
-        m.tri(b + side, b - side, tip, g, Mat::Foliage);
+        m.tri(b - side, b + side, tip, gc, Mat::Foliage);
+        m.tri(b + side, b - side, tip, gc, Mat::Foliage);
       }
       break;
     }
