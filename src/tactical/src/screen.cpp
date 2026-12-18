@@ -217,7 +217,7 @@ struct BattleScreen::Impl {
   std::string toast;
   float toast_t = 0.f;
   float clock = 0.f;
-  int zoom_level = 3;
+  int zoom_level = 1;
   float ambient_timer = 0.5f;
   std::uint32_t ambient_seed = 12345u;
   bool follow = false;
@@ -267,9 +267,8 @@ struct BattleScreen::Impl {
 
   // --- helpers -----------------------------------------------------------------
 
-  [[nodiscard]] bool woodland_camo() const {
-    const Terrain t = battle.setup().terrain;
-    return t == Terrain::Forest || t == Terrain::Plains;
+  [[nodiscard]] gfx::Camo squad_camo() const {
+    return gfx::biome_style(battle.setup().terrain).camo;
   }
 
   [[nodiscard]] const Unit& U(int id) const { return battle.units()[static_cast<std::size_t>(id)]; }
@@ -333,14 +332,18 @@ struct BattleScreen::Impl {
       cam.height = sz;
       Mesh m;
       if (u.is_vehicle()) {
-        gfx::build_apc(m, false);
+        if (arid_terrain(battle.setup().terrain)) {
+          gfx::build_apc(m, false);
+        } else {
+          gfx::build_ifv(m, false);
+        }
         cam.yaw = 1.0f;
         cam.pitch = 0.35f;
         cam.zoom = 34.f;
         cam.target = {0.f, 0.55f, 0.f};
       } else {
         gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5),
-                            woodland_camo()};
+                            squad_camo()};
         gfx::SoldierPose pose;
         pose.aim = 0.f;
         gfx::build_soldier(m, look, pose);
@@ -1033,14 +1036,17 @@ struct BattleScreen::Impl {
     if (u.is_vehicle()) {
       const bool insurgent = u.side == Side::Enemy && u.militia;
       const bool apc = !u.militia && u.side != Side::Enemy ? u.group.empty() : !u.militia;
-      if (apc) {
+      const bool tracked = !arid_terrain(battle.setup().terrain) && friendly(u.side) && !u.militia;
+      if (tracked) {
+        gfx::build_ifv(m, !d.alive);
+      } else if (apc) {
         gfx::build_apc(m, !d.alive);
       } else {
         gfx::build_technical(m, insurgent, !d.alive);
       }
     } else {
       gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5),
-                            woodland_camo()};
+                            squad_camo()};
       gfx::SoldierPose pose;
       pose.crouch = d.crouch;
       pose.walk = d.walk;
@@ -1429,7 +1435,12 @@ struct BattleScreen::Impl {
     hud::fill(out, {0, top_h - 1, W, 1}, hc::edge);
     const int ty = (top_h - text.height(px)) / 2;
     text.draw(out, static_cast<int>(14 * s), ty, opt.build_label, px, hc::text);
-    const std::string center = upper(setup.sector_name) + " // COMPANY-SCALE ENGAGEMENT";
+    static const char* const k_setting[] = {"CITY STREETS",       "OPEN DESERT",     "WOODLAND",
+                                             "FARMLAND",           "MOUNTAIN PASS",   "INDUSTRIAL OUTSKIRTS",
+                                             "JUNGLE",             "ARCTIC TUNDRA",   "COASTLINE"};
+    const auto ti = static_cast<std::size_t>(setup.terrain);
+    const std::string setting = ti < std::size(k_setting) ? k_setting[ti] : "OPEN GROUND";
+    const std::string center = upper(setup.sector_name) + " // " + setting + " // COMPANY ENGAGEMENT";
     text.draw(out, (W - text.width(center, px)) / 2, ty, center, px, hc::text);
     char right[160];
     std::snprintf(right, sizeof(right), "CPU %.1f ms // %d FPS // PLAYER: %s", frame_ms,

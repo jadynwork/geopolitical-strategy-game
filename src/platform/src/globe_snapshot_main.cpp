@@ -10,6 +10,7 @@
 // exactly as the game window composites them.
 
 #include "map_render.hpp"
+#include "region_view.hpp"
 
 #include "gsg/borders/borders.hpp"
 #include "gsg/borders/lookup.hpp"
@@ -26,6 +27,7 @@
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/solar.hpp"
 #include "gsg/render/globe_gpu.hpp"
+#include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
 #include "gsg/text/raster.hpp"
 
@@ -56,21 +58,31 @@ struct View {
   double lat;
   double lon;
   float altitude;
+  bool region = false;  ///< Open the region view (bird's-eye sector map)
   bool companies = false;  // stage the war room over this view
 };
 
-// Whole globe, continent, country, theater approach, sector map.
+// Globe views, then the region view across biomes.
 constexpr View k_views[] = {
     {"01_globe_africa", 8.0, 10.0, 1.8f},
     {"02_globe_asia", 30.0, 85.0, 1.8f},
     {"03_continent_europe", 47.0, 12.0, 0.35f},
     {"04_himalaya_relief", 29.5, 85.0, 0.08f},
     {"05_country_mali", 16.0, -1.5, 0.12f},
-    {"06_theater_approach", 16.2, -0.04, 0.02f},
-    {"07_gao_operational", 16.24, -0.04, 0.0058f},
-    {"08_gao_close", 16.25, -0.01, 0.0026f},
-    {"09_region_view_companies", 16.24, 0.02, 0.0058f, true},
-    {"10_region_view_companies_close", 16.25, 0.0, 0.0040f, true},
+    {"06_globe_zoom_limit", 16.2, -0.04, 0.03f},
+    {"10_region_gao", 16.27, -0.04, 0.f, true},
+    {"11_region_gao_close", 16.27, -0.04, 0.0018f, true},
+    {"12_region_kupyansk", 49.71, 37.62, 0.f, true},
+    {"13_region_kupyansk_close", 49.71, 37.62, 0.0018f, true},
+    {"14_region_kandahar", 31.6, 65.7, 0.f, true},
+    {"15_region_alps", 46.5, 8.0, 0.f, true},
+    {"16_region_amazon", -3.1, -60.0, 0.f, true},
+    {"17_region_siberia", 66.5, 76.6, 0.f, true},
+    {"18_region_marseille_coast", 43.3, 5.4, 0.f, true},
+    {"19_region_nepal", 28.2, 84.0, 0.f, true},
+    {"20_region_iowa", 42.0, -93.6, 0.f, true},
+    {"21_region_gao_companies", 16.27, -0.04, 0.f, true, true},
+    {"22_region_gao_companies_close", 16.27, -0.04, 0.0028f, true, true},
 };
 
 // geoBoundaries ADM1 id -> sim region id (roster/observed/region_members.csv).
@@ -261,6 +273,14 @@ int main(int argc, char** argv) {
       return 2;
     }
     log("terrain loaded, theaters: " + std::to_string(terrain.theaters().size()));
+    gsg::terrain::FeatureSet features;
+    if (!features.load(std::string(GSG_TERRAIN_DIR) + "/world/features.bin", err)) {
+      std::cerr << "features: " << err << "\n";
+    }
+    for (auto& t : terrain.mutable_theaters()) {
+      gsg::terrain::describe_sectors(t, terrain, &features);
+    }
+    gsg::app::TheaterStream stream(terrain, &features);
 
     Gpu g = make_gpu(hardware);
     gsg::render::GlobeGpu globe;
@@ -407,17 +427,25 @@ int main(int argc, char** argv) {
       }
     }
 
-    const gsg::terrain::Theater* uploaded = nullptr;
+    std::string uploaded;
     for (const View& view : k_views) {
       gsg::globe::OrbitCamera camera;
       const auto dir = gsg::globe::lat_lon_to_unit(view.lat, view.lon);
       camera.pitch_radians = std::asin(std::clamp(dir.y, -1.f, 1.f));
       camera.yaw_radians = std::atan2(dir.x, dir.z);
       camera.distance = 1.f + view.altitude;
+      gsg::app::RegionView region;
+      if (view.region) {
+        region.enter(camera, view.lat, view.lon, terrain);
+        if (view.altitude > 0.f) {
+          camera.distance = camera.surface_radius + view.altitude;
+        }
+      }
       gsg::app::prepare_map_camera(camera, &terrain);
 
-      const auto* theater = gsg::app::theater_for_camera(terrain, camera);
-      if (theater && theater != uploaded) {
+      const auto* theater = view.region ? stream.update(camera, true) : nullptr;
+      region.set_theater(theater);
+      if (theater && theater->id != uploaded) {
         g.open();
         const auto cm = gsg::app::texture_mips(theater->color);
         const auto hm = gsg::app::texture_mips(theater->height);
@@ -435,7 +463,7 @@ int main(int argc, char** argv) {
         globe.set_sector_lines(g.device.Get(), g.list.Get(), g.queue.Get(), sv, si);
         g.submit_and_wait();
         globe.release_staging();
-        uploaded = theater;
+        uploaded = theater->id;
         log(std::string("theater uploaded: ") + theater->id);
       }
 
@@ -453,6 +481,7 @@ int main(int argc, char** argv) {
       c.light_dir[1] = light.y;
       c.light_dir[2] = light.z;
       gsg::app::apply_map_constants(c, camera, &terrain, theater);
+      c.region_mode = view.region;
 
       g.open();
       g.list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
@@ -488,8 +517,10 @@ int main(int argc, char** argv) {
       }
       readback->Unmap(0, nullptr);
       if (theater) {
-        gsg::app::draw_sector_labels(hud, camera, terrain, *theater, c.sector_alpha);
+        gsg::app::draw_sector_labels(hud, camera, terrain, *theater, c.sector_alpha,
+                                     view.region);
       }
+      region.draw_overlay(hud);
       if (view.companies && sim && demo.ok) {
         const gsg::globe::SurfaceHeightFn height_fn = [&terrain](double la, double lo, float ex) {
           return terrain.displacement_units(la, lo, ex);

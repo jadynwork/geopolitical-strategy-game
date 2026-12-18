@@ -59,6 +59,9 @@ enum class TileKind : std::uint8_t {
   Water,       ///< impassable, no cover
 };
 
+/// Desert-type biomes (technicals and wheeled APCs rather than tracked IFVs).
+[[nodiscard]] bool arid_terrain(Terrain t) noexcept;
+
 [[nodiscard]] bool tile_walkable(TileKind kind) noexcept;
 [[nodiscard]] bool tile_blocks_sight(TileKind kind) noexcept;
 [[nodiscard]] Cover tile_cover(TileKind kind) noexcept;

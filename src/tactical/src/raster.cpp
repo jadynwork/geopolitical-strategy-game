@@ -611,6 +611,56 @@ Col material_detail(Mat mat, Col base, V3 wp, V3 lp, V3 n) {
       const float fine = hash2(static_cast<int>(wp.x * 50.f + wp.y * 31.f), static_cast<int>(wp.z * 50.f));
       return base * (0.8f + 0.3f * f + 0.06f * fine);
     }
+    case Mat::Brick: {
+      const bool vert = std::fabs(n.y) < 0.5f;
+      if (!vert) {
+        return base * (0.9f + 0.15f * fbm2(wp.x * 6.f, wp.z * 6.f, 2));
+      }
+      const float u = std::fabs(n.x) > std::fabs(n.z) ? wp.z : wp.x;
+      const float v = wp.y;
+      const float row = std::floor(v / 0.06f);
+      const float off = std::fmod(row, 2.f) * 0.065f;
+      const float bu = std::fmod(u + off + 100.f, 0.13f);
+      const float bv = std::fmod(v + 100.f, 0.06f);
+      const float brick = hash2(static_cast<int>((u + off) / 0.13f + 500.f), static_cast<int>(row + 500.f));
+      Col c = base * (0.82f + 0.3f * brick);
+      if (bu < 0.012f || bv < 0.01f) {
+        c = rgb(150, 140, 128) * 0.9f;  // mortar
+      }
+      // Soot and grime toward the ground and in patches.
+      const float grime = fbm2(u * 0.9f + 3.f, v * 1.4f, 3);
+      c = c * (0.78f + 0.28f * grime) * (0.85f + 0.15f * std::min(1.f, v * 0.8f));
+      return c;
+    }
+    case Mat::Snow: {
+      const float f = fbm2(wp.x * 1.3f, wp.z * 1.3f, 3);
+      const float fine = hash2(static_cast<int>(wp.x * 60.f), static_cast<int>(wp.z * 60.f));
+      return base * (0.93f + 0.07f * f + 0.03f * fine);
+    }
+    case Mat::Water: {
+      const float f = fbm2(wp.x * 1.5f + wp.z * 0.3f, wp.z * 4.f, 3);
+      const float glint = fbm2(wp.x * 9.f, wp.z * 3.f, 2);
+      Col c = base * (0.85f + 0.25f * f);
+      if (glint > 0.72f) {
+        c = mix(c, rgb(220, 235, 240), (glint - 0.72f) * 2.f);
+      }
+      return c;
+    }
+    case Mat::Grass: {
+      // Base colour carries the grass; trodden mud shows through in patches.
+      const float big = fbm2(wp.x * 0.45f + 17.f, wp.z * 0.45f, 3);
+      const float mid = fbm2(wp.x * 2.3f, wp.z * 2.3f, 2);
+      const float blade = hash2(static_cast<int>(wp.x * 70.f), static_cast<int>(wp.z * 70.f));
+      Col c = base * (0.82f + 0.3f * mid) * (0.9f + 0.2f * blade);
+      const Col dry = base * Col{1.25f, 1.12f, 0.85f};
+      c = mix(c, dry, std::clamp((big - 0.55f) * 2.5f, 0.f, 0.6f));
+      return c;
+    }
+    case Mat::Thatch: {
+      const float u = std::fabs(n.x) > std::fabs(n.z) ? wp.z : wp.x;
+      const float strand = hash2(static_cast<int>(u * 90.f), static_cast<int>(wp.y * 12.f));
+      return base * (0.8f + 0.3f * strand);
+    }
     default:
       return base;
   }
@@ -620,7 +670,7 @@ Col material_detail(Mat mat, Col base, V3 wp, V3 lp, V3 n) {
 // sand and plaster catch the low sun.
 V3 bump(Mat mat, V3 wp, V3 n) {
   float sx = 0.f, sz = 0.f;
-  if (mat == Mat::Sand || mat == Mat::Road) {
+  if (mat == Mat::Sand || mat == Mat::Road || mat == Mat::Grass || mat == Mat::Snow) {
     const float e = 0.02f;
     auto h = [](float x, float z) {
       return fbm2(x * 3.2f, z * 3.2f, 2) * 0.5f + noise2(x * 14.f, z * 14.f) * 0.18f;
@@ -628,10 +678,10 @@ V3 bump(Mat mat, V3 wp, V3 n) {
     const float h0 = h(wp.x, wp.z);
     sx = (h(wp.x + e, wp.z) - h0) / e;
     sz = (h(wp.x, wp.z + e) - h0) / e;
-    const float k = mat == Mat::Sand ? 0.09f : 0.06f;
+    const float k = mat == Mat::Road ? 0.06f : mat == Mat::Snow ? 0.05f : 0.09f;
     return normalize(V3{n.x - sx * k, n.y, n.z - sz * k});
   }
-  if ((mat == Mat::MudBrick || mat == Mat::Plaster) && std::fabs(n.y) < 0.5f) {
+  if ((mat == Mat::MudBrick || mat == Mat::Plaster || mat == Mat::Brick) && std::fabs(n.y) < 0.5f) {
     const float u = std::fabs(n.x) > std::fabs(n.z) ? wp.z : wp.x;
     const float e = 0.01f;
     auto h = [](float a, float b) { return fbm2(a * 9.f, b * 9.f, 2); };

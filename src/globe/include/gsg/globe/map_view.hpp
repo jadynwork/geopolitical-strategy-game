@@ -9,7 +9,7 @@
 namespace gsg::globe {
 
 /// Map zoom range, in altitude above the unit globe (1 unit = 6371 km).
-inline constexpr float k_map_min_altitude = 0.0022f;  ///< ~14 km: sector view
+inline constexpr float k_map_min_altitude = 0.0013f;  ///< ~8 km: close sector view
 inline constexpr float k_map_max_altitude = 19.f;
 /// Altitude at or above which the map is fully "globe" (detail 0).
 inline constexpr float k_map_globe_altitude = 0.6f;

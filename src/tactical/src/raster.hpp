@@ -66,6 +66,11 @@ enum class Mat : std::uint8_t {
   Rubber,
   Rock,
   Emissive,   ///< unlit (muzzle flash, lights)
+  Brick,      ///< fired brick courses with mortar lines
+  Snow,
+  Water,
+  Grass,      ///< ground: grass with mud showing through
+  Thatch,
 };
 
 struct Vtx {
