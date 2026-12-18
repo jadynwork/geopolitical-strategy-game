@@ -169,6 +169,68 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
   return s;
 }
 
+// A free tactical view of `region` with no engagement: the player's company
+// there (or a patrol of the player's army) on the region's ground, no enemy.
+gsg::tactical::EngagementSetup patrol_setup(const gsg::WorldState& world,
+                                            const std::string& region,
+                                            const gsg::RegionGeo* geo,
+                                            std::uint64_t seed) {
+  gsg::tactical::EngagementSetup s = gsg::tactical::make_sample_setup(seed);
+  s.patrol = true;
+  s.engagement_id.clear();
+  s.region_id = region;
+  s.player_is_attacker = true;
+  std::string name = region;
+  for (const auto& r : world.regions()) {
+    if (r.id == region) {
+      name = r.name.empty() ? r.id : r.name;
+      break;
+    }
+  }
+  std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) {
+    return static_cast<char>(std::toupper(ch));
+  });
+  s.sector_name = name + " // SECTOR " + std::to_string(seed % 9 + 1);
+  gsg::tactical::Terrain base = gsg::tactical::Terrain::Plains;
+  if (geo != nullptr) {
+    switch (geo->terrain) {
+    case gsg::Terrain::Urban: base = gsg::tactical::Terrain::Urban; break;
+    case gsg::Terrain::Desert: base = gsg::tactical::Terrain::Desert; break;
+    case gsg::Terrain::Forest: base = gsg::tactical::Terrain::Forest; break;
+    case gsg::Terrain::Mountain: base = gsg::tactical::Terrain::Mountain; break;
+    default: break;
+    }
+    base = gsg::tactical::refine_biome(
+        base, geo->lat, geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Minerals)],
+        geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Timber)]);
+  }
+  s.terrain = base;
+  const std::string& player = world.player_country();
+  s.attacker.country_id = player;
+  s.attacker.company_id.clear();
+  if (const auto* c = world.find_country(player)) {
+    s.attacker.display_name = c->name + " Patrol";
+  }
+  // Prefer the strongest of the player's companies standing in the region.
+  const gsg::Company* best = nullptr;
+  for (const auto& c : world.forces().companies()) {
+    if (c.owner == player && c.region == region && (best == nullptr || c.troops > best->troops)) {
+      best = &c;
+    }
+  }
+  if (best != nullptr) {
+    s.attacker.company_id = std::to_string(best->id);
+    s.attacker.display_name = best->name;
+    s.attacker.troops = std::max(1, best->troops);
+    s.attacker.vehicles = std::max(0, best->vehicles);
+    s.attacker.quality01 = static_cast<float>(std::clamp(best->experience, 0.0, 1.0));
+    s.attacker.morale01 = static_cast<float>(std::clamp(best->morale, 0.0, 1.0));
+  }
+  s.defender.troops = 0;
+  s.defender.vehicles = 0;
+  return s;
+}
+
 gsg::EngagementOutcome to_outcome(const gsg::tactical::EngagementResult& r) {
   gsg::EngagementOutcome o;
   switch (r.outcome) {
@@ -2779,6 +2841,34 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           battle = std::make_unique<gsg::tactical::BattleScreen>(setup, bopt);
           battle_engagement = 0;
           continue;
+        }
+
+        // V drops into the tactical view of the open region (or the region
+        // under the cursor on the globe) at any time, battle or not.
+        if (keys.had_input && keys.pressed.find('V') != std::string::npos) {
+          std::string region;
+          if (region_view.active()) {
+            region = region_of_latlon(region_view.center_lat(), region_view.center_lon());
+          }
+          if (region.empty()) {
+            region = region_at(pointer.x, pointer.y);
+          }
+          if (region.empty()) {
+            if (const auto* c = sim.world().find_country(sim.world().player_country())) {
+              region = c->capital_region;
+            }
+          }
+          if (!region.empty()) {
+            const auto& rmap = sim.world().forces().map();
+            ++battle_counter;
+            const auto setup = patrol_setup(
+                sim.world(), region, rmap ? rmap->find(region) : nullptr,
+                static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
+            sim_time.pause();
+            battle = std::make_unique<gsg::tactical::BattleScreen>(setup, battle_options());
+            battle_engagement = 0;
+            continue;
+          }
         }
 
         if (keys.had_input) {

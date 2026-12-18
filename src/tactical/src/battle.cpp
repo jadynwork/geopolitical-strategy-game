@@ -316,7 +316,7 @@ void Battle::spawn_forces() {
   }
 
   // --- enemy force --------------------------------------------------------
-  const int enemy_inf = std::clamp(theirs.troops / 12, 6, 13);
+  const int enemy_inf = setup_.patrol ? 0 : std::clamp(theirs.troops / 12, 6, 13);
   for (int i = 0; i < enemy_inf; ++i) {
     UnitRole role = UnitRole::Rifleman;
     if (i == 1 || i == 6) {
@@ -338,7 +338,7 @@ void Battle::spawn_forces() {
     u.pos = place(enemy_zone, true, 2.f);
     add_unit(std::move(u));
   }
-  const int enemy_veh = std::min(theirs.vehicles, 2);
+  const int enemy_veh = setup_.patrol ? 0 : std::min(theirs.vehicles, 2);
   for (int i = 0; i < enemy_veh; ++i) {
     Unit u = make_unit(UnitRole::Vehicle, Side::Enemy, q_theirs, theirs_militia,
                        0.f, 1.f);
@@ -994,7 +994,7 @@ void Battle::end_turn() {
       break;
     }
   }
-  if (turn_ > 20) {
+  if (turn_ > 20 && !setup_.patrol) {
     const float t = territory_secured01();
     const bool attacker_holds = t >= 0.67f;
     const bool defender_holds = t <= 0.34f;
@@ -1047,7 +1047,7 @@ void Battle::check_morale() {
 }
 
 void Battle::check_end() {
-  if (finished_) {
+  if (finished_ || setup_.patrol) {
     return;
   }
   const bool friendly_up = team_alive(true);
