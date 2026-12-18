@@ -12,8 +12,26 @@
 
 namespace gsg::tactical {
 
-/// Battlefield family. Picks the generator and the prop set.
-enum class Terrain : std::uint8_t { Urban, Desert, Forest, Plains, Mountain };
+/// Battlefield biome. Picks the map generator, ground, buildings, vegetation
+/// and camouflage. Plains is temperate farmland.
+enum class Terrain : std::uint8_t {
+  Urban,       ///< dense mud-brick town (arid)
+  Desert,
+  Forest,      ///< temperate / boreal woodland
+  Plains,      ///< temperate farmland
+  Mountain,
+  Industrial,  ///< brick warehouses, rail yards, concrete (temperate cities)
+  Jungle,
+  Arctic,
+  Coast,
+};
+
+[[nodiscard]] const char* terrain_name(Terrain terrain) noexcept;  // "INDUSTRIAL"
+
+/// Pick the battlefield biome for a region from its strategic terrain class
+/// and geography (latitude in degrees, deposits in [0, 1]).
+[[nodiscard]] Terrain refine_biome(Terrain base, double lat, double minerals01,
+                                   double timber01, bool coastal = false) noexcept;
 
 /// Role of one battlefield unit (a soldier, or one vehicle with its crew).
 enum class UnitRole : std::uint8_t {
