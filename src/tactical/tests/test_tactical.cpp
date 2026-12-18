@@ -224,8 +224,26 @@ void test_end_turn_cycles() {
 
 }  // namespace
 
+void test_patrol() {
+  // A patrol puts the squad on the ground with no enemy and never ends by
+  // itself: the player leaves when they choose.
+  auto setup = make_sample_setup(5);
+  setup.terrain = Terrain::Forest;
+  setup.patrol = true;
+  Battle b{setup};
+  CHECK(b.player_squad().size() >= 8);
+  for (const auto& u : b.units()) {
+    CHECK(u.side != Side::Enemy);
+  }
+  for (int i = 0; i < 30; ++i) {
+    b.end_turn();
+  }
+  CHECK(!b.finished());
+}
+
 int main() {
   test_rng();
+  test_patrol();
   test_map();
   test_biomes();
   test_spawn_and_squad();
