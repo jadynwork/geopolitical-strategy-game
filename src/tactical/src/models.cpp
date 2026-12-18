@@ -623,10 +623,23 @@ void build_prop(Mesh& m, TileKind kind, std::uint8_t variant, int connect,
       if (terrain == Terrain::Plains && low) {
         // Hedgerow.
         const bool along_z = (connect & 12) != 0 && (connect & 3) == 0;
-        for (int i = 0; i < 3; ++i) {
-          const float t = -0.33f + 0.33f * static_cast<float>(i);
-          const V3 c = along_z ? V3{0.f, 0.3f, t} : V3{t, 0.3f, 0.f};
-          m.ellipsoid(c, {0.3f, 0.32f, 0.3f}, 4, 6, jitter(rgb(66, 92, 44), s, 0.12f), Mat::Foliage);
+        // Lumpy shrubs of mixed size and shade over a dark base, with the odd
+        // flowering or dried bush, so the row reads as living hedge.
+        const auto P = [&](float t, float y, float w) { return along_z ? V3{w, y, t} : V3{t, y, w}; };
+        for (int i = 0; i < 4; ++i) {
+          const float t = -0.4f + 0.27f * static_cast<float>(i) + (frand(s) - 0.5f) * 0.08f;
+          m.ellipsoid(P(t, 0.16f, 0.f), {0.2f, 0.18f, 0.2f}, 3, 6, jitter(rgb(48, 68, 36), s, 0.1f),
+                      Mat::Foliage);
+        }
+        for (int i = 0; i < 6; ++i) {
+          const float t = -0.42f + 0.17f * static_cast<float>(i) + (frand(s) - 0.5f) * 0.1f;
+          const float r = 0.14f + frand(s) * 0.12f;
+          const float y = 0.24f + frand(s) * 0.2f;
+          Col leaf = jitter(rgb(70, 98, 46), s, 0.16f);
+          if (frand(s) < 0.12f) {
+            leaf = rgb(118, 112, 60);
+          }
+          m.ellipsoid(P(t, y, (frand(s) - 0.5f) * 0.16f), {r, r * 0.9f, r}, 4, 6, leaf, Mat::Foliage);
         }
         break;
       }
