@@ -5,6 +5,7 @@
 #include "gsg/sim/world_state.hpp"
 #include "test_harness.hpp"
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -297,7 +298,7 @@ GSG_TEST(forces_save_load_round_trip) {
     w.forces().sites()[w.regions().front().id] = gsg::SiteLevels{1, 0, 2, 0, 0};
     for (int i = 0; i < 3; ++i) sim.tick_one_day();
     const auto text = gsg::serialize_simulation(sim);
-    GSG_EXPECT(text.find("version=47") != std::string::npos);
+    GSG_EXPECT(text.find("version=48") != std::string::npos);
     gsg::Simulation loaded{};
     gsg::deserialize_simulation(loaded, text);
     GSG_EXPECT(loaded.world().forces() == sim.world().forces());
@@ -329,4 +330,181 @@ GSG_TEST(forces_roster_region_map_covers_roster) {
     }
     GSG_EXPECT(fr_de);
   }
+}
+
+// ---------------------------------------------------------------- rebels
+// Fix log items 2 and 3: a rebelling region takes its share of the army and
+// puts a force in the field that its owner can fight. Winning calms the
+// region; the region never changes hands in these fights.
+
+namespace {
+
+// Pushes aaa_2 over the rebellion line: unrest high for the 30-day timer.
+void start_rebellion(gsg::WorldState& w) {
+  for (auto& r : w.regions()) {
+    if (r.id == "aaa_2") {
+      r.unrest = 1.0;
+      r.high_unrest_days = gsg::EconomyParams::k_rebellion_days_required - 1;
+    }
+  }
+  w.apply_rebellion_day();
+}
+
+} // namespace
+
+GSG_TEST(rebels_take_their_share_of_the_army) {
+  auto w = make_world();
+  w.find_country("aaa")->army_strength = 10.0;
+  start_rebellion(w);
+  const auto* r = region(w, "aaa_2");
+  GSG_EXPECT(r->rebelling);
+  // aaa has two equal regions: half the army defects (before tie-down).
+  GSG_EXPECT(r->rebel_strength > 4.99 && r->rebel_strength < 5.01);
+  const double owner = w.find_country("aaa")->army_strength;
+  GSG_EXPECT(owner < 5.0 + 1e-9);
+  // Strength is conserved apart from the day's tie-down.
+  const double tied = w.find_country("aaa")->last_army_tied_down;
+  GSG_EXPECT(std::abs(owner + r->rebel_strength + tied - 10.0) < 1e-9);
+}
+
+GSG_TEST(rebels_are_fought_and_winning_lowers_unrest) {
+  auto w = make_world();
+  w.find_country("aaa")->army_strength = 10.0;
+  start_rebellion(w);
+  w.forces().set_auto_resolve_player(false);
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_cap", units(6, 2)).company;
+  GSG_EXPECT(id != 0);
+  w.forces().find_company(id)->training_days = 0;
+  GSG_EXPECT(gsg::order_move(w, id, "aaa_2") == gsg::ForcesError::None);
+  // The march stops on rebel ground and a rebel engagement starts.
+  bool started = false;
+  for (int d = 0; d < 6 && !started; ++d) {
+    gsg::apply_forces_day(w);
+    for (const auto& e : w.forces().engagements()) {
+      if (e.rebels) {
+        started = true;
+        GSG_EXPECT(e.region == "aaa_2");
+        GSG_EXPECT(e.attacker_country == "aaa");
+        GSG_EXPECT(e.defender == 0);
+        GSG_EXPECT(e.garrison_troops > 0);
+        const auto in = gsg::engagement_input(w, e);
+        GSG_EXPECT(in.defender.name == "aaa_2 rebels");
+      }
+    }
+  }
+  GSG_EXPECT(started);
+
+  // Resolve it as a clear win for the owner.
+  const auto e = w.forces().engagements().front();
+  const double unrest_before = region(w, "aaa_2")->unrest;
+  const double rebels_before = region(w, "aaa_2")->rebel_strength;
+  gsg::EngagementOutcome out;
+  out.winner = gsg::EngagementWinner::Attacker;
+  out.defender_killed = 40;
+  out.territory_secured01 = 1.0;
+  GSG_EXPECT(gsg::resolve_engagement(w, e.id, out));
+  const auto* r = region(w, "aaa_2");
+  GSG_EXPECT(r->country == "aaa");
+  GSG_EXPECT(r->unrest < unrest_before - gsg::ForcesParams::k_secure_unrest_relief + 1e-9);
+  GSG_EXPECT(r->rebel_strength < rebels_before);
+  GSG_EXPECT(!w.forces().recent_reports().back().region_captured);
+}
+
+GSG_TEST(rebels_beating_the_owner_raise_unrest) {
+  auto w = make_world();
+  w.find_country("aaa")->army_strength = 10.0;
+  start_rebellion(w);
+  for (auto& r : w.regions()) {
+    if (r.id == "aaa_2") r.unrest = 0.8;
+  }
+  w.forces().set_auto_resolve_player(false);
+  // No one can recruit on rebel ground: a company already stationed there.
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_cap", units(2)).company;
+  GSG_EXPECT(id != 0);
+  w.forces().find_company(id)->training_days = 0;
+  w.forces().find_company(id)->region = "aaa_2";
+  gsg::apply_forces_day(w);
+  GSG_EXPECT(w.forces().engagements().size() == 1);
+  const auto e = w.forces().engagements().front();
+  GSG_EXPECT(e.rebels);
+  gsg::EngagementOutcome out;
+  out.winner = gsg::EngagementWinner::Defender;
+  GSG_EXPECT(gsg::resolve_engagement(w, e.id, out));
+  GSG_EXPECT(std::abs(region(w, "aaa_2")->unrest - (0.8 + gsg::ForcesParams::k_rebel_win_unrest)) <
+             1e-9);
+}
+
+GSG_TEST(rebel_force_disbands_when_the_rebellion_ends_and_secedes_with_the_region) {
+  auto w = make_world();
+  w.find_country("aaa")->army_strength = 10.0;
+  start_rebellion(w);
+  for (auto& r : w.regions()) {
+    if (r.id == "aaa_2") r.unrest = 0.1;
+  }
+  w.apply_rebellion_day();
+  GSG_EXPECT(!region(w, "aaa_2")->rebelling);
+  GSG_EXPECT(region(w, "aaa_2")->rebel_strength == 0.0);
+
+  auto w2 = make_world();
+  w2.find_country("aaa")->army_strength = 10.0;
+  start_rebellion(w2);
+  const double rebels = region(w2, "aaa_2")->rebel_strength;
+  for (auto& r : w2.regions()) {
+    if (r.id == "aaa_2") {
+      r.rebelling_days = gsg::EconomyParams::k_secession_rebelling_days_required;
+    }
+  }
+  w2.apply_rebellion_day();
+  const auto* r = region(w2, "aaa_2");
+  GSG_EXPECT(r->country != "aaa");
+  const auto* breakaway = w2.find_country(r->country);
+  GSG_EXPECT(breakaway != nullptr);
+  // The breakaway keeps the rebel force on top of its GDP share.
+  GSG_EXPECT(breakaway->army_strength > rebels - 1e-9);
+  GSG_EXPECT(r->rebel_strength == 0.0);
+}
+
+GSG_TEST(ai_sends_companies_against_its_rebels) {
+  auto w = make_world();
+  w.set_player_country("bbb");
+  w.find_country("aaa")->army_strength = 10.0;
+  w.find_country("aaa")->treasury = 1.0e6;
+  start_rebellion(w);
+  const auto a1 = gsg::purchase_company(w, "aaa", "aaa_cap", units(3)).company;
+  const auto a2 = gsg::purchase_company(w, "aaa", "aaa_cap", units(3)).company;
+  GSG_EXPECT(a1 != 0 && a2 != 0);
+  w.forces().find_company(a1)->training_days = 0;
+  w.forces().find_company(a2)->training_days = 0;
+  bool sent = false;
+  for (int d = 0; d < 2 * static_cast<int>(gsg::ForcesParams::k_ai_period_days) && !sent; ++d) {
+    gsg::apply_forces_day(w);
+    for (const auto& c : w.forces().companies()) {
+      if (c.owner == "aaa" && (c.region == "aaa_2" || (!c.path.empty() && c.path.back() == "aaa_2"))) {
+        sent = true;
+      }
+    }
+  }
+  GSG_EXPECT(sent);
+}
+
+GSG_TEST(rebel_state_survives_save_and_load) {
+  auto w = make_world();
+  w.find_country("aaa")->army_strength = 10.0;
+  start_rebellion(w);
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_cap", units(3)).company;
+  GSG_EXPECT(id != 0);
+  w.forces().find_company(id)->training_days = 0;
+  w.forces().find_company(id)->region = "aaa_2";
+  w.forces().set_auto_resolve_player(false);
+  gsg::apply_forces_day(w);
+  GSG_EXPECT(w.forces().engagements().size() == 1);
+  gsg::Simulation sim{};
+  sim.replace_state(sim.clock(), sim.rng(), w);
+  const std::string text = gsg::serialize_simulation(sim);
+  gsg::Simulation loaded{};
+  gsg::deserialize_simulation(loaded, text);
+  const auto* r = region(loaded.world(), "aaa_2");
+  GSG_EXPECT(r->rebel_strength == region(w, "aaa_2")->rebel_strength);
+  GSG_EXPECT(loaded.world().forces().engagements().size() == 1);
+  GSG_EXPECT(loaded.world().forces().engagements().front().rebels);
 }

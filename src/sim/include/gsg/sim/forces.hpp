@@ -212,6 +212,11 @@ struct Engagement {
   std::uint64_t day_started{0};
   /// The player is in it and must choose fight or auto-resolve.
   bool awaiting_player{false};
+  /// The defender is the region's own rebels (fix log item 2): the attacker
+  /// is the region's owner, defender_country is empty, and garrison_troops
+  /// are the rebel fighters. Winning lowers the region's unrest instead of
+  /// capturing it.
+  bool rebels{false};
 
   [[nodiscard]] friend bool operator==(const Engagement&, const Engagement&) = default;
 };
@@ -253,6 +258,11 @@ struct ForcesParams {
   static constexpr double k_disband_strength = 0.15;
   /// Unrest added to a region captured in war.
   static constexpr double k_capture_unrest = 0.25;
+  /// Unrest removed from a rebelling region when its owner beats the rebels,
+  /// times the share of territory secured. PLACEHOLDER.
+  static constexpr double k_secure_unrest_relief = 0.20;
+  /// Unrest added when the rebels beat the owner's company. PLACEHOLDER.
+  static constexpr double k_rebel_win_unrest = 0.02;
   /// Army strength removed per soldier killed (strategic feedback).
   static constexpr double k_strength_per_soldier = 0.001;
   /// Daily morale recovery toward k_rest_morale out of combat.

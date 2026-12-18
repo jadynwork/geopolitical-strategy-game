@@ -13,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 47;
+constexpr int k_format_version = 48;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -157,6 +157,7 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("engagement", i, "seed") << '=' << e.seed << '\n';
     out << key_for("engagement", i, "day") << '=' << e.day_started << '\n';
     out << key_for("engagement", i, "awaiting") << '=' << (e.awaiting_player ? 1 : 0) << '\n';
+    out << key_for("engagement", i, "rebels") << '=' << (e.rebels ? 1 : 0) << '\n';
   }
   std::vector<std::string> site_keys;
   for (const auto& [k, v] : f.sites()) {
@@ -233,6 +234,10 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     e.seed = u64(key_for("engagement", i, "seed"));
     e.day_started = u64(key_for("engagement", i, "day"));
     e.awaiting_player = u64(key_for("engagement", i, "awaiting")) != 0;
+    // v48: engagements against a region's rebels. v47 saves have none.
+    if (const auto rb = map.find(key_for("engagement", i, "rebels")); rb != map.end()) {
+      e.rebels = parse_u64(rb->second, "engagement rebels") != 0;
+    }
     f.engagements().push_back(std::move(e));
   }
   const auto n_site = static_cast<std::size_t>(u64("site_count"));
@@ -489,6 +494,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "high_unrest_days") << '=' << r.high_unrest_days << '\n';
     out << key_for("region", i, "rebelling") << '=' << (r.rebelling ? 1 : 0) << '\n';
     out << key_for("region", i, "rebelling_days") << '=' << r.rebelling_days << '\n';
+    out << key_for("region", i, "rebel_strength") << '=' << r.rebel_strength << '\n';
     out << key_for("region", i, "population") << '=' << r.population << '\n';
     out << key_for("region", i, "infrastructure") << '=' << r.infrastructure << '\n';
     out << key_for("region", i, "unemployment") << '=' << r.unemployment << '\n';
@@ -918,6 +924,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
           static_cast<std::uint32_t>(parse_u64(require_key(map, rd_key), rd_key.c_str()));
     } else {
       r.rebelling_days = 0;
+    }
+    if (version >= 48) {
+      const auto rs_key = key_for("region", idx, "rebel_strength");
+      r.rebel_strength = parse_f64(require_key(map, rs_key), rs_key.c_str());
+      if (!(r.rebel_strength >= 0.0)) {
+        throw SaveError("region rebel_strength out of range");
+      }
+    } else {
+      // Older saves: a rebellion already under way has no force to fight.
+      r.rebel_strength = 0.0;
     }
     if (version >= 9) {
       const auto pop_key = key_for("region", idx, "population");
