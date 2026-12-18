@@ -2,6 +2,7 @@
 
 #include "gsg/terrain/dds.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -24,6 +25,12 @@ struct Sector {
   std::string subtitle;      ///< e.g. "Airport", "River Crossing" (may be empty)
 };
 
+/// Name of an admin area drawn on the sector map (see gsg/terrain/admin.hpp).
+struct AreaLabel {
+  std::string name;
+  LatLon label;
+};
+
 /// High-detail regional pack (Sentinel-2 imagery + 30 m elevation).
 struct Theater {
   std::string id;
@@ -37,6 +44,10 @@ struct Theater {
   Texture height;  ///< R16, metres + 32768
   std::vector<Sector> sectors;
   bool synthetic = false;  ///< Built at run time (gsg/terrain/synth.hpp)
+  /// State / province borders across the sector frame (fit_sectors_to_admin).
+  std::vector<std::array<LatLon, 2>> admin_edges;
+  /// State / province names to draw on the sector map.
+  std::vector<AreaLabel> areas;
 
   [[nodiscard]] bool contains(double lat, double lon) const noexcept {
     return lat >= south && lat <= north && lon >= west && lon <= east;

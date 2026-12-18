@@ -1,3 +1,4 @@
+#include "gsg/terrain/admin.hpp"
 #include "gsg/terrain/dds.hpp"
 #include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
@@ -190,8 +191,43 @@ void test_synth() {
 
 }  // namespace
 
+void test_admin_fit() {
+  using gsg::terrain::LatLon;
+  gsg::terrain::Theater t;
+  t.west = 0.0;
+  t.south = 0.0;
+  t.east = 3.0;
+  t.north = 3.0;
+  t.center = {1.5, 1.5};
+  t.id = "test";
+  t.sectors = gsg::terrain::make_sectors(t, 5, 4);
+  const std::size_t before = t.sectors.size();
+  // Two provinces split the frame along lon 1.5; a third lies far away.
+  gsg::terrain::AdminSet admin;
+  admin.add("West", "AAA", {{{-1, -1}, {-1, 1.5}, {4, 1.5}, {4, -1}}});
+  admin.add("East", "AAA", {{{-1, 1.5}, {-1, 4}, {4, 4}, {4, 1.5}}});
+  admin.add("Far", "BBB", {{{40, 40}, {40, 41}, {41, 41}, {41, 40}}});
+  admin.finish();
+  gsg::terrain::fit_sectors_to_admin(t, admin);
+  expect(t.sectors.size() > before, "sectors split at the province line");
+  bool crosses = false;
+  for (const auto& sec : t.sectors) {
+    bool west = false;
+    bool east = false;
+    for (const LatLon& p : sec.ring) {
+      west = west || p.lon < 1.5 - 1e-6;
+      east = east || p.lon > 1.5 + 1e-6;
+    }
+    crosses = crosses || (west && east);
+  }
+  expect(!crosses, "no sector crosses the province line");
+  expect(t.areas.size() == 2, "both provinces are named on the map");
+  expect(!t.admin_edges.empty(), "province border drawn across the frame");
+}
+
 int main() {
   test_cells();
+  test_admin_fit();
   test_synth();
   test_parse_and_bc4();
   test_elevation_code();

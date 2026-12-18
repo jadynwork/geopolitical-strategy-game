@@ -17,6 +17,7 @@ add_library(gsg_terrain
   src/terrain.cpp
   src/features.cpp
   src/synth.cpp
+  src/admin.cpp
 )
 add_library(gsg::terrain ALIAS gsg_terrain)
 

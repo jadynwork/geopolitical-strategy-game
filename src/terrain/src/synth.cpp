@@ -1,5 +1,7 @@
 #include "gsg/terrain/synth.hpp"
 
+#include "gsg/terrain/admin.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -626,6 +628,111 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
     return mix(mix(a, b, fx), mix(c, d, fx), fy);
   };
 
+  // Land from the admin outlines (accurate coastlines), at colour
+  // resolution and softened over ~150 m. The world water mask is a few km
+  // off in places; the outlines are what the sector map draws.
+  std::vector<float> land_soft;
+  if (options.admin != nullptr && !options.admin->empty()) {
+    std::vector<std::uint32_t> ids;
+    options.admin->query(cell.west, cell.south, cell.east, cell.north, ids);
+    std::vector<Ring> land_rings;
+    for (std::uint32_t id : ids) {
+      for (const auto& ring : options.admin->at(id).rings) {
+        Ring r;
+        r.x.reserve(ring.size());
+        r.y.reserve(ring.size());
+        for (const LatLon& p : ring) {
+          r.x.push_back(f.x_of(p.lon));
+          r.y.push_back(f.y_of(p.lat));
+        }
+        land_rings.push_back(std::move(r));
+      }
+    }
+    if (!land_rings.empty()) {
+      std::vector<std::uint8_t> m;
+      fill_rings(land_rings, f, nc, m);
+      land_soft.assign(m.begin(), m.end());
+      const int rad = std::max(1, static_cast<int>(150.0 / (W / nc)));
+      std::vector<float> tmp(land_soft.size());
+      for (int pass = 0; pass < 2; ++pass) {
+        // Separable box blur: rows, then columns.
+        for (int j = 0; j < nc; ++j) {
+          float acc = 0.f;
+          for (int i = -rad; i < nc + rad; ++i) {
+            const int add = i + rad;
+            const int sub = i - rad - 1;
+            const auto at = [&](int ii, int jj) {
+              return pass == 0 ? land_soft[static_cast<std::size_t>(jj) * nc + ii]
+                               : land_soft[static_cast<std::size_t>(ii) * nc + jj];
+            };
+            if (add >= 0 && add < nc) acc += at(add, j);
+            if (sub >= 0 && sub < nc) acc -= at(sub, j);
+            if (i >= 0 && i < nc) {
+              (pass == 0 ? tmp[static_cast<std::size_t>(j) * nc + i]
+                         : tmp[static_cast<std::size_t>(i) * nc + j]) = acc / (2 * rad + 1);
+            }
+          }
+        }
+        land_soft.swap(tmp);
+      }
+      // Coarse cells the world imagery paints as sea but the outlines call
+      // land: borrow colour from neighbouring land cells.
+      std::vector<std::uint8_t> ok(static_cast<std::size_t>(ng) * ng, 1);
+      for (int j = 0; j < ng; ++j) {
+        for (int i = 0; i < ng; ++i) {
+          const int ci = std::min(nc - 1, (2 * i + 1) * nc / (2 * ng));
+          const int cj = std::min(nc - 1, (2 * j + 1) * nc / (2 * ng));
+          const std::size_t k = static_cast<std::size_t>(j) * ng + i;
+          if (land_soft[static_cast<std::size_t>(cj) * nc + ci] > 0.5f && g_water[k] > 0.3f) {
+            ok[k] = 0;
+          }
+        }
+      }
+      for (int iter = 0; iter < ng; ++iter) {
+        bool changed = false;
+        std::vector<std::uint8_t> next = ok;
+        for (int j = 0; j < ng; ++j) {
+          for (int i = 0; i < ng; ++i) {
+            const std::size_t k = static_cast<std::size_t>(j) * ng + i;
+            if (ok[k]) {
+              continue;
+            }
+            Rgb sum{0.f, 0.f, 0.f};
+            int cnt = 0;
+            for (int dj = -1; dj <= 1; ++dj) {
+              for (int di = -1; di <= 1; ++di) {
+                const int ii = i + di;
+                const int jj = j + dj;
+                if (ii < 0 || jj < 0 || ii >= ng || jj >= ng) continue;
+                const std::size_t kk = static_cast<std::size_t>(jj) * ng + ii;
+                if (ok[kk] && g_water[kk] < 0.3f) {
+                  sum = {sum.r + g_col[kk].r, sum.g + g_col[kk].g, sum.b + g_col[kk].b};
+                  ++cnt;
+                }
+              }
+            }
+            if (cnt > 0) {
+              g_col[k] = scale(sum, 1.f / static_cast<float>(cnt));
+              g_water[k] = 0.f;
+              next[k] = 1;
+              changed = true;
+            }
+          }
+        }
+        ok.swap(next);
+        if (!changed) {
+          break;
+        }
+      }
+    }
+  }
+  const bool have_land = !land_soft.empty();
+  auto land_at = [&](double x, double y) {
+    const int i = std::clamp(static_cast<int>((x + W * 0.5) / W * nc), 0, nc - 1);
+    const int j = std::clamp(static_cast<int>((H * 0.5 - y) / H * nc), 0, nc - 1);
+    return land_soft[static_cast<std::size_t>(j) * nc + i];
+  };
+
   // Features in (and a margin around) the pack.
   std::vector<Segment> rivers;
   std::vector<Segment> roads;
@@ -841,7 +948,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
     g.base = grid(g_col, x, y);
     g.elev = grid(g_elev, x, y);
     g.relief = grid(g_relief, x, y);
-    g.water = grid(g_water, x, y);
+    g.water = have_land ? 1.f - land_at(x, y) : grid(g_water, x, y);
     if (g.water > 0.02f && g.water < 0.98f) {
       // Ragged coastline instead of the smooth interpolated one.
       g.water = std::clamp(g.water + 0.22f * fbm(x + ox, y + oy, 1600.0, 4, seed + 13u), 0.f, 1.f);
@@ -938,6 +1045,8 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
       float h = g.h;
       if (g.water > 0.5f) {
         h = std::min(h, -5.f);
+      } else if (have_land) {
+        h = std::max(h, 2.f);  // coarse world elevation dips below 0 near coasts
       }
       const int v = std::clamp(static_cast<int>(std::lround(h + 32768.f)), 0, 65535);
       t.height.bytes[(static_cast<std::size_t>(j) * nh + i) * 2] = static_cast<std::uint8_t>(v & 0xFF);
