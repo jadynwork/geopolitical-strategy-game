@@ -313,6 +313,36 @@ void distance_field(const std::vector<Segment>& segs, const Frame& f, int n,
   const double w = f.width_m();
   const double h = f.height_m();
   const double px_m = w / n;
+  // The meander warp is smooth (km scale), so evaluate it on a coarse grid
+  // once and interpolate, instead of per pixel per segment.
+  const int step = 8;
+  const int nw = n / step + 2;
+  std::vector<float> warp_x;
+  std::vector<float> warp_y;
+  if (warp_m > 0) {
+    warp_x.resize(static_cast<std::size_t>(nw) * nw);
+    warp_y.resize(static_cast<std::size_t>(nw) * nw);
+    parallel_rows(nw, [&](int j) {
+      for (int i = 0; i < nw; ++i) {
+        const double x = -w * 0.5 + (i * step + 0.5) * px_m;
+        const double y = h * 0.5 - (j * step + 0.5) * px_m;
+        const double wx = fbm(x, y, 3200.0, 3, seed) * warp_m;
+        warp_x[static_cast<std::size_t>(j) * nw + i] = static_cast<float>(wx);
+        warp_y[static_cast<std::size_t>(j) * nw + i] = static_cast<float>(fbm(x + wx, y, 3200.0, 3, seed + 7u) * warp_m);
+      }
+    });
+  }
+  auto warp_at = [&](const std::vector<float>& g, int i, int j) {
+    const float fx = static_cast<float>(i) / step;
+    const float fy = static_cast<float>(j) / step;
+    const int i0 = std::min(static_cast<int>(fx), nw - 2);
+    const int j0 = std::min(static_cast<int>(fy), nw - 2);
+    const float tx = fx - i0;
+    const float ty = fy - j0;
+    const auto at = [&](int a, int b) { return g[static_cast<std::size_t>(b) * nw + a]; };
+    return (at(i0, j0) * (1 - tx) + at(i0 + 1, j0) * tx) * (1 - ty) +
+           (at(i0, j0 + 1) * (1 - tx) + at(i0 + 1, j0 + 1) * tx) * ty;
+  };
   // Rows in parallel; each row tests the segments whose box reaches it.
   parallel_rows(n, [&](int j) {
     const double y0 = h * 0.5 - (j + 0.5) / n * h;
@@ -329,8 +359,8 @@ void distance_field(const std::vector<Segment>& segs, const Frame& f, int n,
         double y = y0;
         if (warp_m > 0) {
           // Meanders: generalised map lines wander like real channels.
-          x += fbm(x, y, 3200.0, 3, seed) * warp_m;
-          y += fbm(x, y, 3200.0, 3, seed + 7u) * warp_m;
+          x += warp_at(warp_x, i, j);
+          y += warp_at(warp_y, i, j);
         }
         const auto d = static_cast<float>(seg_dist(x, y, g) - g.width * 0.5);
         const std::size_t k = static_cast<std::size_t>(j) * n + i;
