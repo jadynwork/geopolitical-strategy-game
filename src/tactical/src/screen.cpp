@@ -675,6 +675,13 @@ struct BattleScreen::Impl {
     }
   }
 
+  // Zoom levels are tuned for a 900-pixel-tall view; scale with the window so
+  // the battlefield fills the same share of a 1440p or 4K screen.
+  [[nodiscard]] float view_zoom() const {
+    const int h = renderer.camera.height > 0 ? renderer.camera.height : 900;
+    return k_zoom_levels[zoom_level] * std::clamp(static_cast<float>(h) / 900.f, 0.6f, 2.6f);
+  }
+
   float ui_scale() const {
     return std::clamp(static_cast<float>(ui_h) / 930.f, 0.74f, 1.6f);
   }
@@ -689,7 +696,7 @@ struct BattleScreen::Impl {
     if (in.wheel != 0.f) {
       zoom_level = std::clamp(zoom_level + (in.wheel > 0.f ? 1 : -1), 0,
                               static_cast<int>(std::size(k_zoom_levels)) - 1);
-      cam.zoom = k_zoom_levels[zoom_level];
+      cam.zoom = view_zoom();
     }
     if (in.dragging && (in.drag_dx != 0.f || in.drag_dy != 0.f)) {
       const V3 r = cam.right();
@@ -1076,6 +1083,7 @@ struct BattleScreen::Impl {
     if (renderer.camera.width != out.width() || renderer.camera.height != out.height()) {
       renderer.camera.width = out.width();
       renderer.camera.height = out.height();
+      renderer.camera.zoom = view_zoom();
       if (!framed_once) {
         center_on_squad();
       }
@@ -1168,7 +1176,7 @@ struct BattleScreen::Impl {
       }
       renderer.draw_overlay(fill2, 0.04f, false);
       renderer.draw_overlay(edge2, 0.14f, false);
-      renderer.draw_overlay(fill1, 0.3f, false);
+      renderer.draw_overlay(fill1, 0.22f, false);
       renderer.draw_overlay(edge1glow, 0.22f, true);
       renderer.draw_overlay(edge1, 0.9f, false);
       if (hover.x >= 0 && reach.size() == map.tiles.size() && reach[map.idx(hover)] != 0 && hover_unit < 0) {

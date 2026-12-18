@@ -651,9 +651,15 @@ Col material_detail(Mat mat, Col base, V3 wp, V3 lp, V3 n) {
       const float big = fbm2(wp.x * 0.45f + 17.f, wp.z * 0.45f, 3);
       const float mid = fbm2(wp.x * 2.3f, wp.z * 2.3f, 2);
       const float blade = hash2(static_cast<int>(wp.x * 70.f), static_cast<int>(wp.z * 70.f));
-      Col c = base * (0.82f + 0.3f * mid) * (0.9f + 0.2f * blade);
+      Col c = base * (0.76f + 0.42f * mid) * (0.84f + 0.3f * blade);
       const Col dry = base * Col{1.25f, 1.12f, 0.85f};
       c = mix(c, dry, std::clamp((big - 0.55f) * 2.5f, 0.f, 0.6f));
+      // Darker, lusher clumps a hand-span across, and short streaks of
+      // flattened straw, so grass has visible texture at battle zoom.
+      const float clump = fbm2(wp.x * 6.5f + 3.f, wp.z * 6.5f - 9.f, 2);
+      c = mix(c, base * Col{0.62f, 0.78f, 0.6f}, std::clamp((clump - 0.55f) * 3.f, 0.f, 0.55f));
+      const float streak = fbm2(wp.x * 14.f, wp.z * 3.5f, 2);
+      c = mix(c, dry * 1.08f, std::clamp((streak - 0.68f) * 4.f, 0.f, 0.35f));
       return c;
     }
     case Mat::Thatch: {

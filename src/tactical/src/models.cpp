@@ -1364,15 +1364,21 @@ void build_decor(Mesh& m, std::uint8_t type, std::uint8_t variant) {
       break;
     }
     case 13: {  // green grass tuft
+      // A clump of a few tufts, some dried at the tips, so grass reads as
+      // texture across the ground instead of lone spikes.
       const Col g = jitter(rgb(96, 120, 56), s, 0.15f);
-      for (int i = 0; i < 9; ++i) {
+      const Col dry = rgb(150, 140, 86);
+      for (int i = 0; i < 22; ++i) {
         const float a = frand(s) * 6.283f;
-        const float h = 0.1f + 0.12f * frand(s);
-        const V3 b{std::cos(a) * 0.04f, 0.f, std::sin(a) * 0.04f};
-        const V3 tip = b * 2.5f + V3{0, h, 0};
+        const float h = 0.08f + 0.14f * frand(s);
+        const float spread = 0.03f + 0.16f * frand(s);
+        const float ca = frand(s) * 6.283f;
+        const V3 b{std::cos(ca) * spread + std::cos(a) * 0.03f, 0.f, std::sin(ca) * spread + std::sin(a) * 0.03f};
+        const Col gc = i % 4 == 0 ? mix(g, dry, 0.6f) : g;
+        const V3 tip = b + V3{std::cos(a) * 0.06f, h, std::sin(a) * 0.06f};
         const V3 side{-std::sin(a) * 0.014f, 0.f, std::cos(a) * 0.014f};
-        m.tri(b - side, b + side, tip, g, Mat::Foliage);
-        m.tri(b + side, b - side, tip, g, Mat::Foliage);
+        m.tri(b - side, b + side, tip, gc, Mat::Foliage);
+        m.tri(b + side, b - side, tip, gc, Mat::Foliage);
       }
       break;
     }
