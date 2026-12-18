@@ -200,6 +200,37 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
       props.append(m, xf);
     }
   }
+  // Painted lane marks on paved roads: a dashed centre line between two road
+  // tiles and a worn edge line, in whichever direction the road runs.
+  if (bio.asphalt) {
+    Mesh marks;
+    const Col paint = rgb(214, 210, 196);
+    const auto road_at = [&](int x, int y) {
+      return map.in_bounds({x, y}) && map.at({x, y}).kind == TileKind::Road;
+    };
+    for (int y = 0; y < map.height; ++y) {
+      for (int x = 0; x < map.width; ++x) {
+        if (!road_at(x, y)) {
+          continue;
+        }
+        const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+        const bool along_z = road_at(x, y - 1) || road_at(x, y + 1);
+        if (along_z) {
+          if (road_at(x + 1, y) && !road_at(x - 1, y)) {
+            marks.box({fx + 0.96f, 0.f, fy + 0.15f}, {fx + 1.04f, 0.012f, fy + 0.65f}, paint, Mat::Flat);
+            marks.box({fx + 0.08f, 0.f, fy}, {fx + 0.13f, 0.01f, fy + 1.f}, paint * 0.9f, Mat::Flat);
+          }
+          if (road_at(x - 1, y) && !road_at(x + 1, y)) {
+            marks.box({fx + 0.87f, 0.f, fy}, {fx + 0.92f, 0.01f, fy + 1.f}, paint * 0.9f, Mat::Flat);
+          }
+        } else if (road_at(x, y + 1) == false && road_at(x, y - 1) == false &&
+                   (road_at(x - 1, y) || road_at(x + 1, y))) {
+          marks.box({fx + 0.15f, 0.f, fy + 0.46f}, {fx + 0.65f, 0.012f, fy + 0.54f}, paint, Mat::Flat);
+        }
+      }
+    }
+    props.append(marks, Xf{});
+  }
   for (const auto& d : map.decor) {
     Mesh m;
     build_decor(m, d.type, d.variant);
