@@ -791,9 +791,19 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
     const auto est = auto_resolve_engagement(in);
     const int my_cas = player_attacks ? est.attacker_killed + est.attacker_wounded
                                       : est.defender_killed + est.defender_wounded;
-    const double pct = mine.troops > 0 ? 100.0 * my_cas / mine.troops : 0.0;
+    // Losses as a share of national army strength, the way the sim takes
+    // them (the killed leave national strength); the company share when the
+    // player's country has no strength left to compare against.
+    const int my_killed = player_attacks ? est.attacker_killed : est.defender_killed;
+    const auto* own = world.find_country(player);
     char cas[64];
-    std::snprintf(cas, sizeof(cas), "Estimated casualties: %.0f-%.0f%%.", std::max(0.0, pct - 5.0), pct + 5.0);
+    if (own != nullptr && own->army_strength > 0.0) {
+      const double pct = 100.0 * my_killed * ForcesParams::k_strength_per_soldier / own->army_strength;
+      std::snprintf(cas, sizeof(cas), "Est. loss: -%.2f%% Army Strength.", pct);
+    } else {
+      const double pct = mine.troops > 0 ? 100.0 * my_cas / mine.troops : 0.0;
+      std::snprintf(cas, sizeof(cas), "Estimated casualties: %.0f-%.0f%%.", std::max(0.0, pct - 5.0), pct + 5.0);
+    }
     v.auto_lines = {"Simulate engagement immediately", "based on numbers & terrain.", cas};
     const std::string co = short_name(mine.name);
     v.feedback_lines = {"STRATEGIC FEEDBACK LINK:"};

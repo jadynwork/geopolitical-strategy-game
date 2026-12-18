@@ -2562,6 +2562,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       bopt.player_label = label;
       bopt.build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
+      if (pc) {
+        bopt.army_strength = pc->army_strength;
+        bopt.strength_per_soldier = gsg::ForcesParams::k_strength_per_soldier;
+      }
       return bopt;
     };
 
