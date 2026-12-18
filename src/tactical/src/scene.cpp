@@ -147,6 +147,27 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
       }
       if (is_water(map, x, z)) {
         c = map.terrain == Terrain::Arctic ? rgb(170, 190, 205) : rgb(52, 92, 104);
+        // Shallows and a line of surf along the shore.
+        if (map.terrain != Terrain::Arctic) {
+          int land = 0;
+          for (float o : {0.5f, 1.f, 1.5f}) {
+            land += !is_water(map, x + o, z) ? 1 : 0;
+            land += !is_water(map, x - o, z) ? 1 : 0;
+            land += !is_water(map, x, z + o) ? 1 : 0;
+            land += !is_water(map, x, z - o) ? 1 : 0;
+          }
+          if (land > 0) {
+            c = mix(c, rgb(96, 150, 150), 0.6f);
+          }
+          if (!is_water(map, x + 0.5f, z) || !is_water(map, x - 0.5f, z) ||
+              !is_water(map, x, z + 0.5f) || !is_water(map, x, z - 0.5f)) {
+            c = mix(c, rgb(214, 228, 226), 0.55f);
+          }
+        }
+      } else if (map.terrain == Terrain::Coast &&
+                 (is_water(map, x + 0.5f, z) || is_water(map, x - 0.5f, z) ||
+                  is_water(map, x + 1.f, z) || is_water(map, x - 1.f, z))) {
+        c = c * 0.78f;  // wet sand
       }
       vcol[static_cast<std::size_t>(j * (nx + 1) + i)] = c;
       vroad[static_cast<std::size_t>(j * (nx + 1) + i)] = r;
@@ -250,6 +271,54 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
   auto outside = [&](int x, int z) {
     return x < -1 || z < -1 || x > map.width || z > map.height;
   };
+  // Farmland: crop fields in the outskirts, rows of wheat, young crop or
+  // ploughed furrows, so the region reads as worked land.
+  if (map.terrain == Terrain::Plains) {
+    const Col crops[] = {rgb(196, 168, 92), rgb(98, 126, 54), rgb(116, 88, 62), rgb(168, 150, 80)};
+    for (int f = 0; f < 70; ++f) {
+      const int fw = rng.range(4, 7);
+      const int fd = rng.range(3, 6);
+      const int fx = rng.range(-B, map.width + B - fw);
+      const int fz = rng.range(-B, map.height + B - fd);
+      bool ok = true;
+      for (int zz = fz; zz < fz + fd && ok; ++zz) {
+        for (int xx = fx; xx < fx + fw && ok; ++xx) {
+          // Fields may also lie on open ground inside the map: crops are
+          // low enough to walk through and do not change the rules.
+          const bool open_ground = outside(xx, zz) || (map.in_bounds({xx, zz}) &&
+                                                       map.at({xx, zz}).kind == TileKind::Ground);
+          if (!open_ground || cell(xx, zz) != 0 ||
+              roadness(map, static_cast<float>(xx) + 0.5f, static_cast<float>(zz) + 0.5f) > 0.f) {
+            ok = false;
+          }
+        }
+      }
+      if (!ok) {
+        continue;
+      }
+      for (int zz = fz; zz < fz + fd; ++zz) {
+        for (int xx = fx; xx < fx + fw; ++xx) {
+          cell(xx, zz) = 1;
+        }
+      }
+      const Col crop = crops[rng.range(0, 3)];
+      const bool rows_x = rng.roll(50);
+      const float x0 = static_cast<float>(fx) + 0.1f, x1 = static_cast<float>(fx + fw) - 0.1f;
+      const float z0 = static_cast<float>(fz) + 0.1f, z1 = static_cast<float>(fz + fd) - 0.1f;
+      Mesh m;
+      const float pitch = 0.3f;
+      const float hgt = crop.r > 0.6f ? 0.16f : 0.06f;
+      for (float t = (rows_x ? z0 : x0) + 0.1f; t < (rows_x ? z1 : x1); t += pitch) {
+        const Col rc = mix(crop, crop * 0.85f, hash2(static_cast<int>(t * 10.f), f) * 0.6f);
+        if (rows_x) {
+          m.box({x0, 0.f, t - 0.08f}, {x1, hgt, t + 0.08f}, rc, Mat::Grass);
+        } else {
+          m.box({t - 0.08f, 0.f, z0}, {t + 0.08f, hgt, z1}, rc, Mat::Grass);
+        }
+      }
+      props.append(m, Xf{});
+    }
+  }
   const bool urban = bio.outskirts_build_pct >= 100;
   const int attempts = bio.outskirts_attempts;
   for (int i = 0; i < attempts; ++i) {
