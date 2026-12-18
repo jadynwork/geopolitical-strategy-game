@@ -818,6 +818,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
     float water = 0;
     float woods = 0;  ///< Tree cover 0..1 (forest land cover plus woodlots)
     float alpine = 0;  ///< Above the tree line on humid mountains
+    float bare = 0;    ///< Bare rock zone, well above the tree line
   };
   auto ground = [&](double x, double y, float river_d, float river_w) {
     Ground g;
@@ -879,14 +880,14 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
     }
     // Woods: forest cover, plus woodlots and riverside forest in farmland.
     {
-      const float lot = sstep(0.28f, 0.42f, fbm(X, Y, 3600.0, 4, seed + 70u));
-      const float near_river = river_w > 0 ? sstep(1500.f, 300.f, river_d) * 0.6f : 0.f;
+      const float lot = sstep(0.2f, 0.34f, fbm(X, Y, 3600.0, 4, seed + 70u));
+      const float near_river = river_w > 0 ? sstep(1800.f, 300.f, river_d) * 0.9f : 0.f;
       const float lots = std::max(lot, near_river * sstep(-0.2f, 0.2f, fbm(X, Y, 900.0, 3, seed + 71u)));
       const float alat = static_cast<float>(std::abs(f.clat));
       const float humid = 1.f - g.cover.arid;
       // Boreal belt: patchy taiga between the steppe and the tundra.
       const float boreal = sstep(50.f, 55.f, alat) * sstep(69.f, 64.f, alat) * humid *
-                           sstep(-0.25f, 0.15f, fbm(X, Y, 5000.0, 3, seed + 78u));
+                           sstep(-0.08f, 0.04f, fbm(X, Y, 5000.0, 4, seed + 78u) + 0.25f * fbm(X, Y, 700.0, 2, seed + 92u));
       // Mountain forest on humid slopes below the tree line.
       const float tree_line = 4200.f - 75.f * std::max(0.f, alat - 20.f);
       const float montane = humid * sstep(400.f, 900.f, g.relief) *
@@ -896,6 +897,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
                                      lots * g.cover.veg, boreal, montane}),
                            0.f, 1.f) * (1.f - sstep(0.3f, 0.6f, g.water));
       g.alpine = humid * sstep(tree_line - 300.f, tree_line + 200.f, h);
+      g.bare = humid * sstep(tree_line + 350.f, tree_line + 900.f, h + 250.f * fbm(X, Y, 1800.0, 3, seed + 91u));
       // Canopy stands above the fields, so woods cast hill-shade edges.
       h += g.woods * 14.f;
     }
@@ -1010,7 +1012,7 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
         const double su = fu + unit(hash3(row, by, seed + 47u)) * 400.0;
         const auto strip = static_cast<std::int64_t>(std::floor(su / strip_w));
         const std::uint32_t fid = hash3(strip, row, seed + 48u);
-        Rgb field = crops[fid % crops.size()];
+        Rgb field = scale(crops[fid % crops.size()], 1.15f);
         // Some blocks are meadow or pasture rather than strip fields.
         if (unit(bh * 11u + 5u) < 0.18f) {
           field = scale(mix(Rgb{0.36f, 0.45f, 0.21f}, Rgb{0.46f, 0.48f, 0.27f}, unit(bh >> 9)),
@@ -1039,11 +1041,12 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
         const Rgb leaf = mix(Rgb{0.19f, 0.29f, 0.13f}, Rgb{0.31f, 0.40f, 0.19f}, clump);
         const Rgb tree = scale(leaf, 0.62f + 0.75f * crowns);
         const float edge_gap = sstep(0.05f, 0.25f, g.woods);
-        c = mix(c, tree, std::clamp(g.woods * 1.15f, 0.f, 1.f) * edge_gap);
+        c = mix(c, tree, std::clamp(g.woods * 1.6f, 0.f, 1.f) * edge_gap);
       }
       // Tundra: olive-brown ground with thaw ponds.
       const float tundra = sstep(58.f, 64.f, static_cast<float>(std::abs(f.clat))) * (1.f - cv.forest) *
-                           sstep(600.f, 300.f, g.elev) * (1.f - sstep(0.05f, 0.3f, g.woods));
+                           sstep(600.f, 300.f, g.elev) *
+                           (1.f - std::clamp(g.woods * 1.6f, 0.f, 1.f) * sstep(0.05f, 0.25f, g.woods));
       if (tundra > 0.01f) {
         c = mix(c, scale(mix(Rgb{0.44f, 0.42f, 0.30f}, Rgb{0.36f, 0.40f, 0.26f}, 0.5f + 0.5f * meso),
                          0.9f + 0.15f * micro), tundra * 0.9f);
@@ -1054,13 +1057,18 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
       const float rugged = sstep(300.f, 1400.f, g.relief) * sstep(800.f, 2200.f, g.elev);
       if (rugged > 0.01f) {
         const Rgb r = scale(mix(rock, c, 0.35f), 0.85f + 0.3f * ridged(X, Y, 700.0, 3, seed + 49u));
-        c = mix(c, r, rugged * 0.55f);
+        // Humid valleys below the tree line stay green; rock shows above.
+        const float humid_low = (1.f - cv.arid) * (1.f - g.alpine);
+        c = mix(c, r, rugged * 0.55f * (1.f - 0.85f * humid_low));
       }
       // Humid mountains: green valleys, meadows, then grey rock above.
       const float valley = (1.f - cv.arid) * sstep(400.f, 900.f, g.relief) * (1.f - g.alpine);
       c = mix(c, scale(Rgb{0.34f, 0.42f, 0.20f}, 0.85f + 0.3f * meso), valley * 0.55f);
-      c = mix(c, scale(mix(Rgb{0.47f, 0.47f, 0.40f}, rock, 0.5f + 0.5f * micro), 0.9f + 0.2f * meso),
-              g.alpine * 0.7f);
+      // Above the trees: alpine meadow first, then bare rock and scree.
+      c = mix(c, scale(mix(Rgb{0.40f, 0.45f, 0.26f}, Rgb{0.50f, 0.49f, 0.36f}, 0.5f + 0.5f * meso),
+                       0.9f + 0.2f * micro), g.alpine * (1.f - g.bare) * 0.75f);
+      c = mix(c, scale(mix(rock, Rgb{0.62f, 0.60f, 0.56f}, 0.5f + 0.5f * micro), 0.9f + 0.2f * meso),
+              g.bare * 0.85f);
       const float polar = sstep(58.f, 64.f, static_cast<float>(std::abs(f.clat)));
       const float snow_line = 4900.f - 85.f * std::max(0.f, static_cast<float>(std::abs(f.clat)) - 20.f);
       const float snowy = std::max(cv.snow * polar, sstep(snow_line, snow_line + 700.f, g.h + 500.f * meso));
@@ -1089,6 +1097,9 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
           const double d = std::hypot(gx - nx, gy - ny) * 3000.0;
           const double r = 250.0 + 350.0 * unit(vh * 5u + 1u);
           village = sstep(static_cast<float>(r), static_cast<float>(r * 0.55), static_cast<float>(d + 120.0 * meso));
+          // Not on peaks, glaciers or bare rock.
+          village *= sstep(1400.f, 700.f, g.relief) * (1.f - snowy) * (1.f - g.bare) *
+                     sstep(63.f, 59.f, static_cast<float>(std::abs(f.clat)));
         }
       }
       // Sample the urban outline through a domain warp: Natural Earth
@@ -1187,7 +1198,8 @@ Theater synthesize_theater(const TerrainSet& terrain, const FeatureSet* features
         if (on_x) road = std::max(road, sstep(half + 2.f, half - 2.f, dx));
         if (on_y) road = std::max(road, sstep(half + 2.f, half - 2.f, dy));
         const float rural = (1.f - sstep(0.4f, 0.6f, g.water)) * (1.f - std::clamp(urb, 0.f, 1.f)) * (1.f - snowy) *
-                            (1.f - 0.8f * g.woods) * sstep(1800.f, 900.f, g.relief);
+                            (1.f - 0.8f * g.woods) * sstep(1800.f, 900.f, g.relief) *
+                            sstep(63.f, 59.f, static_cast<float>(std::abs(f.clat)));
         const Rgb dirt = mix(Rgb{0.66f, 0.60f, 0.48f}, Rgb{0.74f, 0.64f, 0.48f}, cv.arid);
         c = mix(c, dirt, road * rural * 0.85f);
       }
@@ -1495,6 +1507,18 @@ void describe_sectors(Theater& theater, const TerrainSet& terrain,
       cand.push_back({"Dune Field", 2});
     }
     if (water > 0.2f) cand.push_back({"Shoreline", 2});
+    // Boreal and polar lowlands (the imagery draws taiga and tundra there).
+    const float alat = static_cast<float>(std::abs(s.label.lat));
+    if (alat > 58.f && !high) {
+      cand.push_back({dir + " Taiga", 1});
+      cand.push_back({"Taiga Belt", 1});
+      if (alat > 63.f) {
+        cand.push_back({"Lake Country", 1});
+        cand.push_back({dir + " Tundra", 1});
+        cand.push_back({"Permafrost Flats", 1});
+        cand.push_back({"Tundra", 2});
+      }
+    }
     cand.push_back({dir + " Plain", 1});
     cand.push_back({"Open Ground", 3});
     std::string sub = cand.back().first;

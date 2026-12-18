@@ -288,8 +288,8 @@ float3 gradeTheater(float3 c) {
   // darker, browner sand, muted greens, slightly cool shadows.
   float l = dot(c, float3(0.3, 0.59, 0.11));
   // Bright sand loses most of its saturation; fields and forest keep it.
-  c = lerp(float3(l, l, l), c, lerp(0.85, 0.42, smoothstep(0.25, 0.55, l)));
-  c = pow(saturate(c), 1.35) * float3(0.74, 0.70, 0.66) + float3(0.035, 0.04, 0.045);
+  c = lerp(float3(l, l, l), c, lerp(0.9, 0.6, smoothstep(0.25, 0.55, l)));
+  c = pow(saturate(c), 1.35) * float3(0.77, 0.72, 0.63) + float3(0.035, 0.04, 0.045);
   return c;
 }
 
