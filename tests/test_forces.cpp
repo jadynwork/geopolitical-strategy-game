@@ -281,6 +281,48 @@ GSG_TEST(forces_upkeep_is_charged_daily) {
   GSG_EXPECT(w.forces().summary_of("aaa").troops == 120);
 }
 
+GSG_TEST(forces_sector_move_inside_region) {
+  auto w = make_world();
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_cap", units(3)).company;
+  GSG_EXPECT(gsg::order_sector(w, id, 10.0, 10.0, 10.2, 10.0) == gsg::ForcesError::Training);
+  auto* c = w.forces().find_company(id);
+  c->training_days = 0;
+  GSG_EXPECT(!c->has_site());
+  // About 22 km north: more than one day on foot.
+  GSG_EXPECT(gsg::order_sector(w, id, 10.0, 10.0, 10.2, 10.0) == gsg::ForcesError::None);
+  c = w.forces().find_company(id);
+  GSG_EXPECT(c->has_site() && c->site_moving && c->order == gsg::CompanyOrder::Move);
+  GSG_EXPECT(c->site_leg_km() > 20.0 && c->site_leg_km() < 24.0);
+  const double eta = gsg::company_eta_days(w, *c);
+  GSG_EXPECT(eta > 0.0);
+  double lat = 0.0;
+  double lon = 0.0;
+  run_days(w, 1);
+  c = w.forces().find_company(id);
+  GSG_EXPECT(c->region == "aaa_cap");
+  GSG_EXPECT(c->site_now(lat, lon));
+  if (c->site_moving) GSG_EXPECT(lat > 10.0 && lat < 10.2);
+  run_days(w, 6);
+  c = w.forces().find_company(id);
+  GSG_EXPECT(!c->site_moving && c->order == gsg::CompanyOrder::Hold);
+  GSG_EXPECT(c->site_now(lat, lon) && lat == 10.2 && lon == 10.0);
+  // A route to another region ends the spot (the map places it there).
+  GSG_EXPECT(gsg::order_move(w, id, "aaa_2") == gsg::ForcesError::None);
+  run_days(w, 6);
+  c = w.forces().find_company(id);
+  GSG_EXPECT(c->region == "aaa_2" && !c->has_site());
+  // Orders mid-move stop it where it is.
+  GSG_EXPECT(gsg::order_sector(w, id, 10.0, 10.5, 10.0, 10.9) == gsg::ForcesError::None);
+  run_days(w, 1);
+  c = w.forces().find_company(id);
+  const bool was_moving = c->site_moving;
+  GSG_EXPECT(gsg::order_hold(w, id, true) == gsg::ForcesError::None);
+  c = w.forces().find_company(id);
+  GSG_EXPECT(!c->site_moving && c->order == gsg::CompanyOrder::Defend);
+  if (was_moving) GSG_EXPECT(c->site_lon > 10.5 && c->site_lon < 10.9);
+  GSG_EXPECT(gsg::order_sector(w, id, 0.0, 0.0, 95.0, 0.0) == gsg::ForcesError::UnknownRegion);
+}
+
 GSG_TEST(forces_save_load_round_trip) {
   if (const char* env = std::getenv("GSG_DATA_ROOT")) {
     const fs::path root = fs::path(env) / "world" / "example";
@@ -297,6 +339,13 @@ GSG_TEST(forces_save_load_round_trip) {
     first.progress_km = 3.5;
     first.wounded = 7;
     first.lead_squad = {{"SGT. KONE", 0, 0.45, 0.3}, {"BMP-2 IFV", 7, 1.0, 0.125}};
+    if (w.forces().companies().size() > 1) {
+      // A sector move in progress survives the round trip.
+      auto& second = w.forces().companies()[1];
+      second.training_days = 0;
+      second.engagement = 0;
+      GSG_EXPECT(gsg::order_sector(w, second.id, 10.0, 20.0, 10.3, 20.1) == gsg::ForcesError::None);
+    }
     w.forces().sites()[w.regions().front().id] = gsg::SiteLevels{1, 0, 2, 0, 0};
     for (int i = 0; i < 3; ++i) sim.tick_one_day();
     const auto text = gsg::serialize_simulation(sim);

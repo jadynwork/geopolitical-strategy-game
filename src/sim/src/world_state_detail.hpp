@@ -1,0 +1,429 @@
+#pragma once
+
+// Helpers shared by the WorldState rule files (world_*.cpp). Private to
+// gsg_sim: not installed, not part of the public API.
+
+#include "gsg/sim/world_state.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace gsg::detail {
+
+
+[[nodiscard]] inline double clamp01(double value) noexcept {
+  if (value < 0.0) {
+    return 0.0;
+  }
+  if (value > 1.0) {
+    return 1.0;
+  }
+  return value;
+}
+
+[[nodiscard]] inline double clamp_low_zero(double value) noexcept {
+  return value < 0.0 ? 0.0 : value;
+}
+
+// Records the change since `before` (after clamping) under `cause`, so the
+// recorded causes always sum to the day's real change in unrest.
+inline void note_unrest(RegionState& region, UnrestCause cause, double before) noexcept {
+  region.unrest_causes[static_cast<std::size_t>(cause)] += region.unrest - before;
+}
+
+[[nodiscard]] inline double clamp_inflation(double value) noexcept {
+  if (value < EconomyParams::k_inflation_min) {
+    return EconomyParams::k_inflation_min;
+  }
+  if (value > EconomyParams::k_inflation_max) {
+    return EconomyParams::k_inflation_max;
+  }
+  return value;
+}
+
+[[nodiscard]] inline double resource_input_coverage(const RegionState& region) noexcept {
+  const auto cover = [](double stock, double use) noexcept {
+    const double reserve = use * EconomyParams::k_resource_shortage_coverage_days;
+    if (!(reserve > 0.0)) {
+      return 1.0;
+    }
+    const double held = stock > 0.0 ? stock : 0.0;
+    double coverage = held / reserve;
+    if (coverage > 1.0) {
+      coverage = 1.0;
+    }
+    return coverage;
+  };
+  const double food =
+      cover(region.food, region.population * EconomyParams::k_food_consumption_per_population);
+  const double energy =
+      cover(region.energy, region.population * EconomyParams::k_energy_consumption_per_population);
+  const double materials = cover(
+      region.materials, region.population * EconomyParams::k_materials_consumption_per_population);
+  return (food + energy + materials) / 3.0;
+}
+
+inline void note_gdp_drop(RegionState& region) noexcept {
+  const double before = region.gdp_at_day_start;
+  if (!(before > 0.0) || !(region.gdp < before)) {
+    region.gdp_drop = 0.0;
+    return;
+  }
+  region.gdp_drop = (before - region.gdp) / before;
+}
+
+[[nodiscard]] inline double clamp11(double value) noexcept {
+  if (value < -1.0) {
+    return -1.0;
+  }
+  if (value > 1.0) {
+    return 1.0;
+  }
+  return value;
+}
+
+[[nodiscard]] inline double debt_ratio_of(double debt, double national_gdp) noexcept {
+  if (debt <= 0.0) {
+    return 0.0;
+  }
+  if (national_gdp > 0.0) {
+    return debt / national_gdp;
+  }
+  return debt / EconomyParams::k_inflation_debt_scale;
+}
+
+/// Spending bonus for one resource. At reference population, production, and
+/// infrastructure this is `unit_gain * spending` (the old flat daily gain).
+[[nodiscard]] inline double resource_spend_gain(double population, double production,
+                                         double infrastructure, double research_level,
+                                         double spending, double consumption,
+                                         double unit_gain) noexcept {
+  if (spending == 0.0 || unit_gain == 0.0 || consumption <= 0.0) {
+    return 0.0;
+  }
+  const double reference = EconomyParams::k_default_region_population * consumption;
+  if (reference <= 0.0) {
+    return 0.0;
+  }
+  const double prod_factor =
+      (EconomyParams::k_placeholder_region_production > 0.0
+           ? clamp_low_zero(production) / EconomyParams::k_placeholder_region_production
+           : 0.0) *
+      (0.5 + clamp01(infrastructure)) *
+      (1.0 + EconomyParams::k_research_production_factor * clamp_low_zero(research_level));
+  const double daily = clamp_low_zero(population) * consumption;
+  return unit_gain * spending * (daily / reference) * prod_factor;
+}
+
+struct SectorMix {
+  double agriculture{EconomyParams::k_sector_agriculture_share};
+  double industry{EconomyParams::k_sector_industry_share};
+  double services{EconomyParams::k_sector_services_share};
+  double spend_index{1.0};
+};
+
+[[nodiscard]] inline double stock_coverage(double stock, double reserve) noexcept {
+  if (reserve <= 0.0) {
+    return 1.0;
+  }
+  const double ratio = clamp_low_zero(stock) / reserve;
+  return ratio > 1.0 ? 1.0 : ratio;
+}
+
+[[nodiscard]] inline SectorMix sector_mix(const RegionState& region,
+                                   const CountryState* owner) noexcept {
+  const double agriculture = owner != nullptr ? clamp01(owner->agriculture_spending) : 0.0;
+  const double energy = owner != nullptr ? clamp01(owner->energy_spending) : 0.0;
+  const double materials = owner != nullptr ? clamp01(owner->materials_spending) : 0.0;
+  const double education = owner != nullptr ? clamp01(owner->education_investment) : 0.0;
+  const double healthcare = owner != nullptr ? clamp01(owner->healthcare_investment) : 0.0;
+  const double research = owner != nullptr ? clamp01(owner->research_spending) : 0.0;
+
+  const double agriculture_mult =
+      1.0 + EconomyParams::k_sector_spend_weight * agriculture;
+  const double industry_mult =
+      1.0 + EconomyParams::k_sector_spend_weight * 0.5 * (energy + materials);
+  const double services_mult =
+      1.0 + EconomyParams::k_sector_spend_weight * ((education + healthcare + research) / 3.0);
+
+  const double days = EconomyParams::k_resource_shortage_coverage_days;
+  const double food_reserve =
+      region.population * EconomyParams::k_food_consumption_per_population * days;
+  const double energy_reserve =
+      region.population * EconomyParams::k_energy_consumption_per_population * days;
+  const double materials_reserve =
+      region.population * EconomyParams::k_materials_consumption_per_population * days;
+  const double industry_coverage =
+      0.5 * (stock_coverage(region.energy, energy_reserve) +
+             stock_coverage(region.materials, materials_reserve));
+
+  // Stage 6a: a country with sourced value-added shares uses them in place
+  // of the placeholder anchors (industry.hpp).
+  double agriculture_share = EconomyParams::k_sector_agriculture_share;
+  double industry_share = EconomyParams::k_sector_industry_share;
+  double services_share = EconomyParams::k_sector_services_share;
+  if (owner != nullptr && owner->industry.active()) {
+    const SectorArray& s = owner->industry.shares;
+    agriculture_share = s[static_cast<std::size_t>(Sector::agriculture)];
+    industry_share = s[static_cast<std::size_t>(Sector::extraction)] +
+                     s[static_cast<std::size_t>(Sector::manufacturing)] +
+                     s[static_cast<std::size_t>(Sector::other_industry)];
+    services_share = s[static_cast<std::size_t>(Sector::services)];
+  }
+  const double agriculture_weight =
+      agriculture_share * agriculture_mult * stock_coverage(region.food, food_reserve);
+  const double industry_weight = industry_share * industry_mult * industry_coverage;
+  const double services_weight = services_share * services_mult;
+  const double weight = agriculture_weight + industry_weight + services_weight;
+
+  SectorMix mix;
+  mix.spend_index = agriculture_share * agriculture_mult + industry_share * industry_mult +
+                    services_share * services_mult;
+  if (weight > 0.0) {
+    mix.agriculture = agriculture_weight / weight;
+    mix.industry = industry_weight / weight;
+    mix.services = services_weight / weight;
+  }
+  return mix;
+}
+
+inline void write_sector_output(RegionState& region, const CountryState* owner) noexcept {
+  const SectorMix mix = sector_mix(region, owner);
+  const double gdp = clamp_low_zero(region.gdp);
+  region.agriculture_output = gdp * mix.agriculture;
+  region.industry_output = gdp * mix.industry;
+  region.services_output = gdp * mix.services;
+}
+
+/// 0 on a one-day reserve, in (0, 1) for a surplus, in [-1, 0) for a shortage.
+[[nodiscard]] inline double stock_position(double stock, double reserve) noexcept {
+  if (!(reserve > 0.0)) {
+    return 0.0;
+  }
+  const double coverage = clamp_low_zero(stock) / reserve;
+  if (coverage > 1.0) {
+    const double extra = coverage - 1.0;
+    return extra / (1.0 + extra);
+  }
+  if (coverage < 1.0) {
+    return coverage - 1.0;
+  }
+  return 0.0;
+}
+
+[[nodiscard]] inline GoodsTrade compute_goods_trade(const RegionState& region,
+                                            const CountryState* owner) noexcept {
+  GoodsTrade trade;
+  if (region.rebelling) {
+    return trade;
+  }
+  const double gdp = clamp_low_zero(region.gdp);
+  const SectorMix mix = sector_mix(region, owner);
+  const double agriculture = gdp * mix.agriculture;
+  const double industry = gdp * mix.industry;
+  const double days = EconomyParams::k_resource_shortage_coverage_days;
+  const double food_pos = stock_position(
+      region.food, region.population * EconomyParams::k_food_consumption_per_population * days);
+  const double energy_pos = stock_position(
+      region.energy,
+      region.population * EconomyParams::k_energy_consumption_per_population * days);
+  const double materials_pos = stock_position(
+      region.materials,
+      region.population * EconomyParams::k_materials_consumption_per_population * days);
+
+  const auto add_export = [&trade](double volume, double position) noexcept {
+    if (position > 0.0 && volume > 0.0) {
+      trade.exports += volume * position;
+    }
+  };
+  const auto add_import = [&trade](double volume, double position) noexcept {
+    if (position < 0.0 && volume > 0.0) {
+      trade.imports += volume * (-position);
+    }
+  };
+
+  add_export(agriculture, food_pos);
+  add_import(gdp * EconomyParams::k_sector_agriculture_share, food_pos);
+  add_export(0.5 * industry, energy_pos);
+  add_import(gdp * EconomyParams::k_sector_industry_share * 0.5, energy_pos);
+  add_export(0.5 * industry, materials_pos);
+  add_import(gdp * EconomyParams::k_sector_industry_share * 0.5, materials_pos);
+  return trade;
+}
+
+[[nodiscard]] inline double national_gdp_of(const std::vector<RegionState>& regions,
+                                     std::string_view country_id) noexcept {
+  double gdp = 0.0;
+  for (const auto& region : regions) {
+    if (region.country == country_id && !region.rebelling) {
+      gdp += clamp_low_zero(region.gdp);
+    }
+  }
+  return gdp;
+}
+
+[[nodiscard]] inline double move_toward(double value, double target, double step) noexcept {
+  if (value < target) {
+    const double next = value + step;
+    return next < target ? next : target;
+  }
+  if (value > target) {
+    const double next = value - step;
+    return next > target ? next : target;
+  }
+  return value;
+}
+
+[[nodiscard]] inline double readiness_target(double military, double research_level) noexcept {
+  const double research = clamp_low_zero(research_level);
+  double target = clamp01(military) *
+                  (1.0 + EconomyParams::k_research_readiness_factor * research);
+  if (target < 0.0) {
+    return 0.0;
+  }
+  if (target > 1.0) {
+    return 1.0;
+  }
+  return target;
+}
+
+/// Positive manpower changes stop at the population cap and at what today's
+/// cash can upkeep. Shrinking is not limited by cash.
+inline void adjust_army(CountryState& country, double military, double owned_d,
+                 double population, double income, double other_costs,
+                 double budget_scale, bool ai) noexcept {
+  const double army = clamp_low_zero(country.army_strength);
+  const double cap =
+      population > 0.0 ? population * EconomyParams::k_max_mobilization /
+                             EconomyParams::k_personnel_per_strength
+                       : 0.0;
+  double delta = 0.0;
+  if (ai) {
+    double target = EconomyParams::k_army_supported_per_region * clamp01(military) * owned_d;
+    if (target > cap) {
+      target = cap;
+    }
+    if (target < 0.0) {
+      target = 0.0;
+    }
+    const double step = EconomyParams::k_placeholder_army_growth_per_region * owned_d;
+    delta = move_toward(army, target, step) - army;
+  } else {
+    delta = EconomyParams::k_placeholder_army_growth_per_region *
+            (clamp01(military) - EconomyParams::k_default_military_spending) * owned_d;
+    if (delta > 0.0) {
+      // Upkeep of this ceiling matches the military spending line, and the
+      // population cap is the other stop. Spending at the default does not
+      // reach this branch (its daily change is zero).
+      double ceiling =
+          EconomyParams::k_army_supported_per_region * clamp01(military) * owned_d;
+      if (ceiling > cap) {
+        ceiling = cap;
+      }
+      const double room = ceiling - army;
+      if (room <= 0.0) {
+        delta = 0.0;
+      } else if (delta > room) {
+        delta = room;
+      }
+    }
+  }
+  if (delta > 0.0) {
+    const double rate = EconomyParams::k_army_upkeep_per_strength * budget_scale;
+    if (rate > 0.0) {
+      const double cash_room = (country.treasury + income - other_costs) / rate - army;
+      if (cash_room <= 0.0) {
+        delta = 0.0;
+      } else if (delta > cash_room) {
+        delta = cash_room;
+      }
+    }
+  }
+  country.army_strength = clamp_low_zero(army + delta);
+}
+
+
+
+/// National totals the macro core reads. Output is in "average people":
+/// population times the per-person GDP index over the reference index.
+struct MacroTotals {
+  double population{0.0};
+  double output{0.0};
+  double unemployed{0.0};
+};
+
+[[nodiscard]] inline MacroTotals macro_totals(const std::vector<RegionState>& regions,
+                                       std::string_view country_id) noexcept {
+  MacroTotals t;
+  for (const auto& region : regions) {
+    if (region.country != country_id || region.rebelling) {
+      continue;
+    }
+    const double people = clamp_low_zero(region.population);
+    t.population += people;
+    t.output += people * clamp_low_zero(region.gdp) / EconomyParams::k_default_region_gdp;
+    t.unemployed += people * clamp01(region.unemployment);
+  }
+  return t;
+}
+
+/// Daily unrest the threshold rules add for one region today.
+// Daily unrest from corruption above the high threshold, ramped (D-011).
+[[nodiscard]] inline double corruption_unrest(double corruption) noexcept {
+  const double above = corruption - EconomyParams::k_corruption_high_threshold;
+  if (!(above > 0.0)) {
+    return 0.0;
+  }
+  const double share = above / EconomyParams::k_corruption_unrest_ramp;
+  return EconomyParams::k_corruption_high_unrest * (share < 1.0 ? share : 1.0);
+}
+
+[[nodiscard]] inline double chronic_pressure(const RegionState& region,
+                                      const CountryState& owner) noexcept {
+  double p = 0.0;
+  if (region.education < EconomyParams::k_education_low_threshold) {
+    p += EconomyParams::k_education_low_unrest;
+  }
+  if (region.healthcare < EconomyParams::k_healthcare_low_threshold) {
+    p += EconomyParams::k_healthcare_low_unrest;
+  }
+  if (region.crime > EconomyParams::k_crime_high_threshold) {
+    p += EconomyParams::k_crime_high_unrest;
+  }
+  p += corruption_unrest(owner.corruption);
+  if (owner.approval < EconomyParams::k_approval_low_threshold) {
+    p += EconomyParams::k_approval_low_unrest;
+  }
+  if (owner.inflation > EconomyParams::k_inflation_high_threshold) {
+    p += EconomyParams::k_inflation_high_unrest;
+  }
+  return p;
+}
+
+/// Sovereign risk premium for a country. Lenders already priced the debt a
+/// country starts with, so the premium starts above max(safe ratio, its
+/// calibrated starting ratio) (stage 3).
+[[nodiscard]] inline double country_premium(const CountryState& country, double debt_ratio) noexcept {
+  double safe = MacroParams::k_safe_debt_ratio;
+  if (country.macro.calibrated() && country.macro.start_debt_ratio > safe) {
+    safe = country.macro.start_debt_ratio;
+  }
+  return risk_premium(debt_ratio, safe, MacroParams::k_risk_premium_slope,
+                      MacroParams::k_risk_premium_cap);
+}
+
+[[nodiscard]] inline double potential_of(const MacroState& m, double population,
+                                  double supply_factor = 1.0) noexcept {
+  const double labor = population * (1.0 - clamp01(m.natural_unemployment));
+  // Stage 6a: missing imported inputs scale potential down (industry.hpp).
+  return supply_factor * cobb_douglas(m.tfp, m.capital, labor, MacroParams::k_capital_share);
+}
+
+
+} // namespace gsg::detail

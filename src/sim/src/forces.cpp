@@ -590,10 +590,14 @@ std::shared_ptr<RegionMap> load_region_map(const std::string& path) {
 }
 
 double region_distance_km(const RegionGeo& a, const RegionGeo& b) noexcept {
-  const double la1 = a.lat * k_pi / 180.0;
-  const double la2 = b.lat * k_pi / 180.0;
+  return distance_km(a.lat, a.lon, b.lat, b.lon);
+}
+
+double distance_km(double lat1, double lon1, double lat2, double lon2) noexcept {
+  const double la1 = lat1 * k_pi / 180.0;
+  const double la2 = lat2 * k_pi / 180.0;
   const double dla = la2 - la1;
-  const double dlo = (b.lon - a.lon) * k_pi / 180.0;
+  const double dlo = (lon2 - lon1) * k_pi / 180.0;
   const double h = std::sin(dla / 2) * std::sin(dla / 2) +
                    std::cos(la1) * std::cos(la2) * std::sin(dlo / 2) * std::sin(dlo / 2);
   return 2.0 * k_earth_km * std::asin(std::sqrt(clamp01(h)));
@@ -618,6 +622,26 @@ int Company::full_vehicles() const noexcept {
 }
 
 int Company::unit_count() const noexcept { return units_total(units); }
+
+double Company::site_leg_km() const noexcept {
+  return site_moving && has_site() ? distance_km(site_lat, site_lon, site_to_lat, site_to_lon) : 0.0;
+}
+
+bool Company::site_now(double& lat, double& lon) const noexcept {
+  if (!has_site()) return false;
+  lat = site_lat;
+  lon = site_lon;
+  if (site_moving) {
+    const double leg = site_leg_km();
+    const double t = leg > 0.0 ? clamp01(site_progress_km / leg) : 1.0;
+    double dlon = site_to_lon - site_lon;
+    if (dlon > 180.0) dlon -= 360.0;
+    if (dlon < -180.0) dlon += 360.0;
+    lat = site_lat + (site_to_lat - site_lat) * t;
+    lon = site_lon + dlon * t;
+  }
+  return true;
+}
 
 double Company::strength01() const noexcept {
   const int full = full_troops();
@@ -888,12 +912,62 @@ std::vector<std::string> find_path(const WorldState& world, std::string_view cou
   return path;
 }
 
+namespace {
+
+// Ends a sector move where the company is now.
+void stop_site_move(Company& c) noexcept {
+  if (!c.site_moving) return;
+  double lat = 0.0;
+  double lon = 0.0;
+  if (c.site_now(lat, lon)) {
+    c.site_lat = lat;
+    c.site_lon = lon;
+  }
+  c.site_moving = false;
+  c.site_progress_km = 0.0;
+}
+
+bool valid_lat_lon(double lat, double lon) noexcept {
+  return std::isfinite(lat) && std::isfinite(lon) && lat >= -90.0 && lat <= 90.0 && lon >= -540.0 &&
+         lon <= 540.0;
+}
+
+} // namespace
+
+ForcesError order_sector(WorldState& world, std::uint32_t id, double from_lat, double from_lon,
+                         double to_lat, double to_lon) {
+  auto* co = world.forces().find_company(id);
+  if (!co) return ForcesError::UnknownCompany;
+  if (co->engagement != 0) return ForcesError::InCombat;
+  if (co->training_days > 0) return ForcesError::Training;
+  if (!valid_lat_lon(from_lat, from_lon) || !valid_lat_lon(to_lat, to_lon)) return ForcesError::UnknownRegion;
+  stop_site_move(*co);
+  if (!co->has_site()) {
+    co->site_region = co->region;
+    co->site_lat = from_lat;
+    co->site_lon = from_lon;
+  }
+  co->path.clear();
+  co->progress_km = 0.0;
+  if (distance_km(co->site_lat, co->site_lon, to_lat, to_lon) < 0.05) {
+    co->order = CompanyOrder::Hold;
+    return ForcesError::None;
+  }
+  co->site_moving = true;
+  co->site_to_lat = to_lat;
+  co->site_to_lon = to_lon;
+  co->site_progress_km = 0.0;
+  co->order = CompanyOrder::Move;
+  return ForcesError::None;
+}
+
 ForcesError order_move(WorldState& world, std::uint32_t id, std::string_view target,
                        std::vector<std::string>* out_path) {
   auto* co = world.forces().find_company(id);
   if (!co) return ForcesError::UnknownCompany;
   if (co->engagement != 0) return ForcesError::InCombat;
   if (co->training_days > 0) return ForcesError::Training;
+  stop_site_move(*co);
   if (!world.forces().map()) return ForcesError::NoMap;
   if (!region_by_id(world, target)) return ForcesError::UnknownRegion;
   if (co->region == target) {
@@ -914,6 +988,7 @@ ForcesError order_move(WorldState& world, std::uint32_t id, std::string_view tar
 ForcesError order_hold(WorldState& world, std::uint32_t id, bool defend) {
   auto* co = world.forces().find_company(id);
   if (!co) return ForcesError::UnknownCompany;
+  stop_site_move(*co);
   co->path.clear();
   co->progress_km = 0.0;
   co->order = defend ? CompanyOrder::Defend : CompanyOrder::Hold;
@@ -924,6 +999,7 @@ ForcesError order_retreat(WorldState& world, std::uint32_t id) {
   auto* co = world.forces().find_company(id);
   if (!co) return ForcesError::UnknownCompany;
   if (!world.forces().map()) return ForcesError::NoMap;
+  stop_site_move(*co);
   const auto* here = region_by_id(world, co->region);
   if (here && here->country == co->owner) {
     co->path.clear();
@@ -947,6 +1023,7 @@ ForcesError order_waypoint(WorldState& world, std::uint32_t id, std::string_view
   if (!co) return ForcesError::UnknownCompany;
   if (co->path.empty()) return order_move(world, id, target);
   if (co->engagement != 0) return ForcesError::InCombat;
+  stop_site_move(*co);
   if (co->path.back() == target) return ForcesError::None;
   auto extra = find_path(world, co->owner, co->path.back(), target);
   if (extra.empty()) return ForcesError::NoPath;
@@ -972,6 +1049,10 @@ double company_speed_km_day(const WorldState& world, const Company& c) noexcept 
 
 double company_eta_days(const WorldState& world, const Company& c) noexcept {
   const auto& map = world.forces().map();
+  if (c.path.empty() && c.site_moving && c.has_site()) {
+    const double speed = company_speed_km_day(world, c);
+    return speed > 0.0 ? std::max(0.0, c.site_leg_km() - c.site_progress_km) / speed : 0.0;
+  }
   if (!map || c.path.empty()) return 0.0;
   const auto* cur = map->find(c.region);
   double km = -c.progress_km;
@@ -1352,9 +1433,11 @@ void start_engagement(WorldState& world, Company& atk, std::uint32_t defender_id
   e.seed = mix64(f.day() * 0x100000001B3ULL ^ hash_text(atk.region) ^ e.id);
   e.day_started = f.day();
   atk.engagement = e.id;
+  stop_site_move(atk);
   if (Company* d = defender_id ? f.find_company(defender_id) : nullptr) {
     d->engagement = e.id;
     d->path.clear();
+    stop_site_move(*d);
   }
   const auto& player = world.player_country();
   e.awaiting_player = !f.auto_resolve_player() && !player.empty() &&
@@ -1367,7 +1450,24 @@ void march(WorldState& world, const std::unordered_map<std::string_view, std::si
   const auto& map = f.map();
   if (!map) return;
   for (auto& c : f.companies()) {
-    if (c.engagement != 0 || c.training_days > 0 || c.path.empty()) continue;
+    if (c.engagement != 0 || c.training_days > 0) continue;
+    if (c.path.empty() && c.site_moving) {
+      // Sector move inside the region.
+      if (!c.has_site()) {
+        c.site_moving = false;
+      } else {
+        c.site_progress_km += company_speed_km_day(world, c);
+        if (c.site_progress_km >= c.site_leg_km()) {
+          c.site_lat = c.site_to_lat;
+          c.site_lon = c.site_to_lon;
+          c.site_moving = false;
+          c.site_progress_km = 0.0;
+        }
+      }
+      if (!c.site_moving && c.order == CompanyOrder::Move) c.order = CompanyOrder::Hold;
+      continue;
+    }
+    if (c.path.empty()) continue;
     double budget = company_speed_km_day(world, c);
     while (!c.path.empty() && budget > 0.0) {
       const auto* cur = map->find(c.region);
