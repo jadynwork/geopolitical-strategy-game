@@ -6,6 +6,7 @@
 #include "gsg/text/raster.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -59,11 +60,19 @@ void build_sector_lines(const terrain::Theater& theater,
     verts.push_back({b.x, b.y, b.z, a.x, a.y, a.z, -1.f, -1.f, 0.f});
     indices.insert(indices.end(), {i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3});
   };
+  std::vector<std::array<terrain::LatLon, 2>> edges;
   for (const auto& sector : theater.sectors) {
-    const auto& ring = sector.ring;
-    for (std::size_t i = 0; i < ring.size(); ++i) {
-      const auto& p = ring[i];
-      const auto& q = ring[(i + 1) % ring.size()];
+    edges.clear();
+    if (!sector.outline.empty()) {
+      edges = sector.outline;  // fitted to a state outline (see admin.hpp)
+    } else {
+      for (std::size_t i = 0; i < sector.ring.size(); ++i) {
+        edges.push_back({sector.ring[i], sector.ring[(i + 1) % sector.ring.size()]});
+      }
+    }
+    for (const auto& edge : edges) {
+      const auto& p = edge[0];
+      const auto& q = edge[1];
       auto k1 = key(p);
       auto k2 = key(q);
       if (k2 < k1) {
@@ -73,7 +82,8 @@ void build_sector_lines(const terrain::Theater& theater,
         continue;
       }
       // Split long edges so the ribbon follows the relief.
-      const int steps = 8;
+      const double span = std::max(std::abs(q.lat - p.lat), std::abs(q.lon - p.lon));
+      const int steps = std::clamp(static_cast<int>(span / 0.01) + 1, 1, 8);
       globe::Vec3 prev = globe::lat_lon_to_unit(p.lat, p.lon);
       for (int s = 1; s <= steps; ++s) {
         const double t = static_cast<double>(s) / steps;
@@ -84,6 +94,64 @@ void build_sector_lines(const terrain::Theater& theater,
       }
     }
   }
+}
+
+void build_thick_lines(std::span<const std::array<globe::Vec3, 2>> edges,
+                       std::vector<render::GlobeGpuColorVertex>& verts,
+                       std::vector<std::uint32_t>& indices) {
+  verts.clear();
+  indices.clear();
+  verts.reserve(edges.size() * 4);
+  indices.reserve(edges.size() * 6);
+  for (const auto& e : edges) {
+    const globe::Vec3 a = e[0];
+    const globe::Vec3 b = e[1];
+    const auto i0 = static_cast<std::uint32_t>(verts.size());
+    verts.push_back({a.x, a.y, a.z, b.x, b.y, b.z, -1.f, 1.f, 0.f});
+    verts.push_back({a.x, a.y, a.z, b.x, b.y, b.z, 1.f, 1.f, 0.f});
+    verts.push_back({b.x, b.y, b.z, a.x, a.y, a.z, 1.f, -1.f, 0.f});
+    verts.push_back({b.x, b.y, b.z, a.x, a.y, a.z, -1.f, -1.f, 0.f});
+    indices.insert(indices.end(), {i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3});
+  }
+}
+
+void build_admin_set(const borders::Dataset& dataset, terrain::AdminSet& out) {
+  auto rings_of = [](const std::vector<borders::Ring>& rings) {
+    std::vector<std::vector<terrain::LatLon>> r;
+    r.reserve(rings.size());
+    for (const auto& ring : rings) {
+      std::vector<terrain::LatLon> pts;
+      pts.reserve(ring.points.size());
+      for (const auto& p : ring.points) {
+        pts.push_back({p.lat, p.lon});
+      }
+      r.push_back(std::move(pts));
+    }
+    return r;
+  };
+  for (const auto& country : dataset.countries) {
+    if (country.regions.empty()) {
+      out.add(country.name, country.iso, rings_of(country.rings));
+      continue;
+    }
+    for (const auto& region : country.regions) {
+      out.add(region.name.empty() ? country.name : region.name, country.iso,
+              rings_of(region.rings));
+    }
+  }
+  out.finish();
+}
+
+void build_admin_lines(const terrain::Theater& theater,
+                       std::vector<render::GlobeGpuColorVertex>& verts,
+                       std::vector<std::uint32_t>& indices) {
+  std::vector<std::array<globe::Vec3, 2>> edges;
+  edges.reserve(theater.admin_edges.size());
+  for (const auto& e : theater.admin_edges) {
+    edges.push_back({globe::lat_lon_to_unit(e[0].lat, e[0].lon),
+                     globe::lat_lon_to_unit(e[1].lat, e[1].lon)});
+  }
+  build_thick_lines(edges, verts, indices);
 }
 
 const terrain::Theater* theater_for_camera(const terrain::TerrainSet& terrain,
@@ -167,8 +235,17 @@ const terrain::Theater* TheaterStream::update(const globe::OrbitCamera& camera,
     job_id_ = cell.id;
     const terrain::TerrainSet* t = &terrain_;
     const terrain::FeatureSet* f = features_;
-    job_ = std::async(std::launch::async, [t, f, cell] {
-      return std::make_unique<terrain::Theater>(terrain::synthesize_theater(*t, f, cell));
+    const terrain::AdminSet* adm = admin_;
+    job_ = std::async(std::launch::async, [t, f, adm, cell] {
+      terrain::SynthOptions opts;
+      opts.admin = adm;
+      auto th = std::make_unique<terrain::Theater>(terrain::synthesize_theater(*t, f, cell, opts));
+      if (adm != nullptr && !adm->empty()) {
+        // Sectors follow state and country borders; name the pieces again.
+        terrain::fit_sectors_to_admin(*th, *adm);
+        terrain::describe_sectors(*th, *t, f);
+      }
+      return th;
     });
   }
   if (wait && job_.valid()) {
@@ -338,16 +415,34 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
   for (const auto& s : theater.sectors) {
     last_col = std::max(last_col, s.name.empty() ? 'A' : s.name[0]);
   }
+  // State / province names, under the sector labels in a warm tone.
+  for (const auto& area : theater.areas) {
+    float px = 0;
+    float py = 0;
+    if (globe::project_lat_lon(camera, image.width(), image.height(), area.label.lat,
+                               area.label.lon, px, py, height)) {
+      std::string up = area.name;
+      for (char& ch : up) {
+        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+      }
+      label(image, static_cast<int>(px), static_cast<int>(py) + size * 2, up,
+            std::max(13, size * 3 / 4), draw::Rgba{255, 214, 140, a});
+    }
+  }
   for (const auto& s : theater.sectors) {
     float px = 0;
     float py = 0;
+    // Pieces of a sector split by a state border ("B-2b") are small: smaller
+    // label, no subtitle.
+    const bool piece = s.name.size() > 3;
+    const int ssize = piece ? std::max(12, size * 2 / 3) : size;
     if (globe::project_lat_lon(camera, image.width(), image.height(),
                                s.label.lat, s.label.lon, px, py, height)) {
-      const int lift = s.subtitle.empty() ? 0 : size / 2;
+      const int lift = s.subtitle.empty() || piece ? 0 : ssize / 2;
       label(image, static_cast<int>(px), static_cast<int>(py) - lift,
-            (region_style ? "SECTOR " : "Sector ") + s.name, size,
+            (region_style ? "SECTOR " : "Sector ") + s.name, ssize,
             draw::Rgba{240, 243, 244, a});
-      if (!s.subtitle.empty()) {
+      if (!s.subtitle.empty() && !piece) {
         const int sub = std::max(13, size * 4 / 5);
         label(image, static_cast<int>(px), static_cast<int>(py) - lift + size,
               s.subtitle, sub, draw::Rgba{214, 220, 222, a});

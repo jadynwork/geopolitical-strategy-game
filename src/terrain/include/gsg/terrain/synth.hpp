@@ -33,9 +33,14 @@ inline constexpr double k_cell_plate_deg = 0.288;
 [[nodiscard]] float cell_land_fraction(const TerrainSet& terrain,
                                        const TheaterCell& cell) noexcept;
 
+class AdminSet;
+
 struct SynthOptions {
   int color_px = 3072;   ///< Colour texture edge (RGBA8, full mip chain)
   int height_px = 1024;  ///< Height texture edge (R16, metres + 32768)
+  /// Admin areas (gsg/terrain/admin.hpp): when set, their outlines are the
+  /// coastline, so sea and land match the borders on the sector map.
+  const AdminSet* admin = nullptr;
 };
 
 /// Build the theater for a cell. `features` may be null. Deterministic.

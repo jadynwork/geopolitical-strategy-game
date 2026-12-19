@@ -905,8 +905,15 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
                                                    "Results feed back to strategy:",
                                                    "casualties, equipment, territory."}
                         : std::vector<std::string>{"Tactical layer not installed", "in this build."};
-    // Estimate from the shared rules (same seed as the real resolve).
-    const auto est = auto_resolve_engagement(in);
+    // Estimate from the same resolver and seed the Auto-resolve button uses:
+    // the tactical rules in the game, the strategic fallback without them.
+    if (estimate_engagement_ != e->id || estimate_seed_ != e->seed) {
+      estimate_ = world.forces().has_resolver() ? world.forces().resolver()(in)
+                                                : auto_resolve_engagement(in);
+      estimate_engagement_ = e->id;
+      estimate_seed_ = e->seed;
+    }
+    const auto& est = estimate_;
     const int my_cas = player_attacks ? est.attacker_killed + est.attacker_wounded
                                       : est.defender_killed + est.defender_wounded;
     // Losses as a share of national army strength, the way the sim takes

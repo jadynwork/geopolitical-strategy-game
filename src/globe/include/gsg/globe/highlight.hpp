@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <span>
+#include <array>
 #include <vector>
 
 namespace gsg::globe {
@@ -61,6 +62,8 @@ struct HighlightMesh {
 struct SelectionHighlight {
   HighlightMesh fill;
   HighlightMesh outline;
+  /// Every ring edge on the unit sphere (a, b), for screen-width outlines.
+  std::vector<std::array<Vec3, 2>> edges;
 };
 
 struct HighlightStyle {

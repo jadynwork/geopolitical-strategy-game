@@ -183,6 +183,7 @@ struct ForceSide {
   double defense{0.0};      // summed unit defense scaled by strength
   double quality01{0.5};    // readiness x experience
   double morale01{0.7};
+  double experience01{0.0}; // the company's experience (0 for a garrison)
   UnitCounts units{};
   /// The company's lead squad from its last battle (empty = not named yet).
   std::vector<SquadMember> lead_squad;
