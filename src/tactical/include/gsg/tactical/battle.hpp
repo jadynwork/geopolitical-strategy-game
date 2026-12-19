@@ -159,6 +159,7 @@ struct Unit {
   bool alive = true;
   bool routed = false;
   int kills = 0;
+  float experience01 = 0.f;  ///< lead-squad members: carried experience
   Weapon weapon;
 
   [[nodiscard]] bool active() const noexcept { return alive && !routed; }
@@ -333,6 +334,9 @@ private:
   int start_enemy_ = 0;
   bool routed_friendly_ = false;
   bool routed_enemy_ = false;
+  /// Destructible tiles on the map at the start (for the damage share).
+  int start_destructible_ = 0;
+  int start_rubble_ = 0;
 };
 
 }  // namespace gsg::tactical

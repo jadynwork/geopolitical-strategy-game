@@ -337,6 +337,10 @@ GSG_TEST(forces_save_load_round_trip) {
     auto& first = w.forces().companies().front();
     first.path = {"x", "y"};
     first.progress_km = 3.5;
+    first.wounded = 7;
+    w.forces().war_declarations().push_back(
+        {200, first.owner, "zzz", gsg::WarReason::DefendAlly});
+    first.lead_squad = {{"SGT. KONE", 0, 0.45, 0.3}, {"BMP-2 IFV", 7, 1.0, 0.125}};
     if (w.forces().companies().size() > 1) {
       // A sector move in progress survives the round trip.
       auto& second = w.forces().companies()[1];
@@ -347,7 +351,7 @@ GSG_TEST(forces_save_load_round_trip) {
     w.forces().sites()[w.regions().front().id] = gsg::SiteLevels{1, 0, 2, 0, 0};
     for (int i = 0; i < 3; ++i) sim.tick_one_day();
     const auto text = gsg::serialize_simulation(sim);
-    GSG_EXPECT(text.find("version=48") != std::string::npos);
+    GSG_EXPECT(text.find("version=50") != std::string::npos);
     gsg::Simulation loaded{};
     gsg::deserialize_simulation(loaded, text);
     GSG_EXPECT(loaded.world().forces() == sim.world().forces());
@@ -556,4 +560,217 @@ GSG_TEST(rebel_state_survives_save_and_load) {
   GSG_EXPECT(r->rebel_strength == region(w, "aaa_2")->rebel_strength);
   GSG_EXPECT(loaded.world().forces().engagements().size() == 1);
   GSG_EXPECT(loaded.world().forces().engagements().front().rebels);
+}
+
+// ---------------------------------------------------------------- fix log item 7
+
+namespace {
+
+/// One engagement: aaa's company at aaa_2 walks into bbb_2's garrison and
+/// the given outcome is applied.
+std::uint32_t fight_once(gsg::WorldState& w, const gsg::EngagementOutcome& o) {
+  w.forces().set_resolver([o](const gsg::EngagementInput&) { return o; });
+  w.forces().set_auto_resolve_player(true);
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_2", units(3)).company;
+  w.forces().find_company(id)->training_days = 0;
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_2") == gsg::ForcesError::None);
+  for (int i = 0; i < 10 && w.forces().recent_reports().empty(); ++i) gsg::apply_forces_day(w);
+  GSG_EXPECT(!w.forces().recent_reports().empty());
+  return id;
+}
+
+} // namespace
+
+GSG_TEST(battle_wounded_leave_the_line_and_most_come_back) {
+  auto w = make_world();
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  o.attacker_killed = 5;
+  o.attacker_wounded = 20;
+  const auto id = fight_once(w, o);
+  const auto* c = w.forces().find_company(id);
+  GSG_EXPECT(c->wounded > 0);
+  GSG_EXPECT(c->troops + c->wounded <= 90 - 5);
+  const int line_after = c->troops;
+  run_days(w, 60);
+  c = w.forces().find_company(id);
+  GSG_EXPECT(c->wounded == 0);
+  // Most wounded returned; the dead never do.
+  GSG_EXPECT(c->troops > line_after + 12);
+  GSG_EXPECT(c->troops <= 90 - 5);
+}
+
+GSG_TEST(battle_experience_and_lead_squad_carry_over) {
+  auto w = make_world();
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  o.attacker_experience_gain = 0.12;
+  o.attacker_squad_known = true;
+  o.attacker_squad = {{"SGT. KONE", 0, 0.4, 0.2}, {"PVT. SY", 1, 1.0, 0.08}};
+  const auto id = fight_once(w, o);
+  const auto* c = w.forces().find_company(id);
+  GSG_EXPECT(std::abs(c->experience - 0.12) < 1e-9);
+  GSG_EXPECT(c->lead_squad.size() == 2);
+  GSG_EXPECT(c->lead_squad[0].name == "SGT. KONE");
+  const double hurt = c->lead_squad[0].health01;
+  GSG_EXPECT(hurt < 0.5);
+  run_days(w, 10);
+  c = w.forces().find_company(id);
+  GSG_EXPECT(c->lead_squad[0].health01 > hurt + 0.2);
+  GSG_EXPECT(std::abs(c->lead_squad[0].experience01 - 0.2) < 1e-9);
+}
+
+GSG_TEST(battle_without_given_experience_uses_the_default) {
+  auto w = make_world();
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  const auto id = fight_once(w, o);
+  GSG_EXPECT(std::abs(w.forces().find_company(id)->experience -
+                      gsg::ForcesParams::k_default_experience_gain) < 1e-9);
+  GSG_EXPECT(w.forces().find_company(id)->lead_squad.empty());
+}
+
+GSG_TEST(battle_damage_hurts_infrastructure_and_sites) {
+  {
+    auto w = make_world();
+    w.forces().sites()["bbb_2"] = gsg::SiteLevels{2, 0, 1, 0, 0};
+    gsg::EngagementOutcome o;
+    o.winner = gsg::EngagementWinner::Defender;
+    o.damage01 = 0.5;
+    (void)fight_once(w, o);
+    GSG_EXPECT(std::abs(region(w, "bbb_2")->infrastructure -
+                        (0.5 - 0.5 * gsg::ForcesParams::k_battle_infrastructure_damage)) < 1e-9);
+    // The best site lost a level.
+    GSG_EXPECT(w.forces().sites().at("bbb_2")[0] == 1);
+    GSG_EXPECT(w.forces().sites().at("bbb_2")[2] == 1);
+  }
+  {
+    auto w = make_world();
+    w.forces().sites()["bbb_2"] = gsg::SiteLevels{2, 0, 1, 0, 0};
+    gsg::EngagementOutcome o;
+    o.winner = gsg::EngagementWinner::Defender;
+    o.damage01 = 0.1;
+    (void)fight_once(w, o);
+    GSG_EXPECT(region(w, "bbb_2")->infrastructure < 0.5);
+    // A light battle leaves the sites standing.
+    GSG_EXPECT(w.forces().sites().at("bbb_2")[0] == 2);
+  }
+}
+
+// ---------------------------------------------------------------- fix log item 8
+
+namespace {
+
+/// Runs forces days until some AI declaration appears (or `days` pass).
+/// Only `funded` gets its treasury topped up, so other AIs don't raise
+/// armies and redraw the map meanwhile.
+const gsg::WarDeclaration* run_until_declared(gsg::WorldState& w, int days, const char* funded) {
+  for (int i = 0; i < days && w.forces().war_declarations().empty(); ++i) {
+    gsg::apply_forces_day(w);
+    w.find_country(funded)->treasury = 1.0e6;
+  }
+  return w.forces().war_declarations().empty() ? nullptr
+                                                : &w.forces().war_declarations().back();
+}
+
+void give_ready_companies(gsg::WorldState& w, const char* country, const char* region, int n) {
+  w.find_country(country)->treasury = 1.0e6;
+  for (int i = 0; i < n; ++i) {
+    const auto id = gsg::purchase_company(w, country, region, units(3)).company;
+    w.forces().find_company(id)->training_days = 0;
+  }
+  w.find_country(country)->treasury = 0.0;
+}
+
+} // namespace
+
+GSG_TEST(ai_declares_war_on_a_weak_hostile_neighbour_with_a_reason) {
+  auto w = make_world();
+  w.set_player_country("ccc");
+  give_ready_companies(w, "bbb", "bbb_cap", 3);
+  w.find_country("bbb")->army_strength = 10.0;
+  w.find_country("aaa")->army_strength = 2.0;
+  GSG_EXPECT(w.set_relation("aaa", "bbb", -0.8));
+  const auto* d = run_until_declared(w, 365 * 12, "bbb");
+  GSG_EXPECT(d != nullptr);
+  if (d == nullptr) return;
+  GSG_EXPECT(d->aggressor == "bbb" && d->target == "aaa");
+  GSG_EXPECT(d->reason == gsg::WarReason::BorderHostility);
+  GSG_EXPECT(d->day >= gsg::ForcesParams::k_ai_war_grace_days);
+  GSG_EXPECT(w.at_war("aaa", "bbb"));
+  const auto text = gsg::war_declaration_text(w, *d);
+  GSG_EXPECT(text == "bbb declares war on aaa over a hostile border");
+  // Two AI countries tire of it within the exhaustion period.
+  run_days(w, static_cast<int>(gsg::ForcesParams::k_ai_war_exhaustion_days) + 31);
+  GSG_EXPECT(!w.at_war("aaa", "bbb"));
+}
+
+GSG_TEST(ai_does_not_declare_war_without_a_reason) {
+  auto w = make_world();
+  w.set_player_country("ccc");
+  give_ready_companies(w, "bbb", "bbb_cap", 3);
+  give_ready_companies(w, "aaa", "aaa_cap", 3);
+  // Hostile but evenly matched: no war.
+  w.find_country("bbb")->army_strength = 3.0;
+  w.find_country("aaa")->army_strength = 2.0;
+  GSG_EXPECT(w.set_relation("aaa", "bbb", -0.8));
+  GSG_EXPECT(run_until_declared(w, 365 * 5, "bbb") == nullptr);
+  GSG_EXPECT(!w.at_war("aaa", "bbb"));
+}
+
+GSG_TEST(ai_joins_a_war_to_defend_its_ally) {
+  auto w = make_world();
+  // aaa (the player) is at war with bbb; ccc, bbb's ally, borders aaa.
+  GSG_EXPECT(w.set_alliance("bbb", "ccc", true));
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  w.find_country("bbb")->treasury = 0.0; // bbb can't raise an army to end the war first
+  give_ready_companies(w, "ccc", "ccc_cap", 3);
+  const auto* d = run_until_declared(w, 365 * 3, "ccc");
+  GSG_EXPECT(d != nullptr);
+  if (d == nullptr) return;
+  GSG_EXPECT(d->aggressor == "ccc" && d->target == "aaa");
+  GSG_EXPECT(d->reason == gsg::WarReason::DefendAlly);
+  GSG_EXPECT(w.at_war("ccc", "aaa"));
+}
+
+GSG_TEST(ai_war_declarations_are_deterministic) {
+  auto run = [] {
+    auto w = make_world();
+    w.set_player_country("ccc");
+    give_ready_companies(w, "bbb", "bbb_cap", 3);
+    w.find_country("bbb")->army_strength = 10.0;
+    GSG_EXPECT(w.set_relation("aaa", "bbb", -0.8));
+    const auto* d = run_until_declared(w, 365 * 12, "bbb");
+    return d ? d->day : 0;
+  };
+  const auto a = run();
+  GSG_EXPECT(a != 0);
+  GSG_EXPECT(a == run());
+}
+
+// ---------------------------------------------------------------- fix log item 18
+
+GSG_TEST(battle_vehicle_losses_use_materials) {
+  auto w = make_world();
+  for (auto& r : w.regions()) r.materials = 100.0;
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  o.attacker_vehicles_lost = 3;
+  w.forces().set_resolver([o](const gsg::EngagementInput&) { return o; });
+  w.find_country("aaa")->treasury = 1.0e6;
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_2", units(0, 2, 2)).company;
+  w.forces().find_company(id)->training_days = 0;
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_2") == gsg::ForcesError::None);
+  for (int i = 0; i < 10 && w.forces().recent_reports().empty(); ++i) gsg::apply_forces_day(w);
+  GSG_EXPECT(!w.forces().recent_reports().empty());
+  const auto& rep = w.forces().recent_reports().back();
+  const double want = 3 * gsg::ForcesParams::k_materials_per_vehicle;
+  GSG_EXPECT(std::abs(rep.attacker_materials_used - want) < 1e-9);
+  GSG_EXPECT(rep.defender_materials_used == 0.0); // a garrison has no vehicles
+  // Taken from aaa's two regions, in proportion; bbb untouched.
+  GSG_EXPECT(std::abs(region(w, "aaa_cap")->materials - (100.0 - want / 2)) < 1e-9);
+  GSG_EXPECT(std::abs(region(w, "aaa_2")->materials - (100.0 - want / 2)) < 1e-9);
+  GSG_EXPECT(region(w, "bbb_2")->materials == 100.0);
 }

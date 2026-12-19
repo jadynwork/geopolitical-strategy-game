@@ -123,6 +123,19 @@ enum class CompanyRole : std::uint8_t { Infantry = 0, Mechanized, Armored, Recon
 [[nodiscard]] CompanyRole company_role(const UnitCounts& units) noexcept;
 
 enum class CompanyOrder : std::uint8_t { Hold = 0, Move, Defend, Retreat };
+
+/// One named soldier (or crewed vehicle) of a company's lead squad, the part
+/// of the company the player commands in a battle. Carried between battles so
+/// wounds and experience persist (fix log item 7). Role values match
+/// gsg::tactical::UnitRole.
+struct SquadMember {
+  std::string name;
+  std::uint8_t role{0};
+  double health01{1.0};     // 1 = fit
+  double experience01{0.0}; // [0, 1]
+
+  [[nodiscard]] friend bool operator==(const SquadMember&, const SquadMember&) = default;
+};
 [[nodiscard]] std::string_view company_order_name(CompanyOrder order) noexcept;
 
 struct Company {
@@ -133,6 +146,9 @@ struct Company {
   UnitCounts units{};    // units bought (full establishment)
   int troops{0};         // men in the line now
   int vehicles{0};       // vehicles in the line now
+  /// Men out of the line with wounds. They return over the following weeks
+  /// (ForcesParams::k_wound_return_per_day); some never do.
+  int wounded{0};
   double experience{0.0}; // [0, 1]
   double morale{0.7};     // [0, 1]
   CompanyOrder order{CompanyOrder::Hold};
@@ -144,6 +160,9 @@ struct Company {
   std::uint32_t training_days{0};
   /// Engagement this company is held in (0 = none).
   std::uint32_t engagement{0};
+  /// Named lead squad as it came out of its last battle. Empty until the
+  /// company has fought one; the battle then names it from its seed.
+  std::vector<SquadMember> lead_squad;
   /// Spot inside its region (a sector of the region view), in degrees.
   /// Valid only while `site_region` equals `region`: leaving the region
   /// drops it, and the map then places the company itself.
@@ -186,6 +205,8 @@ struct ForceSide {
   double morale01{0.7};
   double experience01{0.0}; // the company's experience (0 for a garrison)
   UnitCounts units{};
+  /// The company's lead squad from its last battle (empty = not named yet).
+  std::vector<SquadMember> lead_squad;
 };
 
 struct EngagementInput {
@@ -212,6 +233,20 @@ struct EngagementOutcome {
   int defender_vehicles_lost{0};
   double territory_secured01{0.0};
   bool played_manually{false};
+  /// Experience each side's company gains. Negative = use the default
+  /// (ForcesParams::k_default_experience_gain).
+  double attacker_experience_gain{-1.0};
+  double defender_experience_gain{-1.0};
+  /// Share of the battlefield's buildings and cover destroyed, [0, 1].
+  /// Damages the region's infrastructure and, past a threshold, its
+  /// resource sites.
+  double damage01{0.0};
+  /// Lead squads after the battle, when the resolver tracked them (the
+  /// tactical layer tracks one side's). Members killed are left out.
+  bool attacker_squad_known{false};
+  bool defender_squad_known{false};
+  std::vector<SquadMember> attacker_squad;
+  std::vector<SquadMember> defender_squad;
 };
 
 /// Built-in auto-resolve: force ratio with terrain, quality, morale and a
@@ -253,7 +288,35 @@ struct EngagementReport {
   EngagementOutcome outcome;
   bool region_captured{false};
   std::uint64_t day{0};
+  /// Materials stock each side spent replacing lost vehicles (item 18).
+  double attacker_materials_used{0.0};
+  double defender_materials_used{0.0};
 };
+
+// ---------------------------------------------------------------- AI wars
+
+/// Why an AI country went to war (fix log item 8). The design doc asks the AI
+/// to follow the player's rules and say why it fights.
+enum class WarReason : std::uint8_t {
+  ReclaimBreakaway = 0, ///< the target seceded from the aggressor
+  DefendAlly,           ///< the target is at war with the aggressor's ally
+  BorderHostility,      ///< hostile neighbour, and the aggressor is much stronger
+  Opportunism,          ///< a militarist government preys on a neighbour in turmoil
+};
+[[nodiscard]] std::string_view war_reason_text(WarReason reason) noexcept;
+
+/// A war an AI country declared (saved: it also spaces out declarations).
+struct WarDeclaration {
+  std::uint64_t day{0};
+  std::string aggressor;
+  std::string target;
+  WarReason reason{WarReason::BorderHostility};
+
+  [[nodiscard]] friend bool operator==(const WarDeclaration&, const WarDeclaration&) = default;
+};
+
+/// "Ruritania declares war on Borduria to reclaim the breakaway region".
+[[nodiscard]] std::string war_declaration_text(const WorldState& world, const WarDeclaration& d);
 
 // ---------------------------------------------------------------- resources
 
@@ -284,6 +347,24 @@ struct ForcesParams {
   static constexpr double k_secure_unrest_relief = 0.20;
   /// Unrest added when the rebels beat the owner's company. PLACEHOLDER.
   static constexpr double k_rebel_win_unrest = 0.02;
+  /// Experience a company gains from a battle when the resolver gives none.
+  static constexpr double k_default_experience_gain = 0.05;
+  /// Share of a company's wounded who return to the line each day, and
+  /// share who are invalided out for good (about 4 in 5 come back).
+  static constexpr double k_wound_return_per_day = 0.04;
+  static constexpr double k_wound_invalided_per_day = 0.01;
+  /// Daily healing of a lead-squad member's wounds out of combat.
+  static constexpr double k_squad_heal_per_day = 0.03;
+  /// Region infrastructure lost for a battle that levels its whole
+  /// battlefield (scaled by damage01). PLACEHOLDER.
+  static constexpr double k_battle_infrastructure_damage = 0.05;
+  /// A battle destroying at least this share of the battlefield knocks the
+  /// region's best resource site down one level. PLACEHOLDER.
+  static constexpr double k_battle_site_damage_threshold = 0.25;
+  /// Materials stock each vehicle lost in battle costs its owner (fix
+  /// log item 18), taken from the owner's regions in proportion to their
+  /// stocks. A region's default stock is 100. PLACEHOLDER.
+  static constexpr double k_materials_per_vehicle = 2.0;
   /// Army strength removed per soldier killed (strategic feedback).
   static constexpr double k_strength_per_soldier = 0.001;
   /// Daily morale recovery toward k_rest_morale out of combat.
@@ -291,8 +372,35 @@ struct ForcesParams {
   static constexpr double k_rest_morale = 0.7;
   /// Soldiers per regional garrison at readiness 1.
   static constexpr double k_garrison_troops = 120.0;
-  /// Most companies an AI country keeps.
-  static constexpr int k_ai_max_companies = 6;
+  /// Companies an AI country keeps at peace, and the most it raises at war:
+  /// k_ai_war_companies_base plus one per k_ai_strength_per_company of army
+  /// strength, up to k_ai_max_companies (fix log item 8; was a flat 6).
+  static constexpr int k_ai_peace_companies = 3;
+  static constexpr int k_ai_war_companies_base = 4;
+  static constexpr double k_ai_strength_per_company = 5.0;
+  static constexpr int k_ai_max_companies = 12;
+  /// AI war declarations (fix log item 8). PLACEHOLDERS. No AI declares in
+  /// the first k_ai_war_grace_days of a game, nor within
+  /// k_ai_war_cooldown_days of its last declaration. A reason that holds
+  /// turns into war on a seeded roll of the given chance per AI decision
+  /// (every k_ai_period_days).
+  static constexpr std::uint64_t k_ai_war_grace_days = 180;
+  static constexpr std::uint64_t k_ai_war_cooldown_days = 730;
+  static constexpr double k_ai_war_chance_ally = 0.30;
+  static constexpr double k_ai_war_chance_reclaim = 0.10;
+  static constexpr double k_ai_war_chance_border = 0.05;
+  static constexpr double k_ai_war_chance_opportunism = 0.05;
+  /// A neighbour counts as in turmoil below this approval, or with a region
+  /// in rebellion.
+  static constexpr double k_ai_war_turmoil_approval = 0.45;
+  /// Army strength the aggressor needs over a hostile neighbour.
+  static constexpr double k_ai_war_strength_ratio = 2.0;
+  /// Ready companies an AI needs before it declares.
+  static constexpr int k_ai_war_min_companies = 2;
+  /// Two AI countries at war make peace after this many days.
+  static constexpr std::uint64_t k_ai_war_exhaustion_days = 365;
+  /// Declarations kept (newest last).
+  static constexpr std::size_t k_war_declaration_keep = 32;
 };
 
 /// Per-country running totals for the HUD (not saved; rebuilt each day).
@@ -369,13 +477,19 @@ public:
   }
   [[nodiscard]] CountryForcesSummary summary_of(std::string_view country) const;
 
+  /// Wars AI countries declared, newest last (saved).
+  [[nodiscard]] const std::vector<WarDeclaration>& war_declarations() const noexcept {
+    return declarations_;
+  }
+  [[nodiscard]] std::vector<WarDeclaration>& war_declarations() noexcept { return declarations_; }
+
   void clear() noexcept;
 
   [[nodiscard]] friend bool operator==(const ForcesState& a, const ForcesState& b) noexcept {
     return a.companies_ == b.companies_ && a.engagements_ == b.engagements_ &&
            a.sites_ == b.sites_ && a.next_company_id_ == b.next_company_id_ &&
            a.next_engagement_id_ == b.next_engagement_id_ && a.day_ == b.day_ &&
-           a.name_counters_ == b.name_counters_;
+           a.name_counters_ == b.name_counters_ && a.declarations_ == b.declarations_;
   }
 
 private:
@@ -383,6 +497,7 @@ private:
   std::vector<Engagement> engagements_;
   std::unordered_map<std::string, SiteLevels> sites_;
   std::unordered_map<std::string, std::uint32_t> name_counters_;
+  std::vector<WarDeclaration> declarations_;
   std::uint32_t next_company_id_{1};
   std::uint32_t next_engagement_id_{1};
   std::uint64_t day_{0};
