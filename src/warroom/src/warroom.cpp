@@ -281,11 +281,46 @@ bool WarRoom::on_key(WorldState& world, char key) {
   }
 }
 
-ClickResult WarRoom::on_right_click(WorldState& world, const std::string& region) {
+bool WarRoom::engagement_site(std::uint32_t engagement, MapSite& out) const {
+  const auto it = engagement_sites_.find(engagement);
+  if (it == engagement_sites_.end()) return false;
+  out = it->second;
+  return true;
+}
+
+ForcesError WarRoom::move_to_site(WorldState& world, std::uint32_t company, double lat, double lon) {
+  double from_lat = lat;
+  double from_lon = lon;
+  if (const auto it = shown_at_.find(company); it != shown_at_.end()) {
+    from_lat = it->second.first;
+    from_lon = it->second.second;
+  }
+  return order_sector(world, company, from_lat, from_lon, lat, lon);
+}
+
+bool WarRoom::sector_move(WorldState& world, int x, int y, const std::string& region) {
+  if (!region_view_ || !last_site_at_ || !last_unproject_ || x < 0 || y < 0) return false;
+  auto* co = world.forces().find_company(selected_);
+  if (!co || co->owner != world.player_country() || co->region != region) return false;
+  double lat = 0.0;
+  double lon = 0.0;
+  MapSite to;
+  if (!last_unproject_(x, y, lat, lon) || !last_site_at_(lat, lon, to)) return false;
+  const auto e = move_to_site(world, selected_, to.lat, to.lon);
+  status_ = e == ForcesError::None ? co->name + " moving to " + to.name : std::string(forces_error_text(e));
+  armed_.reset();
+  return true;
+}
+
+ClickResult WarRoom::on_right_click(WorldState& world, const std::string& region, int x, int y) {
   ClickResult res;
   auto* co = world.forces().find_company(selected_);
   if (!co || co->owner != world.player_country() || region.empty()) return res;
   res.consumed = true;
+  if (sector_move(world, x, y, region)) {
+    res.message = status_;
+    return res;
+  }
   const auto e = order_move(world, selected_, region);
   res.message = e == ForcesError::None
                     ? co->name + " moving to " + region_name(world, region)
@@ -373,6 +408,10 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     res.consumed = true;
     auto* co = world.forces().find_company(selected_);
     if (!co) return res;
+    if (cmd == Command::Move && sector_move(world, x, y, region)) {
+      res.message = status_;
+      return res;
+    }
     const auto e = cmd == Command::Waypoint ? order_waypoint(world, selected_, region)
                                             : order_move(world, selected_, region);
     status_ = e == ForcesError::None ? co->name + " moving to " + region_name(world, region)
@@ -393,7 +432,8 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     }
     selected_ = static_cast<std::uint32_t>(it->id);
     if (const auto* co = world.forces().find_company(selected_)) {
-      status_ = co->name + " selected. Right-click a region to move.";
+      status_ = co->name + (region_view_ ? " selected. Right-click a sector to move."
+                                         : " selected. Right-click a region to move.");
       res.message = status_;
       // On the globe a company marker opens its region view.
       if (!region_view_) res.open_region = co->region;
@@ -480,6 +520,10 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   scene.keep_clear = last_panels;
   const float W = static_cast<float>(image.width());
   const float H = static_cast<float>(image.height());
+  last_site_at_ = scene.flags ? proj.site_at : nullptr;
+  last_unproject_ = scene.flags ? proj.unproject : nullptr;
+  shown_at_.clear();
+  engagement_sites_.clear();
   if (scene.flags) {
     // The theater title bar along the top stays readable.
     scene.keep_clear.push_back({0.f, 0.f, W, 78.f});
@@ -522,6 +566,14 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     bool selected;
   };
   std::vector<InContact> in_contact;
+  struct SectorRoute {
+    Pt from;
+    Pt to;
+    std::uint32_t engagement;  // the move ends on this contact (0 = none)
+    bool selected;
+    Side side;
+  };
+  std::vector<SectorRoute> sector_routes;
 
   // Which companies to show: the player's, enemies at war, allies.
   std::unordered_map<std::string, int> per_region;
@@ -545,10 +597,25 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     (void)site_of(c.region, key, here);
     // In the region view the player's company in a fight stands off in the
     // sector next to the contact and attacks across into it.
+    // A spot of its own (a sector move): it stands there, named after the
+    // sector it is in.
+    double own_lat = 0.0;
+    double own_lon = 0.0;
+    const bool placed = !at_contact && c.site_now(own_lat, own_lon);
+    if (placed) {
+      MapSite s;
+      if (proj.site_at && proj.site_at(own_lat, own_lon, s)) {
+        here = s;
+      } else if (!proj.site) {
+        here = MapSite{};
+      }
+      here.lat = own_lat;
+      here.lon = own_lon;
+    }
     MapSite contact_site;
     const bool attacking = scene.flags && c.engagement != 0 && side != Side::Enemy &&
                            site_of(c.region, engagement_key(c.region, c.engagement), contact_site);
-    if (attacking) {
+    if (attacking && !placed) {
       double best = 1e30;
       const double kx = std::cos(contact_site.lat * 0.017453292519943295);
       for (std::uint32_t i = 0; i < 24; ++i) {
@@ -569,13 +636,15 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       if (const auto* g1 = map->find(c.path.front())) {
         const double leg = std::max(1.0, region_distance_km(*g0, *g1));
         const double t = std::clamp(c.progress_km / leg, 0.0, 1.0);
-        double dlon = g1->lon - g0->lon;
+        // From where it stood toward the next region's centre.
+        double dlon = g1->lon - here.lon;
         if (dlon > 180.0) dlon -= 360.0;
         if (dlon < -180.0) dlon += 360.0;
-        lat = g0->lat + (g1->lat - g0->lat) * t;
-        lon = g0->lon + dlon * t;
+        lat = here.lat + (g1->lat - here.lat) * t;
+        lon = here.lon + dlon * t;
       }
     }
+    shown_at_[c.id] = {lat, lon};
     if (!proj.project(lat, lon, ground.x, ground.y)) continue;
     if (ground.x < -100.f || ground.y < -100.f || ground.x > W + 100.f || ground.y > H + 100.f) continue;
     if (at_contact && scene.flags) {
@@ -616,10 +685,40 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
                    : here.detail.empty() ? region_name(world, c.region) + ", " + here.name
                                          : here.name + ": " + here.detail;
     }
+    // Sector move target, and whether it is the contact (an attack).
+    MapSite move_to;
+    bool move_attack = false;
+    std::uint32_t move_engagement = 0;
+    const bool moving_local = placed && c.site_moving && c.path.empty();
+    if (moving_local) {
+      if (!(proj.site_at && proj.site_at(c.site_to_lat, c.site_to_lon, move_to))) move_to = MapSite{};
+      move_to.lat = c.site_to_lat;
+      move_to.lon = c.site_to_lon;
+      for (const auto& e : f.engagements()) {
+        if (e.region != c.region || move_to.name.empty()) continue;
+        MapSite es;
+        if (site_of(e.region, engagement_key(e.region, e.id), es) && es.name == move_to.name) {
+          move_attack = true;
+          move_engagement = e.id;
+        }
+      }
+    }
     if (m.selected) {
       const auto dest = company_destination(c);
       const auto* dg = map->find(dest);
-      if (!c.path.empty()) {
+      if (moving_local) {
+        const std::string where = move_to.name.empty() ? std::string("NEW POSITION") : tacmap::upper(move_to.name);
+        m.order_lines.push_back(std::string("ORDER: ") + (move_attack ? "ATTACK " : "MOVE TO ") + where);
+        if (!move_to.detail.empty()) m.order_lines.push_back("(" + tacmap::upper(move_to.detail) + ") //");
+        const double days = company_eta_days(world, c);
+        char eta[48];
+        if (days < 1.0) {
+          std::snprintf(eta, sizeof(eta), "ETA: %.0fh // IN TRANSIT", std::max(1.0, std::ceil(days * 24.0)));
+        } else {
+          std::snprintf(eta, sizeof(eta), "ETA: %.0fd // IN TRANSIT", std::ceil(days));
+        }
+        m.order_lines.emplace_back(eta);
+      } else if (!c.path.empty()) {
         char eta[48];
         std::snprintf(eta, sizeof(eta), "ETA: %.0fd //", std::ceil(company_eta_days(world, c)));
         m.order_lines.push_back("ORDER: " + std::string(c.order == CompanyOrder::Retreat ? "FALL BACK TO " : "MOVE TO ") +
@@ -649,6 +748,14 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     scene.companies.push_back(std::move(m));
     if (side == Side::Own) add_label_region(c.region);
 
+    // Sector move: a dashed route to the target sector (drawn once the
+    // contacts are placed, so an attack ends on the reticle).
+    if (moving_local && (side == Side::Own || scene.detail > 0.6f)) {
+      Pt q;
+      if (proj.project(move_to.lat, move_to.lon, q.x, q.y)) {
+        sector_routes.push_back({ground, q, move_engagement, c.id == selected_, side});
+      }
+    }
     // Paths of own companies (and enemies at high zoom).
     if (!c.path.empty() && (side == Side::Own || scene.detail > 0.6f)) {
       tacmap::MovePath p;
@@ -718,6 +825,26 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     }
   }
 
+  // Region view: a sector under the cursor in the selected company's own
+  // region is a sector move ([MOVE], or [MOVE / ATTACK] onto the contact).
+  if (const auto* sel = f.find_company(selected_);
+      scene.flags && sel && sel->owner == player && sel->engagement == 0 && sel->training_days == 0 &&
+      hovered_region_ == sel->region && proj.unproject && proj.site_at) {
+    double hlat = 0.0;
+    double hlon = 0.0;
+    MapSite hs;
+    if (proj.unproject(pointer_x_, pointer_y_, hlat, hlon) && proj.site_at(hlat, hlon, hs)) {
+      bool contact = false;
+      for (const auto& e : f.engagements()) {
+        MapSite es;
+        if (e.region == sel->region && site_of(e.region, engagement_key(e.region, e.id), es) && es.name == hs.name) {
+          contact = true;
+        }
+      }
+      scene.hint = {{static_cast<float>(pointer_x_), static_cast<float>(pointer_y_)},
+                    contact ? "[MOVE / ATTACK]" : "[MOVE]", true};
+    }
+  }
   // Preview of the route under the cursor for the selected company.
   if (const auto* sel = f.find_company(selected_);
       sel && sel->owner == player && !hovered_region_.empty() && hovered_region_ != sel->region &&
@@ -774,6 +901,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     // text under it (the name stays readable between them).
     k.at = scene.flags ? Pt{q.x - 78.f, q.y - 52.f} : Pt{q.x - 70.f, q.y - 6.f};
     contact_at[engagement] = k.at;
+    engagement_sites_[engagement] = s;
     const std::string where = tacmap::upper(s.name.empty() ? region_name(world, region) : s.name);
     k.line1 = scene.flags ? "ENGAGEMENT COMMENCING AT " + where + " //" : "CONTACT IN " + where;
     k.line2 = a + " VS " + d;
@@ -802,6 +930,31 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     if (f.day() > r.day + 2) continue;
     (void)add_contact(r.region, r.id, contact_name(r.attacker_name, r.attacker_country),
                       contact_name(r.defender_name, r.defender_country));
+  }
+  // Sector moves: dashed routes, an attack ending at the contact's reticle.
+  for (const auto& r : sector_routes) {
+    Pt to = r.to;
+    bool attack = false;
+    if (r.engagement != 0) {
+      if (const auto it = contact_at.find(r.engagement); it != contact_at.end()) {
+        to = it->second;
+        attack = true;
+      }
+    }
+    const float dx = to.x - r.from.x;
+    const float dy = to.y - r.from.y;
+    const float len = std::hypot(dx, dy);
+    if (len < 60.f) continue;
+    const Pt u{dx / len, dy / len};
+    const Pt start{r.from.x + u.x * 46.f, r.from.y + u.y * 20.f};
+    const Pt tip = attack ? Pt{to.x - u.x * 30.f, to.y - u.y * 30.f} : to;
+    const Pt mid{(start.x + tip.x) * 0.5f + u.y * len * 0.08f, (start.y + tip.y) * 0.5f - u.x * len * 0.08f};
+    tacmap::MovePath p;
+    p.side = r.side;
+    p.selected = r.selected;
+    p.attack = true;  // no waypoint dots on a sector move
+    p.points = {start, mid, tip};
+    scene.paths.push_back(std::move(p));
   }
   // Attack arrows from the player's companies into their contact.
   for (const auto& ic : in_contact) {

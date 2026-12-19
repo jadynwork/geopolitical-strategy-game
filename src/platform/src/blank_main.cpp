@@ -2678,6 +2678,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           return it != sectors->end() &&
                  gsg::warroom::sector_site(th->sectors, it->second, key, out);
         };
+        // Sector moves: the sector under a point, and pixels back to the
+        // ground (as the region hover picks it).
+        proj.site_at = [th](double lat, double lon,
+                            gsg::warroom::MapSite& out) {
+          const int i = gsg::terrain::sector_at(th->sectors, lat, lon);
+          if (i < 0) {
+            return false;
+          }
+          gsg::warroom::fill_sector_site(
+              th->sectors[static_cast<std::size_t>(i)], out);
+          return true;
+        };
+        proj.unproject = [cam, w, h](int x, int y, double& lat, double& lon) {
+          const auto hit = gsg::globe::pick_globe(cam, x, y, w, h, 1.f);
+          if (!hit) {
+            return false;
+          }
+          lat = hit->latitude_deg;
+          lon = hit->longitude_deg;
+          return true;
+        };
       }
       // 0 at the whole-globe view, 1 at the closest regional zoom.
       proj.detail = gsg::globe::map_detail(camera);
@@ -3033,7 +3054,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (war_map && pointer.right_click) {
           const auto r = warroom.on_right_click(
               sim.world(),
-              region_at(pointer.right_click_x, pointer.right_click_y));
+              region_at(pointer.right_click_x, pointer.right_click_y),
+              pointer.right_click_x, pointer.right_click_y);
           (void)r;  // the war room shows its own status line
           dirty = true;
         }

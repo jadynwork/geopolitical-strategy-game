@@ -176,7 +176,27 @@ int run_theater(const std::string& out_path, int W, int H) {
   mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
     return id == region && gsg::warroom::sector_site(theater.sectors, all, key, out);
   };
+  mp.site_at = [&](double la, double lo, gsg::warroom::MapSite& out) {
+    const int i = gsg::terrain::sector_at(theater.sectors, la, lo);
+    if (i < 0) return false;
+    gsg::warroom::fill_sector_site(theater.sectors[static_cast<std::size_t>(i)], out);
+    return true;
+  };
+  mp.unproject = [&](int x, int y, double& la, double& lo) {
+    const auto hit = gsg::globe::pick_globe(camera, x, y, W, H, 1.f);
+    if (!hit) return false;
+    la = hit->latitude_deg;
+    lo = hit->longitude_deg;
+    return true;
+  };
 
+  {
+    gsg::draw::Image scratch = image;
+    room.paint(scratch, world, mp, 0.3f);
+  }
+  // A second company attacks across the sectors into the contact.
+  const auto attacker = gsg::warroom::stage_sector_attack(world, room, scene, region);
+  std::cerr << "sector attack company=" << attacker << "\n";
   room.on_pointer_move(W / 2 + 160, H / 2 + 140, "");
   {
     gsg::draw::Image scratch = image;

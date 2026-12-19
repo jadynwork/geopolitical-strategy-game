@@ -587,10 +587,25 @@ int main(int argc, char** argv) {
           return it != sectors_of.end() &&
                  gsg::warroom::sector_site(theater->sectors, it->second, key, out);
         };
+        mp.site_at = [&](double la, double lo, gsg::warroom::MapSite& out) {
+          if (!theater) return false;
+          const int i = gsg::terrain::sector_at(theater->sectors, la, lo);
+          if (i < 0) return false;
+          gsg::warroom::fill_sector_site(theater->sectors[static_cast<std::size_t>(i)], out);
+          return true;
+        };
         gsg::warroom::WarRoom room;
         room.set_manual_available(true);
         room.select_company(demo.selected);
-        // First pass lays out the panels so badges keep clear of them.
+        // First pass lays out the panels so badges keep clear of them and
+        // places the contact; then a second company attacks across the
+        // sectors into it (selected), as in the Kupyansk reference.
+        {
+          gsg::draw::Image scratch = hud;
+          room.paint(scratch, sim->world(), mp, 0.3f);
+        }
+        const auto attacker = gsg::warroom::stage_sector_attack(sim->world(), room, demo, war_region);
+        log(std::string("sector attack company ") + std::to_string(attacker));
         gsg::draw::Image scratch = hud;
         room.paint(scratch, sim->world(), mp, 0.3f);
         room.paint(hud, sim->world(), mp, 0.3f);

@@ -81,6 +81,8 @@ inline constexpr std::uint32_t k_no_region = 0xFFFFFFFFu;
 
 /// Great-circle distance in km between two regions' centroids.
 [[nodiscard]] double region_distance_km(const RegionGeo& a, const RegionGeo& b) noexcept;
+/// Great-circle distance between two points in degrees, km.
+[[nodiscard]] double distance_km(double lat1, double lon1, double lat2, double lon2) noexcept;
 
 // ---------------------------------------------------------------- units
 
@@ -142,6 +144,24 @@ struct Company {
   std::uint32_t training_days{0};
   /// Engagement this company is held in (0 = none).
   std::uint32_t engagement{0};
+  /// Spot inside its region (a sector of the region view), in degrees.
+  /// Valid only while `site_region` equals `region`: leaving the region
+  /// drops it, and the map then places the company itself.
+  std::string site_region;
+  double site_lat{0.0};
+  double site_lon{0.0};
+  /// A march to another spot in the same region (sector move).
+  bool site_moving{false};
+  double site_to_lat{0.0};
+  double site_to_lon{0.0};
+  double site_progress_km{0.0};
+
+  [[nodiscard]] bool has_site() const noexcept { return !site_region.empty() && site_region == region; }
+  /// Where the company stands inside its region now (moves interpolated).
+  /// False when it has no spot of its own.
+  [[nodiscard]] bool site_now(double& lat, double& lon) const noexcept;
+  /// Km of the current sector move (0 when not moving).
+  [[nodiscard]] double site_leg_km() const noexcept;
 
   [[nodiscard]] int full_troops() const noexcept;
   [[nodiscard]] int full_vehicles() const noexcept;
@@ -427,6 +447,12 @@ ForcesError order_move(WorldState& world, std::uint32_t company, std::string_vie
 ForcesError order_hold(WorldState& world, std::uint32_t company, bool defend);
 /// Falls back to the nearest region the owner holds (Retreat order).
 ForcesError order_retreat(WorldState& world, std::uint32_t company);
+/// Moves a company to another spot inside the region it is in (a sector of
+/// the region view). `from_*` is where the map shows it now, used when it
+/// has no spot of its own yet. Spots are in degrees; the march takes
+/// distance / speed, like a route between regions.
+ForcesError order_sector(WorldState& world, std::uint32_t company, double from_lat, double from_lon,
+                         double to_lat, double to_lon);
 /// Extends the current route from its last region to `target_region`.
 ForcesError order_waypoint(WorldState& world, std::uint32_t company,
                            std::string_view target_region);
