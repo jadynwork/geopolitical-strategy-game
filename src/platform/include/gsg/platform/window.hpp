@@ -42,6 +42,27 @@ struct PointerFrame {
   bool right_click = false;
   int right_click_x = 0;
   int right_click_y = 0;
+  /// Right or middle button held and dragged: turns and tilts the map
+  /// camera. Deltas since the last consume (+ right / + down).
+  bool secondary_down = false;
+  float turn_dx = 0.f;
+  float turn_dy = 0.f;
+};
+
+/// Camera keys held right now (not edges): arrows pan, [ and ] turn,
+/// Page Up / Page Down tilt.
+struct HeldKeys {
+  bool left = false;
+  bool right = false;
+  bool up = false;
+  bool down = false;
+  bool turn_left = false;
+  bool turn_right = false;
+  bool tilt_up = false;
+  bool tilt_down = false;
+  [[nodiscard]] bool any() const noexcept {
+    return left || right || up || down || turn_left || turn_right || tilt_up || tilt_down;
+  }
 };
 
 /// Keyboard edges since the last consume.
@@ -70,6 +91,8 @@ struct KeyFrame {
   bool quit = false;
   /// Military command letter pressed this frame (M F T E W C G), else 0.
   char command = 0;
+  /// Home — reset the map camera (north up, default lean).
+  bool reset_view = false;
   /// Every key pressed since the last consume, in order: letters (upper
   /// case), digits, '\t' (Tab), '\r' (Enter) and 27 (Escape). Screens that
   /// need raw keys (the tactical battle) read this instead of the flags above.
@@ -106,6 +129,8 @@ public:
 
   /// Snapshot and clear key edges from `pump_events`.
   [[nodiscard]] KeyFrame consume_keys();
+  /// Camera keys held right now.
+  [[nodiscard]] const HeldKeys& held_keys() const noexcept { return held_; }
 
   /// While on, the letter and digit hotkeys are off (so typing a search does
   /// not toggle the game), and typed characters are collected for
@@ -133,6 +158,13 @@ private:
   bool resized_ = false;
 
   bool primary_down_ = false;
+  bool secondary_down_ = false;
+  bool secondary_drag_ = false;
+  float secondary_dist_ = 0.f;
+  float accum_turn_dx_ = 0.f;
+  float accum_turn_dy_ = 0.f;
+  HeldKeys held_{};
+  bool pending_reset_view_ = false;
   bool have_last_pos_ = false;
   bool gesture_is_drag_ = false;
   int press_x_ = 0;
