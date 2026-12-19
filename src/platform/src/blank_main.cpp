@@ -2229,6 +2229,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::string uploaded_theater;  // id of the theater on the GPU
     gsg::app::TheaterStream theater_stream(startup->terrain, &startup->features);
     theater_stream.set_admin(&startup->admin);
+    gsg::app::LandPatchStream land_stream(startup->terrain);
+    land_stream.set_admin(&startup->admin);
     // Globe (strategic overview) or region (bird's-eye sector map) state.
     gsg::app::RegionView region_view;
     // State/province borders (the sim regions) show in the region view.
@@ -3477,6 +3479,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           auto constants = make_globe_constants(camera, map_aspect);
           gsg::app::apply_map_constants(constants, camera, &startup->terrain,
                                         theater);
+          // Coastlines from the borders under the camera (built in the
+          // background; the frame keeps redrawing until it is in).
+          if (const auto* lp = land_stream.update(camera)) {
+            const auto mips = gsg::app::land_patch_mips(*lp);
+            renderer.upload_globe_texture(gsg::render::GlobeTextureSlot::LandPatch,
+                                          DXGI_FORMAT_R8G8B8A8_UNORM, lp->size, lp->size, mips);
+          }
+          land_stream.apply(constants, camera);
           constants.region_mode = region_view.active();
           if (theater) {
             gsg::app::draw_sector_labels(framebuffer, camera, startup->terrain,
@@ -3583,6 +3593,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             (warroom.selected_company() != 0 ||
              warroom.wants_pause(sim.world()) ||
              !sim.world().forces().engagements().empty())) {
+          dirty = true;
+        }
+        // Keep drawing while detail for the spot under the camera is still
+        // building, so it pops in as soon as it is ready.
+        if (use_gpu && screen == AppScreen::Playing &&
+            (land_stream.busy() || (region_view.active() && theater_stream.busy()))) {
           dirty = true;
         }
       }

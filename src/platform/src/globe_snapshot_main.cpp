@@ -304,6 +304,8 @@ int main(int argc, char** argv) {
     }
     gsg::app::TheaterStream stream(terrain, &features);
     stream.set_admin(&admin);
+    gsg::app::LandPatchStream land(terrain);
+    land.set_admin(&admin);
 
     Gpu g = make_gpu(hardware);
     gsg::render::GlobeGpu globe;
@@ -578,6 +580,17 @@ int main(int argc, char** argv) {
       c.light_dir[1] = light.y;
       c.light_dir[2] = light.z;
       gsg::app::apply_map_constants(c, camera, &terrain, theater);
+      if (const auto* lp = land.update(camera, true)) {
+        g.open();
+        (void)globe.set_texture(g.device.Get(), g.list.Get(),
+                                gsg::render::GlobeTextureSlot::LandPatch,
+                                DXGI_FORMAT_R8G8B8A8_UNORM, lp->size, lp->size,
+                                gsg::app::land_patch_mips(*lp));
+        g.submit_and_wait();
+        globe.release_staging();
+        log("land patch uploaded");
+      }
+      land.apply(c, camera);
       c.region_mode = region.active();
 
       g.open();
