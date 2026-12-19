@@ -352,8 +352,10 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     } else if (id == k_raise_action) {
       if (reinforce_mode_) {
         const auto r = reinforce_company(world, selected_, basket_);
-        status_ = r.error == ForcesError::None ? "Reinforcements on the way."
-                                               : std::string(forces_error_text(r.error));
+        const double per = money_per_musd(world, world.player_country());
+        status_ = r.error == ForcesError::None
+                      ? "Reinforcements on the way: spent " + money_text(per > 0.0 ? r.cost_money / per : 0.0) + "."
+                      : std::string(forces_error_text(r.error));
         if (r.error == ForcesError::None) raise_open_ = false;
       } else {
         const auto where = buy_region(world);
@@ -361,7 +363,10 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
         if (r.error == ForcesError::None) {
           selected_ = r.company;
           const auto* co = world.forces().find_company(r.company);
-          status_ = (co ? co->name : std::string("Company")) + " raised in " + region_name(world, where);
+          const double per = money_per_musd(world, world.player_country());
+          status_ = (co ? co->name : std::string("Company")) + " raised in " + region_name(world, where) + " for " +
+                    money_text(per > 0.0 ? r.cost_money / per : 0.0) +
+                    (co ? ", ready in " + std::to_string(co->training_days) + " days." : std::string("."));
         } else {
           status_ = std::string(forces_error_text(r.error));
         }
@@ -374,8 +379,10 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
       const auto kind = static_cast<ResourceKind>(id - k_site_base);
       const auto where = buy_region(world);
       const auto r = develop_site(world, world.player_country(), where, kind);
+      const double per = money_per_musd(world, world.player_country());
       status_ = r.error == ForcesError::None
-                    ? std::string(resource_name(kind)) + " site built in " + region_name(world, where)
+                    ? std::string(resource_name(kind)) + " site built in " + region_name(world, where) + " for " +
+                          money_text(per > 0.0 ? r.cost_money / per : 0.0) + "."
                     : std::string(forces_error_text(r.error));
     } else if (id == k_fight) {
       if (const auto* e = player_engagement(world)) {
@@ -513,8 +520,9 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   tacmap::OverlayScene scene;
   // Full badges, miniatures and order boxes belong to the region view (a
   // theater with sectors). On the globe companies are compact markers.
-  scene.detail = proj.site ? proj.detail : std::min(proj.detail, 0.3f);
-  scene.flags = static_cast<bool>(proj.site);
+  const bool region_mode = proj.site || proj.region_view;
+  scene.detail = region_mode ? std::max(proj.detail, 0.9f) : std::min(proj.detail, 0.3f);
+  scene.flags = region_mode;
   region_view_ = scene.flags;
   scene.time_s = time_s;
   scene.keep_clear = last_panels;
@@ -654,8 +662,17 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       ground.y -= 58.f;
     }
     // Spread several companies at one place around it.
-    const int k = per_region[c.region + "/" + here.name]++;
-    if (k > 0) {
+    const bool state_scale = scene.flags && !proj.site && !placed;
+    const int k = per_region[c.region + "/" + here.name + (at_contact ? "/hostile" : "")]++;
+    if (state_scale && !at_contact) {
+      // Region view at state scale: the state's name (and any contact)
+      // keeps the middle; its companies stand in a ring around it, from
+      // lower left round to the top.
+      const float a = 3.5f - 0.75f * static_cast<float>(k % 7);
+      const float r = 130.f + 60.f * static_cast<float>(k / 7);
+      ground.x += r * std::cos(a);
+      ground.y += r * 0.62f * std::sin(a) * -1.f;
+    } else if (k > 0) {
       const float a = 0.9f + k * 2.1f;
       const float r = 30.f + 8.f * (k / 3);
       ground.x += r * std::cos(a);
@@ -911,7 +928,8 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
                                                     : std::vector<std::vector<Pt>>{})
                              : project_ring(s);
     h.side = Side::Enemy;
-    h.front = !s.ring.empty();
+    // Region view: the contested sector, or the whole state, is a front.
+    h.front = scene.flags;
     if (!h.rings.empty()) scene.regions.push_back(std::move(h));
     return s;
   };
@@ -979,8 +997,8 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     scene.paths.push_back(std::move(p));
   }
 
-  // Place names for the regions in play.
-  if (scene.detail >= 0.5f) {
+  // Place names for the regions in play (the region view names its own).
+  if (scene.detail >= 0.5f && !scene.flags) {
     for (const auto& id : label_regions) {
       Pt q;
       const auto* g = map->find(id);
@@ -1176,7 +1194,7 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
     char left[64];
     std::snprintf(left, sizeof(left), "%dx %s", static_cast<int>(basket_[k]), std::string(s.name).c_str());
     r.left = left;
-    r.right = money_text(s.cost_musd);
+    r.right = money_text(s.cost_musd) + " ea";
     r.button = "+";
     r.button_id = k_basket_plus + static_cast<int>(k) * 2;
     r.button_enabled = total < k_max_units_per_company;
@@ -1190,6 +1208,12 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
     r.glyph = glyph_for(company_role(one));
     (void)kind;
     r.left_color = basket_[k] > 0 ? Rgba{226, 240, 246, 255} : Rgba{150, 166, 176, 255};
+    // What one unit is: men, vehicles, fighting power, running cost.
+    char sub[120];
+    std::snprintf(sub, sizeof(sub), "%d men%s, atk %.0f def %.0f, %s/yr", s.troops,
+                  s.vehicles > 0 ? (", " + std::to_string(s.vehicles) + " veh").c_str() : "", s.attack, s.defense,
+                  money_text(s.upkeep_musd_year).c_str());
+    r.sub = sub;
     v.rows.push_back(std::move(r));
   }
   const double cost = units_cost_musd(basket_);
@@ -1202,11 +1226,64 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
     upkeep += basket_[k] * s.upkeep_musd_year;
     if (basket_[k] > 0) days = std::max(days, s.build_days);
   }
-  char f1[96], f2[96];
-  std::snprintf(f1, sizeof(f1), "%d men, %d vehicles. Ready in %d days.", men, veh, days);
-  std::snprintf(f2, sizeof(f2), "Upkeep %s/yr. Units: %d of %d.", money_text(upkeep).c_str(), total,
-                k_max_units_per_company);
-  v.footer = {f1, f2};
+  // What the money buys and what it costs afterwards, in plain words.
+  double atk = 0.0, def = 0.0;
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    const auto& s = unit_spec(static_cast<UnitKind>(k));
+    atk += basket_[k] * s.attack;
+    def += basket_[k] * s.defense;
+  }
+  double avg_atk = 0.0;
+  int n_own = 0;
+  for (const auto& c : world.forces().companies()) {
+    if (c.owner != player) continue;
+    double a = 0.0;
+    for (std::size_t k = 0; k < k_unit_kind_count; ++k) a += c.units[k] * unit_spec(static_cast<UnitKind>(k)).attack;
+    avg_atk += a * c.strength01();
+    ++n_own;
+  }
+  if (n_own > 0) avg_atk /= n_own;
+  const auto sum = world.forces().summary_of(player);
+  const double income = sum.resource_revenue_musd_year;
+  const double upkeep_after = sum.upkeep_musd_year + upkeep;
+  const Rgba good{130, 220, 170, 255};
+  const Rgba warn{240, 190, 100, 255};
+  const Rgba bad{240, 120, 110, 255};
+  const Rgba plain{170, 186, 196, 255};
+  char f1[128], f2[128], f3[128], f4[128], f5[128];
+  if (cost <= 0.0) {
+    std::snprintf(f1, sizeof(f1), "Add units with + to build a company.");
+    v.footer = {f1, std::string("Units: ") + std::to_string(total) + " of " + std::to_string(k_max_units_per_company) + "."};
+    v.footer_colors = {plain, plain};
+  } else {
+    std::snprintf(f1, sizeof(f1), "YOU GET: %d men, %d vehicles, ready in %d days.", men, veh, days);
+    if (avg_atk > 0.0) {
+      std::snprintf(f2, sizeof(f2), "POWER: atk %.0f def %.0f (%.1fx your average company)", atk, def, atk / avg_atk);
+    } else {
+      std::snprintf(f2, sizeof(f2), "POWER: atk %.0f def %.0f", atk, def);
+    }
+    std::snprintf(f3, sizeof(f3), "COST: %s now, then %s/yr upkeep.", money_text(cost).c_str(),
+                  money_text(upkeep).c_str());
+    const double after = treasury_musd - cost;
+    if (after >= 0.0) {
+      std::snprintf(f4, sizeof(f4), "TREASURY: %s -> %s after.", money_text(treasury_musd).c_str(),
+                    money_text(after).c_str());
+    } else {
+      std::snprintf(f4, sizeof(f4), "NOT ENOUGH MONEY: %s short.", money_text(-after).c_str());
+    }
+    // Upkeep comes out of the treasury every day; show its weight.
+    const double share = treasury_musd > 0.0 ? upkeep_after / treasury_musd : 1.0;
+    if (income > 0.0) {
+      std::snprintf(f5, sizeof(f5), "ARMY UPKEEP after: %s/yr (resources earn %s/yr).",
+                    money_text(upkeep_after).c_str(), money_text(income).c_str());
+    } else {
+      std::snprintf(f5, sizeof(f5), "ARMY UPKEEP after: %s/yr, %.0f%% of treasury a year.",
+                    money_text(upkeep_after).c_str(), share * 100.0);
+    }
+    v.footer = {f1, f2, f3, f4, f5};
+    v.footer_colors = {plain, plain, plain, after >= 0.0 ? plain : bad,
+                       (income > 0.0 ? upkeep_after <= income : share <= 0.25) ? good : warn};
+  }
   v.action = (reinforce_mode_ ? "[ REINFORCE  " : "[ RAISE COMPANY  ") + money_text(cost) + " ]";
   v.action_id = k_raise_action;
   v.action_enabled = cost > 0.0 && cost <= treasury_musd && !where.empty();
@@ -1247,15 +1324,30 @@ void WarRoom::paint_resources(draw::Image& image, const WorldState& world) {
     std::snprintf(left, sizeof(left), "%s  L%d/%d  deposit %.0f%%", std::string(resource_name(kind)).c_str(),
                   levels[k], k_max_site_level, g->deposits[k] * 100.0);
     r.left = left;
-    const double rev = site_revenue_musd_year(kind, g->deposits[k], levels[k], reg ? reg->infrastructure : 0.5) * scale;
-    r.right = levels[k] > 0 ? "+" + money_text(rev) + "/yr" : "";
+    const double infra = reg ? reg->infrastructure : 0.5;
+    const double rev = site_revenue_musd_year(kind, g->deposits[k], levels[k], infra) * scale;
+    r.right = levels[k] > 0 ? "+" + money_text(rev) + "/yr" : "not built";
     r.has_glyph = true;
     r.glyph = glyph_for(kind);
     if (levels[k] < k_max_site_level) {
       const double cost = site_cost_musd(kind, levels[k]) * scale;
+      // The outcome of the next level: extra income and payback time.
+      const double next = site_revenue_musd_year(kind, g->deposits[k], levels[k] + 1, infra) * scale;
+      const double gain = next - rev;
+      char sub[120];
+      if (gain > 0.0) {
+        std::snprintf(sub, sizeof(sub), "Level %d: +%s/yr more, pays back in %.1f yrs", levels[k] + 1,
+                      money_text(gain).c_str(), cost / gain);
+      } else {
+        std::snprintf(sub, sizeof(sub), "Level %d adds no income here", levels[k] + 1);
+      }
+      r.sub = sub;
+      r.sub_color = cost <= treasury_musd ? Rgba{130, 220, 170, 255} : Rgba{150, 170, 182, 255};
       r.button = "BUILD " + money_text(cost);
       r.button_id = k_site_base + static_cast<int>(k);
       r.button_enabled = cost <= treasury_musd;
+    } else {
+      r.sub = "Fully built";
     }
     v.rows.push_back(std::move(r));
   }
@@ -1267,9 +1359,14 @@ void WarRoom::paint_resources(draw::Image& image, const WorldState& world) {
   }
   v.hovered = hovered_id_;
   const auto sum = world.forces().summary_of(player);
-  v.footer = {"Resource income " + money_text(sum.resource_revenue_musd_year) + "/yr (all regions)",
-              "Army upkeep " + money_text(sum.upkeep_musd_year) + "/yr, " + std::to_string(sum.companies) +
-                  " companies, " + std::to_string(sum.troops) + " men"};
+  const double net = sum.resource_revenue_musd_year - sum.upkeep_musd_year;
+  v.footer = {"Sites pay whoever holds the region, every day.",
+              "RESOURCE INCOME +" + money_text(sum.resource_revenue_musd_year) + "/yr (all regions)",
+              "ARMY UPKEEP -" + money_text(sum.upkeep_musd_year) + "/yr (" + std::to_string(sum.companies) +
+                  " companies, " + std::to_string(sum.troops) + " men)",
+              std::string("NET ") + (net >= 0.0 ? "+" : "-") + money_text(std::fabs(net)) + "/yr from forces and sites"};
+  v.footer_colors = {Rgba{150, 170, 182, 255}, Rgba{130, 220, 170, 255}, Rgba{240, 190, 100, 255},
+                     net >= 0.0 ? Rgba{130, 220, 170, 255} : Rgba{240, 120, 110, 255}};
   const RectF area{W - w - 16.f, 104.f, w, 0.f};
   const auto hits = tacmap::paint_card(image, area, v);
   for (const auto& h : hits) button_hits_.push_back({h.id, h.rect});

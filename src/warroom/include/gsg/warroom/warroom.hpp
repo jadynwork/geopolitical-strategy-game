@@ -48,6 +48,10 @@ struct MapProjector {
   std::function<bool(int x, int y, double& lat, double& lon)> unproject;
   /// 0 = whole globe, 1 = closest zoom.
   float detail = 1.f;
+  /// The region view is open (a country and its states fill the screen),
+  /// even without sectors: companies get full flag badges at their state
+  /// and contested states are drawn as a front.
+  bool region_view = false;
 };
 
 enum class Command : std::uint8_t {
@@ -123,6 +127,8 @@ public:
 
   /// Card visibility (the buy and resource panels).
   [[nodiscard]] bool raise_open() const noexcept { return raise_open_; }
+  /// Units in the raise card's basket (previews and tests).
+  void set_basket(const UnitCounts& units) noexcept { basket_ = units; }
   [[nodiscard]] bool resources_open() const noexcept { return resources_open_; }
 
   /// Fraction of the screen the right-hand engagement card uses (so the
