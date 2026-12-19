@@ -6,6 +6,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <queue>
 #include <sstream>
 #include <stdexcept>
@@ -247,6 +248,7 @@ ForceSide side_from_company(const WorldState& w, const Company& c) {
   s.morale01 = clamp01(c.morale);
   s.experience01 = clamp01(c.experience);
   s.units = c.units;
+  s.lead_squad = c.lead_squad;
   return s;
 }
 
@@ -261,10 +263,10 @@ void push_report(ForcesState& f, EngagementReport report) {
 }
 
 void apply_losses(Company& c, int killed, int wounded, int vehicles_lost) noexcept {
+  killed = std::clamp(killed, 0, std::max(0, c.troops));
+  wounded = std::clamp(wounded, 0, std::max(0, c.troops - killed));
   c.troops -= killed + wounded;
-  if (c.troops < 0) {
-    c.troops = 0;
-  }
+  c.wounded += wounded;
   c.vehicles -= vehicles_lost;
   if (c.vehicles < 0) {
     c.vehicles = 0;
@@ -311,6 +313,61 @@ void apply_losses(Company& c, int killed, int wounded, int vehicles_lost) noexce
   return {};
 }
 
+/// Fix log item 7: wounded men drift back to the line; some are invalided
+/// out. Lead-squad wounds heal out of combat.
+void heal_wounded(Company& c) noexcept {
+  if (c.wounded > 0) {
+    const auto share = [&](double rate) {
+      // Whole men, at least one a day while any remain, so a few wounded
+      // don't sit out forever.
+      return std::max(1, static_cast<int>(std::lround(c.wounded * rate)));
+    };
+    const int room = std::max(0, c.full_troops() - c.troops);
+    const int back = std::min({share(ForcesParams::k_wound_return_per_day), c.wounded, room});
+    c.troops += back;
+    c.wounded -= back;
+    const int lost =
+        c.wounded > 0 ? std::min(c.wounded, static_cast<int>(std::lround(
+                                                c.wounded * ForcesParams::k_wound_invalided_per_day)))
+                      : 0;
+    c.wounded -= lost;
+    if (room == 0) c.wounded = 0; // back at full establishment: nobody to replace
+  }
+  if (c.engagement == 0) {
+    for (auto& m : c.lead_squad) {
+      m.health01 = std::min(1.0, m.health01 + ForcesParams::k_squad_heal_per_day);
+    }
+  }
+}
+
+/// Fix log item 7: the fighting wrecks the town it is fought in. Lowers the
+/// region's infrastructure and, after a destructive battle, knocks its best
+/// resource site down a level.
+void apply_battle_damage(WorldState& w, const std::string& region, double damage01) {
+  damage01 = clamp01(damage01);
+  if (damage01 <= 0.0) return;
+  for (auto& r : w.regions()) {
+    if (r.id != region) continue;
+    r.infrastructure =
+        clamp01(r.infrastructure - ForcesParams::k_battle_infrastructure_damage * damage01);
+    break;
+  }
+  if (damage01 < ForcesParams::k_battle_site_damage_threshold) return;
+  auto& sites = w.forces().sites();
+  const auto it = sites.find(region);
+  if (it == sites.end()) return;
+  auto& levels = it->second;
+  std::size_t best = levels.size();
+  for (std::size_t k = 0; k < levels.size(); ++k) {
+    if (levels[k] > 0 && (best == levels.size() || levels[k] > levels[best])) best = k;
+  }
+  if (best == levels.size()) return;
+  levels[best] = static_cast<std::uint8_t>(levels[best] - 1);
+  bool any = false;
+  for (const auto lv : levels) any = any || lv > 0;
+  if (!any) sites.erase(it);
+}
+
 void remove_dead_companies(ForcesState& f) {
   auto& cs = f.companies();
   cs.erase(std::remove_if(cs.begin(), cs.end(),
@@ -324,6 +381,25 @@ void remove_dead_companies(ForcesState& f) {
 }
 
 } // namespace
+
+// ---------------------------------------------------------------- AI wars
+
+std::string_view war_reason_text(WarReason reason) noexcept {
+  switch (reason) {
+  case WarReason::ReclaimBreakaway: return "to take back a breakaway state";
+  case WarReason::DefendAlly: return "to defend an ally";
+  case WarReason::BorderHostility: return "over a hostile border";
+  case WarReason::Opportunism: return "to exploit its turmoil";
+  }
+  return "";
+}
+
+std::string war_declaration_text(const WorldState& world, const WarDeclaration& d) {
+  const auto* a = world.find_country(d.aggressor);
+  const auto* t = world.find_country(d.target);
+  return (a ? a->name : d.aggressor) + " declares war on " + (t ? t->name : d.target) + " " +
+         std::string(war_reason_text(d.reason));
+}
 
 // ---------------------------------------------------------------- names
 
@@ -623,6 +699,7 @@ void ForcesState::clear() noexcept {
   engagements_.clear();
   sites_.clear();
   name_counters_.clear();
+  declarations_.clear();
   next_company_id_ = 1;
   next_engagement_id_ = 1;
   day_ = 0;
@@ -1057,6 +1134,8 @@ EngagementOutcome auto_resolve_engagement(const EngagementInput& in) noexcept {
     out.winner = EngagementWinner::Inconclusive;
   }
   out.territory_secured01 = clamp01((ratio - 0.3) / 0.5);
+  // Heavier fighting wrecks more of the ground it is fought over.
+  out.damage01 = clamp01(0.5 * (a_frac + d_frac));
   return out;
 }
 
@@ -1122,17 +1201,22 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
 
   Company* atk = f.find_company(e.attacker);
   Company* def = e.defender ? f.find_company(e.defender) : nullptr;
+  const auto gain = [](double g) {
+    return g < 0.0 ? ForcesParams::k_default_experience_gain : g;
+  };
   if (atk) {
     rep.attacker_name = atk->name;
     apply_losses(*atk, out.attacker_killed, out.attacker_wounded, out.attacker_vehicles_lost);
     atk->engagement = 0;
-    atk->experience = clamp01(atk->experience + 0.05);
+    atk->experience = clamp01(atk->experience + gain(out.attacker_experience_gain));
+    if (out.attacker_squad_known) atk->lead_squad = out.attacker_squad;
   }
   if (def) {
     rep.defender_name = def->name;
     apply_losses(*def, out.defender_killed, out.defender_wounded, out.defender_vehicles_lost);
     def->engagement = 0;
-    def->experience = clamp01(def->experience + 0.05);
+    def->experience = clamp01(def->experience + gain(out.defender_experience_gain));
+    if (out.defender_squad_known) def->lead_squad = out.defender_squad;
   } else if (e.rebels) {
     const auto* r = region_by_id(world, e.region);
     rep.defender_name = (r ? r->name : e.region) + " rebels";
@@ -1149,6 +1233,8 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     c->army_strength = std::max(0.0, c->army_strength - out.defender_killed *
                                                           ForcesParams::k_strength_per_soldier);
   }
+
+  apply_battle_damage(world, e.region, out.damage01);
 
   const bool attacker_won = out.winner == EngagementWinner::Attacker;
   if (atk) atk->morale = clamp01(atk->morale + (attacker_won ? 0.1 : -0.2));
@@ -1504,6 +1590,120 @@ void detect_contact(WorldState& world,
   }
 }
 
+/// Stable string hash for seeded rolls (same on every platform).
+[[nodiscard]] std::uint64_t fnv1a(std::string_view s) noexcept {
+  std::uint64_t h = 1469598103934665603ULL;
+  for (const char ch : s) {
+    h ^= static_cast<unsigned char>(ch);
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+/// Fix log item 8: whether this AI country declares war now, and on whom.
+/// Same rules the player plays by (set_war), with a stated reason, and rare:
+/// a grace period, a cooldown, enough ready companies, a shared border, and
+/// a seeded roll per reason.
+std::optional<WarDeclaration> ai_war_decision(
+    const WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx,
+    const CountryState& country, std::size_t ci) {
+  const auto& f = world.forces();
+  const auto& map = f.map();
+  const std::uint64_t day = f.day();
+  if (!map || day < ForcesParams::k_ai_war_grace_days) return std::nullopt;
+  for (const auto& d : f.war_declarations()) {
+    if (d.aggressor == country.id && day < d.day + ForcesParams::k_ai_war_cooldown_days) {
+      return std::nullopt;
+    }
+  }
+  const auto* cap = region_by_id(world, country.capital_region);
+  if (!cap || cap->country != country.id || cap->rebelling) return std::nullopt;
+  int ready = 0;
+  for (const auto& c : f.companies()) {
+    if (c.owner == country.id && c.engagement == 0 && c.training_days == 0) ++ready;
+  }
+  if (ready < ForcesParams::k_ai_war_min_companies) return std::nullopt;
+
+  // Neighbours across a land border, in region order (deterministic).
+  std::vector<std::string> neighbours;
+  for (const auto& r : world.regions()) {
+    if (r.country != country.id) continue;
+    const auto* g = map->find(r.id);
+    if (!g) continue;
+    for (const auto n : g->neighbors) {
+      const auto it = idx.find(map->regions[n].id);
+      if (it == idx.end()) continue;
+      const auto& other = world.regions()[it->second].country;
+      if (other.empty() || other == country.id) continue;
+      if (std::find(neighbours.begin(), neighbours.end(), other) == neighbours.end()) {
+        neighbours.push_back(other);
+      }
+    }
+  }
+  const auto roll = [&](std::string_view target, WarReason reason) {
+    const std::uint64_t h = mix64(day * 0x9E3779B97F4A7C15ULL ^ fnv1a(country.id) ^
+                                  (fnv1a(target) << 1) ^ (static_cast<std::uint64_t>(reason) + ci));
+    return unit_from(h);
+  };
+  const auto try_reason = [&](const std::string& target, WarReason reason,
+                              double chance) -> std::optional<WarDeclaration> {
+    if (world.at_war(country.id, target) || world.allied(country.id, target)) return std::nullopt;
+    if (roll(target, reason) >= chance) return std::nullopt;
+    return WarDeclaration{day, country.id, target, reason};
+  };
+  // 1. An ally under attack next door.
+  for (const auto& target : neighbours) {
+    for (const auto& ally : world.countries()) {
+      if (ally.id == country.id || ally.id == target) continue;
+      if (world.allied(country.id, ally.id) && world.at_war(ally.id, target)) {
+        if (auto d = try_reason(target, WarReason::DefendAlly, ForcesParams::k_ai_war_chance_ally)) {
+          return d;
+        }
+        break;
+      }
+    }
+  }
+  const double own_strength = country.army_strength;
+  const bool militarist = government_personality(country.iso2.empty() ? country.id : country.iso2) ==
+                          GovernmentPersonality::militarist;
+  for (const auto& target : neighbours) {
+    const auto* t = world.find_country(target);
+    if (!t) continue;
+    // 2. A breakaway of ours.
+    if (t->seceded_from == country.id && own_strength > t->army_strength) {
+      if (auto d = try_reason(target, WarReason::ReclaimBreakaway,
+                              ForcesParams::k_ai_war_chance_reclaim)) {
+        return d;
+      }
+    }
+    // 3. A hostile neighbour we far outgun.
+    if (world.relation_between(country.id, target) <= EconomyParams::k_relation_hostile_threshold &&
+        own_strength >= ForcesParams::k_ai_war_strength_ratio * t->army_strength &&
+        own_strength > 0.0) {
+      if (auto d = try_reason(target, WarReason::BorderHostility,
+                              ForcesParams::k_ai_war_chance_border)) {
+        return d;
+      }
+    }
+    // 4. A militarist government preys on a neighbour in turmoil.
+    if (militarist && own_strength >= ForcesParams::k_ai_war_strength_ratio * t->army_strength &&
+        own_strength > 0.0) {
+      bool turmoil = t->approval < ForcesParams::k_ai_war_turmoil_approval;
+      for (const auto& r : world.regions()) {
+        if (turmoil) break;
+        turmoil = r.country == target && r.rebelling;
+      }
+      if (turmoil) {
+        if (auto d = try_reason(target, WarReason::Opportunism,
+                                ForcesParams::k_ai_war_chance_opportunism)) {
+          return d;
+        }
+      }
+    }
+  }
+  return std::nullopt;
+}
+
 void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx) {
   auto& f = world.forces();
   const auto& player = world.player_country();
@@ -1526,7 +1726,13 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         break;
       }
     }
-    const int want = std::min(ForcesParams::k_ai_max_companies, at_war_any ? 6 : 3);
+    const int want =
+        at_war_any
+            ? std::min(ForcesParams::k_ai_max_companies,
+                       ForcesParams::k_ai_war_companies_base +
+                           static_cast<int>(country.army_strength /
+                                            ForcesParams::k_ai_strength_per_company))
+            : ForcesParams::k_ai_peace_companies;
     if (own < want) {
       UnitCounts u{};
       u[static_cast<std::size_t>(UnitKind::Rifle)] = 3;
@@ -1565,6 +1771,19 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
       }
       if (!best_region.empty() && best > 0.25) {
         (void)develop_site(world, c2.id, best_region, best_kind);
+      }
+    }
+    // War: an AI with a reason may declare, rarely (fix log item 8).
+    if (!at_war_any && map) {
+      if (const auto d = ai_war_decision(world, idx, country, ci)) {
+        if (world.set_war(d->aggressor, d->target, true)) {
+          auto& decl = f.war_declarations();
+          decl.push_back(*d);
+          if (decl.size() > ForcesParams::k_war_declaration_keep) {
+            decl.erase(decl.begin());
+          }
+          at_war_any = true;
+        }
       }
     }
     // Rebels: send idle companies, all but one kept at the capital, at the
@@ -1641,6 +1860,14 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
           }
         }
       }
+      // Two AI countries tire of a long war (fix log item 8).
+      for (const auto& d : f.war_declarations()) {
+        if ((d.aggressor == country.id || d.target == country.id) && d.aggressor != player &&
+            d.target != player && day >= d.day + ForcesParams::k_ai_war_exhaustion_days &&
+            world.at_war(d.aggressor, d.target)) {
+          world.set_war(d.aggressor, d.target, false);
+        }
+      }
     }
   }
 }
@@ -1687,6 +1914,7 @@ void apply_forces_day(WorldState& world) noexcept {
     // Training, morale, upkeep.
     for (auto& c : f.companies()) {
       if (c.training_days > 0) --c.training_days;
+      heal_wounded(c);
       if (c.engagement == 0) {
         c.morale += (ForcesParams::k_rest_morale - c.morale) * ForcesParams::k_morale_recovery;
         if (c.order == CompanyOrder::Retreat && c.path.empty()) c.order = CompanyOrder::Hold;

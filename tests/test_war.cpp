@@ -168,7 +168,7 @@ GSG_TEST(war_save_load_round_trip_and_old_save) {
     original.replace_state(std::move(clock), std::move(rng), std::move(world));
   }
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=50") != std::string::npos);
   GSG_EXPECT(text.find("war_count=1") != std::string::npos);
   GSG_EXPECT(text.find("war0_a=aaa") != std::string::npos);
   GSG_EXPECT(text.find("war0_b=bbb") != std::string::npos);
@@ -191,9 +191,9 @@ GSG_TEST(war_save_load_round_trip_and_old_save) {
   const auto region_pos = v38_text.find("region_count=", pos);
   GSG_EXPECT(region_pos != std::string::npos);
   v38_text.erase(pos, region_pos - pos);
-  const auto ver = v38_text.find("version=48");
+  const auto ver = v38_text.find("version=50");
   GSG_EXPECT(ver != std::string::npos);
-  v38_text.replace(ver, std::string("version=48").size(), "version=38");
+  v38_text.replace(ver, std::string("version=50").size(), "version=38");
 
   gsg::Simulation old{};
   gsg::deserialize_simulation(old, v38_text);
@@ -201,7 +201,7 @@ GSG_TEST(war_save_load_round_trip_and_old_save) {
     GSG_EXPECT(w == 0);
   }
   const auto upgraded = gsg::serialize_simulation(old);
-  GSG_EXPECT(upgraded.find("version=48") != std::string::npos);
+  GSG_EXPECT(upgraded.find("version=50") != std::string::npos);
   GSG_EXPECT(upgraded.find("war_count=0") != std::string::npos);
 }
 

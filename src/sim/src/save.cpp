@@ -13,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 48;
+constexpr int k_format_version = 50;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -143,6 +143,15 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("company", i, "progress") << '=' << c.progress_km << '\n';
     out << key_for("company", i, "training") << '=' << c.training_days << '\n';
     out << key_for("company", i, "engagement") << '=' << c.engagement << '\n';
+    out << key_for("company", i, "wounded") << '=' << c.wounded << '\n';
+    // name|role|health|experience, members separated by ';'.
+    out << key_for("company", i, "squad") << '=';
+    for (std::size_t k = 0; k < c.lead_squad.size(); ++k) {
+      const auto& m = c.lead_squad[k];
+      out << (k ? ";" : "") << m.name << '|' << static_cast<int>(m.role) << '|' << m.health01
+          << '|' << m.experience01;
+    }
+    out << '\n';
     out << key_for("company", i, "site_region") << '=' << c.site_region << '\n';
     out << key_for("company", i, "site") << '=' << c.site_lat << ',' << c.site_lon << '\n';
     out << key_for("company", i, "site_move") << '=' << (c.site_moving ? 1 : 0) << ',' << c.site_to_lat
@@ -177,6 +186,14 @@ void write_forces(std::ostream& out, const ForcesState& f) {
       out << (k ? "," : "") << static_cast<int>(lv[k]);
     }
     out << '\n';
+  }
+  out << "war_declaration_count=" << f.war_declarations().size() << '\n';
+  for (std::size_t i = 0; i < f.war_declarations().size(); ++i) {
+    const auto& d = f.war_declarations()[i];
+    out << key_for("war_declaration", i, "day") << '=' << d.day << '\n';
+    out << key_for("war_declaration", i, "aggressor") << '=' << d.aggressor << '\n';
+    out << key_for("war_declaration", i, "target") << '=' << d.target << '\n';
+    out << key_for("war_declaration", i, "reason") << '=' << static_cast<int>(d.reason) << '\n';
   }
   std::vector<std::string> name_keys;
   for (const auto& [k, v] : f.name_counters()) {
@@ -223,6 +240,32 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     c.progress_km = f64(key_for("company", i, "progress"));
     c.training_days = static_cast<std::uint32_t>(u64(key_for("company", i, "training")));
     c.engagement = static_cast<std::uint32_t>(u64(key_for("company", i, "engagement")));
+    // v49: wounded men and the lead squad (fix log item 7). Older saves have
+    // neither: nobody wounded, squad named at the next battle.
+    if (const auto w = map.find(key_for("company", i, "wounded")); w != map.end()) {
+      c.wounded = static_cast<int>(parse_i64(w->second, "company wounded"));
+      if (c.wounded < 0) {
+        throw SaveError("company wounded out of range");
+      }
+    }
+    if (const auto sq = map.find(key_for("company", i, "squad")); sq != map.end()) {
+      for (const auto& entry : split_list(sq->second, ';')) {
+        const auto parts = split_list(entry, '|');
+        if (parts.size() != 4) {
+          throw SaveError("company squad member malformed");
+        }
+        SquadMember m;
+        m.name = parts[0];
+        const auto role = parse_u64(parts[1], "squad role");
+        if (role > 255) {
+          throw SaveError("squad role out of range");
+        }
+        m.role = static_cast<std::uint8_t>(role);
+        m.health01 = parse_f64(parts[2], "squad health");
+        m.experience01 = parse_f64(parts[3], "squad experience");
+        c.lead_squad.push_back(std::move(m));
+      }
+    }
     // Spot inside the region and sector moves (absent in older saves).
     if (const auto it = map.find(key_for("company", i, "site_region")); it != map.end()) {
       c.site_region = it->second;
@@ -256,6 +299,22 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       e.rebels = parse_u64(rb->second, "engagement rebels") != 0;
     }
     f.engagements().push_back(std::move(e));
+  }
+  // v50: wars AI countries declared (fix log item 8). Older saves have none.
+  if (const auto wd = map.find("war_declaration_count"); wd != map.end()) {
+    const auto n_decl = static_cast<std::size_t>(parse_u64(wd->second, "war_declaration_count"));
+    for (std::size_t i = 0; i < n_decl; ++i) {
+      WarDeclaration d;
+      d.day = u64(key_for("war_declaration", i, "day"));
+      d.aggressor = require_key(map, key_for("war_declaration", i, "aggressor"));
+      d.target = require_key(map, key_for("war_declaration", i, "target"));
+      const auto reason = u64(key_for("war_declaration", i, "reason"));
+      if (reason > static_cast<std::uint64_t>(WarReason::Opportunism)) {
+        throw SaveError("war declaration reason out of range");
+      }
+      d.reason = static_cast<WarReason>(reason);
+      f.war_declarations().push_back(std::move(d));
+    }
   }
   const auto n_site = static_cast<std::size_t>(u64("site_count"));
   for (std::size_t i = 0; i < n_site; ++i) {

@@ -1380,9 +1380,32 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
     if (it->attacker_country == player || it->defender_country == player) mine.push_back(&*it);
     if (mine.size() >= 4) break;
   }
-  if (mine.empty()) return;
+  // Wars declared by AI countries in the last 90 days (fix log item 8), with
+  // their reason, newest first.
+  std::vector<const WarDeclaration*> wars;
+  const auto& decl = world.forces().war_declarations();
+  for (auto it = decl.rbegin(); it != decl.rend() && wars.size() < 2; ++it) {
+    if (world.forces().day() <= it->day + 90) wars.push_back(&*it);
+  }
+  if (mine.empty() && wars.empty()) return;
   tacmap::CardView v;
-  v.title = "BATTLE REPORTS";
+  v.title = mine.empty() ? "WORLD NEWS" : "BATTLE REPORTS";
+  for (const auto* d : wars) {
+    const auto name = [&](const std::string& id) {
+      const auto* c = world.find_country(id);
+      return c ? c->name : id;
+    };
+    tacmap::CardRow row;
+    row.left = "WAR  " + name(d->aggressor) + " v " + name(d->target);
+    row.left_color = Rgba{236, 180, 110, 255};
+    switch (d->reason) {
+    case WarReason::DefendAlly: row.right = "ally"; break;
+    case WarReason::ReclaimBreakaway: row.right = "breakaway"; break;
+    case WarReason::BorderHostility: row.right = "border"; break;
+    case WarReason::Opportunism: row.right = "turmoil"; break;
+    }
+    v.rows.push_back(std::move(row));
+  }
   for (const auto* r : mine) {
     const bool we_attacked = r->attacker_country == player;
     const bool att_won = r->outcome.winner == EngagementWinner::Attacker;

@@ -140,7 +140,7 @@ region0_unemployment=0x1.999999999999ap-5
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].debt_repayment, 0.0));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=50") != std::string::npos);
   GSG_EXPECT(text.find("debt_repayment") != std::string::npos);
 }
 
@@ -151,7 +151,7 @@ GSG_TEST(repay_save_load_preserves_level) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=50") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);
