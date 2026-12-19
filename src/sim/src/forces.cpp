@@ -6,6 +6,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <queue>
 #include <sstream>
 #include <stdexcept>
@@ -380,6 +381,24 @@ void remove_dead_companies(ForcesState& f) {
 
 } // namespace
 
+// ---------------------------------------------------------------- AI wars
+
+std::string_view war_reason_text(WarReason reason) noexcept {
+  switch (reason) {
+  case WarReason::ReclaimBreakaway: return "to take back a breakaway state";
+  case WarReason::DefendAlly: return "to defend an ally";
+  case WarReason::BorderHostility: return "over a hostile border";
+  }
+  return "";
+}
+
+std::string war_declaration_text(const WorldState& world, const WarDeclaration& d) {
+  const auto* a = world.find_country(d.aggressor);
+  const auto* t = world.find_country(d.target);
+  return (a ? a->name : d.aggressor) + " declares war on " + (t ? t->name : d.target) + " " +
+         std::string(war_reason_text(d.reason));
+}
+
 // ---------------------------------------------------------------- names
 
 std::string_view terrain_name(Terrain terrain) noexcept {
@@ -654,6 +673,7 @@ void ForcesState::clear() noexcept {
   engagements_.clear();
   sites_.clear();
   name_counters_.clear();
+  declarations_.clear();
   next_company_id_ = 1;
   next_engagement_id_ = 1;
   day_ = 0;
@@ -1468,6 +1488,103 @@ void detect_contact(WorldState& world,
   }
 }
 
+/// Stable string hash for seeded rolls (same on every platform).
+[[nodiscard]] std::uint64_t fnv1a(std::string_view s) noexcept {
+  std::uint64_t h = 1469598103934665603ULL;
+  for (const char ch : s) {
+    h ^= static_cast<unsigned char>(ch);
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+/// Fix log item 8: whether this AI country declares war now, and on whom.
+/// Same rules the player plays by (set_war), with a stated reason, and rare:
+/// a grace period, a cooldown, enough ready companies, a shared border, and
+/// a seeded roll per reason.
+std::optional<WarDeclaration> ai_war_decision(
+    const WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx,
+    const CountryState& country, std::size_t ci) {
+  const auto& f = world.forces();
+  const auto& map = f.map();
+  const std::uint64_t day = f.day();
+  if (!map || day < ForcesParams::k_ai_war_grace_days) return std::nullopt;
+  for (const auto& d : f.war_declarations()) {
+    if (d.aggressor == country.id && day < d.day + ForcesParams::k_ai_war_cooldown_days) {
+      return std::nullopt;
+    }
+  }
+  const auto* cap = region_by_id(world, country.capital_region);
+  if (!cap || cap->country != country.id || cap->rebelling) return std::nullopt;
+  int ready = 0;
+  for (const auto& c : f.companies()) {
+    if (c.owner == country.id && c.engagement == 0 && c.training_days == 0) ++ready;
+  }
+  if (ready < ForcesParams::k_ai_war_min_companies) return std::nullopt;
+
+  // Neighbours across a land border, in region order (deterministic).
+  std::vector<std::string> neighbours;
+  for (const auto& r : world.regions()) {
+    if (r.country != country.id) continue;
+    const auto* g = map->find(r.id);
+    if (!g) continue;
+    for (const auto n : g->neighbors) {
+      const auto it = idx.find(map->regions[n].id);
+      if (it == idx.end()) continue;
+      const auto& other = world.regions()[it->second].country;
+      if (other.empty() || other == country.id) continue;
+      if (std::find(neighbours.begin(), neighbours.end(), other) == neighbours.end()) {
+        neighbours.push_back(other);
+      }
+    }
+  }
+  const auto roll = [&](std::string_view target, WarReason reason) {
+    const std::uint64_t h = mix64(day * 0x9E3779B97F4A7C15ULL ^ fnv1a(country.id) ^
+                                  (fnv1a(target) << 1) ^ (static_cast<std::uint64_t>(reason) + ci));
+    return unit_from(h);
+  };
+  const auto try_reason = [&](const std::string& target, WarReason reason,
+                              double chance) -> std::optional<WarDeclaration> {
+    if (world.at_war(country.id, target) || world.allied(country.id, target)) return std::nullopt;
+    if (roll(target, reason) >= chance) return std::nullopt;
+    return WarDeclaration{day, country.id, target, reason};
+  };
+  // 1. An ally under attack next door.
+  for (const auto& target : neighbours) {
+    for (const auto& ally : world.countries()) {
+      if (ally.id == country.id || ally.id == target) continue;
+      if (world.allied(country.id, ally.id) && world.at_war(ally.id, target)) {
+        if (auto d = try_reason(target, WarReason::DefendAlly, ForcesParams::k_ai_war_chance_ally)) {
+          return d;
+        }
+        break;
+      }
+    }
+  }
+  const double own_strength = country.army_strength;
+  for (const auto& target : neighbours) {
+    const auto* t = world.find_country(target);
+    if (!t) continue;
+    // 2. A breakaway of ours.
+    if (t->seceded_from == country.id && own_strength > t->army_strength) {
+      if (auto d = try_reason(target, WarReason::ReclaimBreakaway,
+                              ForcesParams::k_ai_war_chance_reclaim)) {
+        return d;
+      }
+    }
+    // 3. A hostile neighbour we far outgun.
+    if (world.relation_between(country.id, target) <= EconomyParams::k_relation_hostile_threshold &&
+        own_strength >= ForcesParams::k_ai_war_strength_ratio * t->army_strength &&
+        own_strength > 0.0) {
+      if (auto d = try_reason(target, WarReason::BorderHostility,
+                              ForcesParams::k_ai_war_chance_border)) {
+        return d;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
 void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx) {
   auto& f = world.forces();
   const auto& player = world.player_country();
@@ -1490,7 +1607,13 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         break;
       }
     }
-    const int want = std::min(ForcesParams::k_ai_max_companies, at_war_any ? 6 : 3);
+    const int want =
+        at_war_any
+            ? std::min(ForcesParams::k_ai_max_companies,
+                       ForcesParams::k_ai_war_companies_base +
+                           static_cast<int>(country.army_strength /
+                                            ForcesParams::k_ai_strength_per_company))
+            : ForcesParams::k_ai_peace_companies;
     if (own < want) {
       UnitCounts u{};
       u[static_cast<std::size_t>(UnitKind::Rifle)] = 3;
@@ -1529,6 +1652,19 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
       }
       if (!best_region.empty() && best > 0.25) {
         (void)develop_site(world, c2.id, best_region, best_kind);
+      }
+    }
+    // War: an AI with a reason may declare, rarely (fix log item 8).
+    if (!at_war_any && map) {
+      if (const auto d = ai_war_decision(world, idx, country, ci)) {
+        if (world.set_war(d->aggressor, d->target, true)) {
+          auto& decl = f.war_declarations();
+          decl.push_back(*d);
+          if (decl.size() > ForcesParams::k_war_declaration_keep) {
+            decl.erase(decl.begin());
+          }
+          at_war_any = true;
+        }
       }
     }
     // Rebels: send idle companies, all but one kept at the capital, at the
@@ -1603,6 +1739,14 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
           if (other.id != country.id && world.at_war(country.id, other.id) && other.id != player) {
             world.set_war(country.id, other.id, false);
           }
+        }
+      }
+      // Two AI countries tire of a long war (fix log item 8).
+      for (const auto& d : f.war_declarations()) {
+        if ((d.aggressor == country.id || d.target == country.id) && d.aggressor != player &&
+            d.target != player && day >= d.day + ForcesParams::k_ai_war_exhaustion_days &&
+            world.at_war(d.aggressor, d.target)) {
+          world.set_war(d.aggressor, d.target, false);
         }
       }
     }

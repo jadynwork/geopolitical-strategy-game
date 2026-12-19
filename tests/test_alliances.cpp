@@ -176,7 +176,7 @@ GSG_TEST(alliances_save_load_round_trip_and_old_save) {
     original.replace_state(std::move(clock), std::move(rng), std::move(world));
   }
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=49") != std::string::npos);
+  GSG_EXPECT(text.find("version=50") != std::string::npos);
   GSG_EXPECT(text.find("alliance_count=1") != std::string::npos);
   GSG_EXPECT(text.find("alliance0_a=aaa") != std::string::npos);
   GSG_EXPECT(text.find("alliance0_b=bbb") != std::string::npos);
@@ -314,7 +314,7 @@ region1_rebelling_days=0
     GSG_EXPECT(a == 0);
   }
   const auto upgraded = gsg::serialize_simulation(old);
-  GSG_EXPECT(upgraded.find("version=49") != std::string::npos);
+  GSG_EXPECT(upgraded.find("version=50") != std::string::npos);
   GSG_EXPECT(upgraded.find("alliance_count=0") != std::string::npos);
 }
 

@@ -13,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 49;
+constexpr int k_format_version = 50;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -183,6 +183,14 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     }
     out << '\n';
   }
+  out << "war_declaration_count=" << f.war_declarations().size() << '\n';
+  for (std::size_t i = 0; i < f.war_declarations().size(); ++i) {
+    const auto& d = f.war_declarations()[i];
+    out << key_for("war_declaration", i, "day") << '=' << d.day << '\n';
+    out << key_for("war_declaration", i, "aggressor") << '=' << d.aggressor << '\n';
+    out << key_for("war_declaration", i, "target") << '=' << d.target << '\n';
+    out << key_for("war_declaration", i, "reason") << '=' << static_cast<int>(d.reason) << '\n';
+  }
   std::vector<std::string> name_keys;
   for (const auto& [k, v] : f.name_counters()) {
     name_keys.push_back(k);
@@ -274,6 +282,22 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       e.rebels = parse_u64(rb->second, "engagement rebels") != 0;
     }
     f.engagements().push_back(std::move(e));
+  }
+  // v50: wars AI countries declared (fix log item 8). Older saves have none.
+  if (const auto wd = map.find("war_declaration_count"); wd != map.end()) {
+    const auto n_decl = static_cast<std::size_t>(parse_u64(wd->second, "war_declaration_count"));
+    for (std::size_t i = 0; i < n_decl; ++i) {
+      WarDeclaration d;
+      d.day = u64(key_for("war_declaration", i, "day"));
+      d.aggressor = require_key(map, key_for("war_declaration", i, "aggressor"));
+      d.target = require_key(map, key_for("war_declaration", i, "target"));
+      const auto reason = u64(key_for("war_declaration", i, "reason"));
+      if (reason > static_cast<std::uint64_t>(WarReason::BorderHostility)) {
+        throw SaveError("war declaration reason out of range");
+      }
+      d.reason = static_cast<WarReason>(reason);
+      f.war_declarations().push_back(std::move(d));
+    }
   }
   const auto n_site = static_cast<std::size_t>(u64("site_count"));
   for (std::size_t i = 0; i < n_site; ++i) {

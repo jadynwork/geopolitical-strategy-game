@@ -262,7 +262,7 @@ region0_healthcare=0x1.999999999999ap-2
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].approval, 0.5));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=49") != std::string::npos);
+  GSG_EXPECT(text.find("version=50") != std::string::npos);
   GSG_EXPECT(text.find("approval") != std::string::npos);
 }
 
@@ -362,7 +362,7 @@ GSG_TEST(approval_save_load_preserves_value) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=49") != std::string::npos);
+  GSG_EXPECT(text.find("version=50") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);
