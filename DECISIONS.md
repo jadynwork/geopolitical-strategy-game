@@ -216,3 +216,31 @@ at the next battle.
 
 Reopen this when towns and sites appear on the battlefield as their own
 targets, or when wounded need medical spending to recover.
+
+## D-021: AI countries declare war, rarely and with a reason (2026-12-19)
+
+Fix log item 8. Only the player could declare war. Now an AI country can,
+through the same `set_war` the player uses, and every declaration is kept
+with its reason (`ForcesState::war_declarations`, saved from v50) and reads
+as "<aggressor> declares war on <target> <reason>".
+
+An AI only declares against a country it borders, after the first 180 days of
+a game, at most once every two years, with at least two ready companies, and
+never while already at war. Each AI decision (every 30 days) checks four
+reasons in order, each turning into war on a seeded roll:
+
+- Defend an ally: the neighbour is at war with its ally (30%).
+- Take back a breakaway: the neighbour seceded from it, and it is stronger (10%).
+- Hostile border: relation at or below -0.5 and twice the neighbour's army (5%).
+- Turmoil: a militarist government (`government_personality`) with twice the
+  army of a neighbour whose approval is under 0.45 or which has a region in
+  rebellion (5%).
+
+In a 5-year game from the roster with default play this gives about 6 AI wars
+(all turmoil wars, since relations start neutral). Two AI countries at war
+make peace after a year, or when a capital falls. AI countries keep 3
+companies at peace and raise 4 plus one per 5 points of army strength at war,
+up to 12 (was a flat 6 at most).
+
+Reopen this when relations come from real data, or when wars need goals
+(take a region, then stop) instead of a one-year limit.

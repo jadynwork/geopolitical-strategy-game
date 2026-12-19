@@ -277,6 +277,7 @@ enum class WarReason : std::uint8_t {
   ReclaimBreakaway = 0, ///< the target seceded from the aggressor
   DefendAlly,           ///< the target is at war with the aggressor's ally
   BorderHostility,      ///< hostile neighbour, and the aggressor is much stronger
+  Opportunism,          ///< a militarist government preys on a neighbour in turmoil
 };
 [[nodiscard]] std::string_view war_reason_text(WarReason reason) noexcept;
 
@@ -360,6 +361,10 @@ struct ForcesParams {
   static constexpr double k_ai_war_chance_ally = 0.30;
   static constexpr double k_ai_war_chance_reclaim = 0.10;
   static constexpr double k_ai_war_chance_border = 0.05;
+  static constexpr double k_ai_war_chance_opportunism = 0.05;
+  /// A neighbour counts as in turmoil below this approval, or with a region
+  /// in rebellion.
+  static constexpr double k_ai_war_turmoil_approval = 0.45;
   /// Army strength the aggressor needs over a hostile neighbour.
   static constexpr double k_ai_war_strength_ratio = 2.0;
   /// Ready companies an AI needs before it declares.

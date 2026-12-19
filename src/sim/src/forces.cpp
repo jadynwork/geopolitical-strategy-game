@@ -388,6 +388,7 @@ std::string_view war_reason_text(WarReason reason) noexcept {
   case WarReason::ReclaimBreakaway: return "to take back a breakaway state";
   case WarReason::DefendAlly: return "to defend an ally";
   case WarReason::BorderHostility: return "over a hostile border";
+  case WarReason::Opportunism: return "to exploit its turmoil";
   }
   return "";
 }
@@ -1562,6 +1563,8 @@ std::optional<WarDeclaration> ai_war_decision(
     }
   }
   const double own_strength = country.army_strength;
+  const bool militarist = government_personality(country.iso2.empty() ? country.id : country.iso2) ==
+                          GovernmentPersonality::militarist;
   for (const auto& target : neighbours) {
     const auto* t = world.find_country(target);
     if (!t) continue;
@@ -1579,6 +1582,21 @@ std::optional<WarDeclaration> ai_war_decision(
       if (auto d = try_reason(target, WarReason::BorderHostility,
                               ForcesParams::k_ai_war_chance_border)) {
         return d;
+      }
+    }
+    // 4. A militarist government preys on a neighbour in turmoil.
+    if (militarist && own_strength >= ForcesParams::k_ai_war_strength_ratio * t->army_strength &&
+        own_strength > 0.0) {
+      bool turmoil = t->approval < ForcesParams::k_ai_war_turmoil_approval;
+      for (const auto& r : world.regions()) {
+        if (turmoil) break;
+        turmoil = r.country == target && r.rebelling;
+      }
+      if (turmoil) {
+        if (auto d = try_reason(target, WarReason::Opportunism,
+                                ForcesParams::k_ai_war_chance_opportunism)) {
+          return d;
+        }
       }
     }
   }

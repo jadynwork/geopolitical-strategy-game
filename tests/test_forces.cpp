@@ -675,6 +675,7 @@ GSG_TEST(ai_joins_a_war_to_defend_its_ally) {
   // aaa (the player) is at war with bbb; ccc, bbb's ally, borders aaa.
   GSG_EXPECT(w.set_alliance("bbb", "ccc", true));
   GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  w.find_country("bbb")->treasury = 0.0; // bbb can't raise an army to end the war first
   give_ready_companies(w, "ccc", "ccc_cap", 3);
   const auto* d = run_until_declared(w, 365 * 3, "ccc");
   GSG_EXPECT(d != nullptr);

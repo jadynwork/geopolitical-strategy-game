@@ -292,7 +292,7 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       d.aggressor = require_key(map, key_for("war_declaration", i, "aggressor"));
       d.target = require_key(map, key_for("war_declaration", i, "target"));
       const auto reason = u64(key_for("war_declaration", i, "reason"));
-      if (reason > static_cast<std::uint64_t>(WarReason::BorderHostility)) {
+      if (reason > static_cast<std::uint64_t>(WarReason::Opportunism)) {
         throw SaveError("war declaration reason out of range");
       }
       d.reason = static_cast<WarReason>(reason);
