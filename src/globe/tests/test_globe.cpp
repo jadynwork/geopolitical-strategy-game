@@ -1119,8 +1119,9 @@ void test_highlight_shader_stays_off_the_border_clip() {
          "PSHighlight rejects a detached halo");
   const auto borders = src.find("draw_slot(borders_, 0)");
   const auto fill = src.find("draw_hl_tris(country_fill_, 4)");
-  const auto outline = src.find("draw_hl_tris(country_hl_, 2)");
-  const auto region = src.find("draw_hl_tris(region_hl_, 3)");
+  // Outlines are screen-width lines (VSThick), drawn after the fills.
+  const auto outline = src.find("draw_hl_lines(country_hl_, 2)");
+  const auto region = src.find("draw_hl_lines(region_hl_, 3)");
   expect(borders != std::string::npos && fill != std::string::npos &&
              outline != std::string::npos && region != std::string::npos,
          "GPU draws country fill, country outline, and region outline");

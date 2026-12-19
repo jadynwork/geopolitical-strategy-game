@@ -4,13 +4,17 @@
 // (gsg/globe/map_view.hpp) and the DX12 globe (gsg::render::GlobeGpu).
 // Shared by the game window and the gsg_globe_snapshot tool.
 
+#include "gsg/borders/borders.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/terrain/terrain.hpp"
 
+#include "gsg/terrain/admin.hpp"
 #include "gsg/terrain/features.hpp"
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <deque>
 #include <future>
 #include <memory>
@@ -30,6 +34,21 @@ namespace gsg::app {
 void build_sector_lines(const terrain::Theater& theater,
                         std::vector<render::GlobeGpuColorVertex>& verts,
                         std::vector<std::uint32_t>& indices);
+
+/// Unit-sphere edges as GlobeGpu thick-line ribbons (see VSThick).
+void build_thick_lines(std::span<const std::array<globe::Vec3, 2>> edges,
+                       std::vector<render::GlobeGpuColorVertex>& verts,
+                       std::vector<std::uint32_t>& indices);
+
+/// Every first-level region (states, provinces, oblasts) of the border data
+/// as admin areas for sector maps; countries with no regions count as one.
+void build_admin_set(const borders::Dataset& dataset, terrain::AdminSet& out);
+
+/// State / province borders of a theater (fit_sectors_to_admin) as thick
+/// lines.
+void build_admin_lines(const terrain::Theater& theater,
+                       std::vector<render::GlobeGpuColorVertex>& verts,
+                       std::vector<std::uint32_t>& indices);
 
 /// Theater whose detail should be streamed for this camera, or nullptr.
 /// Real imagery packs only (see TheaterStream for any region).
@@ -51,6 +70,8 @@ public:
   /// sea, or the first build still running). `wait` builds synchronously.
   [[nodiscard]] const terrain::Theater* update(const globe::OrbitCamera& camera,
                                                bool wait = false);
+  /// Admin areas the sectors of new theaters are fitted to (may be null).
+  void set_admin(const terrain::AdminSet* admin) noexcept { admin_ = admin; }
 
 private:
   const terrain::Theater* cached(const std::string& id) const;
@@ -58,6 +79,7 @@ private:
 
   const terrain::TerrainSet& terrain_;
   const terrain::FeatureSet* features_;
+  const terrain::AdminSet* admin_ = nullptr;
   std::deque<std::unique_ptr<terrain::Theater>> cache_;
   std::future<std::unique_ptr<terrain::Theater>> job_;
   std::string job_id_;

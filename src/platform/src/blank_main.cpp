@@ -146,6 +146,16 @@ gsg::tactical::ForceDesc to_force_desc(const gsg::ForceSide& side) {
     t.experience01 = static_cast<float>(std::clamp(m.experience01, 0.0, 1.0));
     f.lead_squad.push_back(std::move(t));
   }
+  // The company's own units and veterans (fix log item 6). A garrison has
+  // no unit list, so its mix stays unknown.
+  auto n = [&](gsg::UnitKind k) { return static_cast<int>(side.units[static_cast<std::size_t>(k)]); };
+  f.mix.rifle = n(gsg::UnitKind::Rifle);
+  f.mix.mechanized = n(gsg::UnitKind::Mechanized);
+  f.mix.tank = n(gsg::UnitKind::Tank);
+  f.mix.recon = n(gsg::UnitKind::Recon);
+  f.mix.artillery = n(gsg::UnitKind::Artillery);
+  f.mix.antitank = n(gsg::UnitKind::AntiTank);
+  f.experience01 = static_cast<float>(std::clamp(side.experience01, 0.0, 1.0));
   return f;
 }
 
@@ -430,15 +440,22 @@ void upload_selection_highlight(gsg::render::Renderer& renderer,
       }
       return;
     }
-    highlight_mesh_to_gpu(mesh, verts, indices);
-    if (country && fill) {
-      renderer.upload_globe_country_fill(verts, indices);
-    } else if (country) {
-      renderer.upload_globe_country_hl(verts, indices);
-    } else if (fill) {
-      renderer.upload_globe_region_fill(verts, indices);
+    if (fill) {
+      highlight_mesh_to_gpu(mesh, verts, indices);
+      if (country) {
+        renderer.upload_globe_country_fill(verts, indices);
+      } else {
+        renderer.upload_globe_region_fill(verts, indices);
+      }
+      return;
+    }
+    // Outlines are screen-width lines along the ring edges.
+    std::vector<gsg::render::GlobeGpuColorVertex> lines;
+    gsg::app::build_thick_lines(hl.edges, lines, indices);
+    if (country) {
+      renderer.upload_globe_country_hl(lines, indices);
     } else {
-      renderer.upload_globe_region_hl(verts, indices);
+      renderer.upload_globe_region_hl(lines, indices);
     }
   };
   upload_part(hl.fill, true);
@@ -457,11 +474,12 @@ void upload_player_highlight(gsg::render::Renderer& renderer,
     highlight_mesh_to_gpu(hl.fill, verts, indices);
     renderer.upload_globe_player_fill(verts, indices);
   }
-  if (hl.outline.indices.empty() || hl.outline.positions.empty()) {
+  if (hl.edges.empty()) {
     renderer.clear_globe_player_hl();
   } else {
-    highlight_mesh_to_gpu(hl.outline, verts, indices);
-    renderer.upload_globe_player_hl(verts, indices);
+    std::vector<gsg::render::GlobeGpuColorVertex> lines;
+    gsg::app::build_thick_lines(hl.edges, lines, indices);
+    renderer.upload_globe_player_hl(lines, indices);
   }
 }
 
@@ -2072,6 +2090,8 @@ struct StartupData {
   gsg::terrain::TerrainSet terrain;
   // Natural Earth features for sector maps of any region.
   gsg::terrain::FeatureSet features;
+  // States and provinces the sectors are fitted to.
+  gsg::terrain::AdminSet admin;
 };
 
 [[nodiscard]] std::unique_ptr<StartupData> build_startup_data(
@@ -2115,7 +2135,9 @@ struct StartupData {
                           features_error)) {
       std::cerr << "terrain features: " << features_error << "\n";
     }
+    gsg::app::build_admin_set(d->dataset, d->admin);
     for (auto& t : d->terrain.mutable_theaters()) {
+      gsg::terrain::fit_sectors_to_admin(t, d->admin);
       gsg::terrain::describe_sectors(t, d->terrain, &d->features);
     }
   }
@@ -2233,6 +2255,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool gpu_adm1_uploaded = false;
     std::string uploaded_theater;  // id of the theater on the GPU
     gsg::app::TheaterStream theater_stream(startup->terrain, &startup->features);
+    theater_stream.set_admin(&startup->admin);
     // Globe (strategic overview) or region (bird's-eye sector map) state.
     gsg::app::RegionView region_view;
     if (use_gpu) {
@@ -2294,6 +2317,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       // The player chooses Fight / Auto-resolve on the engagement card.
       sim.world().forces().set_auto_resolve_player(false);
+      // One combat rule set (design doc): AI fights, the Auto-resolve button
+      // and the war room's estimate all run the headless tactical battle,
+      // the same rules as a fight the player commands. Loading a save
+      // replaces the world, so this is set again on every attach.
+      sim.world().forces().set_resolver([map = region_map](const gsg::EngagementInput& in) {
+        const auto setup = to_battle_setup(in, map ? map->find(in.region) : nullptr);
+        auto out = to_outcome(gsg::tactical::auto_resolve(setup));
+        out.played_manually = false;
+        return out;
+      });
     };
 
     AppScreen screen = AppScreen::MainMenu;
@@ -3366,6 +3399,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             std::vector<std::uint32_t> sector_indices;
             gsg::app::build_sector_lines(*theater, sector_verts, sector_indices);
             renderer.upload_globe_sector_lines(sector_verts, sector_indices);
+            gsg::app::build_admin_lines(*theater, sector_verts, sector_indices);
+            renderer.upload_globe_admin_lines(sector_verts, sector_indices);
             uploaded_theater = theater->id;
           }
           const float map_aspect = static_cast<float>(window.width()) /

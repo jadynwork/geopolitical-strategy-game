@@ -67,6 +67,26 @@ struct ForceDesc {
   float morale01 = 0.7f;     ///< how long before the side breaks
   /// Optional named lead squad (8-10). Generated from the seed if empty.
   std::vector<SquadMember> lead_squad;
+  /// The company's units by type (fix log item 6). All zero = unknown: the
+  /// battle uses its generic rifle mix. Rifle platoons field riflemen and
+  /// MG teams, recon sections marksmen, anti-tank teams rocket teams,
+  /// mechanized platoons IFVs and tank platoons tanks. Artillery has no
+  /// figure on the field.
+  struct UnitMix {
+    int rifle = 0;
+    int mechanized = 0;
+    int tank = 0;
+    int recon = 0;
+    int artillery = 0;
+    int antitank = 0;
+    [[nodiscard]] bool known() const noexcept {
+      return rifle + mechanized + tank + recon + artillery + antitank > 0;
+    }
+  };
+  UnitMix mix;
+  /// Company experience in [0, 1]: veterans aim better (lead squad and the
+  /// rest of the company alike).
+  float experience01 = 0.f;
 };
 
 struct EngagementSetup {

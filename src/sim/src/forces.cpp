@@ -246,6 +246,7 @@ ForceSide side_from_company(const WorldState& w, const Company& c) {
   s.defense = units_power(c.units, false) * str;
   s.quality01 = clamp01(country_readiness(w, c.owner) * (0.6 + 0.4 * c.experience) + 0.1);
   s.morale01 = clamp01(c.morale);
+  s.experience01 = clamp01(c.experience);
   s.units = c.units;
   s.lead_squad = c.lead_squad;
   return s;

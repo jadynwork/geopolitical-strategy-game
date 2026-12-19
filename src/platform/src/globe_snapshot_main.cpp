@@ -285,10 +285,17 @@ int main(int argc, char** argv) {
     if (!features.load(std::string(GSG_TERRAIN_DIR) + "/world/features.bin", err)) {
       std::cerr << "features: " << err << "\n";
     }
+    // Border data once: admin areas for the sector maps, outlines, war room.
+    const auto border_data = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+    gsg::terrain::AdminSet admin;
+    gsg::app::build_admin_set(border_data, admin);
+    log("admin areas: " + std::to_string(admin.size()));
     for (auto& t : terrain.mutable_theaters()) {
+      gsg::terrain::fit_sectors_to_admin(t, admin);
       gsg::terrain::describe_sectors(t, terrain, &features);
     }
     gsg::app::TheaterStream stream(terrain, &features);
+    stream.set_admin(&admin);
 
     Gpu g = make_gpu(hardware);
     gsg::render::GlobeGpu globe;
@@ -377,7 +384,7 @@ int main(int argc, char** argv) {
     log("world uploaded");
 
     if (borders) {
-      const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+      const auto& dataset = border_data;
       std::vector<gsg::globe::LatLonRing> rings;
       for (const auto& c : dataset.countries) {
         for (const auto& r : c.rings) rings.push_back(ring_to_latlon(r));
@@ -398,9 +405,10 @@ int main(int argc, char** argv) {
         hl_to_gpu(hl.fill, v, idx);
         globe.set_player_fill(g.device.Get(), g.list.Get(), g.queue.Get(), v, idx);
       }
-      if (!hl.outline.indices.empty()) {
-        hl_to_gpu(hl.outline, v, idx);
-        globe.set_player_hl_lines(g.device.Get(), g.list.Get(), g.queue.Get(), v, idx);
+      if (!hl.edges.empty()) {
+        std::vector<gsg::render::GlobeGpuColorVertex> lines;
+        gsg::app::build_thick_lines(hl.edges, lines, idx);
+        globe.set_player_hl_lines(g.device.Get(), g.list.Get(), g.queue.Get(), lines, idx);
       }
       g.submit_and_wait();
       globe.release_staging();
@@ -413,7 +421,7 @@ int main(int argc, char** argv) {
     const auto loaded_world =
         gsg::data::load_world(world_dir + "/countries.gsd", world_dir + "/regions.gsd");
     const auto region_map = gsg::load_region_map(world_dir + "/region_geo.csv");
-    const auto war_dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+    const auto& war_dataset = border_data;
     const gsg::borders::BorderIndex war_index(war_dataset);
     const auto to_sim = load_adm1_to_sim(world_dir + "/observed/region_members.csv");
     auto region_at = [&](double lat, double lon) -> std::string {
@@ -491,6 +499,8 @@ int main(int argc, char** argv) {
         std::vector<std::uint32_t> si;
         gsg::app::build_sector_lines(*theater, sv, si);
         globe.set_sector_lines(g.device.Get(), g.list.Get(), g.queue.Get(), sv, si);
+        gsg::app::build_admin_lines(*theater, sv, si);
+        globe.set_admin_lines(g.device.Get(), g.list.Get(), g.queue.Get(), sv, si);
         g.submit_and_wait();
         globe.release_staging();
         uploaded = theater->id;
