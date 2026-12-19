@@ -15,6 +15,8 @@ inline constexpr float k_map_max_altitude = 19.f;
 inline constexpr float k_map_globe_altitude = 0.6f;
 /// Largest camera lean at the closest zoom (radians, ~50 degrees).
 inline constexpr float k_map_max_tilt = 0.87f;
+/// Largest lean the player can set (radians, ~70 degrees).
+inline constexpr float k_map_user_max_tilt = 1.22f;
 
 /// Displacement of the ground at (lat, lon) in globe units for the given
 /// exaggeration (e.g. TerrainSet::displacement_units). May be empty.

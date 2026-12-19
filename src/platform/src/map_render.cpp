@@ -9,6 +9,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <string>
 #include <utility>
@@ -262,6 +263,109 @@ const terrain::Theater* TheaterStream::update(const globe::OrbitCamera& camera,
   return last_ = nullptr;
 }
 
+namespace {
+
+// Land patches exist below this altitude (globe units).
+constexpr float k_land_patch_altitude = 0.33f;
+
+struct PatchBox {
+  std::string key;
+  double west = 0, south = 0, east = 0, north = 0;
+};
+
+// Box for the camera: about three altitudes across, on a power-of-two grid
+// of sizes and quarter-box steps so small moves reuse the same patch.
+bool patch_box(const globe::OrbitCamera& camera, PatchBox& box) {
+  const float alt = globe::map_altitude(camera);
+  if (alt > k_land_patch_altitude) {
+    return false;
+  }
+  double lat = 0;
+  double lon = 0;
+  lat_lon_of(camera.focus_direction(), lat, lon);
+  const double km = std::clamp(static_cast<double>(alt) * 6371.0 * 3.2, 40.0, 5200.0);
+  const int level = static_cast<int>(std::ceil(std::log2(km / 111.2)));
+  const double size = std::ldexp(1.0, level);
+  const double step = size / 4.0;
+  const double clat = std::clamp(std::round(lat / step) * step, -80.0, 80.0);
+  const double lon_size = size / std::max(0.2, std::cos(clat * k_rad));
+  const double lstep = lon_size / 4.0;
+  const double clon = std::round(lon / lstep) * lstep;
+  box.west = clon - lon_size * 0.5;
+  box.east = clon + lon_size * 0.5;
+  box.south = std::max(-85.0, clat - size * 0.5);
+  box.north = std::min(85.0, clat + size * 0.5);
+  if (box.west < -180.0 || box.east > 180.0) {
+    return false;  // the shader's longitudes don't wrap
+  }
+  char buf[96];
+  std::snprintf(buf, sizeof(buf), "%d:%.5f:%.5f", level, clat, clon);
+  box.key = buf;
+  return true;
+}
+
+}  // namespace
+
+LandPatchStream::~LandPatchStream() {
+  if (job_.valid()) {
+    job_.wait();
+  }
+}
+
+const terrain::LandPatch* LandPatchStream::update(const globe::OrbitCamera& camera, bool wait) {
+  if (!admin_ || admin_->empty() || !terrain_.loaded()) {
+    return nullptr;
+  }
+  const terrain::LandPatch* fresh = nullptr;
+  auto collect = [&] {
+    if (job_.valid() &&
+        job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      current_ = job_.get();
+      current_key_ = job_key_;
+      job_key_.clear();
+      fresh = current_.get();
+    }
+  };
+  collect();
+  PatchBox box;
+  if (!patch_box(camera, box) || box.key == current_key_) {
+    return fresh;
+  }
+  if (!job_.valid() && box.key != job_key_) {
+    job_key_ = box.key;
+    const terrain::TerrainSet* t = &terrain_;
+    const terrain::AdminSet* adm = admin_;
+    job_ = std::async(std::launch::async, [t, adm, box] {
+      return std::make_unique<terrain::LandPatch>(
+          terrain::make_land_patch(*t, *adm, box.west, box.south, box.east, box.north, 2048));
+    });
+  }
+  if (wait && job_.valid()) {
+    job_.wait();
+    collect();
+  }
+  return fresh;
+}
+
+void LandPatchStream::apply(render::GlobeGpuConstants& c,
+                            const globe::OrbitCamera& camera) const noexcept {
+  c.land_on = current_ && globe::map_altitude(camera) <= k_land_patch_altitude;
+  if (c.land_on) {
+    c.land_rect[0] = static_cast<float>(current_->west);
+    c.land_rect[1] = static_cast<float>(current_->south);
+    c.land_rect[2] = static_cast<float>(current_->east);
+    c.land_rect[3] = static_cast<float>(current_->north);
+  }
+}
+
+std::vector<render::GlobeGpuTextureMip> land_patch_mips(const terrain::LandPatch& p) {
+  std::vector<render::GlobeGpuTextureMip> mips;
+  if (p.size > 0 && p.rgba.size() >= static_cast<std::size_t>(p.size) * p.size * 4) {
+    mips.push_back({p.rgba.data(), static_cast<std::size_t>(p.size) * 4, p.size});
+  }
+  return mips;
+}
+
 void prepare_map_camera(globe::OrbitCamera& camera,
                         const terrain::TerrainSet* terrain) {
   double lat = 0;
@@ -474,6 +578,69 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
       std::string t = "SECTOR " + s.name;
       tag(image, static_cast<int>(px), static_cast<int>(py), t, a);
     }
+  }
+}
+
+void draw_state_labels(draw::Image& image, const globe::OrbitCamera& camera,
+                       const terrain::TerrainSet& terrain,
+                       const std::vector<StateLabel>& states,
+                       std::string_view focus_id, float sector_alpha) {
+  const float fade = 1.f - 0.75f * std::clamp(sector_alpha, 0.f, 1.f);
+  if (states.empty() || fade <= 0.01f || image.height() <= 0) {
+    return;
+  }
+  const globe::SurfaceHeightFn height = [&terrain](double la, double lo, float ex) {
+    return terrain.loaded() ? terrain.displacement_units(la, lo, ex) : 0.f;
+  };
+  // Ground kilometres per pixel at the focus (45 degree field of view).
+  const double km_px = 0.83 * globe::map_altitude(camera) * terrain::k_earth_radius_m / 1000.0 /
+                       static_cast<double>(image.height());
+  struct Item {
+    const StateLabel* s;
+    float x, y;
+    int size;
+  };
+  std::vector<Item> items;
+  for (const auto& st : states) {
+    const double px_size = std::sqrt(std::max(st.area_km2, 1.0)) / km_px;
+    if (px_size < 55.0) {
+      continue;
+    }
+    float x = 0;
+    float y = 0;
+    if (!globe::project_lat_lon(camera, image.width(), image.height(), st.lat, st.lon, x, y,
+                                height)) {
+      continue;
+    }
+    const int size = static_cast<int>(std::clamp(px_size / 9.0, 12.0, 22.0));
+    items.push_back({&st, x, y, size});
+  }
+  std::sort(items.begin(), items.end(),
+            [](const Item& a, const Item& b) { return a.s->area_km2 > b.s->area_km2; });
+  struct Box {
+    int x0, y0, x1, y1;
+  };
+  std::vector<Box> taken;
+  const auto a = static_cast<std::uint8_t>(fade * 255.f);
+  for (const auto& it : items) {
+    std::string up = it.s->name;
+    for (char& ch : up) {
+      ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+    const auto m = text::measure(up, it.size);
+    const Box b{static_cast<int>(it.x) - m.width / 2 - 6, static_cast<int>(it.y) - m.height / 2 - 3,
+                static_cast<int>(it.x) + m.width / 2 + 6, static_cast<int>(it.y) + m.height / 2 + 3};
+    bool clash = false;
+    for (const auto& t : taken) {
+      clash = clash || (b.x0 < t.x1 && t.x0 < b.x1 && b.y0 < t.y1 && t.y0 < b.y1);
+    }
+    if (clash) {
+      continue;
+    }
+    taken.push_back(b);
+    const bool focus = !focus_id.empty() && it.s->id == focus_id;
+    const draw::Rgba color = focus ? draw::Rgba{255, 226, 150, a} : draw::Rgba{236, 236, 228, a};
+    label(image, static_cast<int>(it.x), static_cast<int>(it.y), up, it.size, color);
   }
 }
 

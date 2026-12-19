@@ -122,6 +122,8 @@ target_link_libraries(gsg_globe_snapshot PRIVATE gsg::render gsg::globe
                       gsg::borders gsg::draw gsg::terrain gsg::text
                       gsg::sim gsg::data gsg::warroom)
 target_compile_features(gsg_globe_snapshot PRIVATE cxx_std_20)
+# region_view.hpp names platform::HeldKeys (camera keys) from window.hpp.
+target_include_directories(gsg_globe_snapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 if(MSVC)
   target_compile_options(gsg_globe_snapshot PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()

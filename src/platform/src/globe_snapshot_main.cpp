@@ -70,6 +70,14 @@ constexpr View k_views[] = {
     {"04_himalaya_relief", 29.5, 85.0, 0.08f},
     {"05_country_mali", 16.0, -1.5, 0.12f},
     {"06_globe_zoom_limit", 16.2, -0.04, 0.03f},
+    // Region view at state scale: every state or province is a region.
+    {"07_region_usa_states", 38.5, -96.0, 0.2f, true},
+    {"08_region_texas_states", 31.5, -98.5, 0.07f, true},
+    {"09_region_ukraine_oblasts", 49.0, 33.0, 0.12f, true},
+    // Small islands and coasts at mid zoom, outside any theater.
+    {"30_coast_greek_islands", 37.2, 25.2, 0.05f, true},
+    {"31_coast_caribbean", 18.3, -64.8, 0.03f, true},
+    {"32_coast_denmark", 55.5, 11.0, 0.04f, true},
     {"10_region_gao", 16.27, -0.04, 0.f, true},
     {"11_region_gao_close", 16.27, -0.04, 0.0018f, true},
     {"12_region_kupyansk", 49.71, 37.62, 0.f, true},
@@ -296,6 +304,8 @@ int main(int argc, char** argv) {
     }
     gsg::app::TheaterStream stream(terrain, &features);
     stream.set_admin(&admin);
+    gsg::app::LandPatchStream land(terrain);
+    land.set_admin(&admin);
 
     Gpu g = make_gpu(hardware);
     gsg::render::GlobeGpu globe;
@@ -430,6 +440,34 @@ int main(int argc, char** argv) {
       if (const auto it = to_sim.find(place.region_id); it != to_sim.end()) return it->second;
       return place.region_id;
     };
+    // State names and state lines for the region view.
+    std::vector<gsg::app::StateLabel> state_labels;
+    if (loaded_world.ok() && region_map) {
+      for (const auto& r : loaded_world.world->regions) {
+        if (const auto* geo = region_map->find(r.id)) {
+          state_labels.push_back({r.id, r.name, geo->lat, geo->lon, geo->area_km2});
+        }
+      }
+    }
+    bool adm1_ready = false;
+    if (borders) {
+      std::vector<gsg::globe::LatLonRing> rings;
+      for (const auto& c : border_data.countries) {
+        for (const auto& reg : c.regions) {
+          for (const auto& r : reg.rings) rings.push_back(ring_to_latlon(r));
+        }
+      }
+      const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
+      std::vector<gsg::render::GlobeGpuVertex> v;
+      std::vector<std::uint32_t> idx;
+      border_lines(geom, v, idx);
+      g.open();
+      globe.set_adm1_lines(g.device.Get(), g.list.Get(), g.queue.Get(), v, idx);
+      g.submit_and_wait();
+      globe.release_staging();
+      adm1_ready = true;
+      log("state lines uploaded: " + std::to_string(state_labels.size()) + " state labels");
+    }
     auto stage = [&](double lat, double lon, std::unique_ptr<gsg::Simulation>& sim,
                      std::string& war_reg, gsg::warroom::DemoScene& demo) {
       sim.reset();
@@ -473,15 +511,36 @@ int main(int argc, char** argv) {
       camera.yaw_radians = std::atan2(dir.x, dir.z);
       camera.distance = 1.f + view.altitude;
       gsg::app::RegionView region;
-      if (view.region) {
-        region.enter(camera, view.lat, view.lon, terrain);
-        if (view.altitude > 0.f) {
-          camera.distance = camera.surface_radius + view.altitude;
+      if (view.region && view.altitude <= 0.f) {
+        // Close sector view of the theater under the point, framed like the
+        // old fixed region view: a little south of the plate centre so the
+        // tilted camera sees the whole plate.
+        double clat = view.lat;
+        double clon = view.lon;
+        double span = 0.288;
+        bool placed = false;
+        for (const auto& t : terrain.theaters()) {
+          if (t.contains(view.lat, view.lon)) {
+            clat = t.center.lat;
+            clon = t.center.lon;
+            span = (t.north - t.south) * 2.0 / 3.0;
+            placed = true;
+            break;
+          }
         }
+        if (!placed) {
+          const auto cell = gsg::terrain::theater_cell(view.lat, view.lon);
+          clat = cell.center.lat;
+          clon = cell.center.lon;
+          span = (cell.north - cell.south) * 2.0 / 3.0;
+        }
+        gsg::app::focus_camera(camera, clat - span * 0.1, clon);
+        camera.distance = camera.surface_radius + 0.0045f;
       }
       gsg::app::prepare_map_camera(camera, &terrain);
+      region.update(camera);
 
-      const auto* theater = view.region ? stream.update(camera, true) : nullptr;
+      const auto* theater = region.active() ? stream.update(camera, true) : nullptr;
       region.set_theater(theater);
       if (theater && theater->id != uploaded) {
         g.open();
@@ -521,11 +580,22 @@ int main(int argc, char** argv) {
       c.light_dir[1] = light.y;
       c.light_dir[2] = light.z;
       gsg::app::apply_map_constants(c, camera, &terrain, theater);
-      c.region_mode = view.region;
+      if (const auto* lp = land.update(camera, true)) {
+        g.open();
+        (void)globe.set_texture(g.device.Get(), g.list.Get(),
+                                gsg::render::GlobeTextureSlot::LandPatch,
+                                DXGI_FORMAT_R8G8B8A8_UNORM, lp->size, lp->size,
+                                gsg::app::land_patch_mips(*lp));
+        g.submit_and_wait();
+        globe.release_staging();
+        log("land patch uploaded");
+      }
+      land.apply(c, camera);
+      c.region_mode = region.active();
 
       g.open();
       g.list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
-      globe.record(g.list.Get(), rtv, k_width, k_height, c, false, true);
+      globe.record(g.list.Get(), rtv, k_width, k_height, c, region.active() && adm1_ready, true);
       D3D12_RESOURCE_BARRIER b{};
       b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
       b.Transition.pResource = target.Get();
@@ -559,6 +629,14 @@ int main(int argc, char** argv) {
       if (theater) {
         gsg::app::draw_sector_labels(hud, camera, terrain, *theater, c.sector_alpha,
                                      view.region);
+      }
+      if (region.active()) {
+        gsg::app::draw_state_labels(hud, camera, terrain, state_labels, {}, c.sector_alpha);
+        const auto place = war_index.query(region.center_lat(), region.center_lon());
+        if (place.found) {
+          region.set_place(place.region_name.empty() ? place.country_name
+                                                     : place.region_name + ", " + place.country_name);
+        }
       }
       region.draw_overlay(hud);
       if (view.companies) {

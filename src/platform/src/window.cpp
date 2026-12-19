@@ -102,6 +102,12 @@ PointerFrame Window::consume_pointer() {
   frame.right_click_x = pending_right_x_;
   frame.right_click_y = pending_right_y_;
   pending_right_click_ = false;
+  frame.secondary_down = secondary_down_;
+  frame.turn_dx = accum_turn_dx_;
+  frame.turn_dy = accum_turn_dy_;
+  frame.had_input = frame.had_input || accum_turn_dx_ != 0.f || accum_turn_dy_ != 0.f;
+  accum_turn_dx_ = 0.f;
+  accum_turn_dy_ = 0.f;
   accum_dx_ = 0.f;
   accum_dy_ = 0.f;
   accum_wheel_ = 0.f;
@@ -133,6 +139,8 @@ KeyFrame Window::consume_keys() {
   frame.quit = pending_quit_;
   frame.command = pending_command_;
   pending_command_ = 0;
+  frame.reset_view = pending_reset_view_;
+  pending_reset_view_ = false;
   frame.pressed.swap(pressed_keys_);
   pressed_keys_.clear();
   key_event_ = false;
@@ -217,6 +225,19 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
     case WM_MOUSEMOVE: {
       const int x = static_cast<int>(static_cast<short>(LOWORD(lparam)));
       const int y = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      if (secondary_down_ && have_last_pos_) {
+        const float ddx = static_cast<float>(x - last_x_);
+        const float ddy = static_cast<float>(y - last_y_);
+        secondary_dist_ += std::sqrt(ddx * ddx + ddy * ddy);
+        if (!secondary_drag_ && secondary_dist_ >= k_click_slop_px) {
+          secondary_drag_ = true;
+        }
+        if (secondary_drag_) {
+          accum_turn_dx_ += ddx;
+          accum_turn_dy_ += ddy;
+        }
+        pointer_event_ = true;
+      }
       if (primary_down_ && have_last_pos_) {
         const float ddx = static_cast<float>(x - last_x_);
         const float ddy = static_cast<float>(y - last_y_);
@@ -236,11 +257,41 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       have_last_pos_ = true;
       return 0;
     }
-    case WM_RBUTTONUP: {
-      pending_right_click_ = true;
-      pending_right_x_ = static_cast<int>(static_cast<short>(LOWORD(lparam)));
-      pending_right_y_ = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+    case WM_RBUTTONDOWN:
+    case WM_MBUTTONDOWN: {
+      // Right or middle drag turns and tilts the camera; a right click
+      // without a drag stays a click (move orders).
+      secondary_down_ = true;
+      secondary_drag_ = false;
+      secondary_dist_ = 0.f;
+      last_x_ = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+      last_y_ = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      have_last_pos_ = true;
       pointer_event_ = true;
+      SetCapture(hwnd_);
+      return 0;
+    }
+    case WM_MBUTTONUP: {
+      secondary_down_ = false;
+      secondary_drag_ = false;
+      pointer_event_ = true;
+      if (!primary_down_) {
+        ReleaseCapture();
+      }
+      return 0;
+    }
+    case WM_RBUTTONUP: {
+      if (!secondary_drag_) {
+        pending_right_click_ = true;
+        pending_right_x_ = static_cast<int>(static_cast<short>(LOWORD(lparam)));
+        pending_right_y_ = static_cast<int>(static_cast<short>(HIWORD(lparam)));
+      }
+      secondary_down_ = false;
+      secondary_drag_ = false;
+      pointer_event_ = true;
+      if (!primary_down_) {
+        ReleaseCapture();
+      }
       return 0;
     }
     case WM_MOUSEWHEEL: {
@@ -259,9 +310,32 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       }
       return 0;
     }
+    case WM_KEYUP:
     case WM_KEYDOWN: {
+      if (!text_input_) {
+        const bool down = msg == WM_KEYDOWN;
+        switch (wparam) {
+          case VK_LEFT: held_.left = down; break;
+          case VK_RIGHT: held_.right = down; break;
+          case VK_UP: held_.up = down; break;
+          case VK_DOWN: held_.down = down; break;
+          case VK_OEM_4: held_.turn_left = down; break;   // [
+          case VK_OEM_6: held_.turn_right = down; break;  // ]
+          case VK_PRIOR: held_.tilt_up = down; break;
+          case VK_NEXT: held_.tilt_down = down; break;
+          default: break;
+        }
+      }
+      if (msg == WM_KEYUP) {
+        return 0;
+      }
       // Ignore auto-repeat so one physical press toggles once.
       if ((lparam & (1 << 30)) != 0) {
+        return 0;
+      }
+      if (wparam == VK_HOME && !text_input_) {
+        pending_reset_view_ = true;
+        key_event_ = true;
         return 0;
       }
       if (text_input_) {
@@ -337,8 +411,14 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
       DestroyWindow(hwnd_);
       return 0;
     }
+    case WM_KILLFOCUS: {
+      held_ = HeldKeys{};
+      break;
+    }
     case WM_CAPTURECHANGED: {
       if (reinterpret_cast<HWND>(lparam) != hwnd_) {
+        secondary_down_ = false;
+        secondary_drag_ = false;
         primary_down_ = false;
         have_last_pos_ = false;
         gesture_is_drag_ = false;
