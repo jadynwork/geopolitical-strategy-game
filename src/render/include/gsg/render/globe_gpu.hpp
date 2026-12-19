@@ -144,14 +144,14 @@ public:
   void set_country_hl_lines(ID3D12Device* device,
                             ID3D12GraphicsCommandList* upload_list,
                             ID3D12CommandQueue* queue,
-                            std::span<const GlobeGpuVertex> positions,
+                            std::span<const GlobeGpuColorVertex> positions,
                             std::span<const std::uint32_t> indices);
 
   /// Selected-region outline ribbon (triangle list).
   void set_region_hl_lines(ID3D12Device* device,
                            ID3D12GraphicsCommandList* upload_list,
                            ID3D12CommandQueue* queue,
-                           std::span<const GlobeGpuVertex> positions,
+                           std::span<const GlobeGpuColorVertex> positions,
                            std::span<const std::uint32_t> indices);
 
   /// Warm tint filling the selected country (triangle list on the shell).
@@ -173,7 +173,7 @@ public:
   void set_player_hl_lines(ID3D12Device* device,
                            ID3D12GraphicsCommandList* upload_list,
                            ID3D12CommandQueue* queue,
-                           std::span<const GlobeGpuVertex> positions,
+                           std::span<const GlobeGpuColorVertex> positions,
                            std::span<const std::uint32_t> indices);
   void set_player_fill(ID3D12Device* device,
                        ID3D12GraphicsCommandList* upload_list,
@@ -239,6 +239,13 @@ public:
                         std::span<const GlobeGpuColorVertex> vertices,
                         std::span<const std::uint32_t> indices);
   void clear_sector_lines();
+  /// State / province borders across the sector map (same ribbon format).
+  void set_admin_lines(ID3D12Device* device,
+                       ID3D12GraphicsCommandList* upload_list,
+                       ID3D12CommandQueue* queue,
+                       std::span<const GlobeGpuColorVertex> vertices,
+                       std::span<const std::uint32_t> indices);
+  void clear_admin_lines();
 
   /// Why try_init failed (shader compiler output or the failing step).
   [[nodiscard]] const std::string& last_error() const noexcept { return last_error_; }
@@ -302,6 +309,7 @@ private:
   ComPtr<ID3D12PipelineState> pso_thick_;
   GpuMesh patch_;
   GpuMesh sector_lines_;
+  GpuMesh admin_lines_;
   int depth_w_ = 0;
   int depth_h_ = 0;
 

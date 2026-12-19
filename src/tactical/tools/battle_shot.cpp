@@ -44,6 +44,10 @@ int main(int argc, char** argv) {
       }
     }
   }
+  // Optional 8th argument "patrol": free tactical view with no enemy.
+  if (argc > 8 && std::string(argv[8]) == "patrol") {
+    setup.patrol = true;
+  }
   gsg::tactical::BattleScreen screen(setup, opt);
   gsg::draw::Image img(w, h);
   screen.render(img);

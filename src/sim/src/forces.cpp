@@ -221,6 +221,18 @@ constexpr std::array<SiteEconomy, k_resource_kind_count> k_sites{{
   return static_cast<int>(std::lround(troops));
 }
 
+/// Rebel fighters a rebelling region puts in the field: the garrison scale
+/// from the rebels' own strength (2 points = one full garrison), at a
+/// militia's middling readiness. 0 when the region has no rebel force.
+[[nodiscard]] int rebel_troops(const RegionState& region) noexcept {
+  if (!region.rebelling || !(region.rebel_strength > 0.0)) {
+    return 0;
+  }
+  double scale = region.rebel_strength / 2.0;
+  scale = scale < 0.25 ? 0.25 : (scale > 2.0 ? 2.0 : scale);
+  return static_cast<int>(std::lround(ForcesParams::k_garrison_troops * 0.65 * scale));
+}
+
 ForceSide side_from_company(const WorldState& w, const Company& c) {
   ForceSide s;
   s.company = c.id;
@@ -233,6 +245,7 @@ ForceSide side_from_company(const WorldState& w, const Company& c) {
   s.defense = units_power(c.units, false) * str;
   s.quality01 = clamp01(country_readiness(w, c.owner) * (0.6 + 0.4 * c.experience) + 0.1);
   s.morale01 = clamp01(c.morale);
+  s.experience01 = clamp01(c.experience);
   s.units = c.units;
   return s;
 }
@@ -1060,6 +1073,17 @@ EngagementInput engagement_input(const WorldState& world, const Engagement& e) {
   if (const auto* a = f.find_company(e.attacker)) in.attacker = side_from_company(world, *a);
   if (e.defender != 0) {
     if (const auto* d = f.find_company(e.defender)) in.defender = side_from_company(world, *d);
+  } else if (e.rebels) {
+    ForceSide g;
+    const auto* r = region_by_id(world, e.region);
+    g.name = (r ? r->name : e.region) + " rebels";
+    g.troops = e.garrison_troops;
+    g.vehicles = 0;
+    g.defense = e.garrison_troops / 25.0;
+    g.attack = e.garrison_troops / 35.0;
+    g.quality01 = 0.35;
+    g.morale01 = 0.75;
+    in.defender = g;
   } else {
     ForceSide g;
     g.country = e.defender_country;
@@ -1109,6 +1133,9 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     apply_losses(*def, out.defender_killed, out.defender_wounded, out.defender_vehicles_lost);
     def->engagement = 0;
     def->experience = clamp01(def->experience + 0.05);
+  } else if (e.rebels) {
+    const auto* r = region_by_id(world, e.region);
+    rep.defender_name = (r ? r->name : e.region) + " rebels";
   } else {
     const auto* c = world.find_country(e.defender_country);
     rep.defender_name = (c ? c->name : e.defender_country) + " garrison";
@@ -1150,6 +1177,27 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     } else {
       atk->order = CompanyOrder::Hold; // inconclusive: stays in contact
     }
+  }
+
+  // Rebels (fix log item 2): the owner fights for its own region. Rebel dead
+  // leave the rebel force; securing ground calms the region, losing to the
+  // rebels emboldens them. The region never changes hands here.
+  if (e.rebels) {
+    for (auto& r : world.regions()) {
+      if (r.id != e.region) continue;
+      r.rebel_strength = std::max(0.0, r.rebel_strength - out.defender_killed *
+                                                              ForcesParams::k_strength_per_soldier);
+      if (attacker_won && atk && atk->troops > 0) {
+        r.unrest = clamp01(r.unrest - ForcesParams::k_secure_unrest_relief *
+                                          clamp01(out.territory_secured01));
+      } else if (out.winner == EngagementWinner::Defender) {
+        r.unrest = clamp01(r.unrest + ForcesParams::k_rebel_win_unrest);
+      }
+      break;
+    }
+    remove_dead_companies(f);
+    push_report(f, std::move(rep));
+    return true;
   }
 
   // Capture: an attacker win in a region of the defender country with no
@@ -1304,7 +1352,8 @@ void seed_starting_forces(WorldState& world) {
 namespace {
 
 void start_engagement(WorldState& world, Company& atk, std::uint32_t defender_id,
-                      const std::string& defender_country, int garrison) {
+                      const std::string& defender_country, int garrison,
+                      bool rebels = false) {
   auto& f = world.forces();
   Engagement e;
   e.id = f.next_engagement_id();
@@ -1315,6 +1364,7 @@ void start_engagement(WorldState& world, Company& atk, std::uint32_t defender_id
   e.attacker_country = atk.owner;
   e.defender_country = defender_country;
   e.garrison_troops = garrison;
+  e.rebels = rebels;
   e.seed = mix64(f.day() * 0x100000001B3ULL ^ hash_text(atk.region) ^ e.id);
   e.day_started = f.day();
   atk.engagement = e.id;
@@ -1380,8 +1430,10 @@ void march(WorldState& world, const std::unordered_map<std::string_view, std::si
       c.progress_km = 0.0;
       c.region = c.path.front();
       c.path.erase(c.path.begin());
-      // Entering enemy ground or meeting enemies stops the march.
+      // Entering enemy ground, the owner's own rebel ground, or meeting
+      // enemies stops the march.
       if (world.at_war(c.owner, owner)) break;
+      if (owner == c.owner && rebel_troops(world.regions()[it->second]) > 0) break;
       bool hostile = false;
       for (const auto& o : f.companies()) {
         if (o.region == c.region && o.id != c.id && world.at_war(c.owner, o.owner)) {
@@ -1421,6 +1473,19 @@ void detect_contact(WorldState& world,
       } else {
         start_engagement(world, *target, a.id, a.owner, 0);
       }
+      continue;
+    }
+    if (region.country == a.owner && rebel_troops(region) > 0) {
+      // The owner's company is on rebel ground: it fights the rebels, one
+      // engagement at a time per region.
+      bool busy = false;
+      for (const auto& e : f.engagements()) {
+        if (e.region == a.region && e.defender == 0) {
+          busy = true;
+          break;
+        }
+      }
+      if (!busy) start_engagement(world, a, 0, std::string{}, rebel_troops(region), true);
       continue;
     }
     if (region.country != a.owner && world.at_war(a.owner, region.country)) {
@@ -1500,6 +1565,34 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
       }
       if (!best_region.empty() && best > 0.25) {
         (void)develop_site(world, c2.id, best_region, best_kind);
+      }
+    }
+    // Rebels: send idle companies, all but one kept at the capital, at the
+    // largest rebel force on the country's own ground.
+    {
+      std::string target;
+      int strongest = 0;
+      for (const auto& r : world.regions()) {
+        if (r.country != country.id) continue;
+        const int troops = rebel_troops(r);
+        if (troops > strongest) {
+          strongest = troops;
+          target = r.id;
+        }
+      }
+      if (!target.empty()) {
+        bool kept_one = false;
+        for (auto& c : f.companies()) {
+          if (c.owner != country.id || c.engagement != 0 || c.training_days > 0 ||
+              !c.path.empty() || c.region == target) {
+            continue;
+          }
+          if (!kept_one && c.region == country.capital_region) {
+            kept_one = true;
+            continue;
+          }
+          (void)order_move(world, c.id, target);
+        }
       }
     }
     // War: send idle companies at the weakest enemy border region.

@@ -115,3 +115,71 @@ same call in the app, the headless run and the five-year test.
 
 Reopen this when the pack gains sourced spending shares for these programs, or
 when the calibration can solve for research exactly.
+
+## D-018: Harsh tax and spending cuts lead to protests, then revolt (2026-12-18)
+
+Before this, a player could tax 95% and spend nothing for two years and stay
+calm: Nigeria settled at 0.24 unrest, under the 0.45 grumbling line. Two causes.
+Spending below the default calmed nobody but upset nobody either, and the
+linear tax push (0.0018 a day at 95%) only lifted the settling point by 0.18
+against the recovery pull of 1% of the gap a day.
+
+Now:
+
+- Spending below the default 0.5 adds unrest at the same rate spending above it
+  removes it (`k_placeholder_spend_unrest_relief`, 0.004 per unit).
+- Tax above `k_harsh_tax_rate` (0.70) and spending below
+  `k_harsh_spending_level` (0.30) each add `k_harsh_policy_unrest` (0.015) per
+  unit past the limit, on top of the linear terms.
+
+Measured on Nigeria with the real roster (unrest stage after the days shown):
+
+| Tax / spending | Result |
+| --- | --- |
+| 0.95 / 0.0 | protests, then every region in revolt by day 120; 36 of 37 regions break away within 6 months |
+| 0.95 / 0.5 | protests from about day 180, no revolt in 2 years |
+| 0.5 / 0.0 | protests by day 180, then revolt and breakaways |
+| 0.8 / 0.5 or 0.5 / 0.2 | calm, about 0.33 |
+| 0.62 / 0.35 (AI's furthest austerity) | calm, about 0.15 |
+
+The AI never targets more than 0.62 tax or less than 0.35 spending, so the
+harsh terms are zero in AI play. Only the symmetric spending-cut term reaches
+AI countries, and default play still kept all 195 countries whole over five
+years on three seeds. The five-year test now fails if any region rebels or
+breaks away, and `test_unrest_policy.cpp` checks the harsh case and the AI's
+furthest austerity.
+
+Reopen this when a sourced unrest model replaces the placeholder levers, or if
+playtesting finds the 0.95 / 0.0 collapse too fast to react to.
+
+## D-019: Rebels are a force the owner fights in its own region (2026-12-18)
+
+Fix log items 2 and 3. The design map says rebel regions take their share of
+industry, tax, army units and resources, and the Gao reference is a fight
+against rebels where securing sectors lowers unrest. Before this a rebelling
+region could not be fought and any capture raised unrest.
+
+- The day a region starts rebelling, its population share of the owner's
+  army strength defects to it (`RegionState::rebel_strength`,
+  `k_rebel_army_share` = 1.0). Rebel regions already paid no tax and their
+  resource sites already paid the owner nothing; that stays.
+- A company of the owner that enters, or stands in, a rebelling region with a
+  rebel force starts an engagement against "<region> rebels"
+  (`Engagement::rebels`). Rebel fighters scale with the rebel strength like a
+  garrison does (2 points is one full garrison), at militia quality.
+- An owner win removes `k_secure_unrest_relief` (0.20) × territory secured
+  from the region's unrest; a rebel win adds `k_rebel_win_unrest` (0.02). Rebel
+  dead come off the rebel strength. The region never changes hands in these
+  fights; the rebellion ends through the existing rule (unrest under 0.40).
+- When a rebellion ends the force disbands. When the whole country rebels and
+  the government changes, it rejoins the army. On secession the breakaway
+  keeps it on top of its GDP share of the owner's army.
+- AI countries send idle companies, keeping one at the capital, against their
+  largest rebel force.
+
+Rebels are not a country, so they have no treasury, diplomacy or companies of
+their own, and they never attack out of their region. The save format is v48;
+older saves load with no rebel force.
+
+Reopen this when rebels need to raise companies of their own, take
+neighbouring regions, or be supplied by a foreign country.

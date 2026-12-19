@@ -224,8 +224,82 @@ void test_end_turn_cycles() {
 
 }  // namespace
 
+// Fix log item 6: a known unit mix decides who shows up.
+void test_unit_mix() {
+  auto count = [](const Battle& b, Side side, UnitRole role) {
+    int n = 0;
+    for (const auto& u : b.units()) {
+      n += u.side == side && u.role == role ? 1 : 0;
+    }
+    return n;
+  };
+  auto setup = make_sample_setup(7);
+  setup.player_is_attacker = true;
+  // Player: a tank company with no anti-tank teams and no recon.
+  setup.attacker.company_id = "1";
+  setup.attacker.vehicles = 4;
+  setup.attacker.mix = {};
+  setup.attacker.mix.tank = 3;
+  setup.attacker.mix.rifle = 1;
+  setup.attacker.experience01 = 1.f;
+  // Enemy: anti-tank heavy, with tanks.
+  setup.defender.company_id = "2";
+  setup.defender.vehicles = 2;
+  setup.defender.mix = {};
+  setup.defender.mix.antitank = 4;
+  setup.defender.mix.rifle = 3;
+  setup.defender.mix.tank = 2;
+  const Battle b{setup};
+  CHECK(count(b, Side::Player, UnitRole::AntiTank) == 0);
+  CHECK(count(b, Side::Player, UnitRole::Marksman) == 0);
+  CHECK(count(b, Side::Enemy, UnitRole::AntiTank) >= 2);
+  int tanks = 0;
+  int enemy_tanks = 0;
+  for (const auto& u : b.units()) {
+    if (u.role == UnitRole::Vehicle && u.armor == 3) {
+      tanks += u.side != Side::Enemy ? 1 : 0;
+      enemy_tanks += u.side == Side::Enemy ? 1 : 0;
+    }
+  }
+  CHECK(tanks >= 1);
+  CHECK(enemy_tanks == 2);
+
+  // Veterans aim better than the same company green.
+  auto green = setup;
+  green.attacker.experience01 = 0.f;
+  const Battle g{green};
+  int vet_aim = 0;
+  int green_aim = 0;
+  for (const auto& u : b.units()) vet_aim += u.side == Side::Player ? u.aim : 0;
+  for (const auto& u : g.units()) green_aim += u.side == Side::Player ? u.aim : 0;
+  CHECK(vet_aim > green_aim);
+
+  // Without a mix the battle plays as before.
+  const Battle plain{make_sample_setup(7)};
+  const Battle plain2{make_sample_setup(7)};
+  CHECK(plain.units().size() == plain2.units().size());
+}
+
+void test_patrol() {
+  // A patrol puts the squad on the ground with no enemy and never ends by
+  // itself: the player leaves when they choose.
+  auto setup = make_sample_setup(5);
+  setup.terrain = Terrain::Forest;
+  setup.patrol = true;
+  Battle b{setup};
+  CHECK(b.player_squad().size() >= 8);
+  for (const auto& u : b.units()) {
+    CHECK(u.side != Side::Enemy);
+  }
+  for (int i = 0; i < 30; ++i) {
+    b.end_turn();
+  }
+  CHECK(!b.finished());
+}
+
 int main() {
   test_rng();
+  test_patrol();
   test_map();
   test_biomes();
   test_spawn_and_squad();
@@ -235,6 +309,7 @@ int main() {
   test_auto_resolve();
   test_retreat();
   test_end_turn_cycles();
+  test_unit_mix();
   if (g_failures == 0) {
     std::printf("gsg_tactical_rules: all checks passed\n");
   }
