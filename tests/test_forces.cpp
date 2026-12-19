@@ -748,3 +748,29 @@ GSG_TEST(ai_war_declarations_are_deterministic) {
   GSG_EXPECT(a != 0);
   GSG_EXPECT(a == run());
 }
+
+// ---------------------------------------------------------------- fix log item 18
+
+GSG_TEST(battle_vehicle_losses_use_materials) {
+  auto w = make_world();
+  for (auto& r : w.regions()) r.materials = 100.0;
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  o.attacker_vehicles_lost = 3;
+  w.forces().set_resolver([o](const gsg::EngagementInput&) { return o; });
+  w.find_country("aaa")->treasury = 1.0e6;
+  const auto id = gsg::purchase_company(w, "aaa", "aaa_2", units(0, 2, 2)).company;
+  w.forces().find_company(id)->training_days = 0;
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_2") == gsg::ForcesError::None);
+  for (int i = 0; i < 10 && w.forces().recent_reports().empty(); ++i) gsg::apply_forces_day(w);
+  GSG_EXPECT(!w.forces().recent_reports().empty());
+  const auto& rep = w.forces().recent_reports().back();
+  const double want = 3 * gsg::ForcesParams::k_materials_per_vehicle;
+  GSG_EXPECT(std::abs(rep.attacker_materials_used - want) < 1e-9);
+  GSG_EXPECT(rep.defender_materials_used == 0.0); // a garrison has no vehicles
+  // Taken from aaa's two regions, in proportion; bbb untouched.
+  GSG_EXPECT(std::abs(region(w, "aaa_cap")->materials - (100.0 - want / 2)) < 1e-9);
+  GSG_EXPECT(std::abs(region(w, "aaa_2")->materials - (100.0 - want / 2)) < 1e-9);
+  GSG_EXPECT(region(w, "bbb_2")->materials == 100.0);
+}
