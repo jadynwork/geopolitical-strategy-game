@@ -8,7 +8,9 @@
 #include "gsg/terrain/features.hpp"
 #include "gsg/terrain/terrain.hpp"
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace gsg::terrain {
 
@@ -48,6 +50,23 @@ struct SynthOptions {
                                          const FeatureSet* features,
                                          const TheaterCell& cell,
                                          const SynthOptions& options = {});
+
+/// Land and sea from the border outlines over a lat/lon box, for the globe
+/// shader (the world imagery is ~10 km per texel and a few km off the coast
+/// in places, so small islands and coastlines need this). RGBA8, `size` x
+/// `size`, north row first. R: signed distance to the coast in pixels, 128
+/// at the coast, +8 per pixel inland (clamped). G, B, A: a land colour
+/// borrowed from the nearest land in the world imagery, for land the world
+/// imagery paints as sea.
+struct LandPatch {
+  double west = 0, south = 0, east = 0, north = 0;
+  int size = 0;
+  std::vector<std::uint8_t> rgba;
+};
+
+[[nodiscard]] LandPatch make_land_patch(const TerrainSet& terrain, const AdminSet& admin,
+                                        double west, double south, double east,
+                                        double north, int size = 2048);
 
 /// Give each sector a short subtitle from what lies inside it ("Airport",
 /// a town name, "River Crossing", "Highway Junction", "Dunes", ...).

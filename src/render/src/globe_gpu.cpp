@@ -36,12 +36,14 @@ cbuffer GlobeCB : register(b0) {
   // x: theater on, y: patch on, z: thick line width (px), w: terrain on
   float4 misc;
   float4 screen;       // width, height, 1/width, 1/height
+  float4 landRect;     // west, south, east, north of the land patch (zero: off)
 };
 
 Texture2D<float4> worldColor : register(t0);
 Texture2D<float4> worldTerrain : register(t1);  // r: elevation code, g: water
 Texture2D<float4> theaterColor : register(t2);
 Texture2D<float4> theaterHeight : register(t3); // r16: (m + 32768) / 65535
+Texture2D<float4> landPatch : register(t4);     // r: coast distance, gba: land colour
 SamplerState sampWrap : register(s0);            // wrap U, clamp V
 SamplerState sampClamp : register(s1);
 
@@ -111,6 +113,23 @@ float theaterWeight(float2 ll) {
   float2 uv = theaterUV(ll);
   float2 e = min(uv, 1.0 - uv);
   return smoothstep(0.0, 0.12, min(e.x, e.y));
+}
+
+// Land patch from the border outlines: 0 outside, 1 a little inside.
+float landWeight(float2 ll) {
+  if (landRect.z <= landRect.x || ll.x < landRect.y || ll.x > landRect.w ||
+      ll.y < landRect.x || ll.y > landRect.z) {
+    return 0.0;
+  }
+  float2 uv = float2((ll.y - landRect.x) / (landRect.z - landRect.x),
+                     (landRect.w - ll.x) / (landRect.w - landRect.y));
+  float2 e = min(uv, 1.0 - uv);
+  return smoothstep(0.0, 0.06, min(e.x, e.y));
+}
+
+float2 landUV(float2 ll) {
+  return float2((ll.y - landRect.x) / (landRect.z - landRect.x),
+                (landRect.w - ll.x) / (landRect.w - landRect.y));
 }
 
 float worldHeightLod(float2 ll, float lod) {
@@ -272,7 +291,7 @@ float groundDetail(float2 ll) {
   float v = 0.0;
   float amp = 0.5;
   float total = 0.0;
-  [unroll] for (int k = 0; k < 4; ++k) {
+  [unroll] for (int k = 0; k < 7; ++k) {
     float fw = length(fwidth(p));
     float keep = 1.0 - smoothstep(0.25, 0.6, fw);
     v += (vnoise(p) - 0.5) * amp * keep;
@@ -331,6 +350,22 @@ float4 shadeGround(VSOut i) {
   float4 terr = worldTerrain.SampleGrad(sampWrap, uv, dx * 0.5, dy * 0.5);
   float water = smoothstep(0.30, 0.70, terr.g);
   float h = decodeElevation(terr.r);
+  // Coastlines from the border outlines: the world imagery is ~10 km per
+  // texel and a few km off in places, so small islands vanish and coasts
+  // wander. Land the imagery paints as sea borrows nearby land colour;
+  // lakes well inland stay.
+  float lw = landWeight(ll) * smoothstep(0.06, 0.16, detail);
+  {
+    // Sampled outside any branch so the screen derivative stays defined.
+    float4 lp = landPatch.SampleLevel(sampClamp, landUV(ll), 0.0);
+    float sd = (lp.r * 255.0 - 128.0) / 8.0;  // patch pixels, + inland
+    float aa = max(fwidth(sd), 0.05);
+    float cov = saturate(0.5 + sd / aa);
+    float lakes = water * smoothstep(3.0, 6.0, sd);
+    land = lerp(land, lp.gba, saturate(water * 1.6) * cov * lw);
+    water = lerp(water, lerp(1.0, lakes, cov), lw);
+    h = lerp(h, max(h, 2.0), cov * lw);
+  }
 
   // Relief at the resolution being viewed.
   float texels = max(length(dx * float2(4096.0, 2048.0)), length(dy * float2(4096.0, 2048.0)));
@@ -1708,6 +1743,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     float patch_rect[4];
     float misc[4];
     float screen[4];
+    float land_rect[4];
   } packed{};
   static_assert(sizeof(Packed) == 256, "globe constants must fit one CB slot");
   std::memcpy(packed.view_proj, constants.view_proj, sizeof(packed.view_proj));
@@ -1743,6 +1779,9 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   packed.screen[1] = static_cast<float>(height);
   packed.screen[2] = 1.f / static_cast<float>(width);
   packed.screen[3] = 1.f / static_cast<float>(height);
+  if (terrain_on && constants.land_on && has_texture(GlobeTextureSlot::LandPatch)) {
+    std::memcpy(packed.land_rect, constants.land_rect, sizeof(packed.land_rect));
+  }
   std::memcpy(cb_mapped_, &packed, sizeof(packed));
 
   D3D12_CPU_DESCRIPTOR_HANDLE dsv =

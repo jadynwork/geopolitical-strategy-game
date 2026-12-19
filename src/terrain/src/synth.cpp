@@ -1727,4 +1727,217 @@ void describe_sectors(Theater& theater, const TerrainSet& terrain,
   }
 }
 
+namespace {
+
+// Nearest-seed offsets by vector propagation (8SSEDT-style, two passes).
+// `seed[i]` marks seed pixels; on return off[i] is the offset to the nearest
+// seed found (or a large value when there is none).
+void nearest_seed(const std::vector<std::uint8_t>& seed, int n, std::vector<std::int32_t>& ox,
+                  std::vector<std::int32_t>& oy) {
+  const std::int32_t far = 1 << 14;
+  ox.assign(seed.size(), far);
+  oy.assign(seed.size(), far);
+  for (std::size_t i = 0; i < seed.size(); ++i) {
+    if (seed[i] != 0) {
+      ox[i] = 0;
+      oy[i] = 0;
+    }
+  }
+  auto d2 = [](std::int64_t x, std::int64_t y) { return x * x + y * y; };
+  auto relax = [&](int i, int j, int di, int dj) {
+    const int ii = i + di;
+    const int jj = j + dj;
+    if (ii < 0 || jj < 0 || ii >= n || jj >= n) {
+      return;
+    }
+    const std::size_t a = static_cast<std::size_t>(j) * n + i;
+    const std::size_t b = static_cast<std::size_t>(jj) * n + ii;
+    if (ox[b] >= far) {
+      return;
+    }
+    const std::int32_t cx = ox[b] + di;
+    const std::int32_t cy = oy[b] + dj;
+    if (ox[a] >= far || d2(cx, cy) < d2(ox[a], oy[a])) {
+      ox[a] = cx;
+      oy[a] = cy;
+    }
+  };
+  for (int j = 0; j < n; ++j) {
+    for (int i = 0; i < n; ++i) {
+      relax(i, j, -1, 0);
+      relax(i, j, 0, -1);
+      relax(i, j, -1, -1);
+      relax(i, j, 1, -1);
+    }
+    for (int i = n - 1; i >= 0; --i) {
+      relax(i, j, 1, 0);
+    }
+  }
+  for (int j = n - 1; j >= 0; --j) {
+    for (int i = n - 1; i >= 0; --i) {
+      relax(i, j, 1, 0);
+      relax(i, j, 0, 1);
+      relax(i, j, 1, 1);
+      relax(i, j, -1, 1);
+    }
+    for (int i = 0; i < n; ++i) {
+      relax(i, j, -1, 0);
+    }
+  }
+}
+
+}  // namespace
+
+LandPatch make_land_patch(const TerrainSet& terrain, const AdminSet& admin, double west,
+                          double south, double east, double north, int size) {
+  LandPatch out;
+  out.west = west;
+  out.south = south;
+  out.east = east;
+  out.north = north;
+  out.size = size;
+  const int n = size;
+  if (n <= 0 || east <= west || north <= south) {
+    return out;
+  }
+  const double sx = n / (east - west);
+  const double sy = n / (north - south);
+
+  // Land mask: each area filled even-odd from its own rings (so lakes cut
+  // out of a province stay water), then OR-ed together. Crossings are
+  // gathered per row from each edge, so huge outlines stay cheap.
+  std::vector<std::uint8_t> land(static_cast<std::size_t>(n) * n, 0);
+  std::vector<std::uint32_t> ids;
+  admin.query(west, south, east, north, ids);
+  std::vector<std::vector<float>> rows(static_cast<std::size_t>(n));
+  std::vector<int> touched;
+  for (std::uint32_t id : ids) {
+    touched.clear();
+    for (const auto& ring : admin.at(id).rings) {
+      const std::size_t m = ring.size();
+      for (std::size_t a = 0; a < m; ++a) {
+        const LatLon& p = ring[a];
+        const LatLon& q = ring[(a + 1) % m];
+        // Row centres y_j = j + 0.5 (from the north edge).
+        const double ya = (north - p.lat) * sy - 0.5;
+        const double yb = (north - q.lat) * sy - 0.5;
+        if (ya == yb) {
+          continue;
+        }
+        const double lo = std::min(ya, yb);
+        const double hi = std::max(ya, yb);
+        const int j0 = std::max(0, static_cast<int>(std::ceil(lo)));
+        const int j1 = std::min(n - 1, static_cast<int>(std::ceil(hi)) - 1);
+        if (j0 > j1) {
+          continue;
+        }
+        const double xa = (p.lon - west) * sx - 0.5;
+        const double xb = (q.lon - west) * sx - 0.5;
+        for (int j = j0; j <= j1; ++j) {
+          const double t = (j - ya) / (yb - ya);
+          auto& r = rows[static_cast<std::size_t>(j)];
+          if (r.empty()) {
+            touched.push_back(j);
+          }
+          r.push_back(static_cast<float>(xa + (xb - xa) * t));
+        }
+      }
+    }
+    for (int j : touched) {
+      auto& r = rows[static_cast<std::size_t>(j)];
+      std::sort(r.begin(), r.end());
+      for (std::size_t k = 0; k + 1 < r.size(); k += 2) {
+        const int i0 = std::max(0, static_cast<int>(std::ceil(r[k])));
+        const int i1 = std::min(n - 1, static_cast<int>(std::floor(r[k + 1])));
+        for (int i = i0; i <= i1; ++i) {
+          land[static_cast<std::size_t>(j) * n + i] = 1;
+        }
+      }
+      r.clear();
+    }
+  }
+
+  // Signed distance to the coast, in pixels.
+  std::vector<std::int32_t> ox;
+  std::vector<std::int32_t> oy;
+  std::vector<std::uint8_t> sea(land.size());
+  for (std::size_t i = 0; i < land.size(); ++i) {
+    sea[i] = land[i] != 0 ? 0 : 1;
+  }
+  std::vector<float> sd(land.size(), 0.f);
+  nearest_seed(sea, n, ox, oy);  // land pixels: distance to the sea
+  for (std::size_t i = 0; i < land.size(); ++i) {
+    if (land[i] != 0) {
+      sd[i] = ox[i] >= (1 << 14) ? 64.f
+                                 : static_cast<float>(std::sqrt(static_cast<double>(ox[i]) * ox[i] +
+                                                                static_cast<double>(oy[i]) * oy[i])) -
+                                       0.5f;
+    }
+  }
+  nearest_seed(land, n, ox, oy);  // sea pixels: distance to land
+  for (std::size_t i = 0; i < land.size(); ++i) {
+    if (land[i] == 0) {
+      sd[i] = ox[i] >= (1 << 14) ? -64.f
+                                 : -(static_cast<float>(std::sqrt(static_cast<double>(ox[i]) * ox[i] +
+                                                                  static_cast<double>(oy[i]) * oy[i])) -
+                                     0.5f);
+    }
+  }
+
+  // Land colour from the world imagery, borrowed from the nearest land
+  // texel where the imagery shows water (coarse grid, then upsampled).
+  WorldColor world;
+  const bool have_color = world.load(terrain.world_color(), west, south, east, north);
+  const int nc = std::max(16, n / 8);
+  std::vector<std::uint8_t> valid(static_cast<std::size_t>(nc) * nc, 0);
+  std::vector<Rgb> col(static_cast<std::size_t>(nc) * nc, Rgb{0.36f, 0.38f, 0.28f});
+  if (have_color) {
+    for (int j = 0; j < nc; ++j) {
+      const double lat = north - (j + 0.5) / nc * (north - south);
+      for (int i = 0; i < nc; ++i) {
+        const double lon = west + (i + 0.5) / nc * (east - west);
+        const std::size_t k = static_cast<std::size_t>(j) * nc + i;
+        if (terrain.water(lat, lon) < 0.35f) {
+          valid[k] = 1;
+          col[k] = world.at(lat, lon);
+        }
+      }
+    }
+    nearest_seed(valid, nc, ox, oy);
+    std::vector<Rgb> filled = col;
+    for (int j = 0; j < nc; ++j) {
+      for (int i = 0; i < nc; ++i) {
+        const std::size_t k = static_cast<std::size_t>(j) * nc + i;
+        if (valid[k] == 0 && ox[k] < (1 << 14)) {
+          const int si = std::clamp(i + ox[k], 0, nc - 1);
+          const int sj = std::clamp(j + oy[k], 0, nc - 1);
+          filled[k] = col[static_cast<std::size_t>(sj) * nc + si];
+        }
+      }
+    }
+    col.swap(filled);
+  }
+
+  out.rgba.resize(static_cast<std::size_t>(n) * n * 4);
+  for (int j = 0; j < n; ++j) {
+    const double cy = std::clamp((j + 0.5) / n * nc - 0.5, 0.0, nc - 1.0);
+    const int cj = std::min(nc - 2, static_cast<int>(cy));
+    const auto fy = static_cast<float>(cy - cj);
+    for (int i = 0; i < n; ++i) {
+      const std::size_t k = static_cast<std::size_t>(j) * n + i;
+      std::uint8_t* px = out.rgba.data() + k * 4;
+      px[0] = static_cast<std::uint8_t>(std::clamp(128.f + sd[k] * 8.f, 0.f, 255.f));
+      const double cx = std::clamp((i + 0.5) / n * nc - 0.5, 0.0, nc - 1.0);
+      const int ci = std::min(nc - 2, static_cast<int>(cx));
+      const auto fx = static_cast<float>(cx - ci);
+      auto c = [&](int a, int b) { return col[static_cast<std::size_t>(b) * nc + a]; };
+      const Rgb v = mix(mix(c(ci, cj), c(ci + 1, cj), fx), mix(c(ci, cj + 1), c(ci + 1, cj + 1), fx), fy);
+      px[1] = static_cast<std::uint8_t>(std::clamp(v.r * 255.f, 0.f, 255.f));
+      px[2] = static_cast<std::uint8_t>(std::clamp(v.g * 255.f, 0.f, 255.f));
+      px[3] = static_cast<std::uint8_t>(std::clamp(v.b * 255.f, 0.f, 255.f));
+    }
+  }
+  return out;
+}
+
 }  // namespace gsg::terrain

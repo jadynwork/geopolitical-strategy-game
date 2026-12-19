@@ -11,6 +11,7 @@
 
 #include "gsg/terrain/admin.hpp"
 #include "gsg/terrain/features.hpp"
+#include "gsg/terrain/synth.hpp"
 
 #include <array>
 #include <cstdint>
@@ -71,6 +72,8 @@ public:
   /// sea, or the first build still running). `wait` builds synchronously.
   [[nodiscard]] const terrain::Theater* update(const globe::OrbitCamera& camera,
                                                bool wait = false);
+  /// A theater is being built in the background.
+  [[nodiscard]] bool busy() const noexcept { return job_.valid(); }
   /// Admin areas the sectors of new theaters are fitted to (may be null).
   void set_admin(const terrain::AdminSet* admin) noexcept { admin_ = admin; }
 
@@ -86,6 +89,38 @@ private:
   std::string job_id_;
   const terrain::Theater* last_ = nullptr;
 };
+
+/// Land/sea patch from the border outlines around the camera (see
+/// terrain::make_land_patch), built in the background and kept while the
+/// camera stays in its box. Coastlines and small islands then follow the
+/// borders at mid zoom, outside any theater.
+class LandPatchStream {
+public:
+  explicit LandPatchStream(const terrain::TerrainSet& terrain) : terrain_(terrain) {}
+  ~LandPatchStream();
+  LandPatchStream(const LandPatchStream&) = delete;
+  LandPatchStream& operator=(const LandPatchStream&) = delete;
+
+  void set_admin(const terrain::AdminSet* admin) noexcept { admin_ = admin; }
+  /// Start or collect the patch for this camera. Returns a patch that has
+  /// just become current (upload it), else nullptr. `wait` builds at once.
+  const terrain::LandPatch* update(const globe::OrbitCamera& camera, bool wait = false);
+  /// A patch is being built in the background.
+  [[nodiscard]] bool busy() const noexcept { return job_.valid(); }
+  /// Fill the land fields of the GPU constants for this camera.
+  void apply(render::GlobeGpuConstants& c, const globe::OrbitCamera& camera) const noexcept;
+
+private:
+  const terrain::TerrainSet& terrain_;
+  const terrain::AdminSet* admin_ = nullptr;
+  std::unique_ptr<terrain::LandPatch> current_;
+  std::string current_key_;
+  std::future<std::unique_ptr<terrain::LandPatch>> job_;
+  std::string job_key_;
+};
+
+/// Mip list for a land patch (one RGBA8 level).
+[[nodiscard]] std::vector<render::GlobeGpuTextureMip> land_patch_mips(const terrain::LandPatch& p);
 
 /// Set the camera tilt and clip planes for its zoom (and keep it above the
 /// ground). Call before building the view matrix for the frame.
