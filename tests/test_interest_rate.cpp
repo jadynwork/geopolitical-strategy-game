@@ -243,7 +243,7 @@ region0_healthcare=0x1.999999999999ap-2
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].interest_rate, 0.04));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=49") != std::string::npos);
   GSG_EXPECT(text.find("interest_rate") != std::string::npos);
 }
 
@@ -253,7 +253,7 @@ GSG_TEST(interest_rate_save_load_preserves_value) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=49") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);
