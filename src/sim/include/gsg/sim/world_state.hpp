@@ -588,7 +588,9 @@ namespace gsg {
 ///       longer trade (war, sanctions either way, hostile relation)
 ///     each partner's treasury += k_pact_income_rate * min(partner GDPs) / 365
 ///       a day, the smaller GDP compared in US dollars and paid in each
-///       partner's own units (period.trade; last_pact_income)
+///       partner's own units (period.trade; last_pact_income). Unlike the
+///       private resource trade below, this is a budget line (customs and
+///       state business), so it reaches fiscal-calibrated treasuries too
 ///     resource-trade prices between partners count relation + k_pact_price_bonus
 ///   does not change treasury, debt, or resource stocks by itself (except via
 ///     send_aid and trade agreement income)
@@ -1214,6 +1216,11 @@ struct CountryState {
   double tax_revenue_share{MacroParams::k_default_tax_revenue_share};
   /// Parent country id if this country was created by secession; else empty.
   std::string seceded_from;
+  /// US dollars per unit of this country's GDP and treasury, fixed when the
+  /// statistics pack seeds the country (sourced dollar GDP over game GDP, or
+  /// the world average without a sourced figure) and inherited by a
+  /// breakaway. 0 = no rate (placeholder worlds). Saved as an optional key.
+  double usd_per_unit{0.0};
   /// Why treasury, debt, and GDP moved in the current period. Not saved.
   EconomyPeriod period{};
   /// National macro core state (saved from v42; see macro.hpp).
@@ -1258,7 +1265,8 @@ struct CountryState {
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate &&
            a.tax_revenue_share == b.tax_revenue_share &&
-           a.seceded_from == b.seceded_from && a.macro == b.macro &&
+           a.seceded_from == b.seceded_from && a.usd_per_unit == b.usd_per_unit &&
+           a.macro == b.macro &&
            a.external == b.external && a.industry == b.industry &&
            a.inertia == b.inertia && a.government == b.government;
   }
@@ -1562,10 +1570,9 @@ public:
   /// compared in US dollars when both have sourced GDP.
   [[nodiscard]] double trade_pact_yearly_income(std::string_view a_id,
                                                 std::string_view b_id) const noexcept;
-  /// US dollars per unit of the country's GDP (and treasury): sourced GDP in
-  /// dollars over today's game GDP. 0 when the country has no sourced GDP.
-  /// Game GDP units differ between countries, so money that crosses a border
-  /// goes through this rate.
+  /// US dollars per unit of the country's GDP and treasury
+  /// (CountryState::usd_per_unit). 0 when it has none. Game GDP units differ
+  /// between countries, so money that crosses a border goes through this rate.
   [[nodiscard]] double usd_per_gdp_unit(std::string_view country_id) const noexcept;
   /// `amount` of `from_id`'s treasury units in `to_id`'s units. Unchanged
   /// when either side has no dollar rate (placeholder worlds).

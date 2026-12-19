@@ -721,6 +721,8 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "inflation") << '=' << c.inflation << '\n';
     out << key_for("country", i, "interest_rate") << '=' << c.interest_rate << '\n';
     out << key_for("country", i, "seceded_from") << '=' << c.seceded_from << '\n';
+    // Optional inside v48 (absent in older saves; see the fallback on load).
+    out << key_for("country", i, "usd_per_unit") << '=' << c.usd_per_unit << '\n';
   }
 
   // Bilateral relations (unordered pairs) and directed stances. Deterministic
@@ -1230,6 +1232,12 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       c.seceded_from.clear();
     }
+    if (const auto it = map.find(key_for("country", idx, "usd_per_unit")); it != map.end()) {
+      c.usd_per_unit = parse_f64(it->second, "usd_per_unit");
+      if (!(c.usd_per_unit >= 0.0)) {
+        throw SaveError("country usd_per_unit out of range");
+      }
+    }
     countries.push_back(std::move(c));
   }
 
@@ -1410,6 +1418,16 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   WorldState world;
   world.set_countries(std::move(countries));
   world.set_regions(std::move(regions));
+  // Saves from before usd_per_unit: rebuild it from the sourced dollar GDP
+  // and today's GDP (the best figure left).
+  for (auto& c : world.countries()) {
+    if (!(c.usd_per_unit > 0.0) && c.external.world_weight > 0.0) {
+      const double gdp = world.national_gdp(c.id);
+      if (gdp > 0.0) {
+        c.usd_per_unit = c.external.world_weight / gdp;
+      }
+    }
+  }
 
   if (version >= 35) {
     const auto pair_count =

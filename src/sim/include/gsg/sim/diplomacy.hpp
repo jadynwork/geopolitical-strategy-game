@@ -27,7 +27,9 @@
 ///     k_deal_pact_discount with a trade agreement. The buyer pays from its
 ///     treasury (an AI buyer refuses a deal it cannot pay; the player's
 ///     purchase fails the same way); the seller receives the same value in
-///     its own units. Each deal adds k_deal_relation_bonus.
+///     its own units. Each deal adds k_deal_relation_bonus. These are
+///     government-to-government deals, so they touch the treasury even for
+///     fiscal-calibrated countries (whose private resource trade does not).
 ///   Send aid: k_aid_gdp_share of the donor's GDP (at least k_aid_min),
 ///     capped by its treasury (send_aid).
 ///   Propose alliance: the target accepts when relation >=

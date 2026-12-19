@@ -291,8 +291,8 @@ GSG_TEST(money_crossing_borders_keeps_its_dollar_value) {
   auto world = make_world(90.0, 100.0);
   // Same game GDP (1000) but Alpha is a $4,000 economy and Beta a $1,000 one:
   // one Alpha unit is worth four Beta units.
-  world.countries()[0].external.world_weight = 4000.0;
-  world.countries()[1].external.world_weight = 1000.0;
+  world.countries()[0].usd_per_unit = 4.0;
+  world.countries()[1].usd_per_unit = 1.0;
   GSG_EXPECT(std::fabs(world.usd_per_gdp_unit("aaa") - 4.0) < 1e-12);
   GSG_EXPECT(std::fabs(world.convert_treasury("aaa", "bbb", 10.0) - 40.0) < 1e-12);
   GSG_EXPECT(world.convert_treasury("aaa", "ccc", 10.0) == 10.0);  // no rate: raw
@@ -311,4 +311,22 @@ GSG_TEST(money_crossing_borders_keeps_its_dollar_value) {
   const double rate = gsg::EconomyParams::k_pact_income_rate;
   GSG_EXPECT(std::fabs(world.trade_pact_yearly_income("bbb", "aaa") - rate * 1000.0) < 1e-9);
   GSG_EXPECT(std::fabs(world.trade_pact_yearly_income("aaa", "bbb") - rate * 250.0) < 1e-9);
+}
+
+GSG_TEST(dollar_rate_is_fixed_and_inherited) {
+  auto world = make_world();
+  // Losing GDP later does not change what a unit of money is worth abroad.
+  world.countries()[0].usd_per_unit = 2.0;
+  world.regions()[0].gdp = 100.0;
+  GSG_EXPECT(world.usd_per_gdp_unit("aaa") == 2.0);
+  gsg::Simulation original{};
+  {
+    gsg::GameClock clock{gsg::CalendarDate{2026, 1, 1}};
+    gsg::DeterministicRng rng{0xBEEFULL};
+    original.replace_state(std::move(clock), std::move(rng), std::move(world));
+  }
+  const auto text = gsg::serialize_simulation(original);
+  gsg::Simulation restored{};
+  gsg::deserialize_simulation(restored, text);
+  GSG_EXPECT(restored.world().usd_per_gdp_unit("aaa") == 2.0);
 }
