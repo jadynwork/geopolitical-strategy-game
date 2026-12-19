@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -84,6 +85,41 @@ struct PlayCardSection {
 struct PlayInfoCard {
   std::vector<PlayCardSection> sections;            ///< one column each
   std::vector<std::pair<WidgetId, WidgetId>> rows;  ///< label, value
+};
+
+/// One row of the right-click country menu. A header is a group title; an
+/// item is an action button when `enabled`, otherwise a greyed line. `detail`
+/// sits beside it (what it does, or why it is closed).
+struct CountryMenuEntry {
+  std::string label;
+  std::string detail;
+  bool header = false;
+  bool enabled = false;
+  int action = -1;  ///< caller's action code, returned on click
+};
+
+inline constexpr std::size_t k_country_menu_rows = 24;
+
+/// Pop-up menu over the globe for a country the player does not control.
+/// Widgets are made once and hidden; `open_country_menu` fills them.
+struct CountryMenu {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId summary = k_invalid_id;
+  WidgetId result = k_invalid_id;
+  WidgetId close_btn = k_invalid_id;
+  struct Row {
+    WidgetId button = k_invalid_id;  ///< enabled item
+    WidgetId label = k_invalid_id;   ///< header or disabled item
+    WidgetId detail = k_invalid_id;
+    int action = -1;
+  };
+  std::array<Row, k_country_menu_rows> rows{};
+  bool open = false;
+  int anchor_x = 0;
+  int anchor_y = 0;
+  /// Target the menu is about (caller's id, e.g. a country id).
+  std::string target;
 };
 
 struct PlayHud {
@@ -193,6 +229,8 @@ struct PlayHud {
   WidgetId peace_btn = k_invalid_id;
   WidgetId alliance_btn = k_invalid_id;
 
+  CountryMenu country_menu;
+
   PlayInfoCard military;
   PlayInfoCard trade;
 
@@ -230,5 +268,24 @@ void set_player_badge(PlayHud& hud, std::string_view text, std::uint8_t r,
 /// country on view, `button_text` is the label of the way back to the player.
 void set_overview_banner(PlayHud& hud, bool on, std::string_view banner_text,
                          std::string_view button_text);
+
+/// Show the country menu with its top-left corner near (x, y), kept inside a
+/// `screen_w` x `screen_h` window. Rows past k_country_menu_rows are dropped.
+/// The result line keeps its text when the same target is reopened.
+void open_country_menu(PlayHud& hud, int x, int y, int screen_w, int screen_h,
+                       std::string_view target, std::string_view title,
+                       std::string_view summary,
+                       const std::vector<CountryMenuEntry>& entries);
+
+void close_country_menu(PlayHud& hud);
+
+/// Action code of a menu button, or nullopt for any other widget.
+[[nodiscard]] std::optional<int> country_menu_action(const PlayHud& hud, WidgetId id);
+
+/// True when (x, y) is over the open menu.
+[[nodiscard]] bool country_menu_contains(const PlayHud& hud, int x, int y);
+
+/// Outcome line at the bottom of the menu (good = green, else red).
+void set_country_menu_result(PlayHud& hud, std::string_view text, bool good);
 
 }  // namespace gsg::ui

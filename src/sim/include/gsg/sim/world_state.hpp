@@ -557,6 +557,7 @@ namespace gsg {
 ///     default new game has no alliances; breakaways start hostile → not allied
 ///   foreign aid (player decision via send_aid / --aid; PLACEHOLDER):
 ///     donor sends treasury to recipient; amount conserved (min(request, donor treasury))
+///       in value: the recipient gets it in its own units (convert_treasury)
 ///     reject self-aid and negative amounts; never creates money or debt for aid
 ///     relation += sent * k_aid_relation_per_treasury_unit (clamp [-1, 1])
 ///     does not form alliances by itself; hostile pairs may still receive aid
@@ -579,7 +580,18 @@ namespace gsg {
 ///       relation to <= k_relation_hostile_threshold (stance drift cannot raise it)
 ///     peace: clears war only; does not restore alliance or make relation friendly
 ///     default new game has no wars
-///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
+///   trade agreements (player decision via propose_trade_pact in diplomacy.hpp;
+///     PLACEHOLDER; unordered; saved as optional keys inside v48):
+///     form only when the pair can trade (no war, no sanctions, not hostile)
+///     each day while active: relation moves toward k_pact_relation_target by
+///       k_pact_relation_step (never pulled down); ends when the pair can no
+///       longer trade (war, sanctions either way, hostile relation)
+///     each partner's treasury += k_pact_income_rate * min(partner GDPs) / 365
+///       a day, the smaller GDP compared in US dollars and paid in each
+///       partner's own units (period.trade; last_pact_income)
+///     resource-trade prices between partners count relation + k_pact_price_bonus
+///   does not change treasury, debt, or resource stocks by itself (except via
+///     send_aid and trade agreement income)
 ///
 ///   international trade (after domestic sharing):
 ///     a country whose non-rebelling regions are still short may buy from
@@ -1031,6 +1043,25 @@ struct EconomyParams {
   static constexpr double k_aid_relation_per_treasury_unit = 0.001;
   /// PLACEHOLDER daily relation worsening while either side sanctions the other.
   static constexpr double k_sanction_relation_step = 0.001;
+
+  // --- Trade agreements (player diplomacy; PLACEHOLDER values) -----------
+  /// While a trade agreement holds, relation climbs toward this level
+  /// (it never pulls a warmer relation down).
+  static constexpr double k_pact_relation_target = 0.6;
+  /// Daily relation step toward k_pact_relation_target. Neutral pairs also
+  /// decay toward 0 by k_relation_decay_step, so the net climb without
+  /// stances is 0.001 a day (about +0.36 a year).
+  static constexpr double k_pact_relation_step = 0.0015;
+  /// Yearly treasury income for each partner, as a share of the smaller
+  /// partner's GDP (customs and business with a bigger market).
+  static constexpr double k_pact_income_rate = 0.005;
+  /// Extra relation counted in resource-trade prices between partners
+  /// (partners buy cheaper from each other).
+  static constexpr double k_pact_price_bonus = 0.2;
+  /// The other side accepts a trade agreement only above this relation.
+  static constexpr double k_pact_accept_relation = -0.2;
+  /// Relation lost when one side cancels an agreement.
+  static constexpr double k_pact_cancel_penalty = 0.05;
 };
 
 /// Signed flows for the current simulation period. Ephemeral (not saved, not
@@ -1150,6 +1181,10 @@ struct CountryState {
   /// Army strength reduced by rebelling regions on the most recent rebellion day.
   /// Ephemeral for `--report` (not saved; omitted from equality).
   double last_army_tied_down{0.0};
+  /// Treasury income from trade agreements on the latest trade day, and the
+  /// number of agreements in force. Ephemeral; not saved.
+  double last_pact_income{0.0};
+  int trade_pact_count{0};
   /// Treasury aid sent/received since the last advance_day clear (ephemeral).
   double last_aid_sent{0.0};
   double last_aid_received{0.0};
@@ -1492,7 +1527,8 @@ public:
   bool set_relation(std::string_view a_id, std::string_view b_id, double score) noexcept;
   /// Unordered mutual alliance flag (tests / load helpers).
   bool set_alliance(std::string_view a_id, std::string_view b_id, bool allied) noexcept;
-  /// Send treasury aid from donor to recipient. Conserved; capped by donor treasury.
+  /// Send treasury aid from donor to recipient. Conserved in value (converted
+  /// to the recipient's units); capped by donor treasury.
   /// Rejects self-aid and negative amounts. Improves bilateral relation when sent > 0.
   bool send_aid(std::string_view from_id, std::string_view to_id, double amount) noexcept;
   /// Directed sanctions: impose (`active=true`) or lift (`active=false`).
@@ -1511,6 +1547,30 @@ public:
   [[nodiscard]] bool sanctioning(std::string_view from_id,
                                  std::string_view toward_id) const noexcept;
   [[nodiscard]] bool at_war(std::string_view a_id, std::string_view b_id) const noexcept;
+  /// Unordered trade agreement flag. Turning one on fails while the pair
+  /// cannot trade (war, sanctions either way, or a hostile relation).
+  /// Declaring war or imposing sanctions ends it.
+  bool set_trade_pact(std::string_view a_id, std::string_view b_id, bool active) noexcept;
+  [[nodiscard]] bool trade_pact(std::string_view a_id, std::string_view b_id) const noexcept;
+  /// True when the pair can trade at all (no war, no sanctions either way,
+  /// relation above the hostile threshold).
+  [[nodiscard]] bool can_trade(std::string_view a_id, std::string_view b_id) const noexcept;
+  /// Sum of the country's owned, non-rebelling regional GDP.
+  [[nodiscard]] double national_gdp(std::string_view country_id) const noexcept;
+  /// Yearly treasury income one trade agreement pays `a_id`, in its own
+  /// treasury units: k_pact_income_rate of the smaller partner's GDP,
+  /// compared in US dollars when both have sourced GDP.
+  [[nodiscard]] double trade_pact_yearly_income(std::string_view a_id,
+                                                std::string_view b_id) const noexcept;
+  /// US dollars per unit of the country's GDP (and treasury): sourced GDP in
+  /// dollars over today's game GDP. 0 when the country has no sourced GDP.
+  /// Game GDP units differ between countries, so money that crosses a border
+  /// goes through this rate.
+  [[nodiscard]] double usd_per_gdp_unit(std::string_view country_id) const noexcept;
+  /// `amount` of `from_id`'s treasury units in `to_id`'s units. Unchanged
+  /// when either side has no dollar rate (placeholder worlds).
+  [[nodiscard]] double convert_treasury(std::string_view from_id, std::string_view to_id,
+                                        double amount) const noexcept;
 
   /// Flat unordered pair scores, index order i<j over country vector indices.
   [[nodiscard]] const std::vector<double>& relations() const noexcept { return relations_; }
@@ -1524,6 +1584,8 @@ public:
   /// Directed sanctions, index from * n + toward (diagonal unused; 0/1).
   [[nodiscard]] const std::vector<char>& sanctions() const noexcept { return sanctions_; }
   [[nodiscard]] std::vector<char>& sanctions() noexcept { return sanctions_; }
+  /// Unordered trade agreement flags, same pair index order as relations_.
+  [[nodiscard]] const std::vector<char>& trade_pacts() const noexcept { return trade_pacts_; }
   /// Mutual war flags, same pair index order as relations_.
   [[nodiscard]] const std::vector<char>& wars() const noexcept { return wars_; }
   [[nodiscard]] std::vector<char>& wars() noexcept { return wars_; }
@@ -1546,6 +1608,7 @@ public:
     alliances_.clear();
     sanctions_.clear();
     wars_.clear();
+    trade_pacts_.clear();
     player_country_id_.clear();
   }
 
@@ -1591,6 +1654,9 @@ public:
   void apply_relations_day() noexcept;
   void apply_resources_day() noexcept;
   void apply_international_trade_day() noexcept;
+  /// Trade agreement income for both partners (called at the end of
+  /// apply_international_trade_day, after its period reset).
+  void apply_trade_pacts_day() noexcept;
   void apply_resource_gdp_penalties_day() noexcept;
   void advance_day(DeterministicRng& rng) noexcept;
 
@@ -1615,7 +1681,8 @@ public:
     return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
            a.relations_ == b.relations_ && a.stances_ == b.stances_ &&
            a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
-           a.wars_ == b.wars_ && a.player_country_id_ == b.player_country_id_ &&
+           a.wars_ == b.wars_ && a.trade_pacts_ == b.trade_pacts_ &&
+           a.player_country_id_ == b.player_country_id_ &&
            a.forces_ == b.forces_;
   }
 
@@ -1641,6 +1708,7 @@ private:
   std::vector<char> sanctions_; // 0/1; from * n + toward
   std::vector<char> wars_;      // 0/1; same pair order as relations_
   std::vector<MilestoneEvent> milestones_;
+  std::vector<char> trade_pacts_; // 0/1; same pair order as relations_
   /// Empty = no player country (default new game / older saves).
   std::string player_country_id_;
   ForcesState forces_;

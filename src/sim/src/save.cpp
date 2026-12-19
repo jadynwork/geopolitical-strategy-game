@@ -815,6 +815,25 @@ std::string serialize_simulation(const Simulation& sim) {
     }
     out << "war_count=" << war_i << '\n' << war_block.str();
   }
+  // Active trade agreements (unordered; i < j). Optional keys inside v48:
+  // older readers ignore them and older saves simply have none.
+  {
+    std::size_t pact_i = 0;
+    std::ostringstream pact_block;
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = i + 1; j < n; ++j) {
+        if (!world.trade_pact(world.countries()[i].id, world.countries()[j].id)) {
+          continue;
+        }
+        pact_block << key_for("trade_pact", pact_i, "a") << '='
+                   << world.countries()[i].id << '\n';
+        pact_block << key_for("trade_pact", pact_i, "b") << '='
+                   << world.countries()[j].id << '\n';
+        ++pact_i;
+      }
+    }
+    out << "trade_pact_count=" << pact_i << '\n' << pact_block.str();
+  }
 
   out << "region_count=" << world.region_count() << '\n';
   for (std::size_t i = 0; i < world.regions().size(); ++i) {
@@ -1472,6 +1491,20 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v38 leave at peace
+
+  // Trade agreements: optional keys (absent in saves made before they existed).
+  // Read after relations, sanctions and wars, which decide whether a pact can hold.
+  if (const auto it = map.find("trade_pact_count"); it != map.end()) {
+    const auto pact_count =
+        static_cast<std::size_t>(parse_u64(it->second, "trade_pact_count"));
+    for (std::size_t i = 0; i < pact_count; ++i) {
+      const auto a = require_key(map, key_for("trade_pact", i, "a"));
+      const auto b = require_key(map, key_for("trade_pact", i, "b"));
+      if (!world.set_trade_pact(a, b, true)) {
+        throw SaveError("invalid trade agreement");
+      }
+    }
+  }
 
   if (version >= 40) {
     const auto player = require_key(map, "player_country");

@@ -23,6 +23,7 @@ add_library(gsg_sim
   src/industry.cpp
   src/inertia.cpp
   src/forces.cpp
+  src/diplomacy.cpp
 )
 
 add_library(gsg::sim ALIAS gsg_sim)

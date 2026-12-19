@@ -358,6 +358,27 @@ std::size_t WorldState::seed_external_sector(const std::vector<data::StatRow>& r
       ++active;
     }
   }
+  // Dollar value of each country's GDP unit, fixed here so that losing
+  // regions later does not change what its money is worth abroad. Countries
+  // without a sourced dollar GDP use the world average.
+  double usd_sum = 0.0;
+  double gdp_sum = 0.0;
+  for (auto& country : countries_) {
+    const double gdp = national_gdp_of(regions_, country.id);
+    country.usd_per_unit = 0.0;
+    if (country.external.world_weight > 0.0 && gdp > 0.0) {
+      country.usd_per_unit = country.external.world_weight / gdp;
+      usd_sum += country.external.world_weight;
+      gdp_sum += gdp;
+    }
+  }
+  if (gdp_sum > 0.0) {
+    for (auto& country : countries_) {
+      if (!(country.usd_per_unit > 0.0)) {
+        country.usd_per_unit = usd_sum / gdp_sum;
+      }
+    }
+  }
   return active;
 }
 

@@ -50,10 +50,14 @@ bool WorldState::set_relation(std::string_view a_id, std::string_view b_id,
       relations_[idx] > EconomyParams::k_relation_hostile_threshold) {
     relations_[idx] = EconomyParams::k_relation_hostile_threshold;
   }
-  // Hostile pairs cannot remain allied.
-  if (idx < alliances_.size() &&
-      relations_[idx] <= EconomyParams::k_relation_hostile_threshold) {
-    alliances_[idx] = 0;
+  // Hostile pairs cannot remain allied or keep a trade agreement.
+  if (relations_[idx] <= EconomyParams::k_relation_hostile_threshold) {
+    if (idx < alliances_.size()) {
+      alliances_[idx] = 0;
+    }
+    if (idx < trade_pacts_.size()) {
+      trade_pacts_[idx] = 0;
+    }
   }
   return true;
 }
@@ -141,10 +145,11 @@ bool WorldState::send_aid(std::string_view from_id, std::string_view to_id,
   auto& recipient = countries_[to];
   const double available = clamp_low_zero(donor.treasury);
   const double sent = amount < available ? amount : available;
+  const double received = convert_treasury(from_id, to_id, sent);
   donor.treasury = clamp_low_zero(donor.treasury - sent);
-  recipient.treasury = clamp_low_zero(recipient.treasury + sent);
+  recipient.treasury = clamp_low_zero(recipient.treasury + received);
   donor.last_aid_sent += sent;
-  recipient.last_aid_received += sent;
+  recipient.last_aid_received += received;
   if (sent > 0.0) {
     const std::size_t idx = pair_index(from, to, n);
     if (idx < relations_.size()) {
@@ -175,6 +180,9 @@ bool WorldState::set_sanction(std::string_view from_id, std::string_view toward_
     const std::size_t idx = pair_index(from, toward, n);
     if (idx < alliances_.size()) {
       alliances_[idx] = 0;
+    }
+    if (idx < trade_pacts_.size()) {
+      trade_pacts_[idx] = 0;
     }
   }
   return true;
@@ -213,6 +221,9 @@ bool WorldState::set_war(std::string_view a_id, std::string_view b_id,
   if (at_war_flag) {
     if (idx < alliances_.size()) {
       alliances_[idx] = 0;
+    }
+    if (idx < trade_pacts_.size()) {
+      trade_pacts_[idx] = 0;
     }
     if (idx < relations_.size() &&
         relations_[idx] > EconomyParams::k_relation_hostile_threshold) {
@@ -266,6 +277,109 @@ namespace {
 constexpr double k_alliance_durability = 0.3;
 } // namespace
 
+bool WorldState::set_trade_pact(std::string_view a_id, std::string_view b_id,
+                                bool active) noexcept {
+  if (a_id == b_id) {
+    return false;
+  }
+  const std::size_t a = find_country_index(a_id);
+  const std::size_t b = find_country_index(b_id);
+  const std::size_t n = countries_.size();
+  if (a >= n || b >= n) {
+    return false;
+  }
+  const std::size_t idx = pair_index(a, b, n);
+  if (idx >= trade_pacts_.size()) {
+    return false;
+  }
+  if (active && trade_blocked_between(a, b)) {
+    return false;
+  }
+  trade_pacts_[idx] = active ? 1 : 0;
+  return true;
+}
+
+bool WorldState::trade_pact(std::string_view a_id, std::string_view b_id) const noexcept {
+  if (a_id == b_id) {
+    return false;
+  }
+  const std::size_t a = find_country_index(a_id);
+  const std::size_t b = find_country_index(b_id);
+  const std::size_t n = countries_.size();
+  if (a >= n || b >= n) {
+    return false;
+  }
+  const std::size_t idx = pair_index(a, b, n);
+  return idx < trade_pacts_.size() && trade_pacts_[idx] != 0;
+}
+
+bool WorldState::can_trade(std::string_view a_id, std::string_view b_id) const noexcept {
+  if (a_id == b_id) {
+    return false;
+  }
+  const std::size_t a = find_country_index(a_id);
+  const std::size_t b = find_country_index(b_id);
+  return !trade_blocked_between(a, b);
+}
+
+double WorldState::national_gdp(std::string_view country_id) const noexcept {
+  return national_gdp_of(regions_, country_id);
+}
+
+double WorldState::usd_per_gdp_unit(std::string_view country_id) const noexcept {
+  const auto* c = find_country(country_id);
+  return c ? c->usd_per_unit : 0.0;
+}
+
+double WorldState::convert_treasury(std::string_view from_id, std::string_view to_id,
+                                    double amount) const noexcept {
+  const double from_rate = usd_per_gdp_unit(from_id);
+  const double to_rate = usd_per_gdp_unit(to_id);
+  if (from_rate > 0.0 && to_rate > 0.0) {
+    return amount * from_rate / to_rate;
+  }
+  return amount;
+}
+
+double WorldState::trade_pact_yearly_income(std::string_view a_id,
+                                            std::string_view b_id) const noexcept {
+  const double ga = national_gdp(a_id);
+  // b's GDP in a's units, so "smaller" compares like with like.
+  const double gb = convert_treasury(b_id, a_id, national_gdp(b_id));
+  return EconomyParams::k_pact_income_rate * (ga < gb ? ga : gb);
+}
+
+void WorldState::apply_trade_pacts_day() noexcept {
+  const std::size_t n = countries_.size();
+  for (auto& country : countries_) {
+    country.last_pact_income = 0.0;
+    country.trade_pact_count = 0;
+  }
+  if (n < 2 || trade_pacts_.size() != (n * (n - 1)) / 2) {
+    return;
+  }
+  // Income depends on GDP only, which paying the treasury does not move, so
+  // the pair order cannot change the result.
+  auto pay = [](CountryState& c, double yearly) {
+    const double daily = yearly / MacroParams::k_days_per_year;
+    c.treasury = clamp_low_zero(c.treasury + daily);
+    c.period.trade += daily;
+    c.last_pact_income += daily;
+    ++c.trade_pact_count;
+  };
+  for (std::size_t i = 0; i < n; ++i) {
+    for (std::size_t j = i + 1; j < n; ++j) {
+      if (trade_pacts_[pair_index(i, j, n)] == 0) {
+        continue;
+      }
+      const double income_i = trade_pact_yearly_income(countries_[i].id, countries_[j].id);
+      const double income_j = trade_pact_yearly_income(countries_[j].id, countries_[i].id);
+      pay(countries_[i], income_i);
+      pay(countries_[j], income_j);
+    }
+  }
+}
+
 void WorldState::apply_relations_day() noexcept {
   const std::size_t n = countries_.size();
   const std::size_t pairs = n < 2 ? 0 : (n * (n - 1)) / 2;
@@ -273,6 +387,9 @@ void WorldState::apply_relations_day() noexcept {
       alliances_.size() != pairs || sanctions_.size() != n * n ||
       wars_.size() != pairs) {
     rebuild_relations();
+  }
+  if (trade_pacts_.size() != pairs) {
+    trade_pacts_.assign(pairs, 0);
   }
   for (std::size_t i = 0; i < n; ++i) {
     for (std::size_t j = i + 1; j < n; ++j) {
@@ -327,6 +444,17 @@ void WorldState::apply_relations_day() noexcept {
         relations_[idx] = clamp11(move_toward(
             relations_[idx], EconomyParams::k_alliance_relation_target,
             EconomyParams::k_alliance_relation_step));
+      }
+      // Trade agreements end once the pair cannot trade; while they hold,
+      // business ties warm the relation toward k_pact_relation_target.
+      if (trade_pacts_[idx] != 0) {
+        if (wartime || either_sanctions || !not_hostile) {
+          trade_pacts_[idx] = 0;
+        } else if (relations_[idx] < EconomyParams::k_pact_relation_target) {
+          relations_[idx] = clamp11(move_toward(
+              relations_[idx], EconomyParams::k_pact_relation_target,
+              EconomyParams::k_pact_relation_step));
+        }
       }
     }
   }

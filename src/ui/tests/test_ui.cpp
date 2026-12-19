@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -731,6 +732,66 @@ void test_diplomacy_page() {
   gsg::ui::set_content_visible(hud, hud.peace_btn, false);
 }
 
+void test_country_menu() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  layout_at_720(hud, gsg::ui::PlayTab::Globe);
+  const auto& m = hud.country_menu;
+  expect(!m.open && !shown_widget(hud, m.panel), "country menu starts closed");
+
+  std::vector<gsg::ui::CountryMenuEntry> entries;
+  entries.push_back({"Trade", "", true, false, -1});
+  entries.push_back({"Propose trade agreement", "+7.0/yr each", false, true, 3});
+  entries.push_back({"Sell food", "Their food stores are full", false, false, 5});
+  entries.push_back({"Pressure", "", true, false, -1});
+  entries.push_back({"Declare war", "Ends alliance and trade", false, true, 16});
+  // Near the bottom-right corner: the menu must move to stay on screen.
+  gsg::ui::open_country_menu(hud, 1250, 700, 1280, 720, "fra", "France",
+                             "Relations +0.00 (neutral)", entries);
+  const auto* panel = widget_of(hud, m.panel);
+  expect(m.open && shown_widget(hud, m.panel), "country menu opens");
+  expect(panel && panel->bounds.x >= 0 && panel->bounds.y >= 0 &&
+             panel->bounds.x + panel->bounds.width <= 1280 &&
+             panel->bounds.y + panel->bounds.height <= 720,
+         "country menu stays inside the window");
+  expect(shown_widget(hud, m.rows[1].button) && !shown_widget(hud, m.rows[1].label),
+         "an open action is a button");
+  expect(!shown_widget(hud, m.rows[2].button) && shown_widget(hud, m.rows[2].label) &&
+             shown_widget(hud, m.rows[2].detail),
+         "a closed action is a grey line with its reason");
+  expect(widget_of(hud, m.rows[2].detail)->text == "Their food stores are full",
+         "the reason is shown");
+  expect(shown_widget(hud, m.rows[0].label) && !shown_widget(hud, m.rows[0].button),
+         "a header is a label");
+  for (const int i : {1, 2, 4}) {
+    expect_inside(panel, widget_of(hud, m.rows[static_cast<std::size_t>(i)].detail),
+                  "menu details stay inside the menu");
+  }
+  expect(gsg::ui::country_menu_action(hud, m.rows[1].button) == 3,
+         "clicking an action returns its code");
+  expect(!gsg::ui::country_menu_action(hud, m.rows[2].button).has_value(),
+         "a closed action returns nothing");
+  const auto hit = hud.ui.hit_test(widget_of(hud, m.rows[4].button)->bounds.x + 2,
+                                   widget_of(hud, m.rows[4].button)->bounds.y + 2);
+  expect(hit && *hit == m.rows[4].button, "menu buttons sit above the page");
+  expect(gsg::ui::country_menu_contains(hud, panel->bounds.x + 1, panel->bounds.y + 1),
+         "the menu reports clicks inside it");
+
+  gsg::ui::set_country_menu_result(hud, "France signed a trade agreement", true);
+  gsg::ui::open_country_menu(hud, 100, 100, 1280, 720, "fra", "France", "x", entries);
+  expect(widget_of(hud, m.result)->text == "France signed a trade agreement",
+         "reopening the same country keeps the result line");
+  gsg::ui::open_country_menu(hud, 100, 100, 1280, 720, "deu", "Germany", "x", entries);
+  expect(widget_of(hud, m.result)->text.empty(), "a new country clears the result");
+
+  layout_at_720(hud, gsg::ui::PlayTab::Policy);
+  expect(shown_widget(hud, m.panel), "page layout does not hide the menu");
+  gsg::ui::close_country_menu(hud);
+  expect(!m.open && !shown_widget(hud, m.panel) && !shown_widget(hud, m.rows[1].button),
+         "closing hides every menu widget");
+  expect(!gsg::ui::country_menu_action(hud, m.rows[1].button).has_value(),
+         "a closed menu returns no actions");
+}
+
 void test_military_and_trade_pages() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
@@ -820,6 +881,7 @@ void test_play_hud_layout() {
   test_title_label_size();
   test_section_icons();
   test_diplomacy_page();
+  test_country_menu();
   test_military_and_trade_pages();
   test_legend_clear_of_cards();
 }

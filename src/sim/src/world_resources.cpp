@@ -317,8 +317,11 @@ void WorldState::apply_international_trade_day() noexcept {
             }
             const double x = surplus < need ? surplus : need;
             const std::size_t pair = pair_index(bi, si, countries_.size());
-            const double relation =
+            double relation =
                 pair < relations_.size() ? relations_[pair] : EconomyParams::k_default_relation;
+            if (pair < trade_pacts_.size() && trade_pacts_[pair] != 0) {
+              relation += EconomyParams::k_pact_price_bonus;
+            }
             const double price = trade_unit_price(
                 base_price, consumption, regions_[ri], regions_[ri].*stock_member,
                 countries_[bi].research_level, regions_[di], regions_[di].*stock_member,
@@ -355,6 +358,7 @@ void WorldState::apply_international_trade_day() noexcept {
   trade_one(&RegionState::materials, EconomyParams::k_materials_consumption_per_population,
             EconomyParams::k_trade_materials_price, &CountryState::last_materials_exported,
             &CountryState::last_materials_imported);
+  apply_trade_pacts_day();
 }
 
 void WorldState::apply_resource_gdp_penalties_day() noexcept {
