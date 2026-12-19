@@ -152,6 +152,10 @@ void write_forces(std::ostream& out, const ForcesState& f) {
           << '|' << m.experience01;
     }
     out << '\n';
+    out << key_for("company", i, "site_region") << '=' << c.site_region << '\n';
+    out << key_for("company", i, "site") << '=' << c.site_lat << ',' << c.site_lon << '\n';
+    out << key_for("company", i, "site_move") << '=' << (c.site_moving ? 1 : 0) << ',' << c.site_to_lat
+        << ',' << c.site_to_lon << ',' << c.site_progress_km << '\n';
   }
   out << "engagement_count=" << f.engagements().size() << '\n';
   for (std::size_t i = 0; i < f.engagements().size(); ++i) {
@@ -261,6 +265,19 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
         m.experience01 = parse_f64(parts[3], "squad experience");
         c.lead_squad.push_back(std::move(m));
       }
+    }
+    // Spot inside the region and sector moves (absent in older saves).
+    if (const auto it = map.find(key_for("company", i, "site_region")); it != map.end()) {
+      c.site_region = it->second;
+      const auto site = split_list(require_key(map, key_for("company", i, "site")), ',');
+      const auto move = split_list(require_key(map, key_for("company", i, "site_move")), ',');
+      if (site.size() != 2 || move.size() != 4) throw SaveError("company site size mismatch");
+      c.site_lat = parse_f64(site[0], "company site");
+      c.site_lon = parse_f64(site[1], "company site");
+      c.site_moving = parse_u64(move[0], "company site move") != 0;
+      c.site_to_lat = parse_f64(move[1], "company site move");
+      c.site_to_lon = parse_f64(move[2], "company site move");
+      c.site_progress_km = parse_f64(move[3], "company site move");
     }
     f.companies().push_back(std::move(c));
   }
