@@ -223,7 +223,7 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     c.progress_km = f64(key_for("company", i, "progress"));
     c.training_days = static_cast<std::uint32_t>(u64(key_for("company", i, "training")));
     c.engagement = static_cast<std::uint32_t>(u64(key_for("company", i, "engagement")));
-    // v48: spot inside the region and sector moves (absent before).
+    // Spot inside the region and sector moves (absent in older saves).
     if (const auto it = map.find(key_for("company", i, "site_region")); it != map.end()) {
       c.site_region = it->second;
       const auto site = split_list(require_key(map, key_for("company", i, "site")), ',');
