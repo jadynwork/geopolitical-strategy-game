@@ -19,6 +19,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace gsg::app {
@@ -120,5 +121,23 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
                         const terrain::TerrainSet& terrain,
                         const terrain::Theater& theater, float alpha,
                         bool region_style = false);
+
+/// A state or province (a sim region) as the region view names it.
+struct StateLabel {
+  std::string id;
+  std::string name;
+  double lat = 0.0;  ///< label point (the forces map centroid)
+  double lon = 0.0;
+  double area_km2 = 0.0;
+};
+
+/// State and province names over the region view, sized by how big the
+/// state is on screen and kept from overlapping (bigger states first). The
+/// state under `focus_id` (hovered or selected) is drawn brighter. Fades out
+/// as the sector grid fades in (`sector_alpha`).
+void draw_state_labels(draw::Image& image, const globe::OrbitCamera& camera,
+                       const terrain::TerrainSet& terrain,
+                       const std::vector<StateLabel>& states,
+                       std::string_view focus_id, float sector_alpha);
 
 }  // namespace gsg::app

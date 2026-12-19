@@ -1817,8 +1817,10 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     std::memcpy(slots + static_cast<std::size_t>(slot) * 256u, &local,
                 sizeof(Packed));
   };
+  // In the region view the state lines are the region borders: brighter.
+  const float adm1_region[4] = {205.f / 255.f, 214.f / 255.f, 222.f / 255.f, 1.f};
   write_slot(0, adm0);
-  write_slot(1, adm1c);
+  write_slot(1, constants.region_mode ? adm1_region : adm1c);
   // Selection outlines are thin screen-width lines (VSThick), so they never
   // swamp a country when zoomed in.
   write_slot(2, country, 2.2f);
@@ -1921,12 +1923,10 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // Pale borders stay on PSLine (unit sphere). Selection is a shell drawn
   // after them: warm fill, then the thicker outline on top. Region follows
   // country so a selected first-level region still reads inside the tint.
-  const bool overlays = !constants.region_mode;
-  if (overlays) {
-    draw_slot(borders_, 0);
-    if (draw_adm1) {
-      draw_slot(adm1_, 1);
-    }
+  // Borders also show in the region view: there the states are the regions.
+  draw_slot(borders_, 0);
+  if (draw_adm1) {
+    draw_slot(adm1_, 1);
   }
   if (theater_on && sector_lines_.index_count > 0 && pso_thick_ &&
       constants.sector_alpha > 0.f) {
@@ -1950,11 +1950,9 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetIndexBuffer(&admin_lines_.ibv);
     cmd->DrawIndexedInstanced(admin_lines_.index_count, 1, 0, 0, 0);
   }
-  if (overlays) {
-    draw_hl_tris(player_fill_, 6);
-    draw_hl_tris(country_fill_, 4);
-    draw_hl_tris(region_fill_, 5);
-  }
+  draw_hl_tris(player_fill_, 6);
+  draw_hl_tris(country_fill_, 4);
+  draw_hl_tris(region_fill_, 5);
   auto draw_hl_lines = [&](GpuMesh& mesh, int slot) {
     if (mesh.index_count == 0 || !pso_thick_) {
       return;

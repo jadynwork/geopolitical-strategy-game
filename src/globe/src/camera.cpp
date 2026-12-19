@@ -29,6 +29,21 @@ Vec3 local_north(Vec3 d) noexcept {
 
 }  // namespace
 
+float OrbitCamera::effective_heading() const noexcept {
+  // Full heading from ~8 degrees of tilt; none when looking straight down,
+  // so the globe view keeps north up and the switch is seamless.
+  const float t = std::clamp(tilt_radians / 0.14f, 0.f, 1.f);
+  return heading_radians * t;
+}
+
+Vec3 OrbitCamera::view_forward() const noexcept {
+  const Vec3 d = focus_direction();
+  const Vec3 north = local_north(d);
+  const Vec3 east = normalize(cross(north, d));
+  const float h = effective_heading();
+  return north * std::cos(h) + east * std::sin(h);
+}
+
 Vec3 OrbitCamera::look_target() const noexcept {
   if (tilt_radians <= 0.f) {
     return target;
@@ -40,9 +55,10 @@ Vec3 OrbitCamera::up_hint() const noexcept {
   if (tilt_radians <= 0.f) {
     return Vec3{0.f, 1.f, 0.f};
   }
-  // Local north: same screen orientation as world +Y when untilted, and
-  // never parallel to the view direction for tilts below 90 degrees.
-  return local_north(focus_direction());
+  // Local north (turned by the heading): same screen orientation as world
+  // +Y when untilted, and never parallel to the view direction for tilts
+  // below 90 degrees.
+  return view_forward();
 }
 
 Vec3 OrbitCamera::eye_position() const noexcept {
@@ -54,7 +70,7 @@ Vec3 OrbitCamera::eye_position() const noexcept {
   // Lean back from the focus point toward local south, keeping the same
   // straight-line range as the untilted altitude.
   const float alt = std::max(dist - surface_radius, 1e-5f);
-  const Vec3 back = local_north(d) * -1.f;
+  const Vec3 back = view_forward() * -1.f;
   const float ct = std::cos(tilt_radians);
   const float st = std::sin(tilt_radians);
   return look_target() + (d * ct + back * st) * alt;
