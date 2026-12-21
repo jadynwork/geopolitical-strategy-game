@@ -318,6 +318,43 @@ struct WarDeclaration {
 /// "Ruritania declares war on Borduria to reclaim the breakaway region".
 [[nodiscard]] std::string war_declaration_text(const WorldState& world, const WarDeclaration& d);
 
+/// A grievance one AI country builds up against another while a war reason
+/// holds (docs/INERTIA_ARCHITECTURE.md 2.8; saved from v51). Not yet used.
+struct Grievance {
+  std::string aggressor;
+  std::string target;
+  WarReason reason{WarReason::BorderHostility};
+  double value{0.0};
+
+  [[nodiscard]] friend bool operator==(const Grievance&, const Grievance&) = default;
+};
+
+/// A grievance that surfaced as a diplomatic crisis before any war (saved
+/// from v51). The target can deter or negotiate it down until `day_ends`.
+struct Crisis {
+  std::uint32_t id{0};
+  std::string aggressor;
+  std::string target;
+  WarReason reason{WarReason::BorderHostility};
+  std::uint64_t day_started{0};
+  std::uint64_t day_ends{0};
+  double grievance{0.0};
+
+  [[nodiscard]] friend bool operator==(const Crisis&, const Crisis&) = default;
+};
+
+/// What a declared war is for: the regions the aggressor means to take or
+/// restore (saved from v51). Peace settles on these regions.
+struct WarGoal {
+  std::string aggressor;
+  std::string target;
+  WarReason reason{WarReason::BorderHostility};
+  std::uint64_t day{0};
+  std::vector<std::string> regions;
+
+  [[nodiscard]] friend bool operator==(const WarGoal&, const WarGoal&) = default;
+};
+
 // ---------------------------------------------------------------- resources
 
 /// Resource sites built in one region, levels 0..k_max_site_level per kind.
@@ -483,13 +520,23 @@ public:
   }
   [[nodiscard]] std::vector<WarDeclaration>& war_declarations() noexcept { return declarations_; }
 
+  /// Grievances, open crises and war goals (saved from v51; RFC 2.8).
+  [[nodiscard]] const std::vector<Grievance>& grievances() const noexcept { return grievances_; }
+  [[nodiscard]] std::vector<Grievance>& grievances() noexcept { return grievances_; }
+  [[nodiscard]] const std::vector<Crisis>& crises() const noexcept { return crises_; }
+  [[nodiscard]] std::vector<Crisis>& crises() noexcept { return crises_; }
+  [[nodiscard]] const std::vector<WarGoal>& war_goals() const noexcept { return war_goals_; }
+  [[nodiscard]] std::vector<WarGoal>& war_goals() noexcept { return war_goals_; }
+
   void clear() noexcept;
 
   [[nodiscard]] friend bool operator==(const ForcesState& a, const ForcesState& b) noexcept {
     return a.companies_ == b.companies_ && a.engagements_ == b.engagements_ &&
            a.sites_ == b.sites_ && a.next_company_id_ == b.next_company_id_ &&
            a.next_engagement_id_ == b.next_engagement_id_ && a.day_ == b.day_ &&
-           a.name_counters_ == b.name_counters_ && a.declarations_ == b.declarations_;
+           a.name_counters_ == b.name_counters_ && a.declarations_ == b.declarations_ &&
+           a.grievances_ == b.grievances_ && a.crises_ == b.crises_ &&
+           a.war_goals_ == b.war_goals_;
   }
 
 private:
@@ -498,6 +545,9 @@ private:
   std::unordered_map<std::string, SiteLevels> sites_;
   std::unordered_map<std::string, std::uint32_t> name_counters_;
   std::vector<WarDeclaration> declarations_;
+  std::vector<Grievance> grievances_;
+  std::vector<Crisis> crises_;
+  std::vector<WarGoal> war_goals_;
   std::uint32_t next_company_id_{1};
   std::uint32_t next_engagement_id_{1};
   std::uint64_t day_{0};

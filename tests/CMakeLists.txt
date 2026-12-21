@@ -60,6 +60,7 @@ add_executable(gsg_tests
   test_industry.cpp
   test_report.cpp
   test_laws.cpp
+  test_inertia.cpp
   test_ai_government.cpp
   data/test_statistics.cpp
 )

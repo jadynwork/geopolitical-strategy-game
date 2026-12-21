@@ -190,7 +190,7 @@ GSG_TEST(sanctions_save_load_round_trip_and_old_save) {
     original.replace_state(std::move(clock), std::move(rng), std::move(world));
   }
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=50") != std::string::npos);
+  GSG_EXPECT(text.find("version=51") != std::string::npos);
   GSG_EXPECT(text.find("sanction_count=2") != std::string::npos);
 
   gsg::Simulation restored{};
@@ -214,9 +214,9 @@ GSG_TEST(sanctions_save_load_round_trip_and_old_save) {
   const auto region_pos = v37_text.find("region_count=", pos);
   GSG_EXPECT(region_pos != std::string::npos);
   v37_text.erase(pos, region_pos - pos);
-  const auto ver = v37_text.find("version=50");
+  const auto ver = v37_text.find("version=51");
   GSG_EXPECT(ver != std::string::npos);
-  v37_text.replace(ver, std::string("version=50").size(), "version=37");
+  v37_text.replace(ver, std::string("version=51").size(), "version=37");
 
   gsg::Simulation old{};
   gsg::deserialize_simulation(old, v37_text);
@@ -224,7 +224,7 @@ GSG_TEST(sanctions_save_load_round_trip_and_old_save) {
     GSG_EXPECT(s == 0);
   }
   const auto upgraded = gsg::serialize_simulation(old);
-  GSG_EXPECT(upgraded.find("version=50") != std::string::npos);
+  GSG_EXPECT(upgraded.find("version=51") != std::string::npos);
   GSG_EXPECT(upgraded.find("sanction_count=0") != std::string::npos);
 }
 

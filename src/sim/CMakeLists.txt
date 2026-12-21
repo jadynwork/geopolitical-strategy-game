@@ -18,6 +18,7 @@ add_library(gsg_sim
   src/macro.cpp
   src/external.cpp
   src/industry.cpp
+  src/inertia.cpp
   src/forces.cpp
 )
 

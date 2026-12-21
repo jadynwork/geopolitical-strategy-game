@@ -13,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 50;
+constexpr int k_format_version = 51;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -195,6 +195,39 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("war_declaration", i, "target") << '=' << d.target << '\n';
     out << key_for("war_declaration", i, "reason") << '=' << static_cast<int>(d.reason) << '\n';
   }
+  // v51: grievances, crises and war goals (docs/INERTIA_ARCHITECTURE.md 2.8).
+  out << "grievance_count=" << f.grievances().size() << '\n';
+  for (std::size_t i = 0; i < f.grievances().size(); ++i) {
+    const auto& g = f.grievances()[i];
+    out << key_for("grievance", i, "aggressor") << '=' << g.aggressor << '\n';
+    out << key_for("grievance", i, "target") << '=' << g.target << '\n';
+    out << key_for("grievance", i, "reason") << '=' << static_cast<int>(g.reason) << '\n';
+    out << key_for("grievance", i, "value") << '=' << g.value << '\n';
+  }
+  out << "crisis_count=" << f.crises().size() << '\n';
+  for (std::size_t i = 0; i < f.crises().size(); ++i) {
+    const auto& c = f.crises()[i];
+    out << key_for("crisis", i, "id") << '=' << c.id << '\n';
+    out << key_for("crisis", i, "aggressor") << '=' << c.aggressor << '\n';
+    out << key_for("crisis", i, "target") << '=' << c.target << '\n';
+    out << key_for("crisis", i, "reason") << '=' << static_cast<int>(c.reason) << '\n';
+    out << key_for("crisis", i, "day_started") << '=' << c.day_started << '\n';
+    out << key_for("crisis", i, "day_ends") << '=' << c.day_ends << '\n';
+    out << key_for("crisis", i, "grievance") << '=' << c.grievance << '\n';
+  }
+  out << "war_goal_count=" << f.war_goals().size() << '\n';
+  for (std::size_t i = 0; i < f.war_goals().size(); ++i) {
+    const auto& g = f.war_goals()[i];
+    out << key_for("war_goal", i, "aggressor") << '=' << g.aggressor << '\n';
+    out << key_for("war_goal", i, "target") << '=' << g.target << '\n';
+    out << key_for("war_goal", i, "reason") << '=' << static_cast<int>(g.reason) << '\n';
+    out << key_for("war_goal", i, "day") << '=' << g.day << '\n';
+    out << key_for("war_goal", i, "regions") << '=';
+    for (std::size_t k = 0; k < g.regions.size(); ++k) {
+      out << (k ? ";" : "") << g.regions[k];
+    }
+    out << '\n';
+  }
   std::vector<std::string> name_keys;
   for (const auto& [k, v] : f.name_counters()) {
     name_keys.push_back(k);
@@ -316,6 +349,54 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       f.war_declarations().push_back(std::move(d));
     }
   }
+  // v51: grievances, crises and war goals. Older saves have none.
+  const auto war_reason = [&](const std::string& key) {
+    const auto reason = u64(key);
+    if (reason > static_cast<std::uint64_t>(WarReason::Opportunism)) {
+      throw SaveError("war reason out of range");
+    }
+    return static_cast<WarReason>(reason);
+  };
+  if (const auto gc = map.find("grievance_count"); gc != map.end()) {
+    const auto n = static_cast<std::size_t>(parse_u64(gc->second, "grievance_count"));
+    for (std::size_t i = 0; i < n; ++i) {
+      Grievance g;
+      g.aggressor = require_key(map, key_for("grievance", i, "aggressor"));
+      g.target = require_key(map, key_for("grievance", i, "target"));
+      g.reason = war_reason(key_for("grievance", i, "reason"));
+      g.value = f64(key_for("grievance", i, "value"));
+      f.grievances().push_back(std::move(g));
+    }
+  }
+  if (const auto cc = map.find("crisis_count"); cc != map.end()) {
+    const auto n = static_cast<std::size_t>(parse_u64(cc->second, "crisis_count"));
+    for (std::size_t i = 0; i < n; ++i) {
+      Crisis c;
+      c.id = static_cast<std::uint32_t>(u64(key_for("crisis", i, "id")));
+      c.aggressor = require_key(map, key_for("crisis", i, "aggressor"));
+      c.target = require_key(map, key_for("crisis", i, "target"));
+      c.reason = war_reason(key_for("crisis", i, "reason"));
+      c.day_started = u64(key_for("crisis", i, "day_started"));
+      c.day_ends = u64(key_for("crisis", i, "day_ends"));
+      c.grievance = f64(key_for("crisis", i, "grievance"));
+      f.crises().push_back(std::move(c));
+    }
+  }
+  if (const auto wg = map.find("war_goal_count"); wg != map.end()) {
+    const auto n = static_cast<std::size_t>(parse_u64(wg->second, "war_goal_count"));
+    for (std::size_t i = 0; i < n; ++i) {
+      WarGoal g;
+      g.aggressor = require_key(map, key_for("war_goal", i, "aggressor"));
+      g.target = require_key(map, key_for("war_goal", i, "target"));
+      g.reason = war_reason(key_for("war_goal", i, "reason"));
+      g.day = u64(key_for("war_goal", i, "day"));
+      const std::string list = require_key(map, key_for("war_goal", i, "regions"));
+      if (!list.empty()) {
+        g.regions = split_list(list, ';');
+      }
+      f.war_goals().push_back(std::move(g));
+    }
+  }
   const auto n_site = static_cast<std::size_t>(u64("site_count"));
   for (std::size_t i = 0; i < n_site; ++i) {
     const auto region = require_key(map, key_for("site", i, "region"));
@@ -340,6 +421,125 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
   }
   f.set_counters(static_cast<std::uint32_t>(u64("forces_next_company")),
                  static_cast<std::uint32_t>(u64("forces_next_engagement")), u64("forces_day"));
+}
+
+} // namespace
+
+namespace {
+
+// v51: per-country inertia state and government (docs/INERTIA_ARCHITECTURE.md),
+// and per-region war damage.
+void write_inertia(std::ostream& out, const WorldState& world) {
+  const auto list = [&](const auto& values) {
+    std::string text;
+    for (std::size_t k = 0; k < values.size(); ++k) {
+      std::ostringstream one;
+      one << std::hexfloat << std::setprecision(13) << values[k];
+      text += (k ? "," : "") + one.str();
+    }
+    return text;
+  };
+  for (std::size_t i = 0; i < world.countries().size(); ++i) {
+    const auto& c = world.countries()[i];
+    const auto& n = c.inertia;
+    out << key_for("inertia", i, "seeded") << '=' << (n.seeded ? 1 : 0) << '\n';
+    out << key_for("inertia", i, "mass") << '=' << n.mass << '\n';
+    out << key_for("inertia", i, "effort") << '=' << list(n.effort) << '\n';
+    out << key_for("inertia", i, "input_start") << '=' << list(n.input_start) << '\n';
+    out << key_for("inertia", i, "stocks") << '=' << n.industrial_depth << ','
+        << n.institutional_trust << ',' << n.doctrine << ',' << n.war_exhaustion << '\n';
+    out << key_for("inertia", i, "ratchet_tier") << '=';
+    for (std::size_t k = 0; k < n.ratchet_tier.size(); ++k) {
+      out << (k ? "," : "") << static_cast<int>(n.ratchet_tier[k]);
+    }
+    out << '\n';
+    out << key_for("inertia", i, "ratchet_day") << '=';
+    for (std::size_t k = 0; k < n.ratchet_day.size(); ++k) {
+      out << (k ? "," : "") << n.ratchet_day[k];
+    }
+    out << '\n';
+    out << key_for("inertia", i, "gravity") << '=' << n.gravity_slow << ',' << n.gravity_start
+        << '\n';
+    out << key_for("government", i, "capital") << '=' << c.government.political_capital << '\n';
+    out << key_for("government", i, "cooldown") << '=' << c.government.cooldown_days << '\n';
+    out << key_for("government", i, "laws") << '=';
+    for (std::size_t k = 0; k < c.government.adopted.size(); ++k) {
+      out << (k ? ";" : "") << c.government.adopted[k];
+    }
+    out << '\n';
+  }
+}
+
+void read_inertia(const std::unordered_map<std::string, std::string>& map, WorldState& world) {
+  const auto f64 = [&](const std::string& key) { return parse_f64(require_key(map, key), key.c_str()); };
+  const auto doubles = [&](const std::string& key, std::size_t count) {
+    const auto parts = split_list(require_key(map, key), ',');
+    if (parts.size() != count) {
+      throw SaveError(std::string{"wrong number of values for "} + key);
+    }
+    std::vector<double> values;
+    for (const auto& p : parts) {
+      values.push_back(parse_f64(p, key.c_str()));
+    }
+    return values;
+  };
+  for (std::size_t i = 0; i < world.countries().size(); ++i) {
+    auto& c = world.countries()[i];
+    auto& n = c.inertia;
+    n.seeded = parse_u64(require_key(map, key_for("inertia", i, "seeded")), "inertia seeded") != 0;
+    n.mass = f64(key_for("inertia", i, "mass"));
+    const auto effort = doubles(key_for("inertia", i, "effort"), k_engine_count);
+    const auto start = doubles(key_for("inertia", i, "input_start"), k_engine_count);
+    for (std::size_t k = 0; k < k_engine_count; ++k) {
+      n.effort[k] = effort[k];
+      n.input_start[k] = start[k];
+    }
+    const auto stocks = doubles(key_for("inertia", i, "stocks"), 4);
+    n.industrial_depth = stocks[0];
+    n.institutional_trust = stocks[1];
+    n.doctrine = stocks[2];
+    n.war_exhaustion = stocks[3];
+    for (const double v : {n.mass, n.industrial_depth, n.institutional_trust, n.doctrine,
+                           n.war_exhaustion}) {
+      if (v < 0.0 || v > 1.0) {
+        throw SaveError("inertia value out of range");
+      }
+    }
+    const auto tiers = split_list(require_key(map, key_for("inertia", i, "ratchet_tier")), ',');
+    const auto days = split_list(require_key(map, key_for("inertia", i, "ratchet_day")), ',');
+    if (tiers.size() != k_ratchet_count || days.size() != k_ratchet_count) {
+      throw SaveError("inertia ratchet size mismatch");
+    }
+    for (std::size_t k = 0; k < k_ratchet_count; ++k) {
+      const auto tier = parse_u64(tiers[k], "ratchet tier");
+      if (tier > 2) {
+        throw SaveError("ratchet tier out of range");
+      }
+      n.ratchet_tier[k] = static_cast<std::uint8_t>(tier);
+      n.ratchet_day[k] = parse_u64(days[k], "ratchet day");
+    }
+    const auto gravity = doubles(key_for("inertia", i, "gravity"), 2);
+    n.gravity_slow = gravity[0];
+    n.gravity_start = gravity[1];
+    c.government.political_capital = f64(key_for("government", i, "capital"));
+    if (c.government.political_capital < 0.0) {
+      throw SaveError("political capital out of range");
+    }
+    c.government.cooldown_days = static_cast<std::uint32_t>(
+        parse_u64(require_key(map, key_for("government", i, "cooldown")), "government cooldown"));
+    c.government.adopted.clear();
+    const std::string laws = require_key(map, key_for("government", i, "laws"));
+    if (!laws.empty()) {
+      c.government.adopted = split_list(laws, ';');
+    }
+  }
+  for (std::size_t i = 0; i < world.regions().size(); ++i) {
+    auto& r = world.regions()[i];
+    r.war_damage = f64(key_for("region", i, "war_damage"));
+    if (r.war_damage < 0.0 || r.war_damage > 1.0) {
+      throw SaveError("region war_damage out of range");
+    }
+  }
 }
 
 } // namespace
@@ -591,7 +791,9 @@ std::string serialize_simulation(const Simulation& sim) {
         << (r.unemployment_offset_set ? 1 : 0) << '\n';
     out << key_for("region", i, "unemployment_offset") << '=' << r.unemployment_offset << '\n';
     out << key_for("region", i, "chronic_unrest") << '=' << r.chronic_unrest << '\n';
+    out << key_for("region", i, "war_damage") << '=' << r.war_damage << '\n';
   }
+  write_inertia(out, world);
   write_forces(out, world.forces());
   return out.str();
 }
@@ -1223,6 +1425,11 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v39 leave no player country
+
+  if (version >= 51) {
+    read_inertia(map, world);
+  }
+  // else: v2–v50 load with no inertia state, laws or war damage
 
   if (version >= 47) {
     read_forces(map, world.forces());

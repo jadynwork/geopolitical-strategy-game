@@ -5,6 +5,8 @@
 #include "gsg/sim/external.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/industry.hpp"
+#include "gsg/sim/inertia.hpp"
+#include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/rng.hpp"
 
@@ -1189,6 +1191,12 @@ struct CountryState {
   IndustryState industry{};
   /// Cause chain of the last supply-chain day (ephemeral; not saved).
   IndustryExplain industry_explain{};
+  /// Effort pipelines, national stocks, ratchets and mass (saved from v51;
+  /// see inertia.hpp). Not yet read by the daily simulation.
+  InertiaState inertia{};
+  /// Political capital, laws in force and the legislative cooldown (saved
+  /// from v51; see laws.hpp).
+  GovernmentState government{};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -1212,7 +1220,8 @@ struct CountryState {
            a.inflation == b.inflation && a.interest_rate == b.interest_rate &&
            a.tax_revenue_share == b.tax_revenue_share &&
            a.seceded_from == b.seceded_from && a.macro == b.macro &&
-           a.external == b.external && a.industry == b.industry;
+           a.external == b.external && a.industry == b.industry &&
+           a.inertia == b.inertia && a.government == b.government;
   }
 };
 
@@ -1326,6 +1335,9 @@ struct RegionState {
   /// inflation; low education, healthcare or approval). Those conditions
   /// are its normal; only new or extra ones add unrest.
   double chronic_unrest{0.0};
+  /// Battle damage still standing in the region, in [0, 1] (saved from v51;
+  /// docs/INERTIA_ARCHITECTURE.md 2.8). Not yet read by the simulation.
+  double war_damage{0.0};
   /// Unrest change on the latest day, by cause. Sums to the day's change.
   /// Ephemeral; not saved; omitted from equality. Reset each advance_day.
   UnrestCauses unrest_causes{};
@@ -1343,7 +1355,7 @@ struct RegionState {
            a.structure == b.structure && a.structure_set == b.structure_set &&
            a.unemployment_offset == b.unemployment_offset &&
            a.unemployment_offset_set == b.unemployment_offset_set &&
-           a.chronic_unrest == b.chronic_unrest;
+           a.chronic_unrest == b.chronic_unrest && a.war_damage == b.war_damage;
   }
 };
 
