@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -649,12 +650,14 @@ int main(int argc, char** argv) {
           return gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y, height_fn);
         };
         mp.detail = gsg::globe::map_detail(camera);
-        mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
-          if (!theater) return false;
-          const auto it = sectors_of.find(id);
-          return it != sectors_of.end() &&
-                 gsg::warroom::sector_site(theater->sectors, it->second, key, out);
-        };
+        // Sector sites only with a sector grid (as the game does).
+        if (theater) {
+          mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
+            const auto it = sectors_of.find(id);
+            return it != sectors_of.end() &&
+                   gsg::warroom::sector_site(theater->sectors, it->second, key, out);
+          };
+        }
         // State scale: the region view is open without a sector grid.
         mp.region_view = region.active();
         // Contested state outline (a front), from the border data.
@@ -670,10 +673,14 @@ int main(int argc, char** argv) {
                 std::vector<gsg::tacmap::Pt> pts;
                 bool ok = n >= 3;
                 for (std::size_t i = 0; i < n && ok; i += step) {
-                  float x = 0.f;
-                  float y = 0.f;
-                  ok = gsg::globe::project_lat_lon(camera, k_width, k_height, ring.points[i].lat,
-                                                   ring.points[i].lon, x, y, height_fn);
+                  // Off-screen points still count (a big state runs past
+                  // the edges); only points past the horizon drop the ring.
+                  float x = std::numeric_limits<float>::quiet_NaN();
+                  float y = x;
+                  (void)gsg::globe::project_lat_lon(camera, k_width, k_height, ring.points[i].lat,
+                                                    ring.points[i].lon, x, y, height_fn);
+                  ok = std::isfinite(x) && std::isfinite(y) && std::fabs(x) < 4.f * k_width &&
+                       std::fabs(y) < 4.f * k_height;
                   pts.push_back({x, y});
                 }
                 if (ok && pts.size() >= 3) rings.push_back(std::move(pts));
