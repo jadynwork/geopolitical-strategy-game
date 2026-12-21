@@ -167,12 +167,17 @@ struct CardRow {
   Glyph glyph = Glyph::Infantry;
   bool has_glyph = false;
   bool header = false;
+  /// Optional second line under the row (what it buys / what it pays).
+  std::string sub;
+  Rgba sub_color{150, 170, 182, 255};
 };
 struct CardView {
   std::string title;
   std::string subtitle;
   std::vector<CardRow> rows;
   std::vector<std::string> footer;
+  /// Optional colour per footer line (same index); missing = default grey.
+  std::vector<Rgba> footer_colors;
   std::string action;          // big button text; empty = none
   int action_id = 0;
   bool action_enabled = true;
