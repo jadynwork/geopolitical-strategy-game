@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -76,6 +77,9 @@ constexpr View k_views[] = {
     {"07_region_usa_states", 38.5, -96.0, 0.2f, true},
     {"08_region_texas_states", 31.5, -98.5, 0.07f, true},
     {"09_region_ukraine_oblasts", 49.0, 33.0, 0.12f, true},
+    // The same with companies: badges per state, routes state to state.
+    {"08c_region_texas_companies", 31.5, -98.5, 0.07f, true, true},
+    {"09c_region_ukraine_companies", 49.0, 33.0, 0.12f, true, true},
     {"29_region_ukraine_war_damage", 49.0, 33.0, 0.12f, true, false, true},
     // Small islands and coasts at mid zoom, outside any theater.
     {"30_coast_greek_islands", 37.2, 25.2, 0.05f, true},
@@ -669,11 +673,44 @@ int main(int argc, char** argv) {
           return gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y, height_fn);
         };
         mp.detail = gsg::globe::map_detail(camera);
-        mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
-          if (!theater) return false;
-          const auto it = sectors_of.find(id);
-          return it != sectors_of.end() &&
-                 gsg::warroom::sector_site(theater->sectors, it->second, key, out);
+        // Sector sites only with a sector grid (as the game does).
+        if (theater) {
+          mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
+            const auto it = sectors_of.find(id);
+            return it != sectors_of.end() &&
+                   gsg::warroom::sector_site(theater->sectors, it->second, key, out);
+          };
+        }
+        // State scale: the region view is open without a sector grid.
+        mp.region_view = region.active();
+        // Contested state outline (a front), from the border data.
+        mp.region_outline = [&](const std::string& id) {
+          std::vector<std::vector<gsg::tacmap::Pt>> rings;
+          for (const auto& country : war_dataset.countries) {
+            for (const auto& r : country.regions) {
+              const auto it = to_sim.find(r.id);
+              if ((it == to_sim.end() ? r.id : it->second) != id) continue;
+              for (const auto& ring : r.rings) {
+                const std::size_t n = ring.points.size();
+                const std::size_t step = std::max<std::size_t>(1, n / 240);
+                std::vector<gsg::tacmap::Pt> pts;
+                bool ok = n >= 3;
+                for (std::size_t i = 0; i < n && ok; i += step) {
+                  // Off-screen points still count (a big state runs past
+                  // the edges); only points past the horizon drop the ring.
+                  float x = std::numeric_limits<float>::quiet_NaN();
+                  float y = x;
+                  (void)gsg::globe::project_lat_lon(camera, k_width, k_height, ring.points[i].lat,
+                                                    ring.points[i].lon, x, y, height_fn);
+                  ok = std::isfinite(x) && std::isfinite(y) && std::fabs(x) < 4.f * k_width &&
+                       std::fabs(y) < 4.f * k_height;
+                  pts.push_back({x, y});
+                }
+                if (ok && pts.size() >= 3) rings.push_back(std::move(pts));
+              }
+            }
+          }
+          return rings;
         };
         mp.site_at = [&](double la, double lo, gsg::warroom::MapSite& out) {
           if (!theater) return false;
@@ -692,8 +729,10 @@ int main(int argc, char** argv) {
           gsg::draw::Image scratch = hud;
           room.paint(scratch, sim->world(), mp, 0.3f);
         }
-        const auto attacker = gsg::warroom::stage_sector_attack(sim->world(), room, demo, war_region);
-        log(std::string("sector attack company ") + std::to_string(attacker));
+        if (theater) {
+          const auto attacker = gsg::warroom::stage_sector_attack(sim->world(), room, demo, war_region);
+          log(std::string("sector attack company ") + std::to_string(attacker));
+        }
         gsg::draw::Image scratch = hud;
         room.paint(scratch, sim->world(), mp, 0.3f);
         room.paint(hud, sim->world(), mp, 0.3f);

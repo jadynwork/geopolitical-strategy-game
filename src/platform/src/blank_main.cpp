@@ -53,6 +53,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -3230,11 +3231,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           std::vector<gsg::tacmap::Pt> pts;
           bool ok = true;
           for (std::size_t i = 0; i < n && ok; i += step) {
-            float px = 0.f;
-            float py = 0.f;
-            ok = gsg::globe::project_lat_lon(
+            // Off-screen points still count (a big state runs past the
+            // edges); only points past the horizon drop the ring.
+            float px = std::numeric_limits<float>::quiet_NaN();
+            float py = px;
+            (void)gsg::globe::project_lat_lon(
                 cam, w, h, ring.points[i].latitude_deg,
                 ring.points[i].longitude_deg, px, py, height_fn);
+            ok = std::isfinite(px) && std::isfinite(py) &&
+                 std::fabs(px) < 4.f * static_cast<float>(w) &&
+                 std::fabs(py) < 4.f * static_cast<float>(h);
             pts.push_back({px, py});
           }
           if (ok && pts.size() >= 3) {
