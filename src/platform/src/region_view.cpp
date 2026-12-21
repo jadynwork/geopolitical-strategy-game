@@ -2,6 +2,9 @@
 
 #include "gsg/draw/image.hpp"
 #include "gsg/globe/map_view.hpp"
+#include "gsg/globe/pick.hpp"
+#include "gsg/platform/window.hpp"
+#include "map_render.hpp"
 #include "gsg/terrain/synth.hpp"
 #include "gsg/text/raster.hpp"
 
@@ -39,110 +42,126 @@ void camera_focus(const globe::OrbitCamera& camera, double& lat, double& lon) no
   lon = std::atan2(-static_cast<double>(n.z), static_cast<double>(n.x)) / k_rad;
 }
 
+void RegionView::update(const globe::OrbitCamera& camera) noexcept {
+  const float alt = globe::map_altitude(camera);
+  if (active()) {
+    if (alt > k_region_leave_altitude) {
+      mode_ = MapMode::Globe;
+    }
+  } else if (alt < k_region_enter_altitude) {
+    mode_ = MapMode::Region;
+  }
+  camera_focus(camera, lat_, lon_);
+}
+
 void RegionView::enter(globe::OrbitCamera& camera, double lat, double lon,
                        const terrain::TerrainSet& terrain) {
-  if (mode_ == MapMode::Globe) {
-    saved_ = camera;
-  }
-  // Real imagery pack if the point is on one, else the grid cell.
-  bool placed = false;
-  for (const auto& t : terrain.theaters()) {
-    if (t.contains(lat, lon)) {
-      lat_ = t.center.lat;
-      lon_ = t.center.lon;
-      const double mlat = (t.north - t.south) / 6.0;
-      const double mlon = (t.east - t.west) / 6.0;
-      west_ = t.west + mlon;
-      east_ = t.east - mlon;
-      south_ = t.south + mlat;
-      north_ = t.north - mlat;
-      placed = true;
-      break;
-    }
-  }
-  if (!placed) {
-    const auto cell = terrain::theater_cell(lat, lon);
-    lat_ = cell.center.lat;
-    lon_ = cell.center.lon;
-    const double mlat = (cell.north - cell.south) / 6.0;
-    const double mlon = (cell.east - cell.west) / 6.0;
-    west_ = cell.west + mlon;
-    east_ = cell.east - mlon;
-    south_ = cell.south + mlat;
-    north_ = cell.north - mlat;
-  }
-  mode_ = MapMode::Region;
-  theater_ = nullptr;
-  // The tilted camera looks north from south of its focus point; aim a
-  // little south of the centre so the whole frame sits in view.
-  focus_camera(camera, lat_ - (north_ - south_) * 0.1, lon_);
-  camera.distance = camera.surface_radius + k_region_start_altitude;
+  (void)terrain;
+  focus_camera(camera, lat, lon);
+  const float alt = globe::map_altitude(camera);
+  camera.distance = camera.surface_radius + std::min(alt, k_region_open_altitude);
+  update(camera);
 }
 
 void RegionView::leave(globe::OrbitCamera& camera) {
-  if (mode_ != MapMode::Region) {
-    return;
-  }
-  mode_ = MapMode::Globe;
-  theater_ = nullptr;
-  camera = saved_;
-  // Come back out a little above the globe's zoom limit, over the region.
-  focus_camera(camera, lat_, lon_);
-  camera.distance = std::max(camera.distance, camera.surface_radius + k_globe_min_altitude * 1.6f);
-}
-
-globe::OrbitControlConfig RegionView::control_config() const noexcept {
-  globe::OrbitControlConfig c = globe::map_control_config();
-  if (active()) {
-    c.min_distance = 1.f + globe::k_map_min_altitude;
-    c.max_distance = 1.f + k_region_max_altitude;
-  } else {
-    c.min_distance = 1.f + k_globe_min_altitude;
-  }
-  return c;
-}
-
-bool RegionView::on_wheel(globe::OrbitCamera& camera, float wheel,
-                          const terrain::TerrainSet& terrain) {
-  if (wheel == 0.f) {
-    return false;
-  }
-  const auto cfg = control_config();
-  const float alt = camera.distance - camera.surface_radius;
-  if (active()) {
-    if (wheel < 0.f && camera.distance >= cfg.max_distance - 1e-5f) {
-      leave(camera);
-      return true;
-    }
-  } else if (wheel > 0.f && camera.distance <= cfg.min_distance + 1e-5f &&
-             alt < k_globe_min_altitude * 1.05f) {
-    double lat = 0;
-    double lon = 0;
-    camera_focus(camera, lat, lon);
-    if (terrain.loaded() && terrain::cell_land_fraction(terrain, terrain::theater_cell(lat, lon)) > 0.04f) {
-      enter(camera, lat, lon, terrain);
-      return true;
-    }
-  }
-  globe::apply_orbit_zoom(camera, wheel, cfg);
-  return false;
-}
-
-void RegionView::constrain(globe::OrbitCamera& camera) const noexcept {
   if (!active()) {
     return;
   }
-  double lat = 0;
-  double lon = 0;
-  camera_focus(camera, lat, lon);
-  // Focus sits south of what the tilted camera shows; allow it a little
-  // past the southern frame edge.
-  const double span = north_ - south_;
-  const double clat = std::clamp(lat, south_ - span * 0.25, north_ - span * 0.1);
-  const double clon = std::clamp(lon, west_, east_);
-  if (clat != lat || clon != lon) {
-    focus_camera(camera, clat, clon);
+  reset_view(camera);
+  camera.distance = std::max(camera.distance, camera.surface_radius + k_globe_return_altitude);
+  update(camera);
+}
+
+void RegionView::reset_view(globe::OrbitCamera& camera) noexcept {
+  camera.heading_radians = 0.f;
+  camera.tilt_bias_radians = 0.f;
+}
+
+globe::OrbitControlConfig RegionView::control_config() const noexcept {
+  return globe::map_control_config();
+}
+
+bool RegionView::on_wheel(globe::OrbitCamera& camera, float wheel, int px, int py,
+                          int width, int height, const terrain::TerrainSet& terrain) {
+  if (wheel == 0.f) {
+    return false;
   }
+  const bool was = active();
+  const terrain::TerrainSet* t = terrain.loaded() ? &terrain : nullptr;
+  prepare_map_camera(camera, t);
+  // Keep the ground under the cursor where it is: zoom, then turn the globe
+  // so that point comes back under the cursor.
+  const auto hit = globe::pick_globe(camera, px, py, width, height, 1.f);
+  globe::apply_orbit_zoom(camera, wheel, control_config());
+  prepare_map_camera(camera, t);
+  if (hit) {
+    for (int k = 0; k < 2; ++k) {
+      if (!globe::apply_grab_orbit(camera, hit->point, px, py, width, height, 1.f)) {
+        break;
+      }
+      prepare_map_camera(camera, t);
+    }
+  }
+  update(camera);
+  return was != active();
+}
+
+bool RegionView::on_turn(globe::OrbitCamera& camera, float dx, float dy) noexcept {
+  if (!active() || (dx == 0.f && dy == 0.f)) {
+    return false;
+  }
+  constexpr float k_two_pi = 6.2831853f;
+  camera.heading_radians = std::fmod(camera.heading_radians + dx * 0.006f, k_two_pi);
+  // Drag up leans the view toward the horizon.
+  camera.tilt_bias_radians = std::clamp(camera.tilt_bias_radians - dy * 0.004f, -0.9f, 1.1f);
+  return true;
+}
+
+namespace {
+
+// Move the camera focus by `fwd` / `right` radians of arc along the view.
+void move_focus(globe::OrbitCamera& camera, float fwd, float right) noexcept {
+  const globe::Vec3 d = globe::normalize(camera.focus_direction());
+  const globe::Vec3 f = camera.view_forward();
+  const globe::Vec3 e = globe::normalize(globe::cross(f, d));
+  const globe::Vec3 nd = globe::normalize(d + f * fwd + e * right);
+  camera.pitch_radians = std::asin(std::clamp(nd.y, -1.f, 1.f));
+  camera.yaw_radians = std::atan2(nd.x, nd.z);
+}
+
+}  // namespace
+
+void RegionView::pan_pixels(globe::OrbitCamera& camera, float dx, float dy,
+                            int height) noexcept {
+  // Visible ground height at the focus is about 0.83 x altitude (45 degree
+  // field of view); drag moves the ground with the cursor.
+  const float per_px = 0.83f * globe::map_altitude(camera) / static_cast<float>(std::max(height, 1));
+  move_focus(camera, dy * per_px, -dx * per_px);
+}
+
+bool RegionView::on_keys(globe::OrbitCamera& camera, const platform::HeldKeys& keys,
+                         float dt, int height) noexcept {
+  if (!keys.any()) {
+    return false;
+  }
+  dt = std::clamp(dt, 0.f, 0.1f);
+  const float px = 700.f * dt;  // about 700 screen pixels per second
+  float dx = 0.f;
+  float dy = 0.f;
+  dx += keys.left ? px : 0.f;
+  dx -= keys.right ? px : 0.f;
+  dy += keys.up ? px : 0.f;
+  dy -= keys.down ? px : 0.f;
+  if (dx != 0.f || dy != 0.f) {
+    pan_pixels(camera, dx, dy, height);
+  }
+  if (active()) {
+    const float turn = (keys.turn_right ? 1.f : 0.f) - (keys.turn_left ? 1.f : 0.f);
+    const float tilt = (keys.tilt_up ? 1.f : 0.f) - (keys.tilt_down ? 1.f : 0.f);
+    (void)on_turn(camera, turn * 220.f * dt, -tilt * 160.f * dt);
+  }
+  update(camera);
+  return true;
 }
 
 void RegionView::draw_overlay(draw::Image& image) const {
@@ -151,25 +170,24 @@ void RegionView::draw_overlay(draw::Image& image) const {
   }
   // Title strip, like the reference's top bar.
   const int w = image.width();
-  const std::string name = theater_ ? theater_->name : std::string("Loading region");
-  std::string title = "OPERATIONAL THEATER: " + name + (theater_ ? " SECTOR MAP" : "");
-  for (auto& ch : title) {
-    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-  }
+  std::string title = theater_
+                          ? "OPERATIONAL THEATER: " + theater_->name + " SECTOR MAP"
+                          : "REGION: " + (place_.empty() ? std::string("OPEN WATER") : place_);
+  title = upper_utf8(title);
   const int bar_y = 34;
-  image.fill_rect(w / 2 - 300, bar_y, 600, 26, draw::Rgba{10, 18, 24, 200});
   const auto m = text::measure(title, 15);
+  const int bar_w = std::max(600, m.width + 40);
+  image.fill_rect(w / 2 - bar_w / 2, bar_y, bar_w, 26, draw::Rgba{10, 18, 24, 200});
   text_at(image, w / 2 - m.width / 2, bar_y + (26 - m.height) / 2, title, 15,
           draw::Rgba{214, 226, 230, 255});
-  const std::string hint = "V: TACTICAL VIEW    ESC / ZOOM OUT: GLOBE";
+  const std::string hint =
+      "DRAG: PAN    RIGHT-DRAG / [ ]  PGUP PGDN: TURN AND TILT    HOME: NORTH UP    V: TACTICAL    ESC: GLOBE";
   const auto hm = text::measure(hint, 12);
-  text_at(image, w / 2 - hm.width / 2, bar_y + 30, hint, 12, draw::Rgba{150, 170, 178, 230});
-  if (!theater_) {
-    const std::string msg = "Building region map...";
-    const auto mm = text::measure(msg, 22);
-    text_at(image, w / 2 - mm.width / 2, image.height() / 2 - mm.height / 2, msg, 22,
-            draw::Rgba{230, 236, 238, 255});
-  }
+  // Its own dimmer strip, so the hint reads over bright farmland too.
+  const int hint_w = std::max(bar_w, hm.width + 24);
+  image.fill_rect(w / 2 - hint_w / 2, bar_y + 26, hint_w, hm.height + 8,
+                  draw::Rgba{10, 18, 24, 150});
+  text_at(image, w / 2 - hm.width / 2, bar_y + 30, hint, 12, draw::Rgba{170, 188, 196, 240});
 }
 
 }  // namespace gsg::app

@@ -2584,8 +2584,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::string uploaded_theater;  // id of the theater on the GPU
     gsg::app::TheaterStream theater_stream(startup->terrain, &startup->features);
     theater_stream.set_admin(&startup->admin);
+    gsg::app::LandPatchStream land_stream(startup->terrain);
+    land_stream.set_admin(&startup->admin);
     // Globe (strategic overview) or region (bird's-eye sector map) state.
     gsg::app::RegionView region_view;
+    // State/province borders (the sim regions) show in the region view.
+    auto ensure_adm1_uploaded = [&] {
+      if (use_gpu && !gpu_adm1_uploaded) {
+        std::vector<gsg::render::GlobeGpuVertex> verts;
+        std::vector<std::uint32_t> indices;
+        border_geometry_to_gpu_lines(startup->adm1_geom, verts, indices,
+                                     k_gpu_border_radius);
+        renderer.upload_globe_adm1(verts, indices);
+        gpu_adm1_uploaded = true;
+      }
+    };
+    auto last_camera_keys = std::chrono::steady_clock::now();
     if (use_gpu) {
       std::vector<gsg::render::GlobeGpuVertex> verts;
       std::vector<std::uint32_t> indices;
@@ -2623,6 +2637,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     gsg::SimulationConfig sim_config{};
     sim_config.start_paused = true;
     gsg::Simulation sim{sim_config};
+    // States and provinces named in the region view (built on first use and
+    // again when the world's region list changes, e.g. after a load).
+    std::vector<gsg::app::StateLabel> state_labels;
+    std::size_t state_labels_from = 0;
+    auto refresh_state_labels = [&] {
+      const auto& regions = sim.world().regions();
+      if (!state_labels.empty() && state_labels_from == regions.size()) {
+        return;
+      }
+      state_labels.clear();
+      state_labels_from = regions.size();
+      const auto& rmap = sim.world().forces().map();
+      if (!rmap) {
+        return;
+      }
+      for (const auto& r : regions) {
+        if (const auto* g = rmap->find(r.id)) {
+          state_labels.push_back({r.id, r.name, g->lat, g->lon, g->area_km2});
+        }
+      }
+    };
     gsg::ui::SimTimeController sim_time(sim_config.start_date);
 
     // Region graph for companies (neighbours, terrain, deposits). Shared by
@@ -3451,14 +3486,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (keys.toggle_adm1) {
             show_adm1 = !show_adm1;
             borders_need_refresh = true;
-            if (use_gpu && show_adm1 && !gpu_adm1_uploaded) {
-              std::vector<gsg::render::GlobeGpuVertex> verts;
-              std::vector<std::uint32_t> indices;
-              border_geometry_to_gpu_lines(adm1_geom, verts, indices,
-                                           k_gpu_border_radius);
-              renderer.upload_globe_adm1(verts, indices);
-              gpu_adm1_uploaded = true;
+            if (show_adm1) {
+              ensure_adm1_uploaded();
             }
+            dirty = true;
+          }
+          if (keys.reset_view && screen == AppScreen::Playing) {
+            gsg::app::RegionView::reset_view(camera);
             dirty = true;
           }
           if (keys.toggle_pause) {
@@ -3759,7 +3793,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (pointer.wheel_delta != 0.f) {
             // Zooming in at the globe's limit opens the region view; zooming
             // out of a region returns to the globe.
-            if (region_view.on_wheel(camera, pointer.wheel_delta, startup->terrain)) {
+            // Zoom toward the cursor; below ~1,600 km the region view
+            // (states as regions) takes over, no snapping or loading.
+            if (region_view.on_wheel(camera, pointer.wheel_delta, pointer.x, pointer.y,
+                                     window.width(), window.height(),
+                                     startup->terrain)) {
               grab_point.reset();
             }
             dirty = true;
@@ -3781,6 +3819,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 dirty = true;
                 borders_need_refresh = true;
               }
+            } else if (region_view.active() &&
+                       (std::fabs(pointer.dx) > 0.f || std::fabs(pointer.dy) > 0.f)) {
+              // Near the horizon there is no ground to grab: pan by the drag.
+              region_view.pan_pixels(camera, pointer.dx, pointer.dy, window.height());
+              dirty = true;
+              borders_need_refresh = true;
             } else if (std::fabs(pointer.dx) > 0.f ||
                        std::fabs(pointer.dy) > 0.f) {
               gsg::globe::OrbitControlInput input{};
@@ -3794,6 +3838,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           } else if (!primary_down) {
             grab_point.reset();
           }
+          // Right or middle drag turns and tilts the region view.
+          if (region_view.on_turn(camera, pointer.turn_dx, pointer.turn_dy)) {
+            grab_point.reset();
+            dirty = true;
+            borders_need_refresh = true;
+          }
 
           if (pointer.click) {
             select_place_at(pointer.click_x, pointer.click_y);
@@ -3806,6 +3856,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           grab_point.reset();
         }
         was_primary_down = primary_down;
+      }
+
+      {
+        // Held camera keys: arrows pan, [ ] turn, Page Up / Down tilt.
+        const auto now = clock::now();
+        const float dt = std::chrono::duration<float>(now - last_camera_keys).count();
+        last_camera_keys = now;
+        if (screen == AppScreen::Playing && hud.tab == gsg::ui::PlayTab::Globe &&
+            region_view.on_keys(camera, window.held_keys(), dt, window.height())) {
+          dirty = true;
+          borders_need_refresh = true;
+        }
       }
 
       if (window.is_minimized()) {
@@ -3848,8 +3910,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           framebuffer.clear(gsg::draw::Rgba{0, 0, 0, 0});
           // Map camera: tilt and clip planes for this zoom, then stream the
           // nearest theater's imagery when zoomed in close.
-          region_view.constrain(camera);
           gsg::app::prepare_map_camera(camera, &startup->terrain);
+          region_view.update(camera);
+          if (region_view.active()) {
+            const auto place = border_index.query(region_view.center_lat(),
+                                                  region_view.center_lon());
+            std::string name;
+            if (place.found) {
+              name = place.region_name.empty()
+                         ? place.country_name
+                         : place.region_name + ", " + place.country_name;
+            }
+            region_view.set_place(std::move(name));
+          }
           // Sector maps belong to the region view; the globe shows none.
           const gsg::terrain::Theater* theater =
               region_view.active() ? theater_stream.update(camera) : nullptr;
@@ -3878,11 +3951,34 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           auto constants = make_globe_constants(camera, map_aspect);
           gsg::app::apply_map_constants(constants, camera, &startup->terrain,
                                         theater);
+          // Coastlines from the borders under the camera (built in the
+          // background; the frame keeps redrawing until it is in).
+          if (const auto* lp = land_stream.update(camera)) {
+            const auto mips = gsg::app::land_patch_mips(*lp);
+            renderer.upload_globe_texture(gsg::render::GlobeTextureSlot::LandPatch,
+                                          DXGI_FORMAT_R8G8B8A8_UNORM, lp->size, lp->size, mips);
+            std::vector<gsg::render::GlobeGpuColorVertex> state_verts;
+            std::vector<std::uint32_t> state_indices;
+            gsg::app::build_state_lines(*lp, state_verts, state_indices);
+            renderer.upload_globe_state_lines(state_verts, state_indices);
+          }
+          land_stream.apply(constants, camera);
+          // State lines in the region view, handing over to the sector
+          // map's own lines up close.
+          constants.state_lines_alpha =
+              region_view.active() && constants.land_on
+                  ? std::clamp(1.f - constants.sector_alpha, 0.f, 1.f)
+                  : 0.f;
           constants.region_mode = region_view.active();
           if (theater) {
             gsg::app::draw_sector_labels(framebuffer, camera, startup->terrain,
                                          *theater, constants.sector_alpha,
                                          region_view.active());
+          }
+          if (region_view.active()) {
+            refresh_state_labels();
+            gsg::app::draw_state_labels(framebuffer, camera, startup->terrain, state_labels,
+                                        highlight_region_id, constants.sector_alpha);
           }
           region_view.draw_overlay(framebuffer);
           if (selection) {
@@ -3978,6 +4074,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             (warroom.selected_company() != 0 ||
              warroom.wants_pause(sim.world()) ||
              !sim.world().forces().engagements().empty())) {
+          dirty = true;
+        }
+        // Keep drawing while detail for the spot under the camera is still
+        // building, so it pops in as soon as it is ready.
+        if (use_gpu && screen == AppScreen::Playing &&
+            (land_stream.busy() || (region_view.active() && theater_stream.busy()))) {
           dirty = true;
         }
       }

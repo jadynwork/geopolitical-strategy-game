@@ -1117,7 +1117,7 @@ void test_highlight_shader_stays_off_the_border_clip() {
          "PSHighlight accepts the outer shell");
   expect(src.find("clip(radiusSq * 1.04 - lenP2)", ps_hl) != std::string::npos,
          "PSHighlight rejects a detached halo");
-  const auto borders = src.find("draw_slot(borders_, 0)");
+  const auto borders = src.find("draw_slot(borders_, 11)");
   const auto fill = src.find("draw_hl_tris(country_fill_, 4)");
   // Outlines are screen-width lines (VSThick), drawn after the fills.
   const auto outline = src.find("draw_hl_lines(country_hl_, 2)");
@@ -2085,7 +2085,34 @@ void test_map_zoom_is_altitude_based() {
   expect(cam.distance <= 1.f + k_map_max_altitude + 1e-3f, "zoom out clamps");
 }
 
+
+void test_camera_heading() {
+  using namespace gsg::globe;
+  OrbitCamera cam;
+  cam.distance = 1.003f;
+  update_map_camera(cam);
+  const Vec3 north_eye = cam.eye_position();
+  cam.heading_radians = 1.5707963f;
+  const Vec3 east_eye = cam.eye_position();
+  expect(length(north_eye - east_eye) > 1e-4f, "heading turns a tilted camera");
+  // Facing east, the eye sits west of the focus point.
+  const Vec3 f = cam.view_forward();
+  const Vec3 back = east_eye - cam.look_target();
+  expect(dot(back, f) < 0.f, "the eye stays behind the way the view faces");
+  OrbitCamera far_cam;
+  far_cam.distance = 3.f;
+  far_cam.heading_radians = 1.f;
+  update_map_camera(far_cam);
+  expect(far_cam.effective_heading() == 0.f, "the untilted globe keeps north up");
+  OrbitCamera lean;
+  lean.distance = 1.003f;
+  lean.tilt_bias_radians = 5.f;
+  update_map_camera(lean);
+  expect(lean.tilt_radians <= k_map_user_max_tilt + 1e-6f, "player lean is capped");
+}
+
 int main() {
+  test_camera_heading();
   test_vertex_index_counts();
   test_indices_in_range();
   test_normals_unit_length();

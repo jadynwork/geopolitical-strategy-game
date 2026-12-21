@@ -45,7 +45,13 @@ void update_map_camera(OrbitCamera& camera, float ground_units) noexcept {
   const float min_d = r + std::max(0.f, ground_units) + k_map_min_altitude * 0.6f;
   camera.distance = std::max(camera.distance, min_d);
   const float detail = map_detail(camera);
-  camera.tilt_radians = k_map_max_tilt * smoothstep(0.35f, 1.f, detail);
+  // Automatic lean for the zoom, plus whatever the player added. The
+  // player's share fades out toward the globe view, which is always
+  // straight down with north up.
+  const float region = smoothstep(0.35f, 0.55f, detail);
+  const float tilt = k_map_max_tilt * smoothstep(0.35f, 1.f, detail) +
+                     camera.tilt_bias_radians * region;
+  camera.tilt_radians = std::clamp(tilt, 0.f, k_map_user_max_tilt);
   const float alt = map_altitude(camera);
   camera.z_near = std::clamp(alt * 0.15f, 1e-5f, 0.1f);
   camera.z_far = camera.distance + 3.f * r + 40.f;
