@@ -162,6 +162,10 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
                         const terrain::Theater& theater, float alpha,
                         bool region_style = false);
 
+/// Upper case for map labels, UTF-8 aware for Latin-1 and Latin Extended-A
+/// letters (so "Skåne län" becomes "SKÅNE LÄN", not "SKåNE LäN").
+[[nodiscard]] std::string upper_utf8(std::string_view text);
+
 /// A state or province (a sim region) as the region view names it.
 struct StateLabel {
   std::string id;

@@ -173,9 +173,7 @@ void RegionView::draw_overlay(draw::Image& image) const {
   std::string title = theater_
                           ? "OPERATIONAL THEATER: " + theater_->name + " SECTOR MAP"
                           : "REGION: " + (place_.empty() ? std::string("OPEN WATER") : place_);
-  for (auto& ch : title) {
-    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-  }
+  title = upper_utf8(title);
   const int bar_y = 34;
   const auto m = text::measure(title, 15);
   const int bar_w = std::max(600, m.width + 40);
@@ -185,7 +183,11 @@ void RegionView::draw_overlay(draw::Image& image) const {
   const std::string hint =
       "DRAG: PAN    RIGHT-DRAG / [ ]  PGUP PGDN: TURN AND TILT    HOME: NORTH UP    V: TACTICAL    ESC: GLOBE";
   const auto hm = text::measure(hint, 12);
-  text_at(image, w / 2 - hm.width / 2, bar_y + 30, hint, 12, draw::Rgba{150, 170, 178, 230});
+  // Its own dimmer strip, so the hint reads over bright farmland too.
+  const int hint_w = std::max(bar_w, hm.width + 24);
+  image.fill_rect(w / 2 - hint_w / 2, bar_y + 26, hint_w, hm.height + 8,
+                  draw::Rgba{10, 18, 24, 150});
+  text_at(image, w / 2 - hm.width / 2, bar_y + 30, hint, 12, draw::Rgba{170, 188, 196, 240});
 }
 
 }  // namespace gsg::app

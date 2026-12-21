@@ -4,6 +4,7 @@
 #include "gsg/globe/map_view.hpp"
 #include "gsg/terrain/synth.hpp"
 #include "gsg/text/raster.hpp"
+#include "gsg/text/utf8.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -537,10 +538,7 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
     float py = 0;
     if (globe::project_lat_lon(camera, image.width(), image.height(), area.label.lat,
                                area.label.lon, px, py, height)) {
-      std::string up = area.name;
-      for (char& ch : up) {
-        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-      }
+      const std::string up = upper_utf8(area.name);
       label(image, static_cast<int>(px), static_cast<int>(py) + size * 2, up,
             std::max(13, size * 3 / 4), draw::Rgba{255, 214, 140, a});
     }
@@ -593,6 +591,42 @@ void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
   }
 }
 
+std::string upper_utf8(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  std::size_t pos = 0;
+  while (pos < text.size()) {
+    const std::size_t start = pos;
+    char32_t cp = text::next_codepoint(text, pos);
+    if (cp == text::k_replacement_char) {
+      out.append(text.substr(start, pos - start));
+      continue;
+    }
+    if (cp < 0x80) {
+      out.push_back(static_cast<char>(std::toupper(static_cast<int>(cp))));
+      continue;
+    }
+    if (cp >= 0xE0 && cp <= 0xFE && cp != 0xF7) {
+      cp -= 0x20;  // à..þ -> À..Þ
+    } else if (cp == 0xFF) {
+      cp = 0x178;  // ÿ -> Ÿ
+    } else if ((cp >= 0x100 && cp <= 0x137) || (cp >= 0x14A && cp <= 0x177)) {
+      cp &= ~char32_t{1};  // pairs: upper even, lower odd
+    } else if ((cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E)) {
+      if ((cp & 1u) == 0) {
+        cp -= 1;  // pairs: upper odd, lower even
+      }
+    }
+    if (cp < 0x800) {
+      out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+      out.append(text.substr(start, pos - start));
+    }
+  }
+  return out;
+}
+
 void draw_state_labels(draw::Image& image, const globe::OrbitCamera& camera,
                        const terrain::TerrainSet& terrain,
                        const std::vector<StateLabel>& states,
@@ -632,13 +666,11 @@ void draw_state_labels(draw::Image& image, const globe::OrbitCamera& camera,
   struct Box {
     int x0, y0, x1, y1;
   };
-  std::vector<Box> taken;
+  // The region view's title and hint strips sit top centre: keep clear.
+  std::vector<Box> taken{{image.width() / 2 - 460, 0, image.width() / 2 + 460, 84}};
   const auto a = static_cast<std::uint8_t>(fade * 255.f);
   for (const auto& it : items) {
-    std::string up = it.s->name;
-    for (char& ch : up) {
-      ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    }
+    const std::string up = upper_utf8(it.s->name);
     const auto m = text::measure(up, it.size);
     const Box b{static_cast<int>(it.x) - m.width / 2 - 6, static_cast<int>(it.y) - m.height / 2 - 3,
                 static_cast<int>(it.x) + m.width / 2 + 6, static_cast<int>(it.y) + m.height / 2 + 3};

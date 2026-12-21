@@ -3,6 +3,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <vector>
 #include <string>
@@ -127,6 +128,31 @@ float landWeight(float2 ll) {
                      (landRect.w - ll.x) / (landRect.w - landRect.y));
   float2 e = min(uv, 1.0 - uv);
   return smoothstep(0.0, 0.06, min(e.x, e.y));
+}
+
+// Smooth B-spline magnification (four bilinear taps): up close the ~10 km
+// world imagery shows soft blends instead of square texels.
+float3 sampleSmooth(Texture2D<float4> t, float2 uv) {
+  float w, hgt;
+  t.GetDimensions(w, hgt);
+  float2 size = float2(w, hgt);
+  float2 st = uv * size - 0.5;
+  float2 i0 = floor(st);
+  float2 f = st - i0;
+  float2 f2 = f * f;
+  float2 f3 = f2 * f;
+  float2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+  float2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+  float2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+  float2 w3 = f3 / 6.0;
+  float2 g0 = w0 + w1;
+  float2 g1 = w2 + w3;
+  float2 h0 = (i0 - 0.5 + w1 / g0) / size;
+  float2 h1 = (i0 + 1.5 + w3 / g1) / size;
+  return g0.y * (g0.x * t.SampleLevel(sampWrap, float2(h0.x, h0.y), 0.0).rgb +
+                 g1.x * t.SampleLevel(sampWrap, float2(h1.x, h0.y), 0.0).rgb) +
+         g1.y * (g0.x * t.SampleLevel(sampWrap, float2(h0.x, h1.y), 0.0).rgb +
+                 g1.x * t.SampleLevel(sampWrap, float2(h1.x, h1.y), 0.0).rgb);
 }
 
 float2 landUV(float2 ll) {
@@ -349,6 +375,13 @@ float4 shadeGround(VSOut i) {
     dy = dya;
   }
   float3 land = worldColor.SampleGrad(sampWrap, uv, dx, dy).rgb;
+  {
+    // Magnified (a texel wider than a pixel): blend to the smooth filter.
+    float cw, ch;
+    worldColor.GetDimensions(cw, ch);
+    float px = max(length(dx * float2(cw, ch)), length(dy * float2(cw, ch)));
+    land = lerp(land, sampleSmooth(worldColor, uv), smoothstep(0.7, 0.3, px));
+  }
   float4 terr = worldTerrain.SampleGrad(sampWrap, uv, dx * 0.5, dy * 0.5);
   float water = smoothstep(0.30, 0.70, terr.g);
   float h = decodeElevation(terr.r);
@@ -499,6 +532,10 @@ float4 PSLine(VSOutLineD i) : SV_TARGET {
   float tFront = tca - thc;
   float tFrag = length(i.world - eye);
   clip(0.05 * min(1.0, sqrt(lenE2) - 1.0 + 0.02) - (tFrag - tFront));
+  // Where the region view's land patch draws its own sharper state and
+  // coast lines, the coarse country outline stands down (its slot carries
+  // the patch rect only then), so small islands are not ringed twice.
+  clip(0.5 - landWeight(latLonOf(pc)));
   return lineColor;
 }
 
@@ -1881,6 +1918,9 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   const float adm1_region[4] = {205.f / 255.f, 214.f / 255.f, 222.f / 255.f, 1.f};
   write_slot(0, adm0);
   write_slot(1, constants.region_mode ? adm1_region : adm1c);
+  // ADM1 lines (PSLine) never clip against the land patch; they only draw
+  // while its state lines are off.
+  std::memset(slots + 256u + offsetof(Packed, land_rect), 0, sizeof(float) * 4);
   // Selection outlines are thin screen-width lines (VSThick), so they never
   // swamp a country when zoomed in.
   write_slot(2, country, 2.2f);
@@ -1918,6 +1958,16 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // Region view: state / province lines, pale and thin.
   const float state_line[4] = {0.93f, 0.93f, 0.88f, 0.8f * constants.state_lines_alpha};
   write_slot(10, state_line, 1.4f);
+  // Country borders (PSLine): clipped inside the land patch only while its
+  // state lines are showing, since those already trace every border there.
+  {
+    Packed local = packed;
+    std::memcpy(local.line_color, adm0, sizeof(float) * 4);
+    if (constants.state_lines_alpha < 0.5f) {
+      std::memset(local.land_rect, 0, sizeof(local.land_rect));
+    }
+    std::memcpy(slots + 11u * 256u, &local, sizeof(Packed));
+  }
 
   cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
   cmd->OMSetStencilRef(1);
@@ -1990,7 +2040,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // own state and coast lines take over up close.
   const bool far_lines = constants.sector_alpha < 0.5f;
   if (far_lines) {
-    draw_slot(borders_, 0);
+    draw_slot(borders_, 11);
     if (draw_adm1 && constants.state_lines_alpha <= 0.f) {
       draw_slot(adm1_, 1);
     }
