@@ -11,6 +11,19 @@ namespace {
 
 } // namespace
 
+std::string_view ratchet_name(Ratchet ratchet) noexcept {
+  switch (ratchet) {
+  case Ratchet::SanctionResistant: return "Sanction-resistant economy";
+  case Ratchet::IndispensableSupplier: return "Indispensable supplier";
+  case Ratchet::TrustedBorrower: return "Trusted borrower";
+  case Ratchet::DurableInstitutions: return "Durable institutions";
+  case Ratchet::VeteranDoctrine: return "Veteran doctrine";
+  case Ratchet::CredibleDeterrent: return "Credible deterrent";
+  case Ratchet::Count: break;
+  }
+  return "Ratchet";
+}
+
 double mass_from_gdp_usd(double gdp_usd) noexcept {
   if (!(gdp_usd > 0.0) || !std::isfinite(gdp_usd)) {
     return InertiaParams::k_mass_default;

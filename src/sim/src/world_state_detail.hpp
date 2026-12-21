@@ -136,6 +136,28 @@ struct SectorMix {
   return ratio > 1.0 ? 1.0 : ratio;
 }
 
+/// The sector spend index of sector_mix for given program sliders (no stock
+/// coverage): 1 when all of them are 0.
+[[nodiscard]] inline double sector_spend_index(const CountryState* owner, double agriculture,
+                                               double energy, double materials, double education,
+                                               double healthcare, double research) noexcept {
+  double agriculture_share = EconomyParams::k_sector_agriculture_share;
+  double industry_share = EconomyParams::k_sector_industry_share;
+  double services_share = EconomyParams::k_sector_services_share;
+  if (owner != nullptr && owner->industry.active()) {
+    const SectorArray& s = owner->industry.shares;
+    agriculture_share = s[static_cast<std::size_t>(Sector::agriculture)];
+    industry_share = s[static_cast<std::size_t>(Sector::extraction)] +
+                     s[static_cast<std::size_t>(Sector::manufacturing)] +
+                     s[static_cast<std::size_t>(Sector::other_industry)];
+    services_share = s[static_cast<std::size_t>(Sector::services)];
+  }
+  return agriculture_share * (1.0 + EconomyParams::k_sector_spend_weight * agriculture) +
+         industry_share * (1.0 + EconomyParams::k_sector_spend_weight * 0.5 * (energy + materials)) +
+         services_share *
+             (1.0 + EconomyParams::k_sector_spend_weight * ((education + healthcare + research) / 3.0));
+}
+
 [[nodiscard]] inline SectorMix sector_mix(const RegionState& region,
                                    const CountryState* owner) noexcept {
   const double agriculture = owner != nullptr ? clamp01(owner->agriculture_spending) : 0.0;
@@ -299,10 +321,13 @@ inline void adjust_army(CountryState& country, double military, double owned_d,
                  double population, double income, double other_costs,
                  double budget_scale, bool ai) noexcept {
   const double army = clamp_low_zero(country.army_strength);
-  const double cap =
+  double cap =
       population > 0.0 ? population * EconomyParams::k_max_mobilization /
                              EconomyParams::k_personnel_per_strength
                        : 0.0;
+  if (is_adopted(country.government, "conscription")) {
+    cap *= LawParams::k_conscription_ceiling;  // P2e
+  }
   double delta = 0.0;
   if (ai) {
     double target = EconomyParams::k_army_supported_per_region * clamp01(military) * owned_d;
@@ -414,8 +439,21 @@ struct MacroTotals {
   if (country.macro.calibrated() && country.macro.start_debt_ratio > safe) {
     safe = country.macro.start_debt_ratio;
   }
-  return risk_premium(debt_ratio, safe, MacroParams::k_risk_premium_slope,
-                      MacroParams::k_risk_premium_cap);
+  double slope = MacroParams::k_risk_premium_slope;
+  // P2e: lenders trust a trusted borrower (ratchet) and a fiscal rule.
+  const bool trusted = country.inertia.seeded &&
+                       country.inertia.ratchet_tier[static_cast<std::size_t>(
+                           Ratchet::TrustedBorrower)] > 0;
+  if (trusted) {
+    safe += InertiaParams::k_trusted_safe_ratio;
+    slope *= InertiaParams::k_trusted_slope_factor;
+  }
+  double premium = risk_premium(debt_ratio, safe, slope, MacroParams::k_risk_premium_cap);
+  if (is_adopted(country.government, "fiscal_rule")) {
+    premium = premium > LawParams::k_fiscal_rule_premium ? premium - LawParams::k_fiscal_rule_premium
+                                                         : 0.0;
+  }
+  return premium;
 }
 
 /// Population-weighted war damage of a country's regions, in [0, 1] (P2d).

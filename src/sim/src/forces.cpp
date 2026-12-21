@@ -895,7 +895,8 @@ PurchaseResult purchase_company(WorldState& world, std::string_view country,
   co.units = units;
   co.troops = co.full_troops();
   co.vehicles = co.full_vehicles();
-  co.experience = 0.0;
+  // P2e: veteran doctrine gives newly raised companies a floor of experience.
+  co.experience = veteran_experience_floor(*c);
   co.morale = ForcesParams::k_rest_morale;
   co.training_days = static_cast<std::uint32_t>(max_build_days(units));
   co.name = name.empty() ? auto_name(f, country, company_role(units)) : std::move(name);
@@ -1877,17 +1878,19 @@ std::optional<WarDeclaration> ai_war_decision(
       }
     }
     // 3. A hostile neighbour we far outgun.
+    // P2e: a credible deterrent needs a bigger margin to attack.
+    const double ratio = ratchet_tier(*t, Ratchet::CredibleDeterrent) > 0
+                             ? InertiaParams::k_deterrent_ratio
+                             : ForcesParams::k_ai_war_strength_ratio;
     if (world.relation_between(country.id, target) <= EconomyParams::k_relation_hostile_threshold &&
-        own_strength >= ForcesParams::k_ai_war_strength_ratio * t->army_strength &&
-        own_strength > 0.0) {
+        own_strength >= ratio * t->army_strength && own_strength > 0.0) {
       if (auto d = try_reason(target, WarReason::BorderHostility,
                               ForcesParams::k_ai_war_chance_border)) {
         return d;
       }
     }
     // 4. A militarist government preys on a neighbour in turmoil.
-    if (militarist && own_strength >= ForcesParams::k_ai_war_strength_ratio * t->army_strength &&
-        own_strength > 0.0) {
+    if (militarist && own_strength >= ratio * t->army_strength && own_strength > 0.0) {
       bool turmoil = t->approval < ForcesParams::k_ai_war_turmoil_approval;
       for (const auto& r : world.regions()) {
         if (turmoil) break;

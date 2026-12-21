@@ -57,8 +57,19 @@ void WorldState::apply_stability_day() noexcept {
         // Flat step near the baseline, proportional pull far from it, so a
         // chronic pressure settles at baseline + pressure / rate instead of
         // climbing until the region rebels (balance D-008).
-        const double proportional =
-            EconomyParams::k_unrest_recover_rate * (delta < 0.0 ? -delta : delta);
+        // P2e: trusted institutions absorb shocks; measured against the
+        // calibrated trust, so the start is unchanged.
+        double trust_scale = 1.0;
+        if (country.inertia.seeded &&
+            country.inertia.institutional_trust != country.inertia.anchor[1]) {
+          trust_scale =
+              (InertiaParams::k_recovery_trust_base +
+               InertiaParams::k_recovery_trust_slope * country.inertia.institutional_trust) /
+              (InertiaParams::k_recovery_trust_base +
+               InertiaParams::k_recovery_trust_slope * country.inertia.anchor[1]);
+        }
+        const double proportional = EconomyParams::k_unrest_recover_rate * trust_scale *
+                                    (delta < 0.0 ? -delta : delta);
         const double step =
             proportional > EconomyParams::k_placeholder_stable_unrest_recover
                 ? proportional

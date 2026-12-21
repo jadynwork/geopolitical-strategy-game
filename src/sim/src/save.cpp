@@ -13,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 53;
+constexpr int k_format_version = 54;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -461,6 +461,7 @@ void write_inertia(std::ostream& out, const WorldState& world) {
     out << key_for("inertia", i, "gravity") << '=' << n.gravity_slow << ',' << n.gravity_start
         << '\n';
     out << key_for("inertia", i, "anchor") << '=' << list(n.anchor) << '\n';
+    out << key_for("inertia", i, "start_sliders") << '=' << list(n.start_sliders) << '\n';
     out << key_for("government", i, "capital") << '=' << c.government.political_capital << '\n';
     out << key_for("government", i, "cooldown") << '=' << c.government.cooldown_days << '\n';
     out << key_for("government", i, "laws") << '=';
@@ -545,6 +546,18 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
       }
     } else {
       n.anchor = {n.industrial_depth, n.institutional_trust, n.doctrine};
+    }
+    // v54: the program sliders at calibration. Older saves take today's.
+    if (const auto it = map.find(key_for("inertia", i, "start_sliders")); it != map.end()) {
+      const auto start_sliders = doubles(key_for("inertia", i, "start_sliders"), 7);
+      for (std::size_t k = 0; k < 7; ++k) {
+        if (start_sliders[k] < 0.0 || start_sliders[k] > 1.0) {
+          throw SaveError("inertia start_sliders out of range");
+        }
+        n.start_sliders[k] = start_sliders[k];
+      }
+    } else {
+      n.start_sliders = inertia_start_sliders(c);
     }
     c.government.political_capital = f64(key_for("government", i, "capital"));
     if (c.government.political_capital < 0.0) {

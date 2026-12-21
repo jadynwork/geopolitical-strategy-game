@@ -28,9 +28,9 @@ namespace {
 // Each group turns on when the RFC phase that makes it true has merged.
 constexpr bool k_check_stocks = true;       // P2a stocks and pipelines
 constexpr bool k_check_persistence = true;  // P2a level channel
-constexpr bool k_check_flows = false;       // P2e smaller demand flows
-constexpr bool k_check_mass = false;        // P2b mass and agility
-constexpr bool k_check_bandwidth = false;   // P2e bandwidth and ratchets
+constexpr bool k_check_flows = true;        // P2e smaller demand flows
+constexpr bool k_check_mass = true;         // P2b mass and agility (with P2e)
+constexpr bool k_check_bandwidth = true;    // P2e bandwidth and ratchets
 constexpr bool k_check_ai = false;          // P2f AI gravity
 
 constexpr int k_days = 1460;
@@ -176,6 +176,8 @@ struct Pack {
 struct Sample {
   double gdp = 0.0;
   double debt = 0.0;
+  /// The debt brake's spending scale (D-014): it falls when the brake cuts.
+  double cost_scale = 0.0;
   double military_spending = 0.0;
   InertiaSnapshot inertia{};
 };
@@ -204,6 +206,7 @@ struct Run {
   }
   s.gdp = owned_gdp(world, id);
   s.debt = c->debt;
+  s.cost_scale = c->macro.cost_scale;
   s.military_spending = c->military_spending;
   if (auto snap = make_inertia_snapshot(world, id)) {
     s.inertia = *snap;
@@ -324,11 +327,15 @@ struct Check {
   auto sim = new_game(pack, seed);
   auto& world = sim->world();
   Pins pins(plan, world.find_country(id));
+  std::array<std::uint8_t, k_ratchet_count> start_tiers{};
   for (int day = 0; day <= k_days; ++day) {
     pins.apply(world, id, day);
     if (const auto* me = world.find_country(id)) {
-      for (const auto tier : me->inertia.ratchet_tier) {
-        if (tier > 0) {
+      if (day == 0) {
+        start_tiers = me->inertia.ratchet_tier;
+      }
+      for (std::size_t k = 0; k < start_tiers.size(); ++k) {
+        if (me->inertia.ratchet_tier[k] > start_tiers[k]) {
           return day;
         }
       }
@@ -360,9 +367,14 @@ int tanker(const Pack& pack, std::uint64_t seed) {
   const double drop = cutr.at.at(820).gdp / cutr.at.at(730).gdp - 1.0;
   checks.push_back({"GDP falls <= 0.5% in the 90 days after the cut", k_check_flows,
                     drop >= -0.005, fmt("%+.2f%%", 100.0 * drop)});
-  checks.push_back({"debt at day 730 is above the control (no free lunch)", k_check_bandwidth,
-                    keep.at.at(730).debt > ctl.at.at(730).debt,
-                    fmt2("%.0f vs %.0f", keep.at.at(730).debt, ctl.at.at(730).debt)});
+  // The cost shows as debt, or as the debt brake cutting other spending
+  // (D-014), which the brake does before debt can rise far.
+  const double brake = keep.at.at(730).cost_scale / std::max(1e-12, ctl.at.at(730).cost_scale);
+  checks.push_back({"no free lunch: by day 730 debt is higher or other spending was cut",
+                    k_check_bandwidth,
+                    keep.at.at(730).debt > ctl.at.at(730).debt || brake < 0.97,
+                    fmt2("debt %.0f vs %.0f", keep.at.at(730).debt, ctl.at.at(730).debt) +
+                        fmt(", spending scale %.3f of control", brake)});
   // The stocks this work adds: industrial depth and trust. Knowledge
   // (research_level) still grows without a pipeline and is judged with P2e.
   const auto engines = [](const Sample& s) {
@@ -390,13 +402,13 @@ int divergence(const Pack& pack, std::uint64_t seed) {
   };
   const std::vector<Focus> focus{
       {"GBR", Engine::Legitimacy,
-       join({raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Healthcare, 0.4}}),
+       join({raise(0, {{Lever::Stability, 0.6}, {Lever::Education, 0.6}, {Lever::Healthcare, 0.6}}),
              enact(0, {"fiscal_rule", "civil_service_reform"})})},
       {"USA", Engine::Military,
        join({raise(0, {{Lever::Military, 0.3}, {Lever::Research, 0.4}}),
              enact(0, {"professional_army", "forward_basing"})})},
       {"CHN", Engine::Economy,
-       join({raise(0, {{Lever::Energy, 0.4}, {Lever::Materials, 0.4}, {Lever::Agriculture, 0.4}}),
+       join({raise(0, {{Lever::Energy, 0.6}, {Lever::Materials, 0.6}, {Lever::Agriculture, 0.6}}),
              enact(0, {"industrial_policy_act", "strategic_reserves_act"})})},
   };
   std::vector<Run> ctl;
@@ -433,11 +445,12 @@ int divergence(const Pack& pack, std::uint64_t seed) {
                                         std::max(1e-9, ctl[i].at.at(k_days).debt) -
                                     1.0))});
     int tiers = 0;
-    for (const auto t : run[i].at.at(k_days).inertia.ratchet_tier) {
-      tiers += t;
+    for (std::size_t k = 0; k < k_ratchet_count; ++k) {
+      tiers += run[i].at.at(k_days).inertia.ratchet_tier[k] -
+               run[i].at.at(0).inertia.ratchet_tier[k];
     }
-    checks.push_back({focus[i].id + " crosses at least one ratchet", k_check_bandwidth,
-                      tiers > 0, fmt("%.0f tiers", static_cast<double>(tiers))});
+    checks.push_back({focus[i].id + " crosses at least one new ratchet", k_check_bandwidth,
+                      tiers > 0, fmt("%.0f new tiers", static_cast<double>(tiers))});
     int moved = 0;
     for (std::size_t k = 0; k < run[i].stance_toward.size(); ++k) {
       if (std::fabs(run[i].stance_toward[k] - ctl[i].stance_toward[k]) > 0.05) {
@@ -473,7 +486,7 @@ int small(const Pack& pack, std::uint64_t seed) {
   if (k_check_bandwidth) {
     const int est_day = first_ratchet_day(pack, seed, "EST", plan);
     const int usa_day = first_ratchet_day(pack, seed, "USA", plan);
-    checks.push_back({"Estonia crosses a ratchet before day 730, the USA not before 1095", true,
+    checks.push_back({"Estonia crosses a new ratchet before day 730, the USA not before 1095", true,
                       est_day >= 0 && est_day < 730 && (usa_day < 0 || usa_day >= 1095),
                       fmt2("day %.0f vs %.0f", est_day, usa_day)});
   } else {

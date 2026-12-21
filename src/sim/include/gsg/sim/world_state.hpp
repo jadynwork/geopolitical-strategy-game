@@ -1235,6 +1235,12 @@ struct CountryState {
 /// education, healthcare, anti-corruption and welfare; military the military
 /// slider.
 [[nodiscard]] EngineArray inertia_engine_inputs(const CountryState& country) noexcept;
+/// Today's program sliders in StartSlider order (inertia.hpp).
+[[nodiscard]] std::array<double, 7> inertia_start_sliders(const CountryState& country) noexcept;
+/// A country's tier on a ratchet (0 when unseeded).
+[[nodiscard]] std::uint8_t ratchet_tier(const CountryState& country, Ratchet ratchet) noexcept;
+/// Experience a newly raised company starts with under veteran doctrine.
+[[nodiscard]] double veteran_experience_floor(const CountryState& country) noexcept;
 
 /// Taylor-rule policy rate for the country today (see macro.hpp).
 [[nodiscard]] double macro_policy_rate(const CountryState& country) noexcept;
@@ -1516,6 +1522,11 @@ public:
   [[nodiscard]] std::vector<char>& wars() noexcept { return wars_; }
 
   /// Companies, engagements and resource sites (forces.hpp).
+  /// Ratchet crossings, newest last (not saved; kept to k_milestone_keep).
+  [[nodiscard]] const std::vector<MilestoneEvent>& milestones() const noexcept {
+    return milestones_;
+  }
+  static constexpr std::size_t k_milestone_keep = 32;
   [[nodiscard]] const ForcesState& forces() const noexcept { return forces_; }
   [[nodiscard]] ForcesState& forces() noexcept { return forces_; }
 
@@ -1616,6 +1627,7 @@ private:
   std::vector<char> alliances_; // 0/1; same pair order as relations_
   std::vector<char> sanctions_; // 0/1; from * n + toward
   std::vector<char> wars_;      // 0/1; same pair order as relations_
+  std::vector<MilestoneEvent> milestones_;
   /// Empty = no player country (default new game / older saves).
   std::string player_country_id_;
   ForcesState forces_;

@@ -184,7 +184,7 @@ GSG_TEST(revenue_is_not_saved) {
   GSG_EXPECT(original.world().countries()[0].period.budget_balance != 0.0);
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=53") != std::string::npos);
+  GSG_EXPECT(text.find("version=54") != std::string::npos);
   GSG_EXPECT(text.find("income_tax") == std::string::npos);
   GSG_EXPECT(text.find("production_tax") == std::string::npos);
   GSG_EXPECT(text.find("consumption_tax") == std::string::npos);

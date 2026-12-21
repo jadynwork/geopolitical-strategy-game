@@ -137,17 +137,40 @@ void WorldState::apply_gdp_day() noexcept {
       d_debt = -base * MacroParams::k_rate_demand_effect * real_gap /
                MacroParams::k_days_per_year;
     }
+    // P2e: the program flows keep their value at the calibrated sliders and a
+    // share of any change from there (InertiaParams::k_flow_deviation, times
+    // the bandwidth efficiency): lasting output comes from the stocks.
+    const bool damped = owner != nullptr && owner->inertia.seeded;
+    double flow_share = 1.0;
+    std::array<double, 7> start{};
+    if (damped) {
+      start = owner->inertia.start_sliders;
+      flow_share = InertiaParams::k_flow_deviation * owner->inertia_explain.efficiency;
+      const double program_start =
+          (start[0] + start[1] + start[2] + start[3] + start[4]) / 5.0;
+      program = program_start + flow_share * (program - program_start);
+    }
     const double d_program = base * EconomyParams::k_gdp_program_rate * program;
     const SectorMix mix = sector_mix(region, owner);
+    double spend_index = mix.spend_index;
+    if (damped) {
+      const double start_index = sector_spend_index(owner, start[4], start[5], start[6], start[1],
+                                                    start[2], start[3]);
+      spend_index = start_index + flow_share * (spend_index - start_index);
+    }
     const double d_sector =
-        base * EconomyParams::k_gdp_sector_rate * (mix.spend_index - 1.0);
+        base * EconomyParams::k_gdp_sector_rate * (spend_index - 1.0);
 
     double d_trend = 0.0;
     if (owner != nullptr) {
-      const double investment = (clamp01(owner->research_spending) +
-                                 clamp01(owner->education_investment) +
-                                 clamp01(owner->infrastructure_investment)) /
-                                3.0;
+      double investment = (clamp01(owner->research_spending) +
+                           clamp01(owner->education_investment) +
+                           clamp01(owner->infrastructure_investment)) /
+                          3.0;
+      if (damped) {
+        const double investment_start = (start[3] + start[1] + start[0]) / 3.0;
+        investment = investment_start + flow_share * (investment - investment_start);
+      }
       double fiscal = 0.0;
       if (national > 0.0) {
         fiscal = owner->period.fiscal_gap / national;
@@ -372,9 +395,19 @@ void WorldState::apply_industry_day() noexcept {
         s.blocked_set = true;
       }
       e.shock = std::max(0.0, e.blocked - s.blocked0);
-      e.missing = (1.0 - IndustryParams::k_immediate_diversion) *
-                  std::max(0.0, e.shock - s.adapted);
-      s.adapted = adapt(s.adapted, e.shock, dt);
+      // P2e: a sanction-resistant economy re-routes more at once and adapts
+      // faster; strategic reserves cushion the first shock.
+      double diversion = IndustryParams::k_immediate_diversion;
+      double adapt_dt = dt;
+      if (ratchet_tier(country, Ratchet::SanctionResistant) > 0) {
+        diversion = InertiaParams::k_resistant_diversion;
+        adapt_dt = dt * InertiaParams::k_resistant_adaptation;
+      }
+      if (is_adopted(country.government, "strategic_reserves_act")) {
+        diversion = std::min(1.0, diversion + LawParams::k_reserves_diversion);
+      }
+      e.missing = (1.0 - diversion) * std::max(0.0, e.shock - s.adapted);
+      s.adapted = adapt(s.adapted, e.shock, adapt_dt);
       e.loss = supply_losses(s.import_penetration, e.missing);
     }
     const double next = supply_factor(s.shares, e.loss);

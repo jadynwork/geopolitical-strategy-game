@@ -107,7 +107,7 @@ GSG_TEST(inertia_ratchet_has_hysteresis) {
 
 GSG_TEST(inertia_bandwidth_penalises_pushing_everything) {
   const double cap = gsg::bandwidth_capacity(0.5, 0.5);
-  GSG_EXPECT(near(cap, (0.6 + 0.3) * (0.7 + 0.3)));
+  GSG_EXPECT(near(cap, (0.25 + 0.075) * (0.7 + 0.3)));
   GSG_EXPECT(near(gsg::bandwidth_efficiency(0.0, cap), 1.0));
   GSG_EXPECT(near(gsg::bandwidth_efficiency(0.5 * cap, cap), 1.0));
   GSG_EXPECT(near(gsg::bandwidth_efficiency(2.0 * cap, cap), 0.5));
@@ -147,7 +147,7 @@ GSG_TEST(inertia_state_laws_and_war_damage_survive_save_and_load) {
   w.forces().war_goals().push_back({"bbb", "aaa", gsg::WarReason::DefendAlly, 471, {}});
 
   const auto text = gsg::serialize_simulation(sim);
-  GSG_EXPECT(text.find("version=53") != std::string::npos);
+  GSG_EXPECT(text.find("version=54") != std::string::npos);
   gsg::Simulation loaded{};
   gsg::deserialize_simulation(loaded, text);
   GSG_EXPECT(loaded.world() == sim.world());
@@ -172,7 +172,7 @@ GSG_TEST(inertia_old_saves_load_with_no_inertia_state) {
                      line.find("_war_damage=") != std::string::npos ||
                      line.rfind("grievance", 0) == 0 || line.rfind("crisis", 0) == 0 ||
                      line.rfind("war_goal", 0) == 0;
-    if (line == "version=53") {
+    if (line == "version=54") {
       old += "version=50\n";
     } else if (!v51) {
       old += line + "\n";
@@ -310,9 +310,9 @@ GSG_TEST(inertia_v51_save_takes_its_anchors_from_the_stocks) {
   (void)sim.world().seed_starting_programs({});
   sim.world().countries()[0].inertia.institutional_trust = 0.61;
   std::string text = gsg::serialize_simulation(sim);
-  const auto ver = text.find("version=53");
+  const auto ver = text.find("version=54");
   GSG_EXPECT(ver != std::string::npos);
-  text.replace(ver, std::string("version=53").size(), "version=51");
+  text.replace(ver, std::string("version=54").size(), "version=51");
   std::string v51;
   std::size_t start = 0;
   while (start < text.size()) {
