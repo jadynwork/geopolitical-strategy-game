@@ -26,7 +26,7 @@ endif()
 # four in-game years several times, so they carry the "proof" label and CI
 # runs them in their own step (ctest -L proof), apart from the quick tests.
 if(BUILD_TESTING)
-  foreach(scenario tanker divergence small)
+  foreach(scenario tanker divergence small lockin)
     add_test(NAME proof_${scenario} COMMAND gsg_headless --proof ${scenario} --seed 1)
     set_tests_properties(proof_${scenario} PROPERTIES LABELS proof TIMEOUT 1800)
   endforeach()
