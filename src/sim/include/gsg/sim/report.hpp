@@ -113,6 +113,10 @@ struct CountryReport {
   double services_share{0.0};
   double supply_factor{1.0};       ///< 1 = no imported inputs missing
   double trade_blocked_share{0.0}; ///< share of world trade blocked (GDP-weighted)
+  /// Inertia state (docs/INERTIA_ARCHITECTURE.md): mass, stocks, today's
+  /// engine inputs against their calibrated start, and the output level factor.
+  InertiaState inertia{};
+  InertiaExplain inertia_explain{};
   double military{0.0};  // military_spending
   double army_strength{0.0};
   double army_tied_down{0.0}; // army reduced by rebelling regions on the last rebellion day

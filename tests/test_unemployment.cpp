@@ -171,7 +171,7 @@ GSG_TEST(unemployment_save_load_preserves_value) {
   original.world().regions()[0].unemployment = 0.17;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=51") != std::string::npos);
+  GSG_EXPECT(text.find("version=52") != std::string::npos);
   GSG_EXPECT(text.find("unemployment") != std::string::npos);
 
   gsg::Simulation restored{};
@@ -341,7 +341,7 @@ GSG_TEST(unemployment_gdp_drop_is_not_saved) {
   gsg::Simulation original;
   original.world() = world;
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=51") != std::string::npos);
+  GSG_EXPECT(text.find("version=52") != std::string::npos);
   gsg::Simulation restored;
   gsg::deserialize_simulation(restored, text);
   GSG_EXPECT(nearly_equal(restored.world().regions()[0].unemployment, 0.22));

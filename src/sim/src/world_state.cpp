@@ -234,6 +234,9 @@ std::size_t WorldState::seed_starting_programs(const std::vector<data::StatRow>&
       ++sourced;
     }
   }
+  // Inertia stocks start from the pack and the starting sliders (P2a of
+  // docs/INERTIA_ARCHITECTURE.md), so the game start stays one call.
+  seed_inertia(rows);
   return sourced;
 }
 
@@ -485,6 +488,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_inflation_day();
   apply_interest_rate_day();
   apply_crime_day();
+  apply_inertia_day();
   apply_gdp_day();
   apply_rebellion_day();
   apply_population_day();

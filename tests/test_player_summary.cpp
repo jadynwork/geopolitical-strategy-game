@@ -104,7 +104,7 @@ GSG_TEST(player_country_save_load_and_old_save) {
     original.replace_state(std::move(clock), std::move(rng), std::move(world));
   }
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=51") != std::string::npos);
+  GSG_EXPECT(text.find("version=52") != std::string::npos);
   GSG_EXPECT(text.find("player_country=ccc") != std::string::npos);
 
   gsg::Simulation restored{};
@@ -124,15 +124,15 @@ GSG_TEST(player_country_save_load_and_old_save) {
   const auto line_end = v39_text.find('\n', pc);
   GSG_EXPECT(line_end != std::string::npos);
   v39_text.erase(pc, line_end - pc + 1);
-  const auto ver = v39_text.find("version=51");
+  const auto ver = v39_text.find("version=52");
   GSG_EXPECT(ver != std::string::npos);
-  v39_text.replace(ver, std::string("version=51").size(), "version=39");
+  v39_text.replace(ver, std::string("version=52").size(), "version=39");
 
   gsg::Simulation old{};
   gsg::deserialize_simulation(old, v39_text);
   GSG_EXPECT(old.world().player_country().empty());
   const auto upgraded = gsg::serialize_simulation(old);
-  GSG_EXPECT(upgraded.find("version=51") != std::string::npos);
+  GSG_EXPECT(upgraded.find("version=52") != std::string::npos);
   GSG_EXPECT(upgraded.find("player_country=\n") != std::string::npos ||
              upgraded.find("player_country=\r\n") != std::string::npos);
 }

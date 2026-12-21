@@ -88,6 +88,39 @@ struct InertiaParams {
 
   /// Starting doctrine: the experience AI starting companies already get.
   static constexpr double k_default_doctrine = 0.3;
+
+  // --- Targets and adjustment (P2a; PLACEHOLDER) ---------------------------
+  /// A stock's target moves this much per unit of effort above (or below)
+  /// the engine's effort at calibration: target = anchor + slope · (effort − start).
+  static constexpr double k_target_slope = 0.55;
+  /// Below the calibrated effort the target does not fall (slope 0): AI
+  /// governments trim the neutral starting programs (D-017) to almost nothing
+  /// in default play, and the USA's year-2 growth already sits 0.02 points
+  /// inside the five-year bound (−2.98% against −3%). Neglect is costed by
+  /// the bandwidth and trust drains of P2e instead.
+  static constexpr double k_target_slope_down = 0.0;
+  /// Yearly share of the gap to the target that a stock closes when it rises
+  /// (build) and when it falls (wear). Wear is slow: built capacity outlasts
+  /// the spending that built it.
+  static constexpr double k_rate_up_industrial_depth = 0.35;
+  static constexpr double k_rate_up_trust = 0.45;
+  static constexpr double k_rate_up_doctrine = 0.40;
+  static constexpr double k_rate_down = 0.06;
+
+  // --- Output level (P2a) ---------------------------------------------------
+  /// Log-level semi-elasticities of potential output to each stock's change
+  /// since calibration, like MacroParams::k_level_*: potential and GDP move
+  /// together, so the output gap does not pull a built stock back.
+  static constexpr double k_level_industrial_depth = 0.35;
+  static constexpr double k_level_trust = 0.25;
+
+  // --- Seeding from the statistics pack (P2a) ------------------------------
+  /// depth = (manufacturing VA % + share · capital formation %) / divisor.
+  static constexpr double k_seed_capital_formation_share = 0.5;
+  static constexpr double k_seed_depth_divisor = 70.0;
+  static constexpr double k_seed_depth_default = 0.3;
+  static constexpr double k_seed_stock_min = 0.05;
+  static constexpr double k_seed_stock_max = 0.90;
   static constexpr double k_days_per_year = 365.0;
 };
 
@@ -112,8 +145,21 @@ struct InertiaState {
   /// National gravity: one-year slow average, and the value at calibration.
   double gravity_slow{0.0};
   double gravity_start{0.0};
+  /// Industrial depth, trust and doctrine at calibration (saved from v52):
+  /// their output level and targets are measured against these.
+  std::array<double, 3> anchor{};
 
   [[nodiscard]] friend bool operator==(const InertiaState&, const InertiaState&) = default;
+};
+
+/// Why the stocks moved on the latest day (ephemeral; rebuilt each day).
+struct InertiaExplain {
+  EngineArray input{};          ///< engine effort the sliders ask for today
+  double depth_target{0.0};
+  double trust_target{0.0};
+  double doctrine_target{0.0};
+  double level_factor{1.0};     ///< potential multiplier from the stocks
+  double level_change{0.0};     ///< factor today / factor yesterday − 1
 };
 
 /// Ratchet thresholds for one tier: up at `up`, down below `down` (down < up).
@@ -144,6 +190,21 @@ struct RatchetBand {
 /// unchanged. `bands` lists tier 1, 2, ... in order.
 [[nodiscard]] std::uint8_t ratchet_step(std::uint8_t tier, double value,
                                         const RatchetBand* bands, std::size_t band_count) noexcept;
+
+/// anchor + slope · (effort − start) above the start and
+/// anchor + slope_down · (effort − start) below it, clamped to [floor, 1].
+[[nodiscard]] double stock_target(double anchor, double effort, double start, double slope,
+                                  double slope_down, double floor) noexcept;
+
+/// Moves `stock` toward `target`: by rate_up · gap · dt when it rises and
+/// rate_down · gap · dt when it falls (yearly rates, dt in years), never past
+/// the target. Clamped to [0, 1].
+[[nodiscard]] double stock_approach(double stock, double target, double rate_up,
+                                    double rate_down, double dt_years) noexcept;
+
+/// exp(k_depth · (depth − depth anchor) + k_trust · (trust − trust anchor)).
+/// Exactly 1 when both stocks sit on their anchors.
+[[nodiscard]] double inertia_level_factor(const InertiaState& state) noexcept;
 
 /// min(1, capacity / load), 1 when load <= 0. capacity from mass and trust.
 [[nodiscard]] double bandwidth_capacity(double mass, double trust) noexcept;

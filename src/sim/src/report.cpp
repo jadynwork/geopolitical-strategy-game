@@ -122,6 +122,8 @@ std::optional<CountryReport> make_country_report(const WorldState& world,
   }
   report.supply_factor = country->industry.supply_factor;
   report.trade_blocked_share = country->industry_explain.blocked;
+  report.inertia = country->inertia;
+  report.inertia_explain = country->inertia_explain;
   report.trade_active = country->external.active();
   if (report.trade_active) {
     const ExternalState& x = country->external;
@@ -345,6 +347,17 @@ std::string format_country_report(const CountryReport& report) {
       << report.services_share << " (agri,extr,manu,other,serv)\n"
       << "  supply_factor=" << report.supply_factor << '\n'
       << "  trade_blocked_share=" << report.trade_blocked_share << '\n'
+      << "  inertia_mass=" << report.inertia.mass << '\n'
+      << "  inertia_stocks=" << report.inertia.industrial_depth << ','
+      << report.inertia.institutional_trust << ',' << report.inertia.doctrine << ','
+      << report.inertia.war_exhaustion << '\n'
+      << "  inertia_anchor=" << report.inertia.anchor[0] << ',' << report.inertia.anchor[1] << ','
+      << report.inertia.anchor[2] << '\n'
+      << "  inertia_input=" << report.inertia_explain.input[0] << ','
+      << report.inertia_explain.input[1] << ',' << report.inertia_explain.input[2]
+      << " start=" << report.inertia.input_start[0] << ',' << report.inertia.input_start[1]
+      << ',' << report.inertia.input_start[2] << '\n'
+      << "  inertia_level_factor=" << report.inertia_explain.level_factor << '\n'
       << "  military=" << report.military << '\n'
       << "  army_strength=" << report.army_strength << '\n'
       << "  army_tied_down=" << report.army_tied_down << '\n'
@@ -512,6 +525,7 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.gdp, "employment", period.gdp_employment);
   push_if(out.gdp, "external_trade", period.gdp_external);
   push_if(out.gdp, "supply_chain", period.gdp_supply_chain);
+  push_if(out.gdp, "inertia", period.gdp_inertia);
 
   // Cause chain of the macro targets (economy stage 1).
   const MacroExplain& e = country->macro_explain;
@@ -549,8 +563,9 @@ std::optional<InertiaSnapshot> make_inertia_snapshot(const WorldState& world,
   snap.institutional_trust = n.institutional_trust;
   snap.doctrine = n.doctrine;
   snap.war_exhaustion = n.war_exhaustion;
-  snap.engine_index[static_cast<std::size_t>(Engine::Economy)] =
-      0.5 * (snap.industrial_depth + snap.knowledge);
+  // Knowledge stays out of the economy index until it has a build lag of its
+  // own (P2e): research_level still grows straight from the slider.
+  snap.engine_index[static_cast<std::size_t>(Engine::Economy)] = snap.industrial_depth;
   snap.engine_index[static_cast<std::size_t>(Engine::Legitimacy)] = snap.institutional_trust;
   snap.engine_index[static_cast<std::size_t>(Engine::Military)] = snap.doctrine;
   snap.ratchet_tier = n.ratchet_tier;

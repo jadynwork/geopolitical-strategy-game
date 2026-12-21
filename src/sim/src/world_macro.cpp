@@ -89,7 +89,8 @@ void WorldState::apply_macro_day() noexcept {
     m.days_since_settle = 0;
     MacroExplain e;
     const double potential_before =
-        potential_of(m, totals.population, country.industry.supply_factor);
+        potential_of(m, totals.population,
+                     country.industry.supply_factor * inertia_level_factor(country.inertia));
 
     // Capital: K' = K + (I − δK)·dt with I = (s + public share · infra slider)·Y.
     const double invest_share =
@@ -104,7 +105,8 @@ void WorldState::apply_macro_day() noexcept {
 
     e.output = totals.output;
     e.labor_natural = totals.population * (1.0 - clamp01(m.natural_unemployment));
-    e.potential = potential_of(m, totals.population, country.industry.supply_factor);
+    e.potential = potential_of(m, totals.population,
+                     country.industry.supply_factor * inertia_level_factor(country.inertia));
     e.potential_growth =
         potential_before > 0.0 ? (e.potential / potential_before - 1.0) / dt : 0.0;
     m.output_gap = std::clamp(output_gap(e.output, e.potential), -0.5, 0.5);
