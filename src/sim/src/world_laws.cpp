@@ -1,6 +1,7 @@
 // Laws in force (docs/INERTIA_ARCHITECTURE.md 2.6, phase P2c). The catalogue
 // and rules are in laws.hpp; this file applies them to the world each day.
 #include "gsg/sim/laws.hpp"
+#include "gsg/sim/assessment.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
 
@@ -39,7 +40,47 @@ void hold_bands(CountryState& c) noexcept {
   }
 }
 
+/// The law each personality favours when nothing presses.
+[[nodiscard]] std::string_view favourite_law(GovernmentPersonality p) noexcept {
+  switch (p) {
+  case GovernmentPersonality::growth: return "export_promotion";
+  case GovernmentPersonality::austerity: return "fiscal_rule";
+  case GovernmentPersonality::populist: return "universal_healthcare";
+  case GovernmentPersonality::militarist: return "professional_army";
+  }
+  return {};
+}
+
 } // namespace
+
+void WorldState::apply_ai_laws(const std::vector<std::vector<std::size_t>>& neighbours) {
+  for (std::size_t i = 0; i < countries_.size(); ++i) {
+    CountryState& c = countries_[i];
+    if (!c.inertia.seeded || c.government.cooldown_days > 0 ||
+        (!player_country_id_.empty() && c.id == player_country_id_) ||
+        (!no_ai_laws_id_.empty() && c.id == no_ai_laws_id_)) {
+      continue;
+    }
+    AiLawView view;
+    view.favourite = favourite_law(
+        government_personality(c.iso2.empty() ? std::string_view{c.id} : std::string_view{c.iso2}));
+    view.approval = c.approval;
+    view.risk_premium = c.macro_explain.risk_premium;
+    view.trade_shock = c.industry_explain.shock;
+    for (const auto& other : countries_) {
+      if (other.id != c.id && at_war(c.id, other.id)) {
+        view.at_war = true;
+        break;
+      }
+    }
+    view.threatened = rising_power_military(*this, i, neighbours) > 0.0;
+    if (const auto id = ai_law_to_repeal(c.government, view); !id.empty()) {
+      (void)repeal_law(c.id, id);
+    } else if (const auto next = ai_law_to_enact(c.government, view); !next.empty()) {
+      (void)enact_law(c.id, next);
+    }
+  }
+}
 
 LawError WorldState::enact_law(std::string_view country_id, std::string_view law_id) {
   CountryState* c = find_country(country_id);

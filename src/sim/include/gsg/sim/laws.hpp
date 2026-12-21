@@ -59,8 +59,9 @@ struct LawDef {
   double lag_multiplier{1.0};
   /// Approval change per day while in force.
   double approval_daily_delta{0.0};
-  /// What the law will also do once its own system lands (shown, not applied).
-  std::string_view later;
+  /// Its special effect, applied where that system lives (shown in
+  /// law_effect_text).
+  std::string_view effect;
 };
 
 struct LawParams {
@@ -90,6 +91,17 @@ struct LawParams {
   static constexpr double k_professional_upkeep = 1.10;
   static constexpr double k_conscription_ceiling = 1.5;
   static constexpr double k_forward_basing_projection = 1.3;
+  /// AI law choice: political capital kept back for emergencies, the trade
+  /// shock that calls for Strategic Reserves and the one that ends the need,
+  /// the risk premium above which it takes on no new cost and the one at
+  /// which it gives a costly law up, and the least approval for an unpopular
+  /// or optional law.
+  static constexpr double k_ai_law_reserve = 2.0;
+  static constexpr double k_ai_law_shock = 0.05;
+  static constexpr double k_ai_law_shock_over = 0.01;
+  static constexpr double k_ai_law_premium_ok = 0.01;
+  static constexpr double k_ai_law_premium_bad = 0.05;
+  static constexpr double k_ai_law_min_approval = 0.40;
 };
 
 /// A country's government state for laws (saved on CountryState from v51;
@@ -113,6 +125,10 @@ struct GovernmentState {
 
 /// The law catalogue: three laws per engine.
 [[nodiscard]] std::span<const LawDef> law_catalogue() noexcept;
+
+/// What a law does, in one short line for the screen: the sliders it holds,
+/// what it speeds up, and what it costs.
+[[nodiscard]] std::string law_effect_text(const LawDef& law);
 
 /// Returns the catalogue entry for `id`, or nullptr if there is none.
 [[nodiscard]] const LawDef* find_law(std::string_view id) noexcept;
@@ -145,6 +161,31 @@ enum class LawError : std::uint8_t {
                                 double trust);
 [[nodiscard]] LawError repeal_on(GovernmentState& gov, const LawDef& law, double mass,
                                  double trust);
+
+/// What an AI government looks at when it considers a law, once a month.
+struct AiLawView {
+  /// The law its personality favours in good times (a catalogue id).
+  std::string_view favourite;
+  double approval{0.5};
+  double risk_premium{0.0};
+  /// Share of its trade newly blocked (sanctions, wars).
+  double trade_shock{0.0};
+  bool at_war{false};
+  /// A fast-rising neighbour (assessment.hpp).
+  bool threatened{false};
+};
+/// The law an AI would enact now, or empty. A need comes first: Conscription
+/// or a Professional Army in war or under threat, Strategic Reserves when its
+/// trade is cut off. Without one it saves up for its favourite, keeping
+/// k_ai_law_reserve capital back, and only while its credit and approval are
+/// sound.
+[[nodiscard]] std::string_view ai_law_to_enact(const GovernmentState& gov,
+                                               const AiLawView& view) noexcept;
+/// The law an AI would repeal now, or empty: a need law whose need has
+/// passed, or a costly one it can no longer afford. Never within
+/// k_early_repeal_days, so the AI does not break fresh commitments.
+[[nodiscard]] std::string_view ai_law_to_repeal(const GovernmentState& gov,
+                                                const AiLawView& view) noexcept;
 
 /// Adds capital, clamped to [0, cap].
 void add_political_capital(GovernmentState& gov, double amount, double cap);

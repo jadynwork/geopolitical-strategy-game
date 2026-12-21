@@ -1149,7 +1149,7 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
   graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1,
                               .page = gsg::ui::PlayTab::Policy};
   // P3c: the Military page plots doctrine, its engine, not population.
-  graphs[k_graph_doctrine] = {.name = "Doctrine", .decimals = 2,
+  graphs[k_graph_doctrine] = {.name = "Doctrine", .decimals = 3,
                                 .page = gsg::ui::PlayTab::Military};
   graphs[k_graph_budget] = {.name = "Budget balance / yr", .decimals = 1,
                             .page = gsg::ui::PlayTab::Policy};
@@ -1196,8 +1196,8 @@ void sample_stock_trends(const gsg::WorldState& world) {
   const double now = h.at(h.size() - 1).value_or(0.0);
   const double then = h.at(h.size() - 1 - k_trend_days).value_or(now);
   char buf[24];
-  std::snprintf(buf, sizeof(buf), "%+.2f/yr",
-                (now - then) * 365.0 / static_cast<double>(k_trend_days));
+  std::snprintf(buf, sizeof(buf), "%+.1f pts/yr",
+                (now - then) * 100.0 * 365.0 / static_cast<double>(k_trend_days));
   return buf;
 }
 
@@ -1420,6 +1420,10 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
 [[nodiscard]] std::string format_fixed(double v, int decimals) {
   char buf[32];
   std::snprintf(buf, sizeof(buf), "%.*f", decimals, v);
+  // A tiny negative rounds to "-0.0"; show it as zero.
+  if (buf[0] == '-' && std::strspn(buf + 1, "0.") == std::strlen(buf + 1)) {
+    return buf + 1;
+  }
   return buf;
 }
 
@@ -1592,13 +1596,14 @@ using StatIndex = std::unordered_map<std::string, gsg::data::StatRow>;
 [[nodiscard]] std::string debt_value_text(double sim_debt,
                                           const StatIndex& index,
                                           const std::string& iso3) {
-  std::string text = format_fixed(sim_debt, 1);
+  // Four digits and up drop the decimal, so the figure stays in its column.
+  std::string text = format_fixed(sim_debt, sim_debt >= 1000.0 ? 0 : 1);
   const auto it = index.find(iso3);
   if (it == index.end() || !it->second.value) {
     return text;
   }
-  text += "  ref ";
-  text += format_fixed(*it->second.value, 1);
+  text += " ref ";
+  text += format_fixed(*it->second.value, 0) + "%";
   return text;
 }
 
@@ -1687,9 +1692,7 @@ void refresh_overview_engines(gsg::ui::PlayHud& hud, const gsg::WorldState& worl
   const std::size_t trend[] = {0, 2, 1};
   const bool player = c.id == world.player_country();
   for (std::size_t k = 0; k < hud.overview_engine_values.size(); ++k) {
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%.2f", level[k]);
-    std::string text = buf;
+    std::string text = format_percent(level[k]);
     if (player) {
       text += " " + stock_velocity(stock_trends().stocks[trend[k]]);
     }
@@ -1886,10 +1889,8 @@ void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::CountryState& play
   }
   const double stocks[] = {n.industrial_depth, n.doctrine, n.institutional_trust};
   for (std::size_t k = 0; k < hud.policy_sections.size() && k < 3; ++k) {
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), "%.2f", stocks[k]);
     const std::string title = std::string(k_section_names[k]) + "  " + k_stock_names[k] + " " +
-                              buf + "  " + stock_velocity(stock_trends().stocks[k]);
+                              format_percent(stocks[k]) + "  " + stock_velocity(stock_trends().stocks[k]);
     (void)hud.ui.set_label_text(hud.policy_sections[k].title, title);
   }
   const auto& gov = player.government;
@@ -1931,7 +1932,7 @@ void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::CountryState& play
       std::snprintf(status, sizeof(status), "Costs %.0f", law.political_capital_cost);
     }
     (void)hud.ui.set_label_text(row.status, status);
-    (void)hud.ui.set_label_text(row.action, adopted ? "Repeal" : "Enact");
+    set_button_text(hud.ui, row.action, adopted ? "Repeal" : "Enact");
     gsg::ui::set_content_visible(hud, row.action, error == gsg::LawError::None);
   }
 }
@@ -1967,6 +1968,24 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     hud.rows[i].pipeline = -1.0;
   }
   refresh_inertia_policy(hud, *player);
+}
+
+/// The law whose row on the Policy page is under the pointer, or -1.
+[[nodiscard]] int hovered_law(const gsg::ui::PlayHud& hud, int x, int y) {
+  if (hud.tab != gsg::ui::PlayTab::Policy) {
+    return -1;
+  }
+  const auto catalogue = gsg::law_catalogue();
+  for (std::size_t i = 0; i < hud.laws.rows.size() && i < catalogue.size(); ++i) {
+    const auto* name = hud.ui.find(hud.laws.rows[i].name);
+    const auto* action = hud.ui.find(hud.laws.rows[i].action);
+    if (name && action && x >= name->bounds.x &&
+        x < action->bounds.x + action->bounds.width && y >= action->bounds.y &&
+        y < action->bounds.y + action->bounds.height) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
 }
 
 void show_diplo_action(gsg::ui::PlayHud& hud, gsg::ui::WidgetId id, bool on) {
@@ -2159,9 +2178,10 @@ void refresh_diplomacy_inertia(gsg::ui::PlayHud& hud, const gsg::WorldState& wor
                      : stance <= -0.3 ? "hostile to you"
                      : stance <= -0.05 ? "wary of you"
                                        : "neutral toward you";
-  std::string line = std::string("Their stance: ") + mood;
+  const bool wartime = world.at_war(me, target.id);
+  std::string line = std::string("Their stance: ") + (wartime ? "at war with you" : mood);
   const auto reason = stance_reason_cached(world, target.id, me);
-  if (reason != gsg::StanceReason::None && (stance >= 0.05 || stance <= -0.05)) {
+  if (!wartime && reason != gsg::StanceReason::None && (stance >= 0.05 || stance <= -0.05)) {
     line += " (" + std::string(gsg::stance_reason_name(reason)) + ")";
   }
   (void)hud.ui.set_label_text(hud.diplo_stance, line);
@@ -2202,13 +2222,19 @@ void refresh_diplomacy_inertia(gsg::ui::PlayHud& hud, const gsg::WorldState& wor
     }
   }
   const auto* mine = world.find_country(me);
-  char buf[128];
-  std::snprintf(buf, sizeof(buf), "%s%zu regions   Exhaustion you %.0f%% / them %.0f%%, peace at %.0f%%",
-                regions > 0 ? (theirs ? "Their war goal: " : "Your war goal: ") : "No war goal: ",
-                regions, mine ? 100.0 * mine->inertia.war_exhaustion : 0.0,
+  std::string goal;
+  if (regions > 0) {
+    goal = (theirs ? "Their war goal: " : "Your war goal: ") + std::to_string(regions) +
+           (regions == 1 ? " region   " : " regions   ");
+  }
+  const auto answer = gsg::peace_answer(world, me, target.id);
+  char buf[160];
+  std::snprintf(buf, sizeof(buf), "Exhaustion you %.0f%% / them %.0f%%   Would %s peace: %s",
+                mine ? 100.0 * mine->inertia.war_exhaustion : 0.0,
                 100.0 * target.inertia.war_exhaustion,
-                100.0 * gsg::ForcesParams::k_peace_exhaustion);
-  (void)hud.ui.set_label_text(hud.diplo_war, buf);
+                gsg::accepts(answer) ? "accept" : "refuse",
+                std::string(gsg::peace_answer_text(answer)).c_str());
+  (void)hud.ui.set_label_text(hud.diplo_war, goal + buf);
 }
 
 void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
@@ -2256,9 +2282,16 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   }
   set_hud_line(hud.ui, hud.diplo_target, "Target",
                display_or_id(target->name, target->id));
-  char status[96];
-  std::snprintf(status, sizeof(status), "Sanctions %s   War %s",
-                sanctioned ? "ON" : "off", wartime ? "ON" : "off");
+  std::string status = std::string("Sanctions ") + (sanctioned ? "ON" : "off") +
+                       "   War " + (wartime ? "ON" : "off");
+  // AI governments legislate too; show what the target has in force.
+  std::string laws;
+  for (const auto& id : target->government.adopted) {
+    if (const auto* law = gsg::find_law(id)) {
+      laws += (laws.empty() ? "" : ", ") + std::string(law->name);
+    }
+  }
+  status += "   Laws: " + (laws.empty() ? std::string("none") : laws);
   (void)hud.ui.set_label_text(hud.diplo_status, status);
   refresh_diplomacy_inertia(hud, world, *target);
 }
@@ -2760,6 +2793,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       space_backdrop_dirty = false;
     };
 
+    // The other side's answer to the last diplomatic action, shown on the
+    // status line while the same country stays selected, for 30 days.
+    struct DiploReply {
+      std::string text;
+      std::string target;
+      std::uint64_t day = 0;
+    } diplo_reply;
+    int law_hint = -1;  // law row under the pointer; its effects show instead
     auto refresh_playing_labels = [&](const char* frame_text) {
       refresh_top_bar(hud, sim_time, show_adm1, frame_text);
       refresh_inspector(hud, sim.world(), sim_time, selection, roster,
@@ -2768,7 +2809,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       refresh_milestone_notice(hud, sim.world());
       refresh_viewing_banner(hud, sim.world(), selection);
       refresh_policy_rows(hud, sim.world());
+      if (law_hint >= 0) {
+        (void)hud.ui.set_label_text(
+            hud.laws.summary,
+            gsg::law_effect_text(gsg::law_catalogue()[static_cast<std::size_t>(law_hint)]));
+      }
       refresh_diplomacy(hud, sim.world(), selection);
+      if (!diplo_reply.text.empty()) {
+        const auto* shown = selection && selection->place.found
+                                ? find_sim_country(sim.world(), selection->place.iso)
+                                : nullptr;
+        if (shown && shown->id == diplo_reply.target &&
+            sim.world().forces().day() <= diplo_reply.day + 30) {
+          (void)hud.ui.set_label_text(hud.diplo_status, diplo_reply.text);
+        } else {
+          diplo_reply.text.clear();
+        }
+      }
       refresh_info_cards(hud, sim.world());
       // Place the top bar from the strings just written so a longer frame
       // time cannot sit on top of Regions or the Save button.
@@ -3574,6 +3631,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
         gsg::ui::PointerInput pin{pointer.x, pointer.y, primary_down};
         hud.ui.update(pin);
+        if (const int over = hovered_law(hud, pointer.x, pointer.y); over != law_hint) {
+          law_hint = over;
+          dirty = true;
+        }
         refresh_policy_rows(hud, sim.world());
         refresh_diplomacy(hud, sim.world(), selection);
         bool clicked_ui = false;
@@ -3710,6 +3771,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   target && !player_id.empty() && target->id != player_id;
               if (foreign_ok) {
                 bool aid_failed = false;
+                std::string peace_reply;
                 std::optional<gsg::DiploResult> alliance;
                 if (hit == hud.sanction_btn) {
                   (void)sim.world().set_sanction(player_id, target->id, true);
@@ -3723,10 +3785,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                     .done;
                   dirty = true;
                 } else if (hit == hud.war_btn) {
-                  (void)sim.world().set_war(player_id, target->id, true);
+                  (void)gsg::declare_war(sim.world(), player_id, target->id);
                   dirty = true;
                 } else if (hit == hud.peace_btn) {
-                  (void)sim.world().set_war(player_id, target->id, false);
+                  const auto answer = gsg::offer_peace(sim.world(), player_id, target->id);
+                  peace_reply = std::string(gsg::accepts(answer) ? "Peace agreed: "
+                                                                 : "Peace refused: ") +
+                                std::string(gsg::peace_answer_text(answer));
                   dirty = true;
                 } else if (hit == hud.alliance_btn) {
                   // Same rule as the country menu: they accept only when
@@ -3737,12 +3802,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 }
                 refresh_diplomacy(hud, sim.world(), selection);
                 gsg::ui::layout_play_hud(hud, window.width(), window.height());
-                if (aid_failed) {
-                  (void)hud.ui.set_label_text(hud.diplo_status, "Aid failed");
-                }
-                if (alliance) {
-                  (void)hud.ui.set_label_text(hud.diplo_status, alliance->message);
-                }
+                // Kept, because the labels are rebuilt before every frame.
+                diplo_reply = {aid_failed ? std::string("Aid failed")
+                               : alliance ? alliance->message
+                                          : peace_reply,
+                               target->id, sim.world().forces().day()};
                 refresh_country_menu();
               } else if (hit == hud.sanction_btn || hit == hud.lift_btn ||
                          hit == hud.aid_btn || hit == hud.war_btn ||

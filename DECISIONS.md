@@ -306,3 +306,11 @@ place.
 
 Region overlays for war damage and rotation (P3f) wait for the region view
 (#88).
+
+## D-035: AI countries pass laws and judge peace offers (2026-12-21)
+
+AI governments enact and repeal laws by need, then by personality, and a peace
+offer from the player is accepted only for the reasons that end a war between
+two AI countries. Reopens D-028 (AI law adoption was left out) and D-026. Full
+note: `docs/decisions/2026-12-21-ai-laws-and-peace-offers.md`. Reopen when wars
+need negotiated terms, or when AI countries should adopt a second favourite.

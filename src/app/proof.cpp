@@ -285,6 +285,7 @@ private:
                        const Plan& plan, std::vector<int> days, const Events& events = {}) {
   auto sim = new_game(pack, seed);
   auto& world = sim->world();
+  world.set_scripted_laws(id);
   Pins pins(plan, world.find_country(id));
   Run run;
   for (int day = 0; day <= k_days; ++day) {
@@ -363,6 +364,7 @@ struct Check {
                                     const Plan& plan) {
   auto sim = new_game(pack, seed);
   auto& world = sim->world();
+  world.set_scripted_laws(id);
   Pins pins(plan, world.find_country(id));
   std::array<std::uint8_t, k_ratchet_count> start_tiers{};
   for (int day = 0; day <= k_days; ++day) {
