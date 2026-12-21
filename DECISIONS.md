@@ -349,3 +349,25 @@ view work.
 
 Reopen when supply should carry fuel, ammunition and food as goods (fix log
 item 19), or when sea lanes and naval blockades exist.
+
+## D-037: War support and armies living on Food, Energy and Materials (2026-12-21)
+
+Fix log item 19, the war-support and supply-goods parts. **War support** is
+derived from the inertia war exhaustion, not a second meter (never saved):
+`0.6 + 0.2 · trust + 0.25 while defending a declared war − 1.5 · exhaustion`,
+clamped to [0, 1] (`gsg/sim/war_support.hpp`). At war, under 0.35 every region
+the country holds gains up to 0.002 unrest a day; under 0.2 it accepts a
+peace offer, and two AI countries settle, as they already did on exhaustion.
+
+**Army goods** come from the owner's national stocks, drawn from its regions
+in proportion to what each holds: soldiers eat 0.0003 Food a day (three
+civilians' worth), vehicles burn 0.05 Energy a day on the march and 0.1 in
+combat (on top of Energy slowing armour), and each battle fires 0.004
+Materials per soldier and 0.5 per artillery battery (on top of D-022's lost
+vehicles; the battle report keeps them apart). Under a quarter of the default
+stock, hungry troops count as under-supplied (D-036's morale and attrition),
+and short ammunition weakens a company in battle, to half strength with none.
+
+Not covered yet: espionage, nuclear weapons, international bodies, and a
+scaling test for very large armies. Reopen when equipment and ammunition
+become goods of their own.
