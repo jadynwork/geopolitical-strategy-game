@@ -137,7 +137,10 @@ void WorldState::apply_macro_day() noexcept {
     // debt below it changes nothing, because the player's sliders are the only
     // way spending goes up. Raising spending when debt was falling pushed
     // deficits into borrowing in a feedback loop (see docs/ECONOMY_PLAN.md).
-    if (m.fiscal_calibrated() && m.start_debt_ratio > 0.0 && national > 0.0) {
+    // P2e: a Fiscal Rule law is a commitment of its own; its holder skips the
+    // automatic brake (D-014 reopened).
+    if (m.fiscal_calibrated() && m.start_debt_ratio > 0.0 && national > 0.0 &&
+        !is_adopted(country.government, "fiscal_rule")) {
       const double drift = (e.debt_ratio - m.start_debt_ratio) / m.start_debt_ratio;
       const double cut = std::clamp(MacroParams::k_fiscal_response * drift, 0.0,
                                     MacroParams::k_fiscal_step);

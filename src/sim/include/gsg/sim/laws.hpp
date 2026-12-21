@@ -80,6 +80,16 @@ struct LawParams {
   /// Trust lost when a law is repealed within k_early_repeal_days of enactment.
   static constexpr double k_early_repeal_trust = 0.03;
   static constexpr std::uint32_t k_early_repeal_days = 365;
+  /// Law effects from P2e. Fiscal Rule: risk premium cut (yearly rate), and
+  /// its holder skips the automatic debt brake (D-014). Strategic Reserves:
+  /// extra share of blocked trade re-routed at once. Professional Army: army
+  /// upkeep multiplier. Conscription: mobilisation ceiling multiplier.
+  /// Forward Basing: power projection multiplier.
+  static constexpr double k_fiscal_rule_premium = 0.01;
+  static constexpr double k_reserves_diversion = 0.15;
+  static constexpr double k_professional_upkeep = 1.10;
+  static constexpr double k_conscription_ceiling = 1.5;
+  static constexpr double k_forward_basing_projection = 1.3;
 };
 
 /// A country's government state for laws (saved on CountryState from v51;

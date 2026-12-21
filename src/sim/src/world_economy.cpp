@@ -312,9 +312,12 @@ void WorldState::apply_economy_day() noexcept {
                                     EconomyParams::k_readiness_step);
 
     // Army upkeep scales with strength (paid with other costs; unpaid → debt).
-    const double army_upkeep =
+    double army_upkeep =
         clamp_low_zero(country.army_strength) *
         EconomyParams::k_army_upkeep_per_strength * military_budget_scale;
+    if (is_adopted(country.government, "professional_army")) {
+      army_upkeep *= LawParams::k_professional_upkeep;  // P2e
+    }
 
     // Treasury never goes below 0; unpaid daily costs become debt.
     const double costs = other_costs + army_upkeep;

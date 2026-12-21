@@ -201,7 +201,7 @@ region0_healthcare=0x1.999999999999ap-2
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].corruption, 0.3));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=53") != std::string::npos);
+  GSG_EXPECT(text.find("version=54") != std::string::npos);
   GSG_EXPECT(text.find("corruption") != std::string::npos);
 }
 
@@ -211,7 +211,7 @@ GSG_TEST(corruption_save_load_preserves_value) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=53") != std::string::npos);
+  GSG_EXPECT(text.find("version=54") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);

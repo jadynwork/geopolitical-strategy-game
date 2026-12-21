@@ -28,8 +28,11 @@ double military_deterrence(const CountryState& country) noexcept {
 
 double military_power_projection(const CountryState& country) noexcept {
   const double research = country.research_level < 0.0 ? 0.0 : country.research_level;
+  const double basing = is_adopted(country.government, "forward_basing")
+                            ? LawParams::k_forward_basing_projection
+                            : 1.0;  // P2e
   return military_deterrence(country) *
-         (EconomyParams::k_projection_research_base + research);
+         (EconomyParams::k_projection_research_base + research) * basing;
 }
 
 GoodsTrade region_goods_trade(const RegionState& region,

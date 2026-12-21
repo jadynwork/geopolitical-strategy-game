@@ -19,6 +19,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace gsg {
 
@@ -67,26 +69,61 @@ struct InertiaParams {
   /// Approval lost each day per unit of war exhaustion (P2d).
   static constexpr double k_exhaustion_approval = 0.0003;
 
-  // --- Shared bandwidth -----------------------------------------------------
+  // --- Shared bandwidth (P2e) ---------------------------------------------
   /// capacity = (base + slope · mass) · (trust_base + trust_slope · trust).
-  static constexpr double k_capacity_base = 0.6;
-  static constexpr double k_capacity_mass_slope = 0.6;
+  /// Load is the engines' effort above their calibrated start, times
+  /// (1 + k_friction_mass · mass): a big federation spends more of its
+  /// bandwidth per unit of effort.
+  static constexpr double k_capacity_base = 0.25;
+  static constexpr double k_capacity_mass_slope = 0.15;
   static constexpr double k_capacity_trust_base = 0.7;
   static constexpr double k_capacity_trust_slope = 0.6;
+  static constexpr double k_friction_mass = 0.3;
+  /// Political capital lost per day per unit of load above capacity.
+  static constexpr double k_capital_overload = 0.01;
+  /// Over capacity, the stocks of the engines nobody is pushing wear down
+  /// (to their ratchet floor) at this yearly rate per unit of
+  /// (load / capacity − 1): the blind spots of a country spread too thin.
+  static constexpr double k_overload_decay = 0.10;
+  /// Demand flows from the program sliders (world_gdp.cpp) keep their value
+  /// at the calibrated sliders, but only this share of any change from there:
+  /// lasting output now comes from the stocks, not from spending itself.
+  static constexpr double k_flow_deviation = 0.25;
+  /// Small countries build faster: rise rates × (base − slope · mass).
+  static constexpr double k_agility_base = 1.25;
+  static constexpr double k_agility_slope = 0.6;
+  /// Unrest recovers faster with trust: rate × (base + slope · trust), against
+  /// the same at the calibrated trust (so the start is unchanged).
+  static constexpr double k_recovery_trust_base = 0.6;
+  static constexpr double k_recovery_trust_slope = 0.8;
 
-  // --- Ratchet thresholds ---------------------------------------------------
-  static constexpr double k_sanction_resistant_up = 0.60;
-  static constexpr double k_sanction_resistant_down = 0.40;
-  static constexpr double k_indispensable_up = 0.75;
-  static constexpr double k_indispensable_down = 0.55;
+  // --- Ratchet thresholds and effects (P2e) --------------------------------
+  static constexpr double k_sanction_resistant_up = 0.38;
+  static constexpr double k_sanction_resistant_down = 0.28;
+  static constexpr double k_indispensable_up = 0.70;
+  static constexpr double k_indispensable_down = 0.52;
   static constexpr double k_trusted_borrower_up = 0.60;
   static constexpr double k_trusted_borrower_down = 0.45;
-  static constexpr double k_durable_institutions_up = 0.75;
-  static constexpr double k_durable_institutions_down = 0.60;
-  static constexpr double k_veteran_doctrine_up_1 = 0.45;
-  static constexpr double k_veteran_doctrine_down_1 = 0.35;
-  static constexpr double k_veteran_doctrine_up_2 = 0.70;
-  static constexpr double k_veteran_doctrine_down_2 = 0.55;
+  static constexpr double k_durable_institutions_up = 0.70;
+  static constexpr double k_durable_institutions_down = 0.58;
+  static constexpr double k_veteran_doctrine_up_1 = 0.36;
+  static constexpr double k_veteran_doctrine_down_1 = 0.28;
+  static constexpr double k_veteran_doctrine_up_2 = 0.55;
+  static constexpr double k_veteran_doctrine_down_2 = 0.45;
+  /// Trusted borrower: safe debt ratio up, risk-premium slope down.
+  static constexpr double k_trusted_safe_ratio = 0.3;
+  static constexpr double k_trusted_slope_factor = 0.5;
+  /// Sanction-resistant: blocked trade re-routed at once, and adaptation
+  /// speed multiplier.
+  static constexpr double k_resistant_diversion = 0.7;
+  static constexpr double k_resistant_adaptation = 2.0;
+  /// Veteran doctrine: experience of newly raised companies per tier, and the
+  /// readiness floor (readiness ≥ this × doctrine once tier 1 is held).
+  static constexpr double k_veteran_floor_1 = 0.20;
+  static constexpr double k_veteran_floor_2 = 0.35;
+  static constexpr double k_readiness_doctrine = 0.5;
+  /// Credible deterrent: army ratio an AI needs to attack it (#90 asks 2).
+  static constexpr double k_deterrent_ratio = 3.0;
 
   /// Starting doctrine: the experience AI starting companies already get.
   static constexpr double k_default_doctrine = 0.3;
@@ -150,12 +187,41 @@ struct InertiaState {
   /// Industrial depth, trust and doctrine at calibration (saved from v52):
   /// their output level and targets are measured against these.
   std::array<double, 3> anchor{};
+  /// The program sliders at calibration (saved from v54), in StartSlider
+  /// order: the demand flows are measured against them.
+  std::array<double, 7> start_sliders{};
 
   [[nodiscard]] friend bool operator==(const InertiaState&, const InertiaState&) = default;
 };
 
+/// The program sliders whose starting values InertiaState keeps.
+enum class StartSlider : std::uint8_t {
+  Infrastructure = 0,
+  Education,
+  Healthcare,
+  Research,
+  Agriculture,
+  Energy,
+  Materials,
+};
+
+/// A crossing of a structural threshold, for the news and the UI (not saved).
+struct MilestoneEvent {
+  std::uint64_t day{0};
+  std::string country;
+  Ratchet ratchet{Ratchet::SanctionResistant};
+  std::uint8_t tier{0};
+  bool up{true};
+};
+
+/// "Trusted borrower", "Veteran doctrine" and so on.
+[[nodiscard]] std::string_view ratchet_name(Ratchet ratchet) noexcept;
+
 /// Why the stocks moved on the latest day (ephemeral; rebuilt each day).
 struct InertiaExplain {
+  double load{0.0};             ///< effort above the start, with friction
+  double capacity{0.0};         ///< bandwidth from mass and trust
+  double efficiency{1.0};       ///< share of effort that builds (≤ 1)
   EngineArray input{};          ///< engine effort the sliders ask for today
   double depth_target{0.0};
   double trust_target{0.0};
