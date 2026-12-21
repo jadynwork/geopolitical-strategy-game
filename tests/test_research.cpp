@@ -175,7 +175,7 @@ region0_gdp=0x1.f4p+9
   gsg::deserialize_simulation(restored, v33);
   GSG_EXPECT(nearly_equal(restored.world().countries()[0].research_level, 0.0));
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=52") != std::string::npos);
+  GSG_EXPECT(text.find("version=53") != std::string::npos);
   GSG_EXPECT(text.find("research_level") != std::string::npos);
 }
 
@@ -269,7 +269,7 @@ GSG_TEST(research_save_load_preserves_level) {
   GSG_EXPECT(original.world().set_research_spending("gbr", 0.55));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=52") != std::string::npos);
+  GSG_EXPECT(text.find("version=53") != std::string::npos);
   GSG_EXPECT(text.find("research_spending") != std::string::npos);
 
   gsg::Simulation restored{};

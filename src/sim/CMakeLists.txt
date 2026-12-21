@@ -16,6 +16,7 @@ add_library(gsg_sim
   src/world_resources.cpp
   src/world_ai.cpp
   src/world_inertia.cpp
+  src/world_laws.cpp
   src/macro.cpp
   src/external.cpp
   src/industry.cpp

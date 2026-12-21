@@ -217,6 +217,8 @@ std::string_view unrest_cause_name(UnrestCause cause) noexcept {
     return "Unrest in other regions";
   case UnrestCause::GovernmentChange:
     return "Change of government";
+  case UnrestCause::LawChange:
+    return "New or repealed law";
   case UnrestCause::Count:
     break;
   }

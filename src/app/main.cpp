@@ -14,6 +14,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -34,6 +35,7 @@ void print_usage(const char* argv0) {
       << "       [--research COUNTRY LEVEL] [--stability COUNTRY LEVEL]\n"
       << "       [--agriculture COUNTRY LEVEL] [--energy COUNTRY LEVEL]\n"
       << "       [--materials COUNTRY LEVEL] [--repay COUNTRY LEVEL]\n"
+      << "       [--law COUNTRY LAW_ID]...\n"
       << "       [--stance FROM TO LEVEL] [--aid FROM TO AMOUNT]\n"
       << "       [--sanction FROM TO] [--unsanction FROM TO]\n"
       << "       [--war FROM TO] [--peace FROM TO]\n"
@@ -56,6 +58,8 @@ void print_usage(const char* argv0) {
       << "  --energy ID L    Set energy_spending in [0,1] (default 0)\n"
       << "  --materials ID L Set materials_spending in [0,1] (default 0)\n"
       << "  --repay ID L     Set debt_repayment in [0,1] (default 0)\n"
+      << "  --law ID LAW     Enact a law at the start (repeatable, e.g. civil_service_reform;\n"
+      << "                   the headless runner skips the cooldown between them)\n"
       << "  --stance A B L   Set A's stance toward B in [-1,1] (default 0)\n"
       << "  --aid A B N      Send treasury aid from A to B (N >= 0; capped by A's treasury)\n"
       << "  --sanction A B   A imposes sanctions on B\n"
@@ -146,6 +150,7 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, double>> energy_decision;
   std::optional<std::pair<std::string, double>> materials_decision;
   std::optional<std::pair<std::string, double>> repay_decision;
+  std::vector<std::pair<std::string, std::string>> law_decisions;
   std::optional<std::tuple<std::string, std::string, double>> stance_decision;
   std::optional<std::tuple<std::string, std::string, double>> aid_decision;
   std::optional<std::pair<std::string, std::string>> sanction_decision;
@@ -359,6 +364,12 @@ int main(int argc, char** argv) {
         return 2;
       }
       repay_decision = std::make_pair(country, level);
+      continue;
+    }
+    if (arg == "--law") {
+      const auto country = std::string{need_value("--law")};
+      const auto law = std::string{need_value("--law id")};
+      law_decisions.emplace_back(country, law);
       continue;
     }
     if (arg == "--stance") {
@@ -664,6 +675,19 @@ int main(int argc, char** argv) {
     }
     std::cout << "Decision: debt_repayment " << repay_decision->first << "="
               << repay_decision->second << '\n';
+  }
+  for (const auto& [country, law] : law_decisions) {
+    // One law per call; the cooldown would refuse a second one, so the
+    // headless runner clears it between them.
+    if (auto* c = sim.world().find_country(country)) {
+      c->government.cooldown_days = 0;
+    }
+    const auto why = sim.world().enact_law(country, law);
+    if (why != gsg::LawError::None) {
+      std::cerr << "--law " << country << ' ' << law << ": " << gsg::law_error_text(why) << '\n';
+      return 1;
+    }
+    std::cout << "Decision: law " << country << "=" << law << '\n';
   }
   if (stance_decision) {
     const auto& from = std::get<0>(*stance_decision);

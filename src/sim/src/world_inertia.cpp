@@ -41,10 +41,11 @@ void WorldState::apply_inertia_day() noexcept {
       continue;
     }
     const double before = inertia_level_factor(n);
+    const LawTotals laws = law_totals(country.government);
     e.input = inertia_engine_inputs(country);
     for (std::size_t k = 0; k < k_engine_count; ++k) {
       n.effort[k] = pipeline_step(n.effort[k], e.input[k], dt_days,
-                                  build_lag_days(static_cast<Engine>(k), n.mass));
+                                  build_lag_days(static_cast<Engine>(k), n.mass) * laws.lag);
     }
     const auto eco = static_cast<std::size_t>(Engine::Economy);
     const auto leg = static_cast<std::size_t>(Engine::Legitimacy);
@@ -56,14 +57,20 @@ void WorldState::apply_inertia_day() noexcept {
                                   InertiaParams::k_target_slope, InertiaParams::k_target_slope_down, 0.0);
     e.doctrine_target = stock_target(n.anchor[2], n.effort[mil], n.input_start[mil],
                                      InertiaParams::k_target_slope, InertiaParams::k_target_slope_down, 0.0);
-    n.industrial_depth =
-        stock_approach(n.industrial_depth, e.depth_target,
-                       InertiaParams::k_rate_up_industrial_depth, InertiaParams::k_rate_down,
-                       dt_years);
-    n.institutional_trust =
-        stock_approach(n.institutional_trust, e.trust_target, InertiaParams::k_rate_up_trust,
-                       InertiaParams::k_rate_down, dt_years);
-    n.doctrine = stock_approach(n.doctrine, e.doctrine_target, InertiaParams::k_rate_up_doctrine,
+    n.industrial_depth = stock_approach(
+        n.industrial_depth, e.depth_target,
+        InertiaParams::k_rate_up_industrial_depth * laws.gain[eco], InertiaParams::k_rate_down,
+        dt_years);
+    n.institutional_trust = stock_approach(
+        n.institutional_trust, e.trust_target, InertiaParams::k_rate_up_trust * laws.gain[leg],
+        InertiaParams::k_rate_down, dt_years);
+    if (country.government.pending_trust_hit > 0.0) {
+      // An early repeal (laws.hpp): broken commitments cost trust at once.
+      n.institutional_trust = clamp01(n.institutional_trust - country.government.pending_trust_hit);
+      country.government.pending_trust_hit = 0.0;
+    }
+    n.doctrine = stock_approach(n.doctrine, e.doctrine_target,
+                                InertiaParams::k_rate_up_doctrine * laws.gain[mil],
                                 InertiaParams::k_rate_down, dt_years);
     n.war_exhaustion = clamp01(n.war_exhaustion *
                                (1.0 - InertiaParams::k_decay_war_exhaustion * dt_years));
@@ -125,6 +132,7 @@ void WorldState::seed_inertia(const std::vector<data::StatRow>& rows) {
     n.anchor = {n.industrial_depth, n.institutional_trust, n.doctrine};
     country.inertia = n;
     country.inertia_explain = InertiaExplain{};
+    country.government.political_capital = LawParams::k_starting_capital;
   }
 }
 
