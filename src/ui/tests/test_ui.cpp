@@ -242,6 +242,9 @@ void fill_sample_labels(gsg::ui::PlayHud& hud) {
   (void)hud.ui.set_label_text(hud.overview_army_value, "10.0 rdy 0.25");
   (void)hud.ui.set_label_text(hud.overview_upkeep_value, "1.0");
   (void)hud.ui.set_label_text(hud.overview_unrest_value, "0.100");
+  for (const auto id : hud.overview_engine_values) {
+    (void)hud.ui.set_label_text(id, "0.42 +0.06/yr Sanction-resistant");
+  }
   (void)hud.ui.set_label_text(hud.overview_resources_value,
                               "F 100.0  E 100.0  M 100.0");
   (void)hud.ui.set_label_text(hud.policy_title, "National policy");
@@ -249,11 +252,26 @@ void fill_sample_labels(gsg::ui::PlayHud& hud) {
   for (const auto& row : hud.rows) {
     (void)hud.ui.set_label_text(row.value, "0.00");
   }
+  // Longest texts the game writes on the Policy page (P3a).
+  (void)hud.ui.set_label_text(hud.policy_sections[1].title,
+                              "Revenue & security  Doctrine 0.30  +0.06/yr");
+  (void)hud.ui.set_label_text(hud.laws.summary,
+                              "Capital 3.4 / 10   Next law in 120 d   Bandwidth 120%");
+  for (auto& law : hud.laws.rows) {
+    (void)hud.ui.set_label_text(law.name, "Strategic Reserves Act");
+    (void)hud.ui.set_label_text(law.status, "Cooldown 120 d");
+    (void)hud.ui.set_label_text(law.action, "Repeal");
+  }
   set_line(hud.diplo_target, "Target", "Democratic Republic of the Congo");
   (void)hud.ui.set_label_text(hud.diplo_status, "Sanctions off   War off");
+  (void)hud.ui.set_label_text(hud.diplo_stance, "Their stance: aligning with you (rising power)");
+  (void)hud.ui.set_label_text(hud.diplo_crisis,
+                              "Crisis: Ruritania threatens Borduria over a hostile border, 42 d left");
+  (void)hud.ui.set_label_text(hud.diplo_war,
+                              "War goal: 3 regions   Exhaustion you 12% / them 25%, peace at 30%");
   for (const auto& [label, value] : hud.military.rows) {
     (void)label;
-    (void)hud.ui.set_label_text(value, "0.00");
+    (void)hud.ui.set_label_text(value, "34%  Elite veteran doctrine");
   }
   for (const auto& [label, value] : hud.trade.rows) {
     (void)label;
@@ -364,6 +382,31 @@ void test_globe_page() {
   expect(!shown_widget(hud, hud.overview_gov_label) &&
              !shown_widget(hud, hud.overview_leader_label),
          "government and leader stay hidden without that data");
+
+  // P3b: three engine lines inside the card, under the resources row, and the
+  // milestone notice right of the tabs, hidden until there is one.
+  const auto* resources = widget_of(hud, hud.overview_resources_label);
+  for (std::size_t k = 0; k < hud.overview_engine_labels.size(); ++k) {
+    const auto* label = widget_of(hud, hud.overview_engine_labels[k]);
+    const auto* value = widget_of(hud, hud.overview_engine_values[k]);
+    expect(shown_widget(hud, hud.overview_engine_labels[k]), "engine line is shown");
+    expect_inside(overview, label, "engine label stays inside the country card");
+    expect_inside(overview, value, "engine value stays inside the country card");
+    expect(label && resources && label->bounds.y > resources->bounds.y,
+           "engine lines sit under the resources row");
+  }
+  expect(!shown_widget(hud, hud.notice_label), "milestone notice hides while empty");
+  (void)hud.ui.set_label_text(hud.notice_label,
+                              "United Kingdom became an indispensable supplier");
+  gsg::ui::set_content_visible(hud, hud.notice_label, true);
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* notice = widget_of(hud, hud.notice_label);
+  expect(shown_widget(hud, hud.notice_label), "milestone notice shows once set");
+  expect(notice && notice->bounds.x + notice->bounds.width <= 1280 - 12,
+         "milestone notice ends inside the window");
+  for (const auto id : hud.tab_buttons) {
+    expect_clear(widget_of(hud, id), notice, "milestone notice does not cover a tab");
+  }
 
   const auto* swatch = widget_of(hud, hud.overview_swatch);
   const auto* name = widget_of(hud, hud.overview_name);
@@ -527,6 +570,44 @@ void test_policy_page() {
   fill = widget_of(hud, hud.rows[0].fill);
   expect(track && fill && fill->bounds.width == track->bounds.width,
          "policy level bar is clamped to its track");
+
+  // The pipeline bar sits under the level bar and follows its own share.
+  hud.rows[0].pipeline = 0.25;
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* pipe = widget_of(hud, hud.rows[0].pipe);
+  expect(track && pipe && pipe->bounds.width == track->bounds.width / 4 &&
+             pipe->bounds.y >= track->bounds.y + track->bounds.height,
+         "pipeline bar fills a quarter of the track, under the level bar");
+  hud.rows[0].pipeline = -1.0;
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  pipe = widget_of(hud, hud.rows[0].pipe);
+  expect(pipe && pipe->bounds.width == 0, "pipeline bar hides for rows with no engine");
+
+  // The Laws card runs full width under the policy columns, above 720p's
+  // bottom with room for one graph row and one cause list below it.
+  const auto* laws = widget_of(hud, hud.laws.panel);
+  expect(laws && shown_widget(hud, hud.laws.panel), "policy page shows the Laws card");
+  expect(laws && first && laws->bounds.y >= first->bounds.y + first->bounds.height,
+         "Laws card sits under the policy columns");
+  expect(laws && hud.page_bottom >= laws->bounds.y + laws->bounds.height &&
+             hud.page_bottom + 120 + 8 + 34 + 6 * 18 <= 720 - 12,
+         "the page's graph and cause list still fit under the Laws card at 720p");
+  expect(inside_widget(laws, widget_of(hud, hud.laws.title)) &&
+             inside_widget(laws, widget_of(hud, hud.laws.summary)),
+         "Laws heading and summary stay inside the card");
+  for (std::size_t i = 0; i < hud.laws.rows.size(); ++i) {
+    const auto& law = hud.laws.rows[i];
+    const auto* action = widget_of(hud, law.action);
+    expect_inside(laws, widget_of(hud, law.name), "law name stays inside the card");
+    expect_inside(laws, action, "law button stays inside the card");
+    expect(action && gsg::text::measure("Repeal").width <= action->bounds.width,
+           "law button text fits");
+    expect_clear(widget_of(hud, law.status), action, "law status does not run into its button");
+    if (i % 3 != 0) {
+      expect_clear(widget_of(hud, hud.laws.rows[i - 1].name), widget_of(hud, law.name),
+                   "law rows do not overlap");
+    }
+  }
 }
 
 // A Title label is the heading colour at the larger title size, so it is
@@ -596,7 +677,8 @@ void test_diplomacy_page() {
   expect(diplo && shown_widget(hud, hud.diplo_panel),
          "diplomacy page shows the diplomacy card");
   const gsg::ui::WidgetId diplo_ids[] = {
-      hud.diplo_title, hud.diplo_target, hud.diplo_status};
+      hud.diplo_title, hud.diplo_target, hud.diplo_status, hud.diplo_stance,
+      hud.diplo_crisis, hud.diplo_war};
   for (const auto id : diplo_ids) {
     expect_inside(diplo, widget_of(hud, id), "diplomacy text stays inside");
   }
@@ -626,6 +708,16 @@ void test_diplomacy_page() {
   }
   expect_clear(widget_of(hud, hud.diplo_status), widget_of(hud, hud.war_btn),
                "diplomacy status does not overlap the buttons");
+  for (const auto id : {hud.diplo_stance, hud.diplo_crisis, hud.diplo_war}) {
+    for (const auto button : actions) {
+      if (shown_widget(hud, button)) {
+        expect_clear(widget_of(hud, id), widget_of(hud, button),
+                     "diplomacy stance, crisis and war lines stay above the buttons");
+      }
+    }
+  }
+  expect_clear(widget_of(hud, hud.diplo_stance), widget_of(hud, hud.diplo_crisis),
+               "diplomacy lines do not overlap");
 
   gsg::ui::set_content_visible(hud, hud.peace_btn, true);
   expect(shown_widget(hud, hud.peace_btn),

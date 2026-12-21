@@ -51,6 +51,45 @@ std::uint8_t ratchet_tier(const CountryState& c, Ratchet r) noexcept {
   return c.inertia.seeded ? tier_of(c.inertia, r) : 0;
 }
 
+double immediate_diversion(const CountryState& c) noexcept {
+  double diversion = ratchet_tier(c, Ratchet::SanctionResistant) > 0
+                         ? InertiaParams::k_resistant_diversion
+                         : IndustryParams::k_immediate_diversion;
+  if (is_adopted(c.government, "strategic_reserves_act")) {
+    diversion = std::min(1.0, diversion + LawParams::k_reserves_diversion);
+  }
+  return diversion;
+}
+
+std::string milestone_text(const WorldState& world, const MilestoneEvent& e) {
+  const auto* c = world.find_country(e.country);
+  const std::string name = c ? c->name : e.country;
+  if (e.up) {
+    switch (e.ratchet) {
+    case Ratchet::SanctionResistant: return name + " built a sanction-resistant economy";
+    case Ratchet::IndispensableSupplier: return name + " became an indispensable supplier";
+    case Ratchet::TrustedBorrower: return name + " became a trusted borrower";
+    case Ratchet::DurableInstitutions: return name + " built durable institutions";
+    case Ratchet::VeteranDoctrine:
+      return name + (e.tier >= 2 ? " reached elite veteran doctrine" : " gained veteran doctrine");
+    case Ratchet::CredibleDeterrent: return name + " built a credible deterrent";
+    case Ratchet::Count: break;
+    }
+    return name + " crossed a milestone";
+  }
+  switch (e.ratchet) {
+  case Ratchet::SanctionResistant: return name + " lost its sanction-resistant economy";
+  case Ratchet::IndispensableSupplier: return name + " is no longer an indispensable supplier";
+  case Ratchet::TrustedBorrower: return name + " is no longer a trusted borrower";
+  case Ratchet::DurableInstitutions: return name + " lost its durable institutions";
+  case Ratchet::VeteranDoctrine:
+    return name + (e.tier >= 1 ? " fell back to veteran doctrine" : " lost its veteran doctrine");
+  case Ratchet::CredibleDeterrent: return name + " lost its credible deterrent";
+  case Ratchet::Count: break;
+  }
+  return name + " fell back below a milestone";
+}
+
 double veteran_experience_floor(const CountryState& c) noexcept {
   switch (ratchet_tier(c, Ratchet::VeteranDoctrine)) {
   case 0: return 0.0;

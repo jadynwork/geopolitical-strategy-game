@@ -22,6 +22,9 @@
 #include "gsg/terrain/terrain.hpp"
 #include "map_render.hpp"
 #include "region_view.hpp"
+#include "gsg/sim/assessment.hpp"
+#include "gsg/sim/inertia.hpp"
+#include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
@@ -1123,7 +1126,7 @@ constexpr int k_graph_h = 120;
 constexpr int k_chart_gap = 8;
 
 constexpr std::size_t k_graph_treasury = 0;
-constexpr std::size_t k_graph_population = 1;
+constexpr std::size_t k_graph_doctrine = 1;
 constexpr std::size_t k_graph_budget = 2;
 constexpr std::size_t k_graph_approval = 3;
 constexpr std::size_t k_graph_count = 4;
@@ -1144,7 +1147,8 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
   PlayerGraphs graphs;
   graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1,
                               .page = gsg::ui::PlayTab::Policy};
-  graphs[k_graph_population] = {.name = "Population", .decimals = 0,
+  // P3c: the Military page plots doctrine, its engine, not population.
+  graphs[k_graph_doctrine] = {.name = "Doctrine", .decimals = 2,
                                 .page = gsg::ui::PlayTab::Military};
   graphs[k_graph_budget] = {.name = "Budget balance / yr", .decimals = 1,
                             .page = gsg::ui::PlayTab::Policy};
@@ -1157,6 +1161,45 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
   return {box.x + 8, box.y + 24, box.width - 16, box.height - 32};
 }
 
+// The player's three stocks, once per simulated day, for the velocity in the
+// Policy page's section headings (P3a). Not drawn and not saved; reset with
+// the graphs.
+struct StockTrends {
+  std::array<gsg::ui::SampleHistory, 3> stocks{gsg::ui::SampleHistory{k_graph_history_days},
+                                               gsg::ui::SampleHistory{k_graph_history_days},
+                                               gsg::ui::SampleHistory{k_graph_history_days}};
+};
+StockTrends& stock_trends() {
+  static StockTrends trends;
+  return trends;
+}
+// Days of history before a velocity shows (D-016: no fake day-one figure).
+constexpr std::size_t k_trend_days = 30;
+
+void sample_stock_trends(const gsg::WorldState& world) {
+  const auto* player = world.find_country(world.player_country());
+  if (!player || !player->inertia.seeded) {
+    return;
+  }
+  auto& t = stock_trends().stocks;
+  t[0].push(player->inertia.industrial_depth);
+  t[1].push(player->inertia.doctrine);
+  t[2].push(player->inertia.institutional_trust);
+}
+
+// "+0.06/yr" from the last k_trend_days days, or "-" before then.
+[[nodiscard]] std::string stock_velocity(const gsg::ui::SampleHistory& h) {
+  if (h.size() <= k_trend_days) {
+    return "-";
+  }
+  const double now = h.at(h.size() - 1).value_or(0.0);
+  const double then = h.at(h.size() - 1 - k_trend_days).value_or(now);
+  char buf[24];
+  std::snprintf(buf, sizeof(buf), "%+.2f/yr",
+                (now - then) * 365.0 / static_cast<double>(k_trend_days));
+  return buf;
+}
+
 // One sample of each metric for the player country, once per simulated day.
 // `economy_ran` is false at the start, before any day has settled: the period
 // flows are then unset, and a sample would plot a fake zero.
@@ -1166,19 +1209,16 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
   if (!player) {
     return;
   }
-  double population = 0.0;
-  for (const auto& region : world.regions()) {
-    if (region.country == player->id) {
-      population += region.population;
-    }
-  }
   graphs[k_graph_treasury].history.push(player->treasury);
-  graphs[k_graph_population].history.push(population);
+  graphs[k_graph_doctrine].history.push(player->inertia.doctrine);
   if (economy_ran) {
     graphs[k_graph_budget].history.push(player->period.budget_balance *
                                         gsg::MacroParams::k_days_per_year);
   }
   graphs[k_graph_approval].history.push(player->approval);
+  if (economy_ran) {
+    sample_stock_trends(world);
+  }
 }
 
 // Starts every graph with the current values, twice, so day one already shows
@@ -1190,6 +1230,10 @@ void reset_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
   // The economy has not run yet, so the budget graph stays empty until day one.
   sample_player_graphs(graphs, world, false);
   sample_player_graphs(graphs, world, false);
+  for (auto& h : stock_trends().stocks) {
+    h.clear();
+  }
+  sample_stock_trends(world);
 }
 
 // Lay one chart in `box` and set its caption.
@@ -1638,6 +1682,85 @@ void clear_overview(gsg::ui::PlayHud& hud) {
   for (const gsg::ui::WidgetId id : values) {
     set_overview_value(hud, id, k_unavailable);
   }
+  for (const gsg::ui::WidgetId id : hud.overview_engine_values) {
+    set_overview_value(hud, id, k_unavailable);
+  }
+}
+
+// The held milestone of each engine, shortest name first in importance.
+[[nodiscard]] std::string engine_milestone(const gsg::CountryState& c, int engine) {
+  using gsg::Ratchet;
+  switch (engine) {
+    case 0:
+      if (gsg::ratchet_tier(c, Ratchet::IndispensableSupplier) > 0) return "Indispensable supplier";
+      if (gsg::ratchet_tier(c, Ratchet::SanctionResistant) > 0) return "Sanction-resistant";
+      return "";
+    case 1:
+      if (gsg::ratchet_tier(c, Ratchet::DurableInstitutions) > 0) return "Durable institutions";
+      if (gsg::ratchet_tier(c, Ratchet::TrustedBorrower) > 0) return "Trusted borrower";
+      return "";
+    default:
+      if (gsg::ratchet_tier(c, Ratchet::CredibleDeterrent) > 0) return "Credible deterrent";
+      if (gsg::ratchet_tier(c, Ratchet::VeteranDoctrine) >= 2) return "Elite veteran doctrine";
+      if (gsg::ratchet_tier(c, Ratchet::VeteranDoctrine) == 1) return "Veteran doctrine";
+      return "";
+  }
+}
+
+// Economy, legitimacy and military lines on the country card (P3b): level,
+// velocity (the player's only: other countries keep no history) and the
+// milestone held. Trust takes the old Stability row.
+void refresh_overview_engines(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                              const gsg::CountryState& c) {
+  const auto& n = c.inertia;
+  if (!n.seeded) {
+    set_overview_value(hud, hud.overview_stability_value, k_unavailable);
+    for (const auto id : hud.overview_engine_values) {
+      set_overview_value(hud, id, k_unavailable);
+    }
+    return;
+  }
+  set_overview_value(hud, hud.overview_stability_value, format_percent(n.institutional_trust));
+  const double level[] = {n.industrial_depth, n.institutional_trust, n.doctrine};
+  // stock_trends() keeps depth, doctrine, trust in that order.
+  const std::size_t trend[] = {0, 2, 1};
+  const bool player = c.id == world.player_country();
+  for (std::size_t k = 0; k < hud.overview_engine_values.size(); ++k) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%.2f", level[k]);
+    std::string text = buf;
+    if (player) {
+      text += " " + stock_velocity(stock_trends().stocks[trend[k]]);
+    }
+    const std::string milestone = engine_milestone(c, static_cast<int>(k));
+    if (!milestone.empty()) {
+      text += "  " + milestone;
+    }
+    set_overview_value(hud, hud.overview_engine_values[k], text);
+  }
+}
+
+// The newest milestone of the last 30 days at the tab bar's right, the
+// player's own first (P3b).
+void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
+  constexpr std::uint64_t k_notice_days = 30;
+  const auto today = world.forces().day();
+  const gsg::MilestoneEvent* pick = nullptr;
+  for (const auto& e : world.milestones()) {
+    if (today > e.day + k_notice_days) {
+      continue;
+    }
+    const bool mine = e.country == world.player_country();
+    if (!pick || mine || pick->country != world.player_country()) {
+      pick = &e;  // newest last, so a later one wins unless the earlier was ours
+    }
+  }
+  if (!pick) {
+    gsg::ui::set_content_visible(hud, hud.notice_label, false);
+    return;
+  }
+  (void)hud.ui.set_label_text(hud.notice_label, gsg::milestone_text(world, *pick));
+  gsg::ui::set_content_visible(hud, hud.notice_label, true);
 }
 
 // Inspector values sit in their own label beside the key label.
@@ -1738,8 +1861,9 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                      format_fixed(report->treasury, 1));
   set_overview_value(hud, hud.overview_approval_value,
                      format_percent(report->approval));
-  set_overview_value(hud, hud.overview_stability_value,
-                     format_percent(report->stability_spending));
+  // Trust replaces the old "Stability" line, which showed programme
+  // spending (D-016); the three engine lines follow the resources row (P3b).
+  refresh_overview_engines(hud, world, *country);
   set_overview_value(hud, hud.overview_debt_value,
                      debt_value_text(report->debt, debt_index, country->id));
   set_overview_value(hud, hud.overview_army_value,
@@ -1763,6 +1887,94 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   set_overview_value(hud, hud.overview_resources_value, resources);
 }
 
+// Which engine each policy row feeds (P3a), in row order; -1 for none.
+constexpr int k_row_engine[] = {0, 0, 0, 0, 0, -1, -1, -1, 2, -1, 1, 1, 1, 1, 1};
+static_assert(std::size(k_row_engine) == std::tuple_size_v<decltype(gsg::ui::PlayHud::rows)>,
+              "one engine per policy page row");
+
+// Pipeline bars, stock headings and the Laws card (P3a), from the player's
+// inertia state.
+void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::CountryState& player) {
+  static constexpr const char* k_section_names[] = {"Economy", "Revenue & security", "Society"};
+  static constexpr const char* k_stock_names[] = {"Industrial depth", "Doctrine", "Trust"};
+  const auto& n = player.inertia;
+  const auto& e = player.inertia_explain;
+  if (!n.seeded) {
+    for (std::size_t k = 0; k < hud.policy_sections.size() && k < 3; ++k) {
+      (void)hud.ui.set_label_text(hud.policy_sections[k].title, k_section_names[k]);
+    }
+    (void)hud.ui.set_label_text(hud.laws.summary, "Laws unavailable");
+    for (const auto& law : hud.laws.rows) {
+      (void)hud.ui.set_label_text(law.name, "");
+      (void)hud.ui.set_label_text(law.status, "");
+      gsg::ui::set_content_visible(hud, law.action, false);
+    }
+    return;
+  }
+  // A row's pipeline is full when its engine's effort has caught up with the
+  // engine's input, either way.
+  for (std::size_t i = 0; i < hud.rows.size(); ++i) {
+    const int engine = k_row_engine[i];
+    if (engine < 0) {
+      continue;
+    }
+    const double effort = n.effort[static_cast<std::size_t>(engine)];
+    const double input = e.input[static_cast<std::size_t>(engine)];
+    const double hi = std::max(effort, input);
+    hud.rows[i].pipeline = hi > 1e-9 ? std::min(effort, input) / hi : 1.0;
+  }
+  const double stocks[] = {n.industrial_depth, n.doctrine, n.institutional_trust};
+  for (std::size_t k = 0; k < hud.policy_sections.size() && k < 3; ++k) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.2f", stocks[k]);
+    const std::string title = std::string(k_section_names[k]) + "  " + k_stock_names[k] + " " +
+                              buf + "  " + stock_velocity(stock_trends().stocks[k]);
+    (void)hud.ui.set_label_text(hud.policy_sections[k].title, title);
+  }
+  const auto& gov = player.government;
+  char summary[96];
+  const double used = e.capacity > 0.0 ? 100.0 * e.load / e.capacity : 0.0;
+  if (gov.cooldown_days > 0) {
+    std::snprintf(summary, sizeof(summary), "Capital %.1f / %.0f   Next law in %u d   Bandwidth %.0f%%",
+                  gov.political_capital, gsg::LawParams::k_capital_cap, gov.cooldown_days, used);
+  } else {
+    std::snprintf(summary, sizeof(summary), "Capital %.1f / %.0f   Laws can pass now   Bandwidth %.0f%%",
+                  gov.political_capital, gsg::LawParams::k_capital_cap, used);
+  }
+  (void)hud.ui.set_label_text(hud.laws.summary, summary);
+  const auto catalogue = gsg::law_catalogue();
+  for (std::size_t i = 0; i < hud.laws.rows.size(); ++i) {
+    const auto& row = hud.laws.rows[i];
+    if (i >= catalogue.size()) {
+      (void)hud.ui.set_label_text(row.name, "");
+      (void)hud.ui.set_label_text(row.status, "");
+      gsg::ui::set_content_visible(hud, row.action, false);
+      continue;
+    }
+    const auto& law = catalogue[i];
+    (void)hud.ui.set_label_text(row.name, std::string(law.name));
+    char status[32];
+    const bool adopted = gsg::is_adopted(gov, law.id);
+    const auto error = adopted ? gsg::can_repeal(gov, law) : gsg::can_enact(gov, law);
+    if (adopted) {
+      std::uint32_t days = 0;
+      for (std::size_t k = 0; k < gov.adopted.size() && k < gov.days_in_force.size(); ++k) {
+        if (gov.adopted[k] == law.id) days = gov.days_in_force[k];
+      }
+      std::snprintf(status, sizeof(status), "In force %u d", days);
+    } else if (error == gsg::LawError::Cooldown) {
+      std::snprintf(status, sizeof(status), "Cooldown %u d", gov.cooldown_days);
+    } else if (error == gsg::LawError::NotEnoughCapital) {
+      std::snprintf(status, sizeof(status), "Needs %.0f capital", law.political_capital_cost);
+    } else {
+      std::snprintf(status, sizeof(status), "Costs %.0f", law.political_capital_cost);
+    }
+    (void)hud.ui.set_label_text(row.status, status);
+    (void)hud.ui.set_label_text(row.action, adopted ? "Repeal" : "Enact");
+    gsg::ui::set_content_visible(hud, row.action, error == gsg::LawError::None);
+  }
+}
+
 void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   const auto& player_id = world.player_country();
   const auto* player = world.find_country(player_id);
@@ -1772,6 +1984,13 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     for (auto& row : hud.rows) {
       (void)hud.ui.set_label_text(row.value, k_unavailable);
       row.level = 0.0;
+      row.pipeline = -1.0;
+    }
+    (void)hud.ui.set_label_text(hud.laws.summary, "Laws unavailable");
+    for (const auto& law : hud.laws.rows) {
+      (void)hud.ui.set_label_text(law.name, "");
+      (void)hud.ui.set_label_text(law.status, "");
+      gsg::ui::set_content_visible(hud, law.action, false);
     }
     return;
   }
@@ -1784,7 +2003,9 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
                                 format_decision_value(level));
     // Levels run from 0 to 1, so the bar is the level as a share of its track.
     hud.rows[i].level = std::clamp(level, 0.0, 1.0);
+    hud.rows[i].pipeline = -1.0;
   }
+  refresh_inertia_policy(hud, *player);
 }
 
 void show_diplo_action(gsg::ui::PlayHud& hud, gsg::ui::WidgetId id, bool on) {
@@ -1864,10 +2085,58 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   (void)hud.ui.set_label_style(
       mil[1].second, c->readiness < 0.5 ? gsg::ui::TextStyle::Warning
                                         : gsg::ui::TextStyle::Body);
-  set_value(mil[2].second, format_percent(c->military_spending));
-  set_value(mil[3].second,
-            format_fixed(c->army_strength * c->readiness, 1));
-  set_value(mil[4].second, format_fixed(c->last_army_tied_down, 1) + " units");
+  const auto& n = c->inertia;
+  {
+    std::string doctrine = n.seeded ? format_percent(n.doctrine) : std::string(k_unavailable);
+    const std::string held = engine_milestone(*c, 2);
+    if (n.seeded && !held.empty()) {
+      doctrine += "  " + held;
+    }
+    set_value(mil[2].second, doctrine);
+  }
+  set_value(mil[3].second, format_percent(c->military_spending));
+  set_value(mil[4].second,
+            format_percent(gsg::veteran_experience_floor(*c)) + " experience");
+  // Credible defence: what an AI weighs before it attacks (assessment.hpp):
+  // the army, raised by doctrine gained since the start, plus half of each
+  // ally's army.
+  {
+    double defence = std::max(0.0, c->army_strength) *
+                     (1.0 + (n.seeded ? std::max(0.0, n.doctrine - n.anchor[2]) : 0.0));
+    for (const auto& ally : world.countries()) {
+      if (ally.id != c->id && world.allied(c->id, ally.id)) {
+        defence += gsg::AssessmentParams::k_allied_projection * std::max(0.0, ally.army_strength);
+      }
+    }
+    std::string text = format_fixed(defence, 1);
+    if (gsg::ratchet_tier(*c, gsg::Ratchet::CredibleDeterrent) > 0) {
+      text += "  deters 3:1";
+    }
+    set_value(mil[5].second, text);
+  }
+  set_value(mil[6].second, format_fixed(c->last_army_tied_down, 1) + " units");
+  set_value(mil[7].second, n.seeded ? format_percent(n.war_exhaustion) : std::string(k_unavailable));
+  (void)hud.ui.set_label_style(
+      mil[7].second, n.seeded && n.war_exhaustion >= gsg::ForcesParams::k_peace_exhaustion
+                         ? gsg::ui::TextStyle::Warning
+                         : gsg::ui::TextStyle::Body);
+  // Wounded heal only away from the front (P2d): a company with a quarter or
+  // more of its men wounded should rotate out.
+  {
+    int rotate = 0;
+    int companies = 0;
+    for (const auto& co : world.forces().companies()) {
+      if (co.owner != c->id) {
+        continue;
+      }
+      ++companies;
+      if (co.wounded > 0 && 4 * co.wounded >= co.troops + co.wounded) {
+        ++rotate;
+      }
+    }
+    set_value(mil[8].second, std::to_string(rotate) + " of " + std::to_string(companies) +
+                                 " companies");
+  }
 
   const auto& trade = hud.trade.rows;
   char balance[32];
@@ -1879,13 +2148,106 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
       trade[0].second, net > 0.0   ? gsg::ui::TextStyle::Good
                        : net < 0.0 ? gsg::ui::TextStyle::Bad
                                    : gsg::ui::TextStyle::Body);
-  set_value(trade[1].second,
-            pair_text(c->last_food_exported, c->last_food_imported));
-  set_value(trade[2].second,
-            pair_text(c->last_energy_exported, c->last_energy_imported));
-  set_value(trade[3].second,
-            pair_text(c->last_materials_exported, c->last_materials_imported));
-  set_value(trade[4].second, pair_text(c->goods_exports, c->goods_imports));
+  set_value(trade[1].second, pair_text(c->goods_exports, c->goods_imports));
+  // Supply chains (stage 6a) and what makes them resilient (P2e).
+  const double f = c->industry.supply_factor;
+  set_value(trade[2].second, c->industry.active() ? format_percent(f) : std::string(k_unavailable));
+  (void)hud.ui.set_label_style(trade[2].second, c->industry.active() && f < 0.995
+                                                    ? gsg::ui::TextStyle::Bad
+                                                    : gsg::ui::TextStyle::Body);
+  set_value(trade[3].second, c->industry.trades()
+                                 ? format_percent(c->industry_explain.missing)
+                                 : std::string(k_unavailable));
+  {
+    std::string depth = n.seeded ? format_percent(n.industrial_depth) : std::string(k_unavailable);
+    const std::string held = engine_milestone(*c, 0);
+    if (n.seeded && !held.empty()) {
+      depth += "  " + held;
+    }
+    set_value(trade[4].second, depth);
+  }
+  set_value(trade[5].second, format_percent(gsg::immediate_diversion(*c)));
+}
+
+// The reason behind the target's stance toward the player (P3d). The
+// assessment walks the region map, so it is cached per pair and sim day.
+[[nodiscard]] gsg::StanceReason stance_reason_cached(const gsg::WorldState& world,
+                                                     const std::string& from,
+                                                     const std::string& toward) {
+  struct Cache {
+    std::string from;
+    std::string toward;
+    std::uint64_t day = ~std::uint64_t{0};
+    gsg::StanceReason reason = gsg::StanceReason::None;
+  };
+  static Cache cache;
+  const std::uint64_t day = world.forces().day();
+  if (cache.from != from || cache.toward != toward || cache.day != day) {
+    cache = {from, toward, day, gsg::assess_pair(world, from, toward).reason};
+  }
+  return cache.reason;
+}
+
+// Stance, crisis and war lines on the Diplomacy card (P3d).
+void refresh_diplomacy_inertia(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                               const gsg::CountryState& target) {
+  const auto& me = world.player_country();
+  const double stance = world.stance_toward(target.id, me);
+  const char* mood = stance >= 0.3    ? "aligning with you"
+                     : stance >= 0.05 ? "warming to you"
+                     : stance <= -0.3 ? "hostile to you"
+                     : stance <= -0.05 ? "wary of you"
+                                       : "neutral toward you";
+  std::string line = std::string("Their stance: ") + mood;
+  const auto reason = stance_reason_cached(world, target.id, me);
+  if (reason != gsg::StanceReason::None && (stance >= 0.05 || stance <= -0.05)) {
+    line += " (" + std::string(gsg::stance_reason_name(reason)) + ")";
+  }
+  (void)hud.ui.set_label_text(hud.diplo_stance, line);
+
+  // A crisis between the target and the player first, else any of the target's.
+  const gsg::Crisis* crisis = nullptr;
+  for (const auto& c : world.forces().crises()) {
+    const bool with_me = (c.aggressor == target.id && c.target == me) ||
+                         (c.aggressor == me && c.target == target.id);
+    const bool theirs = c.aggressor == target.id || c.target == target.id;
+    if (with_me || (theirs && !crisis)) {
+      crisis = &c;
+      if (with_me) break;
+    }
+  }
+  if (crisis) {
+    const auto today = world.forces().day();
+    const auto left = crisis->day_ends > today ? crisis->day_ends - today : 0;
+    (void)hud.ui.set_label_text(hud.diplo_crisis, "Crisis: " + gsg::crisis_text(world, *crisis) +
+                                                      ", " + std::to_string(left) + " d left");
+    (void)hud.ui.set_label_style(hud.diplo_crisis, gsg::ui::TextStyle::Warning);
+  } else {
+    (void)hud.ui.set_label_text(hud.diplo_crisis, "No crisis");
+    (void)hud.ui.set_label_style(hud.diplo_crisis, gsg::ui::TextStyle::Muted);
+  }
+
+  if (!world.at_war(me, target.id)) {
+    (void)hud.ui.set_label_text(hud.diplo_war, "At peace");
+    return;
+  }
+  std::size_t regions = 0;
+  bool theirs = false;
+  for (const auto& g : world.forces().war_goals()) {
+    if ((g.aggressor == target.id && g.target == me) ||
+        (g.aggressor == me && g.target == target.id)) {
+      regions = g.regions.size();
+      theirs = g.aggressor == target.id;
+    }
+  }
+  const auto* mine = world.find_country(me);
+  char buf[128];
+  std::snprintf(buf, sizeof(buf), "%s%zu regions   Exhaustion you %.0f%% / them %.0f%%, peace at %.0f%%",
+                regions > 0 ? (theirs ? "Their war goal: " : "Your war goal: ") : "No war goal: ",
+                regions, mine ? 100.0 * mine->inertia.war_exhaustion : 0.0,
+                100.0 * target.inertia.war_exhaustion,
+                100.0 * gsg::ForcesParams::k_peace_exhaustion);
+  (void)hud.ui.set_label_text(hud.diplo_war, buf);
 }
 
 void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
@@ -1911,6 +2273,9 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   show_diplo_action(hud, hud.lift_btn, foreign && sanctioned);
   show_diplo_action(hud, hud.aid_btn, foreign);
 
+  (void)hud.ui.set_label_text(hud.diplo_stance, "");
+  (void)hud.ui.set_label_text(hud.diplo_crisis, "");
+  (void)hud.ui.set_label_text(hud.diplo_war, "");
   if (!selection || !selection->place.found || selection->place.iso.empty()) {
     set_hud_line(hud.ui, hud.diplo_target, "Target", k_unavailable);
     (void)hud.ui.set_label_text(hud.diplo_status, "Select a country on the globe");
@@ -1933,6 +2298,7 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   std::snprintf(status, sizeof(status), "Sanctions %s   War %s",
                 sanctioned ? "ON" : "off", wartime ? "ON" : "off");
   (void)hud.ui.set_label_text(hud.diplo_status, status);
+  refresh_diplomacy_inertia(hud, world, *target);
 }
 
 void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,
@@ -2452,6 +2818,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       refresh_inspector(hud, sim.world(), sim_time, selection, roster,
                         debt_index, gdp_pc_index);
       refresh_player_badge(hud, sim.world());
+      refresh_milestone_notice(hud, sim.world());
       refresh_viewing_banner(hud, sim.world(), selection);
       refresh_policy_rows(hud, sim.world());
       refresh_diplomacy(hud, sim.world(), selection);
@@ -3188,6 +3555,24 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 }
                 (void)apply_decision_value(sim.world(), player_id,
                                            k_policy_fields[i], v);
+                refresh_policy_rows(hud, sim.world());
+                dirty = true;
+                break;
+              }
+              // Laws card (P3a): enact or repeal, on the same rules as the AI.
+              const auto catalogue = gsg::law_catalogue();
+              for (std::size_t i = 0; i < hud.laws.rows.size() && i < catalogue.size(); ++i) {
+                if (hit != hud.laws.rows[i].action || player_id.empty()) {
+                  continue;
+                }
+                const auto* player = sim.world().find_country(player_id);
+                if (!player) {
+                  break;
+                }
+                const auto& law = catalogue[i];
+                (void)(gsg::is_adopted(player->government, law.id)
+                           ? sim.world().repeal_law(player_id, law.id)
+                           : sim.world().enact_law(player_id, law.id));
                 refresh_policy_rows(hud, sim.world());
                 dirty = true;
                 break;

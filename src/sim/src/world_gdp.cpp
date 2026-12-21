@@ -397,14 +397,10 @@ void WorldState::apply_industry_day() noexcept {
       e.shock = std::max(0.0, e.blocked - s.blocked0);
       // P2e: a sanction-resistant economy re-routes more at once and adapts
       // faster; strategic reserves cushion the first shock.
-      double diversion = IndustryParams::k_immediate_diversion;
+      const double diversion = immediate_diversion(country);
       double adapt_dt = dt;
       if (ratchet_tier(country, Ratchet::SanctionResistant) > 0) {
-        diversion = InertiaParams::k_resistant_diversion;
         adapt_dt = dt * InertiaParams::k_resistant_adaptation;
-      }
-      if (is_adopted(country.government, "strategic_reserves_act")) {
-        diversion = std::min(1.0, diversion + LawParams::k_reserves_diversion);
       }
       e.missing = (1.0 - diversion) * std::max(0.0, e.shock - s.adapted);
       s.adapted = adapt(s.adapted, e.shock, adapt_dt);

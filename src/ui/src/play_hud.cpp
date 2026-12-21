@@ -37,7 +37,8 @@ constexpr int k_tab_gap = 6;
 constexpr int k_action_h = 18;
 constexpr int k_action_pitch = 22;
 constexpr int k_action_gap = 6;
-constexpr int k_action_top = 38;  ///< Diplomacy actions, below target and status
+/// Diplomacy actions, below the target, status, stance, crisis and war lines.
+constexpr int k_action_top = 38 + 3 * 17;
 constexpr int k_z_panel = 20;
 constexpr int k_z_label = 21;
 constexpr int k_z_button = 22;
@@ -71,6 +72,10 @@ void apply_visibility(PlayHud& hud) {
   for (const auto& [id, page] : hud.page_members) {
     const bool on = hud.tab == page && content_ok(hud, id);
     (void)hud.ui.set_visible(id, on);
+  }
+  // The milestone notice belongs to every page while it has something to say.
+  if (hud.notice_label != k_invalid_id) {
+    (void)hud.ui.set_visible(hud.notice_label, content_ok(hud, hud.notice_label));
   }
 }
 
@@ -130,8 +135,9 @@ int place_overview(PlayHud& hud, int x, int y, int w) {
   }
   y += extra;
 
-  // Stat pairs, one resources row, plus government and leader when shown.
-  int rows = 7;
+  // Stat pairs, one resources row, three engine rows, plus government and
+  // leader when shown.
+  int rows = 10;
   if (content_ok(hud, hud.overview_gov_label)) {
     ++rows;
   }
@@ -190,6 +196,11 @@ int place_overview(PlayHud& hud, int x, int y, int w) {
   }
   (void)hud.ui.set_bounds(hud.overview_resources_label, {label_x, oy, 0, 0});
   (void)hud.ui.set_bounds(hud.overview_resources_value, {value_x, oy, 0, 0});
+  for (std::size_t k = 0; k < hud.overview_engine_labels.size(); ++k) {
+    oy += k_ov_line;
+    (void)hud.ui.set_bounds(hud.overview_engine_labels[k], {label_x, oy, 0, 0});
+    (void)hud.ui.set_bounds(hud.overview_engine_values[k], {value_x, oy, 0, 0});
+  }
   return y + h + k_card_gap;
 }
 
@@ -211,8 +222,14 @@ struct Column {
 
 /// Row pitch inside a section card (policy sliders and info rows).
 constexpr int k_section_row_h = 28;
-/// Height of a policy level bar.
+/// Height of a policy level bar, and of the pipeline bar under it.
 constexpr int k_bar_h = 6;
+constexpr int k_pipe_h = 2;
+/// Row pitch on the Laws card (tighter, so the page's charts still fit 720p).
+constexpr int k_law_row_h = 22;
+constexpr std::size_t k_law_rows_per_col = 3;
+constexpr int k_law_btn_w = 64;
+constexpr int k_law_btn_h = 18;
 
 /// Height of a section card showing `rows` rows, from its panel top down.
 [[nodiscard]] int section_height(std::size_t rows) {
@@ -240,6 +257,44 @@ void place_section_frame(PlayHud& hud, const PlayCardSection& sec,
     }
   }
   (void)hud.ui.set_bounds(sec.title, {title_x, top + k_pad, 0, 0});
+}
+
+/// The Laws card at `y`, full width; returns the first free row under it.
+int place_laws(PlayHud& hud, int x, int y, int w) {
+  PlayLawsCard& card = hud.laws;
+  const int cell = gsg::text::cell_height();
+  const int adv = gsg::text::cell_advance();
+  const int rows = static_cast<int>(k_law_rows_per_col);
+  const int h = heading_band() + k_body_gap + rows * k_law_row_h + k_pad;
+  place_panel(hud.ui, card.panel, {x, y, w, h}, heading_band());
+  int title_x = x + k_pad;
+  if (card.icon != k_invalid_id) {
+    if (gsg::text::icon_font_enabled()) {
+      const int icon_w = gsg::text::measure_icon(card.glyph, cell).width;
+      (void)hud.ui.set_bounds(card.icon, {x + k_pad, y + k_pad, icon_w, cell});
+      (void)hud.ui.set_visible(card.icon, true);
+      title_x += icon_w + k_icon_gap;
+    } else {
+      (void)hud.ui.set_visible(card.icon, false);
+    }
+  }
+  (void)hud.ui.set_bounds(card.title, {title_x, y + k_pad, 0, 0});
+  const int summary_w = text_width(hud.ui, card.summary);
+  (void)hud.ui.set_bounds(card.summary, {x + w - k_pad - summary_w, y + k_pad, 0, 0});
+  const int body = y + heading_band() + k_body_gap;
+  const int text_dy = (k_law_row_h - cell) / 2;
+  const int btn_dy = (k_law_row_h - k_law_btn_h) / 2;
+  for (std::size_t i = 0; i < card.rows.size(); ++i) {
+    const auto& row = card.rows[i];
+    const int col_i = static_cast<int>(i / k_law_rows_per_col);
+    const int ry = body + static_cast<int>(i % k_law_rows_per_col) * k_law_row_h;
+    const Column col = page_column(x + k_pad, w - 2 * k_pad, col_i, k_page_cols, k_page_gap);
+    (void)hud.ui.set_bounds(row.name, {col.x, ry + text_dy, 0, 0});
+    (void)hud.ui.set_bounds(row.status, {col.x + 23 * adv, ry + text_dy, 0, 0});
+    (void)hud.ui.set_bounds(row.action, {col.x + col.w - k_law_btn_w, ry + btn_dy,
+                                         k_law_btn_w, k_law_btn_h});
+  }
+  return y + h + k_card_gap;
 }
 
 int place_policy(PlayHud& hud, int x, int y, int w) {
@@ -283,10 +338,16 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
       const int fill_w = static_cast<int>(
           std::lround(std::clamp(row.level, 0.0, 1.0) * bar_w));
       (void)hud.ui.set_bounds(row.fill, {bar_x, bar_y, fill_w, k_bar_h});
+      const bool piped = row.pipeline >= 0.0;
+      const int pipe_w = piped ? static_cast<int>(std::lround(
+                                     std::clamp(row.pipeline, 0.0, 1.0) * bar_w))
+                               : 0;
+      (void)hud.ui.set_bounds(row.pipe,
+                              {bar_x, bar_y + k_bar_h + 2, pipe_w, k_pipe_h});
     }
     bottom = std::max(bottom, top + section_height(sec.count));
   }
-  return bottom + k_card_gap;
+  return place_laws(hud, x, bottom + k_card_gap, w);
 }
 
 int place_diplo(PlayHud& hud, int x, int y, int w) {
@@ -307,6 +368,9 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
   const int body = y + band + k_body_gap;
   (void)hud.ui.set_bounds(hud.diplo_target, {x + k_pad, body, 0, 0});
   (void)hud.ui.set_bounds(hud.diplo_status, {x + k_pad, body + k_line, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_stance, {x + k_pad, body + 2 * k_line, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_crisis, {x + k_pad, body + 3 * k_line, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_war, {x + k_pad, body + 4 * k_line, 0, 0});
 
   const int action_y = body + k_action_top;
   int slot = 0;
@@ -428,6 +492,13 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
     const int tw = text_width(hud.ui, id) + 2 * k_tab_pad;
     (void)hud.ui.set_bounds(id, {tx, tab_y, tw, k_tab_h});
     tx += tw + k_tab_gap;
+  }
+  // The newest milestone sits at the tab bar's right, clear of the tabs.
+  {
+    const int notice_w = text_width(hud.ui, hud.notice_label);
+    const int notice_x = std::max(tx + k_tab_pad, width - k_margin - notice_w);
+    (void)hud.ui.set_bounds(hud.notice_label,
+                            {notice_x, tab_y + (k_tab_h - gsg::text::cell_height()) / 2, 0, 0});
   }
 
   // The Globe page keeps its left column. The other pages run full width.
@@ -575,7 +646,7 @@ PlayHud build_play_hud(int width, int height) {
   hud.overview_treasury_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_approval_label = ui.add_label(0, 0, "Approval", k_z_label);
   hud.overview_approval_value = ui.add_label(0, 0, "unavailable", k_z_label);
-  hud.overview_stability_label = ui.add_label(0, 0, "Stability", k_z_label);
+  hud.overview_stability_label = ui.add_label(0, 0, "Trust", k_z_label);
   hud.overview_stability_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_debt_label = ui.add_label(0, 0, "Debt", k_z_label);
   hud.overview_debt_value = ui.add_label(0, 0, "unavailable", k_z_label);
@@ -587,6 +658,12 @@ PlayHud build_play_hud(int width, int height) {
   hud.overview_unrest_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_resources_label = ui.add_label(0, 0, "Resources", k_z_label);
   hud.overview_resources_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  static constexpr const char* k_engine_names[] = {"Economy", "Legitimacy", "Military"};
+  for (std::size_t k = 0; k < hud.overview_engine_labels.size(); ++k) {
+    hud.overview_engine_labels[k] = ui.add_label(0, 0, k_engine_names[k], k_z_label);
+    hud.overview_engine_values[k] = ui.add_label(0, 0, "unavailable", k_z_label);
+  }
+  hud.notice_label = ui.add_label(0, 0, "", k_z_label, TextStyle::Accent);
   hud.overview_banner = ui.add_panel({0, 0, 10, 10}, k_z_panel);
   (void)ui.set_fill(hud.overview_banner, 200, 110, 30, 255);
   hud.overview_banner_label =
@@ -614,6 +691,19 @@ PlayHud build_play_hud(int width, int height) {
     row.plus = ui.add_button({0, 0, 10, 10}, "+", k_z_button);
     row.track = ui.add_panel({0, 0, 10, 10}, k_z_label);
     row.fill = ui.add_panel({0, 0, 0, 0}, k_z_label);
+    row.pipe = ui.add_panel({0, 0, 0, 0}, k_z_label);
+    (void)ui.set_fill(row.pipe, 120, 170, 210, 255);
+  }
+  hud.laws.panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
+  hud.laws.title = ui.add_label(0, 0, "Laws", k_z_label, TextStyle::Heading);
+  hud.laws.icon = ui.add_icon(0, 0, hud.laws.glyph, gsg::text::cell_height(), k_z_label,
+                              TextStyle::Heading);
+  hud.laws.summary = ui.add_label(0, 0, "Political capital  unavailable", k_z_label,
+                                  TextStyle::Muted);
+  for (auto& law : hud.laws.rows) {
+    law.name = ui.add_label(0, 0, "", k_z_label);
+    law.status = ui.add_label(0, 0, "", k_z_label, TextStyle::Muted);
+    law.action = ui.add_button({0, 0, 10, 10}, "Enact", k_z_button);
   }
 
   hud.diplo_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
@@ -622,6 +712,9 @@ PlayHud build_play_hud(int width, int height) {
   hud.diplo_target = ui.add_label(0, 0, "Target  unavailable", k_z_label);
   hud.diplo_status = ui.add_label(0, 0, "Sanctions off   War off", k_z_label,
                                   TextStyle::Muted);
+  hud.diplo_stance = ui.add_label(0, 0, "", k_z_label);
+  hud.diplo_crisis = ui.add_label(0, 0, "", k_z_label, TextStyle::Muted);
+  hud.diplo_war = ui.add_label(0, 0, "", k_z_label, TextStyle::Muted);
   hud.sanction_btn = ui.add_button({0, 0, 10, 10}, "Impose sanctions", k_z_button);
   hud.lift_btn = ui.add_button({0, 0, 10, 10}, "Lift sanctions", k_z_button);
   hud.aid_btn = ui.add_button({0, 0, 10, 10}, "Send aid", k_z_button);
@@ -663,18 +756,23 @@ PlayHud build_play_hud(int width, int height) {
     }
     make_sections(card.sections, specs);
   };
+  // P3c: doctrine and its veteran floor, credibility (what the AI reads),
+  // war exhaustion and the companies that need to rotate out to heal.
   build_card(hud.military,
-             {{"Strength", gsg::text::Icon::Shield, 0, 2},
-              {"Spending", gsg::text::Icon::Cash, 2, 1},
-              {"Posture", gsg::text::Icon::Flag, 3, 2}},
-             {"Army strength", "Readiness", "Military budget", "Deterrence",
-              "Units tied down"});
+             {{"Strength", gsg::text::Icon::Shield, 0, 3},
+              {"Spending", gsg::text::Icon::Cash, 3, 2},
+              {"Posture", gsg::text::Icon::Flag, 5, 4}},
+             {"Army strength", "Readiness", "Doctrine", "Military budget",
+              "New companies start", "Credible defence", "Units tied down",
+              "War exhaustion", "Need rotation"});
+  // P3e: supply chains and resilience replace the placeholder resource pairs,
+  // which the overview's external figures already cover.
   build_card(hud.trade,
-             {{"Balance", gsg::text::Icon::Scale, 0, 1},
-              {"Food and energy", gsg::text::Icon::Flame, 1, 2},
-              {"Materials and goods", gsg::text::Icon::Package, 3, 2}},
-             {"Trade balance / day", "Food exp / imp", "Energy exp / imp",
-              "Materials exp / imp", "Goods exp / imp"});
+             {{"Balance", gsg::text::Icon::Scale, 0, 2},
+              {"Supply chains", gsg::text::Icon::Package, 2, 2},
+              {"Resilience", gsg::text::Icon::Factory, 4, 2}},
+             {"Trade balance / day", "Goods exp / imp", "Supply factor",
+              "Inputs cut off", "Industrial depth", "Re-routed at once"});
 
   // Page membership. Anything not listed (top bar, tab bar, badge) is always
   // on screen.
@@ -703,6 +801,9 @@ PlayHud build_play_hud(int width, int height) {
                hud.overview_upkeep_value, hud.overview_unrest_label,
                hud.overview_unrest_value, hud.overview_resources_label,
                hud.overview_resources_value});
+  for (std::size_t k = 0; k < hud.overview_engine_labels.size(); ++k) {
+    add_members(PlayTab::Globe, {hud.overview_engine_labels[k], hud.overview_engine_values[k]});
+  }
   add_members(PlayTab::Policy, {hud.policy_title, hud.policy_treasury});
   auto add_sections = [&](PlayTab page,
                           const std::vector<PlayCardSection>& sections) {
@@ -713,7 +814,12 @@ PlayHud build_play_hud(int width, int height) {
   add_sections(PlayTab::Policy, hud.policy_sections);
   for (const auto& row : hud.rows) {
     add_members(PlayTab::Policy, {row.name, row.value, row.minus, row.plus,
-                                  row.track, row.fill});
+                                  row.track, row.fill, row.pipe});
+  }
+  add_members(PlayTab::Policy,
+              {hud.laws.panel, hud.laws.title, hud.laws.icon, hud.laws.summary});
+  for (const auto& law : hud.laws.rows) {
+    add_members(PlayTab::Policy, {law.name, law.status, law.action});
   }
   add_sections(PlayTab::Military, hud.military.sections);
   for (const auto& [label, value] : hud.military.rows) {
@@ -721,7 +827,8 @@ PlayHud build_play_hud(int width, int height) {
   }
   add_members(PlayTab::Diplomacy,
               {hud.diplo_panel, hud.diplo_title, hud.diplo_target,
-               hud.diplo_status, hud.sanction_btn, hud.lift_btn, hud.aid_btn,
+               hud.diplo_status, hud.diplo_stance, hud.diplo_crisis, hud.diplo_war,
+               hud.sanction_btn, hud.lift_btn, hud.aid_btn,
                hud.war_btn, hud.peace_btn, hud.alliance_btn});
   add_sections(PlayTab::Trade, hud.trade.sections);
   for (const auto& [label, value] : hud.trade.rows) {
@@ -733,7 +840,7 @@ PlayHud build_play_hud(int width, int height) {
                         hud.back_to_player_btn, hud.overview_gov_label,
                         hud.overview_gov_value,
                         hud.overview_leader_label, hud.overview_leader_value,
-                        hud.lift_btn, hud.peace_btn};
+                        hud.lift_btn, hud.peace_btn, hud.notice_label};
 
   if (auto* day = ui.find(hud.speed_day_btn)) {
     day->selected = true;
