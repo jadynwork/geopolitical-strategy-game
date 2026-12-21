@@ -1117,7 +1117,7 @@ void test_highlight_shader_stays_off_the_border_clip() {
          "PSHighlight accepts the outer shell");
   expect(src.find("clip(radiusSq * 1.04 - lenP2)", ps_hl) != std::string::npos,
          "PSHighlight rejects a detached halo");
-  const auto borders = src.find("draw_slot(borders_, 0)");
+  const auto borders = src.find("draw_slot(borders_, 11)");
   const auto fill = src.find("draw_hl_tris(country_fill_, 4)");
   // Outlines are screen-width lines (VSThick), drawn after the fills.
   const auto outline = src.find("draw_hl_lines(country_hl_, 2)");
