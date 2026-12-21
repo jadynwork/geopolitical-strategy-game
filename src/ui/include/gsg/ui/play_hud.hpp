@@ -156,6 +156,13 @@ struct PlayHud {
   WidgetId overview_unrest_value = k_invalid_id;
   WidgetId overview_resources_label = k_invalid_id;
   WidgetId overview_resources_value = k_invalid_id;
+  /// Engine lines under the stats (P3b): economy, legitimacy, military, each
+  /// "level  velocity  milestone".
+  std::array<WidgetId, 3> overview_engine_labels{};
+  std::array<WidgetId, 3> overview_engine_values{};
+  /// The newest milestone ("United Kingdom became a trusted borrower"), at the
+  /// right of the tab bar on every page (P3b). Hidden while there is none.
+  WidgetId notice_label = k_invalid_id;
   /// Banner over the country card when it shows a country that is not the
   /// player's, with a button back to the player's country.
   WidgetId overview_banner = k_invalid_id;

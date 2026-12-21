@@ -72,6 +72,10 @@ void apply_visibility(PlayHud& hud) {
     const bool on = hud.tab == page && content_ok(hud, id);
     (void)hud.ui.set_visible(id, on);
   }
+  // The milestone notice belongs to every page while it has something to say.
+  if (hud.notice_label != k_invalid_id) {
+    (void)hud.ui.set_visible(hud.notice_label, content_ok(hud, hud.notice_label));
+  }
 }
 
 void place_panel(Ui& ui, WidgetId panel, Rect bounds, int divider) {
@@ -130,8 +134,9 @@ int place_overview(PlayHud& hud, int x, int y, int w) {
   }
   y += extra;
 
-  // Stat pairs, one resources row, plus government and leader when shown.
-  int rows = 7;
+  // Stat pairs, one resources row, three engine rows, plus government and
+  // leader when shown.
+  int rows = 10;
   if (content_ok(hud, hud.overview_gov_label)) {
     ++rows;
   }
@@ -190,6 +195,11 @@ int place_overview(PlayHud& hud, int x, int y, int w) {
   }
   (void)hud.ui.set_bounds(hud.overview_resources_label, {label_x, oy, 0, 0});
   (void)hud.ui.set_bounds(hud.overview_resources_value, {value_x, oy, 0, 0});
+  for (std::size_t k = 0; k < hud.overview_engine_labels.size(); ++k) {
+    oy += k_ov_line;
+    (void)hud.ui.set_bounds(hud.overview_engine_labels[k], {label_x, oy, 0, 0});
+    (void)hud.ui.set_bounds(hud.overview_engine_values[k], {value_x, oy, 0, 0});
+  }
   return y + h + k_card_gap;
 }
 
@@ -479,6 +489,13 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
     (void)hud.ui.set_bounds(id, {tx, tab_y, tw, k_tab_h});
     tx += tw + k_tab_gap;
   }
+  // The newest milestone sits at the tab bar's right, clear of the tabs.
+  {
+    const int notice_w = text_width(hud.ui, hud.notice_label);
+    const int notice_x = std::max(tx + k_tab_pad, width - k_margin - notice_w);
+    (void)hud.ui.set_bounds(hud.notice_label,
+                            {notice_x, tab_y + (k_tab_h - gsg::text::cell_height()) / 2, 0, 0});
+  }
 
   // The Globe page keeps its left column. The other pages run full width.
   const int col_x = k_margin;
@@ -625,7 +642,7 @@ PlayHud build_play_hud(int width, int height) {
   hud.overview_treasury_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_approval_label = ui.add_label(0, 0, "Approval", k_z_label);
   hud.overview_approval_value = ui.add_label(0, 0, "unavailable", k_z_label);
-  hud.overview_stability_label = ui.add_label(0, 0, "Stability", k_z_label);
+  hud.overview_stability_label = ui.add_label(0, 0, "Trust", k_z_label);
   hud.overview_stability_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_debt_label = ui.add_label(0, 0, "Debt", k_z_label);
   hud.overview_debt_value = ui.add_label(0, 0, "unavailable", k_z_label);
@@ -637,6 +654,12 @@ PlayHud build_play_hud(int width, int height) {
   hud.overview_unrest_value = ui.add_label(0, 0, "unavailable", k_z_label);
   hud.overview_resources_label = ui.add_label(0, 0, "Resources", k_z_label);
   hud.overview_resources_value = ui.add_label(0, 0, "unavailable", k_z_label);
+  static constexpr const char* k_engine_names[] = {"Economy", "Legitimacy", "Military"};
+  for (std::size_t k = 0; k < hud.overview_engine_labels.size(); ++k) {
+    hud.overview_engine_labels[k] = ui.add_label(0, 0, k_engine_names[k], k_z_label);
+    hud.overview_engine_values[k] = ui.add_label(0, 0, "unavailable", k_z_label);
+  }
+  hud.notice_label = ui.add_label(0, 0, "", k_z_label, TextStyle::Accent);
   hud.overview_banner = ui.add_panel({0, 0, 10, 10}, k_z_panel);
   (void)ui.set_fill(hud.overview_banner, 200, 110, 30, 255);
   hud.overview_banner_label =
@@ -766,6 +789,9 @@ PlayHud build_play_hud(int width, int height) {
                hud.overview_upkeep_value, hud.overview_unrest_label,
                hud.overview_unrest_value, hud.overview_resources_label,
                hud.overview_resources_value});
+  for (std::size_t k = 0; k < hud.overview_engine_labels.size(); ++k) {
+    add_members(PlayTab::Globe, {hud.overview_engine_labels[k], hud.overview_engine_values[k]});
+  }
   add_members(PlayTab::Policy, {hud.policy_title, hud.policy_treasury});
   auto add_sections = [&](PlayTab page,
                           const std::vector<PlayCardSection>& sections) {
@@ -801,7 +827,7 @@ PlayHud build_play_hud(int width, int height) {
                         hud.back_to_player_btn, hud.overview_gov_label,
                         hud.overview_gov_value,
                         hud.overview_leader_label, hud.overview_leader_value,
-                        hud.lift_btn, hud.peace_btn};
+                        hud.lift_btn, hud.peace_btn, hud.notice_label};
 
   if (auto* day = ui.find(hud.speed_day_btn)) {
     day->selected = true;

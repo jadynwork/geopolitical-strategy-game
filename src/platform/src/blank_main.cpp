@@ -1185,6 +1185,19 @@ void sample_stock_trends(const gsg::WorldState& world) {
   t[2].push(player->inertia.institutional_trust);
 }
 
+// "+0.06/yr" from the last k_trend_days days, or "-" before then.
+[[nodiscard]] std::string stock_velocity(const gsg::ui::SampleHistory& h) {
+  if (h.size() <= k_trend_days) {
+    return "-";
+  }
+  const double now = h.at(h.size() - 1).value_or(0.0);
+  const double then = h.at(h.size() - 1 - k_trend_days).value_or(now);
+  char buf[24];
+  std::snprintf(buf, sizeof(buf), "%+.2f/yr",
+                (now - then) * 365.0 / static_cast<double>(k_trend_days));
+  return buf;
+}
+
 // One sample of each metric for the player country, once per simulated day.
 // `economy_ran` is false at the start, before any day has settled: the period
 // flows are then unset, and a sample would plot a fake zero.
@@ -1673,6 +1686,85 @@ void clear_overview(gsg::ui::PlayHud& hud) {
   for (const gsg::ui::WidgetId id : values) {
     set_overview_value(hud, id, k_unavailable);
   }
+  for (const gsg::ui::WidgetId id : hud.overview_engine_values) {
+    set_overview_value(hud, id, k_unavailable);
+  }
+}
+
+// The held milestone of each engine, shortest name first in importance.
+[[nodiscard]] std::string engine_milestone(const gsg::CountryState& c, int engine) {
+  using gsg::Ratchet;
+  switch (engine) {
+    case 0:
+      if (gsg::ratchet_tier(c, Ratchet::IndispensableSupplier) > 0) return "Indispensable supplier";
+      if (gsg::ratchet_tier(c, Ratchet::SanctionResistant) > 0) return "Sanction-resistant";
+      return "";
+    case 1:
+      if (gsg::ratchet_tier(c, Ratchet::DurableInstitutions) > 0) return "Durable institutions";
+      if (gsg::ratchet_tier(c, Ratchet::TrustedBorrower) > 0) return "Trusted borrower";
+      return "";
+    default:
+      if (gsg::ratchet_tier(c, Ratchet::CredibleDeterrent) > 0) return "Credible deterrent";
+      if (gsg::ratchet_tier(c, Ratchet::VeteranDoctrine) >= 2) return "Elite veteran doctrine";
+      if (gsg::ratchet_tier(c, Ratchet::VeteranDoctrine) == 1) return "Veteran doctrine";
+      return "";
+  }
+}
+
+// Economy, legitimacy and military lines on the country card (P3b): level,
+// velocity (the player's only: other countries keep no history) and the
+// milestone held. Trust takes the old Stability row.
+void refresh_overview_engines(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                              const gsg::CountryState& c) {
+  const auto& n = c.inertia;
+  if (!n.seeded) {
+    set_overview_value(hud, hud.overview_stability_value, k_unavailable);
+    for (const auto id : hud.overview_engine_values) {
+      set_overview_value(hud, id, k_unavailable);
+    }
+    return;
+  }
+  set_overview_value(hud, hud.overview_stability_value, format_percent(n.institutional_trust));
+  const double level[] = {n.industrial_depth, n.institutional_trust, n.doctrine};
+  // stock_trends() keeps depth, doctrine, trust in that order.
+  const std::size_t trend[] = {0, 2, 1};
+  const bool player = c.id == world.player_country();
+  for (std::size_t k = 0; k < hud.overview_engine_values.size(); ++k) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%.2f", level[k]);
+    std::string text = buf;
+    if (player) {
+      text += " " + stock_velocity(stock_trends().stocks[trend[k]]);
+    }
+    const std::string milestone = engine_milestone(c, static_cast<int>(k));
+    if (!milestone.empty()) {
+      text += "  " + milestone;
+    }
+    set_overview_value(hud, hud.overview_engine_values[k], text);
+  }
+}
+
+// The newest milestone of the last 30 days at the tab bar's right, the
+// player's own first (P3b).
+void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
+  constexpr std::uint64_t k_notice_days = 30;
+  const auto today = world.forces().day();
+  const gsg::MilestoneEvent* pick = nullptr;
+  for (const auto& e : world.milestones()) {
+    if (today > e.day + k_notice_days) {
+      continue;
+    }
+    const bool mine = e.country == world.player_country();
+    if (!pick || mine || pick->country != world.player_country()) {
+      pick = &e;  // newest last, so a later one wins unless the earlier was ours
+    }
+  }
+  if (!pick) {
+    gsg::ui::set_content_visible(hud, hud.notice_label, false);
+    return;
+  }
+  (void)hud.ui.set_label_text(hud.notice_label, gsg::milestone_text(world, *pick));
+  gsg::ui::set_content_visible(hud, hud.notice_label, true);
 }
 
 // Inspector values sit in their own label beside the key label.
@@ -1773,8 +1865,9 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                      format_fixed(report->treasury, 1));
   set_overview_value(hud, hud.overview_approval_value,
                      format_percent(report->approval));
-  set_overview_value(hud, hud.overview_stability_value,
-                     format_percent(report->stability_spending));
+  // Trust replaces the old "Stability" line, which showed programme
+  // spending (D-016); the three engine lines follow the resources row (P3b).
+  refresh_overview_engines(hud, world, *country);
   set_overview_value(hud, hud.overview_debt_value,
                      debt_value_text(report->debt, debt_index, country->id));
   set_overview_value(hud, hud.overview_army_value,
@@ -1802,19 +1895,6 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
 constexpr int k_row_engine[] = {0, 0, 0, 0, 0, -1, -1, -1, 2, -1, 1, 1, 1, 1, 1};
 static_assert(std::size(k_row_engine) == std::tuple_size_v<decltype(gsg::ui::PlayHud::rows)>,
               "one engine per policy page row");
-
-// "+0.06/yr" from the last k_trend_days days, or "-" before then.
-[[nodiscard]] std::string stock_velocity(const gsg::ui::SampleHistory& h) {
-  if (h.size() <= k_trend_days) {
-    return "-";
-  }
-  const double now = h.at(h.size() - 1).value_or(0.0);
-  const double then = h.at(h.size() - 1 - k_trend_days).value_or(now);
-  char buf[24];
-  std::snprintf(buf, sizeof(buf), "%+.2f/yr",
-                (now - then) * 365.0 / static_cast<double>(k_trend_days));
-  return buf;
-}
 
 // Pipeline bars, stock headings and the Laws card (P3a), from the player's
 // inertia state.
@@ -2597,6 +2677,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       refresh_inspector(hud, sim.world(), sim_time, selection, roster,
                         debt_index, gdp_pc_index);
       refresh_player_badge(hud, sim.world());
+      refresh_milestone_notice(hud, sim.world());
       refresh_viewing_banner(hud, sim.world(), selection);
       refresh_policy_rows(hud, sim.world());
       refresh_diplomacy(hud, sim.world(), selection);

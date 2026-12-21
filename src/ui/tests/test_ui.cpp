@@ -242,6 +242,9 @@ void fill_sample_labels(gsg::ui::PlayHud& hud) {
   (void)hud.ui.set_label_text(hud.overview_army_value, "10.0 rdy 0.25");
   (void)hud.ui.set_label_text(hud.overview_upkeep_value, "1.0");
   (void)hud.ui.set_label_text(hud.overview_unrest_value, "0.100");
+  for (const auto id : hud.overview_engine_values) {
+    (void)hud.ui.set_label_text(id, "0.42 +0.06/yr Sanction-resistant");
+  }
   (void)hud.ui.set_label_text(hud.overview_resources_value,
                               "F 100.0  E 100.0  M 100.0");
   (void)hud.ui.set_label_text(hud.policy_title, "National policy");
@@ -374,6 +377,31 @@ void test_globe_page() {
   expect(!shown_widget(hud, hud.overview_gov_label) &&
              !shown_widget(hud, hud.overview_leader_label),
          "government and leader stay hidden without that data");
+
+  // P3b: three engine lines inside the card, under the resources row, and the
+  // milestone notice right of the tabs, hidden until there is one.
+  const auto* resources = widget_of(hud, hud.overview_resources_label);
+  for (std::size_t k = 0; k < hud.overview_engine_labels.size(); ++k) {
+    const auto* label = widget_of(hud, hud.overview_engine_labels[k]);
+    const auto* value = widget_of(hud, hud.overview_engine_values[k]);
+    expect(shown_widget(hud, hud.overview_engine_labels[k]), "engine line is shown");
+    expect_inside(overview, label, "engine label stays inside the country card");
+    expect_inside(overview, value, "engine value stays inside the country card");
+    expect(label && resources && label->bounds.y > resources->bounds.y,
+           "engine lines sit under the resources row");
+  }
+  expect(!shown_widget(hud, hud.notice_label), "milestone notice hides while empty");
+  (void)hud.ui.set_label_text(hud.notice_label,
+                              "United Kingdom became an indispensable supplier");
+  gsg::ui::set_content_visible(hud, hud.notice_label, true);
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* notice = widget_of(hud, hud.notice_label);
+  expect(shown_widget(hud, hud.notice_label), "milestone notice shows once set");
+  expect(notice && notice->bounds.x + notice->bounds.width <= 1280 - 12,
+         "milestone notice ends inside the window");
+  for (const auto id : hud.tab_buttons) {
+    expect_clear(widget_of(hud, id), notice, "milestone notice does not cover a tab");
+  }
 
   const auto* swatch = widget_of(hud, hud.overview_swatch);
   const auto* name = widget_of(hud, hud.overview_name);

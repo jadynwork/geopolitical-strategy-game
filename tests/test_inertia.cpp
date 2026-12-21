@@ -333,3 +333,16 @@ GSG_TEST(inertia_v51_save_takes_its_anchors_from_the_stocks) {
   gsg::deserialize_simulation(loaded, v51);
   GSG_EXPECT(near(loaded.world().countries()[0].inertia.anchor[1], 0.61, 0.0));
 }
+
+GSG_TEST(inertia_milestone_text_names_the_country_and_the_crossing) {
+  auto world = make_small_world();
+  gsg::MilestoneEvent e{10, "aaa", gsg::Ratchet::TrustedBorrower, 1, true};
+  GSG_EXPECT(gsg::milestone_text(world, e) == "aaa became a trusted borrower");
+  e.up = false;
+  e.tier = 0;
+  GSG_EXPECT(gsg::milestone_text(world, e) == "aaa is no longer a trusted borrower");
+  e = {10, "bbb", gsg::Ratchet::VeteranDoctrine, 2, true};
+  GSG_EXPECT(gsg::milestone_text(world, e) == "bbb reached elite veteran doctrine");
+  e.country = "zzz";
+  GSG_EXPECT(gsg::milestone_text(world, e) == "zzz reached elite veteran doctrine");
+}
