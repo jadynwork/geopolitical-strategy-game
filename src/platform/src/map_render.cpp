@@ -358,6 +358,18 @@ void LandPatchStream::apply(render::GlobeGpuConstants& c,
   }
 }
 
+void build_state_lines(const terrain::LandPatch& patch,
+                       std::vector<render::GlobeGpuColorVertex>& verts,
+                       std::vector<std::uint32_t>& indices) {
+  std::vector<std::array<globe::Vec3, 2>> edges;
+  edges.reserve(patch.edges.size());
+  for (const auto& e : patch.edges) {
+    edges.push_back({globe::lat_lon_to_unit(e[0].lat, e[0].lon),
+                     globe::lat_lon_to_unit(e[1].lat, e[1].lon)});
+  }
+  build_thick_lines(edges, verts, indices);
+}
+
 std::vector<render::GlobeGpuTextureMip> land_patch_mips(const terrain::LandPatch& p) {
   std::vector<render::GlobeGpuTextureMip> mips;
   if (p.size > 0 && p.rgba.size() >= static_cast<std::size_t>(p.size) * p.size * 4) {

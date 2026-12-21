@@ -1811,7 +1811,28 @@ LandPatch make_land_patch(const TerrainSet& terrain, const AdminSet& admin, doub
   admin.query(west, south, east, north, ids);
   std::vector<std::vector<float>> rows(static_cast<std::size_t>(n));
   std::vector<int> touched;
+  // Outline edges for the state lines, thinned to about one pixel.
+  const double thin = (north - south) / n;
   for (std::uint32_t id : ids) {
+    for (const auto& ring : admin.at(id).rings) {
+      const LatLon* last = nullptr;
+      for (std::size_t a = 0; a <= ring.size(); ++a) {
+        const LatLon& p = ring[a % ring.size()];
+        if (last && a < ring.size() && std::abs(p.lat - last->lat) < thin &&
+            std::abs(p.lon - last->lon) < thin) {
+          continue;
+        }
+        if (last) {
+          const bool in = (p.lat > south && p.lat < north && p.lon > west && p.lon < east) ||
+                          (last->lat > south && last->lat < north && last->lon > west &&
+                           last->lon < east);
+          if (in) {
+            out.edges.push_back({*last, p});
+          }
+        }
+        last = &p;
+      }
+    }
     touched.clear();
     for (const auto& ring : admin.at(id).rings) {
       const std::size_t m = ring.size();

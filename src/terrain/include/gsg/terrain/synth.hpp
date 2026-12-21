@@ -8,6 +8,7 @@
 #include "gsg/terrain/features.hpp"
 #include "gsg/terrain/terrain.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -62,6 +63,9 @@ struct LandPatch {
   double west = 0, south = 0, east = 0, north = 0;
   int size = 0;
   std::vector<std::uint8_t> rgba;
+  /// State / province (and coast) outline edges inside the box, thinned to
+  /// about a pixel, for the region view's state lines.
+  std::vector<std::array<LatLon, 2>> edges;
 };
 
 [[nodiscard]] LandPatch make_land_patch(const TerrainSet& terrain, const AdminSet& admin,

@@ -3440,7 +3440,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           gsg::app::prepare_map_camera(camera, &startup->terrain);
           region_view.update(camera);
           if (region_view.active()) {
-            ensure_adm1_uploaded();
             const auto place = border_index.query(region_view.center_lat(),
                                                   region_view.center_lon());
             std::string name;
@@ -3485,8 +3484,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             const auto mips = gsg::app::land_patch_mips(*lp);
             renderer.upload_globe_texture(gsg::render::GlobeTextureSlot::LandPatch,
                                           DXGI_FORMAT_R8G8B8A8_UNORM, lp->size, lp->size, mips);
+            std::vector<gsg::render::GlobeGpuColorVertex> state_verts;
+            std::vector<std::uint32_t> state_indices;
+            gsg::app::build_state_lines(*lp, state_verts, state_indices);
+            renderer.upload_globe_state_lines(state_verts, state_indices);
           }
           land_stream.apply(constants, camera);
+          // State lines in the region view, handing over to the sector
+          // map's own lines up close.
+          constants.state_lines_alpha =
+              region_view.active() && constants.land_on
+                  ? std::clamp(1.f - constants.sector_alpha, 0.f, 1.f)
+                  : 0.f;
           constants.region_mode = region_view.active();
           if (theater) {
             gsg::app::draw_sector_labels(framebuffer, camera, startup->terrain,
@@ -3532,8 +3541,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             warroom.paint_panels(framebuffer, sim.world());
           }
 
-          renderer.present_globe(constants,
-                                 (show_adm1 || region_view.active()) && gpu_adm1_uploaded,
+          renderer.present_globe(constants, show_adm1 && gpu_adm1_uploaded,
                                  framebuffer.bytes().data(),
                                  framebuffer.width(), framebuffer.height());
           last_gpu_frame_ms =

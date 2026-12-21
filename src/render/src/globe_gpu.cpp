@@ -112,7 +112,9 @@ float theaterWeight(float2 ll) {
   }
   float2 uv = theaterUV(ll);
   float2 e = min(uv, 1.0 - uv);
-  return smoothstep(0.0, 0.12, min(e.x, e.y));
+  // Fades in as the camera comes down, so a far-off 30 km pack never shows
+  // as a square on the map.
+  return smoothstep(0.0, 0.12, min(e.x, e.y)) * smoothstep(0.5, 0.6, terrainA.y);
 }
 
 // Land patch from the border outlines: 0 outside, 1 a little inside.
@@ -377,7 +379,10 @@ float4 shadeGround(VSOut i) {
   land = lerp(land, tc, tw);
   float tstep = (theaterRect.w - theaterRect.y) / 1024.0;
   stepDeg = lerp(stepDeg, max(tstep, stepDeg * 0.25), tw);
-  water *= 1.0 - tw;  // imagery shows the real river
+  // Rivers and lakes come from the imagery; open sea in a synthesized pack
+  // (ground below sea level) is drawn as the same sea as around it.
+  float tsea = 1.0 - smoothstep(-3.0, 1.0, theaterHeightLod(ll, 0.0));
+  water = lerp(water, tsea, tw);
   // Fine ground variation where only coarse world data exists.
   land *= lerp(1.0, groundDetail(ll), smoothstep(0.2, 0.6, detail) * (1.0 - tw));
   // Same palette as the theater imagery up close, so the plate and the
@@ -1656,12 +1661,28 @@ void GlobeGpu::set_admin_lines(ID3D12Device* device,
 
 void GlobeGpu::clear_admin_lines() { admin_lines_.index_count = 0; }
 
+void GlobeGpu::set_state_lines(ID3D12Device* device,
+                               ID3D12GraphicsCommandList* upload_list,
+                               ID3D12CommandQueue* queue,
+                               std::span<const GlobeGpuColorVertex> vertices,
+                               std::span<const std::uint32_t> indices) {
+  if (vertices.empty() || indices.empty()) {
+    state_lines_.index_count = 0;
+    return;
+  }
+  upload_mesh(device, upload_list, queue, state_lines_, vertices.data(),
+              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuColorVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
+}
+
 void GlobeGpu::release_staging() {
   for (GpuMesh* mesh :
        {&sphere_, &borders_, &adm1_, &country_hl_, &region_hl_, &country_fill_,
         &region_fill_, &player_hl_, &player_fill_, &space_stars_, &space_orbits_, &space_sun_,
         &space_sun_glow_, &space_bodies_, &space_rings_, &patch_, &sector_lines_,
-        &admin_lines_}) {
+        &admin_lines_, &state_lines_}) {
     mesh->upload.Reset();
   }
   for (Texture& tex : textures_) {
@@ -1894,6 +1915,9 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // than the sector lines, so each area reads as one block of sectors.
   const float admin_line[4] = {1.f, 0.80f, 0.45f, 0.95f * sector_alpha};
   write_slot(9, admin_line, constants.sector_line_px * 1.25f);
+  // Region view: state / province lines, pale and thin.
+  const float state_line[4] = {0.93f, 0.93f, 0.88f, 0.8f * constants.state_lines_alpha};
+  write_slot(10, state_line, 1.4f);
 
   cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
   cmd->OMSetStencilRef(1);
@@ -1962,10 +1986,24 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // Pale borders stay on PSLine (unit sphere). Selection is a shell drawn
   // after them: warm fill, then the thicker outline on top. Region follows
   // country so a selected first-level region still reads inside the tint.
-  // Borders also show in the region view: there the states are the regions.
-  draw_slot(borders_, 0);
-  if (draw_adm1) {
-    draw_slot(adm1_, 1);
+  // Country borders show in the region view too, until the sector map's
+  // own state and coast lines take over up close.
+  const bool far_lines = constants.sector_alpha < 0.5f;
+  if (far_lines) {
+    draw_slot(borders_, 0);
+    if (draw_adm1 && constants.state_lines_alpha <= 0.f) {
+      draw_slot(adm1_, 1);
+    }
+  }
+  if (state_lines_.index_count > 0 && pso_thick_ && constants.state_lines_alpha > 0.f) {
+    cmd->SetGraphicsRootConstantBufferView(
+        0, cb_upload_->GetGPUVirtualAddress() + 10ull * 256ull);
+    cmd->SetPipelineState(pso_thick_.Get());
+    cmd->OMSetStencilRef(1);
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &state_lines_.vbv);
+    cmd->IASetIndexBuffer(&state_lines_.ibv);
+    cmd->DrawIndexedInstanced(state_lines_.index_count, 1, 0, 0, 0);
   }
   if (theater_on && sector_lines_.index_count > 0 && pso_thick_ &&
       constants.sector_alpha > 0.f) {

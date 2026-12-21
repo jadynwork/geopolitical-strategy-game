@@ -104,6 +104,8 @@ public:
   void upload_globe_admin_lines(std::span<const GlobeGpuColorVertex> vertices,
                                 std::span<const std::uint32_t> indices);
   void clear_globe_admin_lines();
+  void upload_globe_state_lines(std::span<const GlobeGpuColorVertex> vertices,
+                                std::span<const std::uint32_t> indices);
 
   /// Upload a full-frame space backdrop (legacy screen-space underlay).
   /// Prefer upload_space_backdrop_* world meshes so the camera can orbit.

@@ -119,6 +119,11 @@ private:
   std::string job_key_;
 };
 
+/// State / province lines of a land patch as thick-line ribbons.
+void build_state_lines(const terrain::LandPatch& patch,
+                       std::vector<render::GlobeGpuColorVertex>& verts,
+                       std::vector<std::uint32_t>& indices);
+
 /// Mip list for a land patch (one RGBA8 level).
 [[nodiscard]] std::vector<render::GlobeGpuTextureMip> land_patch_mips(const terrain::LandPatch& p);
 

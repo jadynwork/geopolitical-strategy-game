@@ -449,25 +449,7 @@ int main(int argc, char** argv) {
         }
       }
     }
-    bool adm1_ready = false;
-    if (borders) {
-      std::vector<gsg::globe::LatLonRing> rings;
-      for (const auto& c : border_data.countries) {
-        for (const auto& reg : c.regions) {
-          for (const auto& r : reg.rings) rings.push_back(ring_to_latlon(r));
-        }
-      }
-      const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
-      std::vector<gsg::render::GlobeGpuVertex> v;
-      std::vector<std::uint32_t> idx;
-      border_lines(geom, v, idx);
-      g.open();
-      globe.set_adm1_lines(g.device.Get(), g.list.Get(), g.queue.Get(), v, idx);
-      g.submit_and_wait();
-      globe.release_staging();
-      adm1_ready = true;
-      log("state lines uploaded: " + std::to_string(state_labels.size()) + " state labels");
-    }
+    log(std::to_string(state_labels.size()) + " state labels");
     auto stage = [&](double lat, double lon, std::unique_ptr<gsg::Simulation>& sim,
                      std::string& war_reg, gsg::warroom::DemoScene& demo) {
       sim.reset();
@@ -586,16 +568,21 @@ int main(int argc, char** argv) {
                                 gsg::render::GlobeTextureSlot::LandPatch,
                                 DXGI_FORMAT_R8G8B8A8_UNORM, lp->size, lp->size,
                                 gsg::app::land_patch_mips(*lp));
+        std::vector<gsg::render::GlobeGpuColorVertex> sv;
+        std::vector<std::uint32_t> si;
+        gsg::app::build_state_lines(*lp, sv, si);
+        globe.set_state_lines(g.device.Get(), g.list.Get(), g.queue.Get(), sv, si);
         g.submit_and_wait();
         globe.release_staging();
         log("land patch uploaded");
       }
       land.apply(c, camera);
+      c.state_lines_alpha = region.active() && c.land_on ? std::clamp(1.f - c.sector_alpha, 0.f, 1.f) : 0.f;
       c.region_mode = region.active();
 
       g.open();
       g.list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
-      globe.record(g.list.Get(), rtv, k_width, k_height, c, region.active() && adm1_ready, true);
+      globe.record(g.list.Get(), rtv, k_width, k_height, c, false, true);
       D3D12_RESOURCE_BARRIER b{};
       b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
       b.Transition.pResource = target.Get();
