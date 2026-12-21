@@ -314,3 +314,38 @@ offer from the player is accepted only for the reasons that end a war between
 two AI countries. Reopens D-028 (AI law adoption was left out) and D-026. Full
 note: `docs/decisions/2026-12-21-ai-laws-and-peace-offers.md`. Reopen when wars
 need negotiated terms, or when AI countries should adopt a second favourite.
+
+## D-036: HQ, supply depots and the supply trace (2026-12-21)
+
+Fix log item 17, and the refit half of `docs/INERTIA_ARCHITECTURE.md` 2.9.
+Each country's capital is its national HQ. It can also build supply depots
+($150M, $15M a year, at most 8) in its own regions; a depot serves whoever
+holds its region, so a captured depot changes sides. Each day the sim traces
+each army owner's supply (`gsg/sim/supply.hpp`):
+
+- **The network** is every region the country or an ally holds, not in
+  rebellion, connected overland to the capital or a depot. It is fully
+  supplied. Held ground with no overland route (an island, an exclave) is
+  supplied by sea unless it touches an enemy's ground, which makes it a
+  pocket cut off at the front. A country that has lost its capital and holds
+  no depot runs the war from its most populous region left.
+- **Past the network**, supply reaches 300 km into enemy ground (800 km from
+  a depot), times (0.5 + infrastructure) of the region it leaves from, and
+  fades over the last 200 km. Battle damage to infrastructure shortens it.
+- **Effects.** Wounded return and vehicles refit only in the rear and at
+  supply 0.75 or better (wound return also scales with supply). Refit
+  rebuilds one vehicle a day per company from the owner's Materials at
+  D-022's rate, and counts as Materials strain while at war. Morale rests
+  lower out of supply, and below 0.5 men fall out sick or hurt (they join the
+  wounded). AI countries at war build a depot by their worst-supplied
+  company, up to 3.
+
+Depots are saved as optional keys (`depot_count`, `depot.N.region`): older
+saves load with none and the save version is unchanged. Supply itself is
+derived each day and not saved. The war room shows depots on the map, a
+depot row on the Resources card, and OUT OF SUPPLY or LOW SUPPLY on the
+player's company labels. Region overlays for supply wait for the region
+view work.
+
+Reopen when supply should carry fuel, ammunition and food as goods (fix log
+item 19), or when sea lanes and naval blockades exist.
