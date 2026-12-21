@@ -40,6 +40,10 @@ struct AssessmentParams {
   static constexpr double k_trust = 1.0;
   static constexpr double k_threat = 2.0;
   static constexpr double k_stance_max = 0.6;
+  /// A trade agreement in force adds this much to the AI's stance toward its
+  /// partner (reason: trade), so the warmth it builds is not undone by the
+  /// AI's next monthly reassessment.
+  static constexpr double k_trade_pact = 0.2;
   /// Offsets smaller than this leave the stance at zero, so a world nobody
   /// pushes keeps its relations exactly as before.
   static constexpr double k_stance_deadband = 0.02;

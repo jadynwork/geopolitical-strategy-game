@@ -1,4 +1,6 @@
+#include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/inertia.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -45,6 +47,30 @@ gsg::WorldState make_world(double a_days = 90.0, double b_days = 90.0) {
                      region("ccc_cap", "ccc", 90.0)});
   (void)world.set_player_country("aaa");
   return world;
+}
+
+// Seed the inertia stocks so the AI's monthly assessment runs for everyone.
+void seed_all(gsg::WorldState& world) {
+  for (auto& c : world.countries()) {
+    auto& n = c.inertia;
+    n.seeded = true;
+    n.mass = 0.5;
+    n.industrial_depth = 0.3;
+    n.institutional_trust = 0.5;
+    n.doctrine = 0.3;
+    n.anchor = {0.3, 0.5, 0.3};
+    n.gravity_slow = gsg::national_gravity(n);
+    n.gravity_start = n.gravity_slow;
+  }
+}
+
+// Days of relations with the AI's reassessment every 30 days.
+void run_days(gsg::WorldState& world, int days) {
+  const auto neighbours = gsg::land_neighbours(world);
+  for (int d = 1; d <= days; ++d) {
+    world.apply_relations_day();
+    if (d % 30 == 0) world.apply_ai_assessment(neighbours);
+  }
 }
 
 const gsg::DiploOption* find(const std::vector<gsg::DiploOption>& opts, DiploAction a) {
@@ -111,15 +137,20 @@ GSG_TEST(trade_pact_builds_relations_and_pays_both) {
   GSG_EXPECT(world.countries()[0].trade_pact_count == 1);
 }
 
-GSG_TEST(trade_pact_relation_stops_at_target) {
+GSG_TEST(trade_pact_lifts_the_relation_target) {
   auto world = make_world();
-  (void)world.set_relation("aaa", "bbb", 0.59);
   GSG_EXPECT(world.set_trade_pact("aaa", "bbb", true));
-  for (int d = 0; d < 50; ++d) world.apply_relations_day();
-  // Decay pulls toward 0 by 0.0005, pact pushes back up to the target only.
-  GSG_EXPECT(world.relation_between("aaa", "bbb") <=
-             gsg::EconomyParams::k_pact_relation_target + 1e-12);
-  GSG_EXPECT(world.relation_between("aaa", "bbb") > 0.55);
+  for (int d = 0; d < 300; ++d) world.apply_relations_day();
+  // No stances: the agreement alone holds relations at the lift.
+  GSG_EXPECT(std::fabs(world.relation_between("aaa", "bbb") -
+                       gsg::EconomyParams::k_pact_relation_lift) < 1e-9);
+  // Working on relations as well reaches the agreement's ceiling.
+  GSG_EXPECT(world.set_stance("aaa", "bbb", 1.0));
+  for (int d = 0; d < 300; ++d) world.apply_relations_day();
+  GSG_EXPECT(std::fabs(world.relation_between("aaa", "bbb") -
+                       gsg::EconomyParams::k_pact_relation_target) < 1e-9);
+  GSG_EXPECT(gsg::pact_relation_target(0.9) == 0.9);
+  GSG_EXPECT(std::fabs(gsg::pact_relation_target(-0.2) - 0.1) < 1e-12);
 }
 
 GSG_TEST(trade_pact_refused_when_cold_and_ended_by_war_or_sanctions) {
@@ -329,4 +360,69 @@ GSG_TEST(dollar_rate_is_fixed_and_inherited) {
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);
   GSG_EXPECT(restored.world().usd_per_gdp_unit("aaa") == 2.0);
+}
+
+GSG_TEST(trade_pact_survives_the_ai_monthly_reassessment) {
+  auto world = make_world();
+  seed_all(world);
+  GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::ProposeTradePact).done);
+  run_days(world, 150);
+  // The partner's own stance now carries the agreement, so the relation keeps
+  // climbing instead of being pulled back to zero each month.
+  GSG_EXPECT(std::fabs(world.stance_toward("bbb", "aaa") -
+                       gsg::AssessmentParams::k_trade_pact) < 1e-12);
+  GSG_EXPECT(gsg::assess_pair(world, "bbb", "aaa").reason == gsg::StanceReason::Trade);
+  // Target: mean stance 0.1 lifted by 0.3.
+  GSG_EXPECT(world.relation_between("aaa", "bbb") > 0.25);
+  GSG_EXPECT(world.relation_between("aaa", "ccc") == 0.0);
+  GSG_EXPECT(world.stance_toward("ccc", "aaa") == 0.0);
+}
+
+GSG_TEST(player_alliance_survives_the_ai_monthly_reassessment) {
+  auto world = make_world();
+  seed_all(world);
+  (void)world.set_relation("aaa", "bbb", 0.55);
+  GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::ProposeAlliance).done);
+  run_days(world, 150);
+  GSG_EXPECT(world.allied("aaa", "bbb"));
+  GSG_EXPECT(world.stance_toward("bbb", "aaa") >=
+             gsg::EconomyParams::k_relation_friendly_threshold);
+}
+
+GSG_TEST(ai_that_distrusts_the_player_refuses_and_leaves_alliance) {
+  auto world = make_world();
+  seed_all(world);
+  (void)world.set_relation("aaa", "bbb", 0.55);
+  // The player's institutions lost trust since the start: the AI reads it as
+  // a reason to keep away.
+  world.find_country("aaa")->inertia.institutional_trust = 0.3;
+  GSG_EXPECT(gsg::assess_pair(world, "bbb", "aaa").stance < 0.0);
+  const auto opts = gsg::diplomacy_options(world, "aaa", "bbb");
+  const auto* ally = find(opts, DiploAction::ProposeAlliance);
+  GSG_EXPECT(ally != nullptr && !ally->available);
+  GSG_EXPECT(ally->detail.find("distrust") != std::string::npos);
+
+  // An existing alliance lapses once the AI's reading turns negative.
+  world.find_country("aaa")->inertia.institutional_trust = 0.5;
+  GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::ProposeAlliance).done);
+  world.find_country("aaa")->inertia.institutional_trust = 0.3;
+  run_days(world, 31);
+  GSG_EXPECT(!world.allied("aaa", "bbb"));
+}
+
+GSG_TEST(aid_goodwill_follows_the_gift_size_for_the_recipient) {
+  auto world = make_world();
+  // Small donor GDP: the aid floor (10) is 1% of Beta's GDP 1000: +0.2 capped
+  // at +0.05 a gift.
+  const double before = world.relation_between("aaa", "bbb");
+  const auto r = gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::SendAid);
+  GSG_EXPECT(r.done);
+  GSG_EXPECT(std::fabs(world.relation_between("aaa", "bbb") - before -
+                       gsg::DiplomacyParams::k_aid_relation_cap) < 1e-12);
+  GSG_EXPECT(std::fabs(world.countries()[1].treasury - 1010.0) < 1e-9);
+  // A tiny gift against a big economy buys little.
+  world.regions()[2].gdp = 1e6;
+  const double c_before = world.relation_between("aaa", "ccc");
+  GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "ccc", DiploAction::SendAid).done);
+  GSG_EXPECT(world.relation_between("aaa", "ccc") - c_before < 0.001);
 }

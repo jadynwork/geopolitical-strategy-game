@@ -1420,11 +1420,28 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   world.set_regions(std::move(regions));
   // Saves from before usd_per_unit: rebuild it from the sourced dollar GDP
   // and today's GDP (the best figure left).
-  for (auto& c : world.countries()) {
-    if (!(c.usd_per_unit > 0.0) && c.external.world_weight > 0.0) {
+  // Same rule as seed_external_sector: sourced countries first, then the
+  // world average for the rest (only when some country has a rate).
+  {
+    double usd_sum = 0.0;
+    double gdp_sum = 0.0;
+    bool missing = false;
+    for (auto& c : world.countries()) {
       const double gdp = world.national_gdp(c.id);
-      if (gdp > 0.0) {
+      if (!(c.usd_per_unit > 0.0) && c.external.world_weight > 0.0 && gdp > 0.0) {
         c.usd_per_unit = c.external.world_weight / gdp;
+      }
+      if (c.external.world_weight > 0.0 && gdp > 0.0) {
+        usd_sum += c.external.world_weight;
+        gdp_sum += gdp;
+      }
+      missing = missing || !(c.usd_per_unit > 0.0);
+    }
+    if (missing && gdp_sum > 0.0) {
+      for (auto& c : world.countries()) {
+        if (!(c.usd_per_unit > 0.0)) {
+          c.usd_per_unit = usd_sum / gdp_sum;
+        }
       }
     }
   }

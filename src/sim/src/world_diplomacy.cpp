@@ -277,6 +277,12 @@ namespace {
 constexpr double k_alliance_durability = 0.3;
 } // namespace
 
+double pact_relation_target(double stance_target) noexcept {
+  const double lifted = std::min(stance_target + EconomyParams::k_pact_relation_lift,
+                                 EconomyParams::k_pact_relation_target);
+  return std::max(stance_target, lifted);
+}
+
 bool WorldState::set_trade_pact(std::string_view a_id, std::string_view b_id,
                                 bool active) noexcept {
   if (a_id == b_id) {
@@ -395,9 +401,16 @@ void WorldState::apply_relations_day() noexcept {
     for (std::size_t j = i + 1; j < n; ++j) {
       const double stance_ij = stances_[i * n + j];
       const double stance_ji = stances_[j * n + i];
-      const bool pushed = stance_ij != 0.0 || stance_ji != 0.0;
+      const std::size_t pair = pair_index(i, j, n);
+      const bool pact = trade_pacts_[pair] != 0;
+      const bool pushed = stance_ij != 0.0 || stance_ji != 0.0 || pact;
+      // A trade agreement lifts the pair's target by k_pact_relation_lift,
+      // up to k_pact_relation_target (never lowers a warmer target).
+      const double stance_target = 0.5 * (stance_ij + stance_ji);
       const double target =
-          pushed ? 0.5 * (stance_ij + stance_ji) : EconomyParams::k_default_relation;
+          !pushed ? EconomyParams::k_default_relation
+          : pact  ? pact_relation_target(stance_target)
+                  : stance_target;
       const double step = pushed ? EconomyParams::k_relation_stance_step
                                  : EconomyParams::k_relation_decay_step;
       const std::size_t idx = pair_index(i, j, n);
@@ -445,16 +458,9 @@ void WorldState::apply_relations_day() noexcept {
             relations_[idx], EconomyParams::k_alliance_relation_target,
             EconomyParams::k_alliance_relation_step));
       }
-      // Trade agreements end once the pair cannot trade; while they hold,
-      // business ties warm the relation toward k_pact_relation_target.
-      if (trade_pacts_[idx] != 0) {
-        if (wartime || either_sanctions || !not_hostile) {
-          trade_pacts_[idx] = 0;
-        } else if (relations_[idx] < EconomyParams::k_pact_relation_target) {
-          relations_[idx] = clamp11(move_toward(
-              relations_[idx], EconomyParams::k_pact_relation_target,
-              EconomyParams::k_pact_relation_step));
-        }
+      // Trade agreements end once the pair cannot trade.
+      if (trade_pacts_[idx] != 0 && (wartime || either_sanctions || !not_hostile)) {
+        trade_pacts_[idx] = 0;
       }
     }
   }

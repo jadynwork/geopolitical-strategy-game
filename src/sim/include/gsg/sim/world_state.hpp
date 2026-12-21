@@ -583,9 +583,11 @@ namespace gsg {
 ///   trade agreements (player decision via propose_trade_pact in diplomacy.hpp;
 ///     PLACEHOLDER; unordered; saved as optional keys inside v48):
 ///     form only when the pair can trade (no war, no sanctions, not hostile)
-///     each day while active: relation moves toward k_pact_relation_target by
-///       k_pact_relation_step (never pulled down); ends when the pair can no
-///       longer trade (war, sanctions either way, hostile relation)
+///     each day while active: the relation target (mean of stances) is lifted
+///       by k_pact_relation_lift up to k_pact_relation_target
+///       (pact_relation_target); AI partners also add
+///       AssessmentParams::k_trade_pact to their stance; ends when the pair
+///       can no longer trade (war, sanctions either way, hostile relation)
 ///     each partner's treasury += k_pact_income_rate * min(partner GDPs) / 365
 ///       a day, the smaller GDP compared in US dollars and paid in each
 ///       partner's own units (period.trade; last_pact_income). Unlike the
@@ -1047,13 +1049,12 @@ struct EconomyParams {
   static constexpr double k_sanction_relation_step = 0.001;
 
   // --- Trade agreements (player diplomacy; PLACEHOLDER values) -----------
-  /// While a trade agreement holds, relation climbs toward this level
-  /// (it never pulls a warmer relation down).
+  /// While a trade agreement holds, the pair's relation target (the mean of
+  /// both stances) is lifted by k_pact_relation_lift, up to
+  /// k_pact_relation_target; a warmer target is left alone. The relation
+  /// moves there at the usual k_relation_stance_step.
+  static constexpr double k_pact_relation_lift = 0.3;
   static constexpr double k_pact_relation_target = 0.6;
-  /// Daily relation step toward k_pact_relation_target. Neutral pairs also
-  /// decay toward 0 by k_relation_decay_step, so the net climb without
-  /// stances is 0.001 a day (about +0.36 a year).
-  static constexpr double k_pact_relation_step = 0.0015;
   /// Yearly treasury income for each partner, as a share of the smaller
   /// partner's GDP (customs and business with a bigger market).
   static constexpr double k_pact_income_rate = 0.005;
@@ -1291,6 +1292,10 @@ class WorldState;
 /// News line for a ratchet crossing: "United Kingdom became a trusted
 /// borrower", "Estonia lost its credible deterrent" (P3b).
 [[nodiscard]] std::string milestone_text(const WorldState& world, const MilestoneEvent& event);
+
+/// Relation target of a pair with a trade agreement, from the mean of the
+/// two stances (see k_pact_relation_lift).
+[[nodiscard]] double pact_relation_target(double stance_target) noexcept;
 
 /// Taylor-rule policy rate for the country today (see macro.hpp).
 [[nodiscard]] double macro_policy_rate(const CountryState& country) noexcept;

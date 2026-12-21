@@ -1,5 +1,7 @@
 #include "gsg/sim/diplomacy.hpp"
 
+#include "gsg/sim/assessment.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -199,6 +201,18 @@ void bump_relation(WorldState& world, std::string_view a, std::string_view b, do
   return std::min(want, std::max(0.0, c->treasury));
 }
 
+/// Relation an aid package buys: its size against the recipient's economy,
+/// capped per gift and smaller as relations warm.
+[[nodiscard]] double aid_goodwill(const WorldState& world, std::string_view actor,
+                                  std::string_view target, double aid) {
+  const double received = world.convert_treasury(actor, target, aid);
+  const double gdp = world.national_gdp(target);
+  const double share = gdp > 0.0 ? received / gdp : 0.0;
+  const double rel = world.relation_between(actor, target);
+  return std::min(DP::k_aid_relation_cap, DP::k_aid_relation_per_gdp_share * share) *
+         (1.0 - std::max(0.0, rel));
+}
+
 [[nodiscard]] DealGood good_of(DiploAction a) noexcept {
   switch (a) {
     case DiploAction::SellEnergy:
@@ -312,7 +326,14 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
         "Relations drift down " + fmt("%.2f", stance_rate) + "/yr; breaks alliance");
   }
 
-  // Trade.
+  // Trade. With an agreement the relation heads for the lifted mean of both
+  // stances; an AI partner also warms its own stance for the agreement.
+  const double their_pact_stance =
+      target == world.player_country()
+          ? their_stance
+          : std::clamp(their_stance + AssessmentParams::k_trade_pact,
+                       -AssessmentParams::k_stance_max, AssessmentParams::k_stance_max);
+  const double pact_goal = pact_relation_target(0.5 * (my_stance + their_pact_stance));
   if (pact) {
     add(DiploAction::CancelTradePact, DiploGroup::Trade, "Cancel trade agreement", true,
         "Relations " + signed2(-EP::k_pact_cancel_penalty) + "; lose " +
@@ -326,10 +347,7 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
     add(DiploAction::ProposeTradePact, DiploGroup::Trade, "Propose trade agreement",
         why.empty(),
         why.empty() ? "+" + amount(world.trade_pact_yearly_income(actor, target)) +
-                          "/yr to you; relations " +
-                          fmt("+%.2f", (EP::k_pact_relation_step - EP::k_relation_decay_step) *
-                                           MacroParams::k_days_per_year) +
-                          "/yr up to " + signed2(EP::k_pact_relation_target)
+                          "/yr to you; relations toward " + signed2(pact_goal)
                     : why);
   }
   static constexpr struct {
@@ -368,7 +386,7 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
     const bool ok = aid > 0.0;
     add(DiploAction::SendAid, DiploGroup::Alliance, "Send aid", ok,
         ok ? "Give " + amount(aid) + " from treasury, relations " +
-                 signed2(std::min(1.0 - rel, aid * EP::k_aid_relation_per_treasury_unit))
+                 signed2(aid_goodwill(world, actor, target, aid))
            : std::string("Treasury is empty"));
   }
   if (allied) {
@@ -383,6 +401,13 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
     } else if (rel < EP::k_relation_friendly_threshold) {
       why = "They refuse: relations " + signed2(rel) + ", need " +
             signed2(EP::k_relation_friendly_threshold);
+    } else if (target != world.player_country()) {
+      // An AI country also weighs its own reading of the actor; one that sees
+      // it as a threat would drop the alliance at its next monthly review.
+      const PairAssessment view = assess_pair(world, target, actor);
+      if (view.stance < 0.0) {
+        why = "They distrust you (" + std::string(stance_reason_name(view.reason)) + ")";
+      }
     }
     add(DiploAction::ProposeAlliance, DiploGroup::Alliance, "Propose alliance", why.empty(),
         why.empty() ? std::string("They accept: mutual alliance, relations held friendly")
@@ -447,8 +472,24 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
       break;
     case DiploAction::SendAid: {
       const double aid = aid_amount(world, actor);
-      res.done = world.send_aid(actor, target, aid);
-      res.message = "Sent " + amount(aid) + " in aid to " + them;
+      const double goodwill = aid_goodwill(world, actor, target, aid);
+      auto* donor = world.find_country(actor);
+      auto* recipient = world.find_country(target);
+      if (!donor || !recipient || !(aid > 0.0)) {
+        res.message = "Aid failed";
+        break;
+      }
+      // Same transfer as send_aid, but the goodwill follows the gift's real
+      // size for the recipient, not the donor's treasury units.
+      const double received = world.convert_treasury(actor, target, aid);
+      donor->treasury = std::max(0.0, donor->treasury - aid);
+      recipient->treasury += received;
+      donor->last_aid_sent += aid;
+      recipient->last_aid_received += received;
+      bump_relation(world, actor, target, goodwill);
+      res.done = true;
+      res.message = "Sent " + amount(aid) + " in aid to " + them + ", relations " +
+                    signed2(goodwill);
       break;
     }
     case DiploAction::ProposeAlliance:

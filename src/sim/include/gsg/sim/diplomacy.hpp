@@ -13,8 +13,10 @@
 ///     stance toward the target (+1, 0, -1). Relation drifts toward the mean
 ///     of both stances (world_state.hpp, bilateral relations).
 ///   Propose trade agreement: the target accepts when the pair can trade and
-///     relation > k_pact_accept_relation. While it holds the relation climbs
-///     toward k_pact_relation_target and both treasuries earn
+///     relation > k_pact_accept_relation. While it holds the relation target
+///     is lifted (pact_relation_target, up to k_pact_relation_target), an AI
+///     partner adds AssessmentParams::k_trade_pact to its stance, and both
+///     treasuries earn
 ///     k_pact_income_rate of the smaller GDP a year (compared in dollars). Cancel costs
 ///     k_pact_cancel_penalty of relation.
 ///   Sell / buy food, energy or materials: a one-off government deal. The
@@ -31,9 +33,15 @@
 ///     government-to-government deals, so they touch the treasury even for
 ///     fiscal-calibrated countries (whose private resource trade does not).
 ///   Send aid: k_aid_gdp_share of the donor's GDP (at least k_aid_min),
-///     capped by its treasury (send_aid).
+///     capped by its treasury, converted to the recipient's units. Goodwill
+///     follows the gift's share of the recipient's GDP (k_aid_relation_*).
+///     One-off relation changes (aid, deals) fade like any relation unless
+///     stances or an agreement hold them up.
 ///   Propose alliance: the target accepts when relation >=
-///     k_relation_friendly_threshold, the pair can trade and is not at war.
+///     k_relation_friendly_threshold, the pair can trade, is not at war, and
+///     (for an AI target) its own assessment of the actor is not negative.
+///     While allied, the AI's monthly reassessment keeps its stance friendly
+///     unless that reading turns negative (world_assessment.cpp).
 ///     Both stances are raised to at least the friendly threshold so the
 ///     daily alliance rule keeps it. Leave alliance sets the actor's stance
 ///     to 0 and ends it.
@@ -53,6 +61,11 @@ struct DiplomacyParams {
   static constexpr double k_aid_gdp_share = 0.005;
   /// Smallest aid package (placeholder worlds with tiny GDP).
   static constexpr double k_aid_min = 10.0;
+  /// Relation per unit of aid as a share of the recipient's GDP (a gift of
+  /// 0.25% of its GDP buys +0.05), capped per gift and scaled by
+  /// (1 - relation) so goodwill gets harder to buy as relations warm.
+  static constexpr double k_aid_relation_per_gdp_share = 20.0;
+  static constexpr double k_aid_relation_cap = 0.05;
   /// Largest shipment, in days of the buyer's use.
   static constexpr double k_deal_max_days = 30.0;
   /// The seller keeps at least this many days of its own use.
