@@ -10,6 +10,7 @@
 #include "gsg/sim/world_state.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -180,8 +181,21 @@ struct Sample {
   /// The debt brake's spending scale (D-014): it falls when the brake cuts.
   double cost_scale = 0.0;
   double military_spending = 0.0;
+  /// Stage 6a supply factor and the sovereign risk premium (P4 shocks).
+  double supply_factor = 1.0;
+  double risk_premium = 0.0;
+  /// Experience a company raised today would start with (S3 density).
+  double new_company_experience = 0.0;
   InertiaSnapshot inertia{};
 };
+
+/// Something that happens to the world on a given day (a sanction, a debt
+/// shock), in the plan run and its control alike.
+struct Event {
+  int day = 0;
+  std::function<void(WorldState&)> apply;
+};
+using Events = std::vector<Event>;
 
 struct Run {
   std::map<int, Sample> at;  // day -> sample
@@ -211,6 +225,9 @@ struct Run {
   s.debt = c->debt;
   s.cost_scale = c->macro.cost_scale;
   s.military_spending = c->military_spending;
+  s.supply_factor = c->industry.supply_factor;
+  s.risk_premium = c->macro_explain.risk_premium;
+  s.new_company_experience = veteran_experience_floor(*c);
   if (auto snap = make_inertia_snapshot(world, id)) {
     s.inertia = *snap;
   }
@@ -265,14 +282,18 @@ private:
 };
 
 [[nodiscard]] Run play(const Pack& pack, std::uint64_t seed, const std::string& id,
-                       const Plan& plan, std::initializer_list<int> sample_days) {
+                       const Plan& plan, std::vector<int> days, const Events& events = {}) {
   auto sim = new_game(pack, seed);
   auto& world = sim->world();
   Pins pins(plan, world.find_country(id));
   Run run;
-  std::vector<int> days(sample_days);
   for (int day = 0; day <= k_days; ++day) {
     pins.apply(world, id, day);
+    for (const auto& e : events) {
+      if (e.day == day) {
+        e.apply(world);
+      }
+    }
     if (std::find(days.begin(), days.end(), day) != days.end()) {
       run.at[day] = sample(world, id);
     }
@@ -500,8 +521,9 @@ int small(const Pack& pack, std::uint64_t seed) {
   const auto plan =
       join({raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Military, 0.3}}),
             enact(0, {"professional_army", "civil_service_reform"})});
-  const Run est = play(pack, seed, "EST", plan, {0, 365});
+  const Run est = play(pack, seed, "EST", plan, {0, 365, k_days});
   const Run usa = play(pack, seed, "USA", plan, {0, 365});
+  const Sample& est_end = est.at.at(k_days);
   const auto trust_gain = [](const Run& r) {
     return r.at.at(365).inertia.institutional_trust - r.at.at(0).inertia.institutional_trust;
   };
@@ -514,6 +536,17 @@ int small(const Pack& pack, std::uint64_t seed) {
                     est.at.at(0).inertia.mass < usa.at.at(0).inertia.mass,
                     fmt2("mass %.2f vs %.2f", est.at.at(0).inertia.mass,
                          usa.at.at(0).inertia.mass)});
+  // Density: a veteran army passes its experience to the companies it raises
+  // (doctrine is a mean, so a small army of veterans counts in full).
+  checks.push_back({"Estonia's new companies start at 20% experience or more by the end",
+                    k_check_mass, est_end.new_company_experience >= 0.20,
+                    fmt("%.2f", est_end.new_company_experience)});
+  // Mass costs: the USA carries more friction per unit of effort and waits
+  // longer between laws.
+  checks.push_back({"the USA's law cooldown is longer than Estonia's", k_check_mass,
+                    usa.at.at(0).inertia.law_cooldown_days > est.at.at(0).inertia.law_cooldown_days,
+                    fmt2("%.0f vs %.0f days", usa.at.at(0).inertia.law_cooldown_days,
+                         est.at.at(0).inertia.law_cooldown_days)});
   if (k_check_bandwidth) {
     const int est_day = first_ratchet_day(pack, seed, "EST", plan);
     const int usa_day = first_ratchet_day(pack, seed, "USA", plan);
@@ -525,6 +558,81 @@ int small(const Pack& pack, std::uint64_t seed) {
                       false, "waits for ratchets (P2e)"});
   }
   return report("small (EST vs USA)", checks);
+}
+
+// ---------------------------------------------------------------- P4 lock-in
+
+/// S2's "ratchets do something" and "path dependence": the same shock hits a
+/// focused country and its passive control, and a country that changes focus
+/// keeps what it built first.
+int lockin(const Pack& pack, std::uint64_t seed) {
+  std::vector<Check> checks;
+  constexpr int k_shock = 1095;
+  // China: a mutual USA-China sanction. Its economy plan should leave it
+  // missing far fewer inputs.
+  const Plan china = join({raise(0, {{Lever::Energy, 0.6}, {Lever::Materials, 0.6},
+                                     {Lever::Agriculture, 0.6}}),
+                           enact(0, {"industrial_policy_act", "strategic_reserves_act"})});
+  const Events sanction{{k_shock, [](WorldState& w) {
+                           (void)w.set_sanction("USA", "CHN", true);
+                           (void)w.set_sanction("CHN", "USA", true);
+                         }}};
+  std::vector<int> after;
+  for (int d = k_shock; d <= k_shock + 180; d += 15) after.push_back(d);
+  const auto worst_loss = [&](const Run& r) {
+    double loss = 0.0;
+    for (const int d : after) loss = std::max(loss, 1.0 - r.at.at(d).supply_factor);
+    return loss;
+  };
+  const Run chn = play(pack, seed, "CHN", china, after, sanction);
+  const Run chn_ctl = play(pack, seed, "CHN", {}, after, sanction);
+  const double lf = worst_loss(chn);
+  const double lc = worst_loss(chn_ctl);
+  checks.push_back({"China's supply loss from a US sanction is at least 40% smaller with its plan",
+                    true, lc > 0.0 && lf <= 0.6 * lc, fmt2("%.4f vs %.4f", lf, lc)});
+  // The UK: the same debt shock after its legitimacy plan, taking debt to half
+  // a year's GDP above the ratio it started at; a trusted borrower with a
+  // fiscal rule pays far less for it.
+  const Plan uk = join({raise(0, {{Lever::Stability, 0.6}, {Lever::Education, 0.6},
+                                  {Lever::Healthcare, 0.6}}),
+                        enact(0, {"fiscal_rule", "civil_service_reform"})});
+  const Events debt{{k_shock, [](WorldState& w) {
+                       if (auto* c = w.find_country("GBR")) {
+                         const double ratio = c->macro_explain.debt_ratio;
+                         if (ratio > 0.0) {
+                           c->debt *= (c->macro.start_debt_ratio + 0.5) / ratio;
+                         }
+                       }
+                     }}};
+  const std::vector<int> around{k_shock - 1, k_shock + 180};
+  const Run gbr = play(pack, seed, "GBR", uk, around, debt);
+  const Run gbr_ctl = play(pack, seed, "GBR", {}, around, debt);
+  const auto rise = [&](const Run& r) {
+    return r.at.at(k_shock + 180).risk_premium - r.at.at(k_shock - 1).risk_premium;
+  };
+  const double rf = rise(gbr);
+  const double rc = rise(gbr_ctl);
+  checks.push_back({"the UK's risk premium rises at least 30% less after a debt shock with its plan",
+                    true, rc > 0.0 && rf <= 0.7 * rc, fmt2("%+.4f vs %+.4f", rf, rc)});
+  // Path dependence: two years of legitimacy, then two of military, against
+  // four of military.
+  const Plan military = join({raise(0, {{Lever::Military, 0.3}}), enact(0, {"professional_army"})});
+  const Plan path = join({raise(0, {{Lever::Stability, 0.6}, {Lever::Education, 0.6},
+                                    {Lever::Healthcare, 0.6}}),
+                          enact(0, {"civil_service_reform"}),
+                          back_to_start(730, {Lever::Stability, Lever::Education,
+                                              Lever::Healthcare}),
+                          raise(730, {{Lever::Military, 0.3}}), enact(730, {"professional_army"})});
+  const Run switched = play(pack, seed, "GBR", path, {k_days});
+  const Run soldier = play(pack, seed, "GBR", military, {k_days});
+  const auto& s = switched.at.at(k_days).inertia;
+  const auto& m = soldier.at.at(k_days).inertia;
+  checks.push_back({"a UK that switches from legitimacy to military keeps more trust", true,
+                    s.institutional_trust > m.institutional_trust,
+                    fmt2("trust %.3f vs %.3f", s.institutional_trust, m.institutional_trust)});
+  checks.push_back({"and has less doctrine than a UK that built its army all along", true,
+                    s.doctrine < m.doctrine, fmt2("doctrine %.3f vs %.3f", s.doctrine, m.doctrine)});
+  return report("lock-in (shocks and path dependence)", checks);
 }
 
 } // namespace
@@ -548,8 +656,12 @@ int run(std::string_view name, std::uint64_t seed, const fs::path& world_dir) {
     known = true;
     failed += small(*pack, seed);
   }
+  if (name == "lockin" || name == "all") {
+    known = true;
+    failed += lockin(*pack, seed);
+  }
   if (!known) {
-    std::cerr << "proof: unknown scenario " << name << " (tanker, divergence, small, all)\n";
+    std::cerr << "proof: unknown scenario " << name << " (tanker, divergence, small, lockin, all)\n";
     return 2;
   }
   return failed > 0 ? 1 : 0;

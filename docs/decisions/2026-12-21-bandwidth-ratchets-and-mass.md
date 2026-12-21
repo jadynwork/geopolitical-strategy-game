@@ -30,7 +30,7 @@ raises the stock's floor:
 | --- | --- | --- | --- | --- |
 | Sanction-resistant | industrial depth | 0.38 | 0.28 | 70% of blocked trade re-routed at once, adaptation × 2 |
 | Indispensable supplier | industrial depth | 0.70 | 0.52 | (effect waits for P2f stance reactions) |
-| Trusted borrower | trust | 0.60 | 0.45 | safe debt ratio +0.3, premium slope × 0.5 |
+| Trusted borrower | trust | 0.62 | 0.47 | safe debt ratio +0.3, premium slope × 0.5 |
 | Durable institutions | trust | 0.70 | 0.58 | trust floor |
 | Veteran doctrine | doctrine | 0.36 / 0.55 | 0.28 / 0.45 | new companies start at 0.20 / 0.35 experience, readiness ≥ 0.5 × doctrine |
 | Credible deterrent | doctrine tier 1 and deterrence above the median | | | an AI needs a 3:1 army ratio to attack (#90 asks 2:1) |

@@ -41,7 +41,7 @@ void print_usage(const char* argv0) {
       << "       [--war FROM TO] [--peace FROM TO]\n"
       << "       [--player COUNTRY] [--summary [ISO]] [--report ISO]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world] [--forces]\n"
-      << "       [--proof tanker|divergence|small|all]\n"
+      << "       [--proof tanker|divergence|small|lockin|all]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
       << "  --tax ID R       Set tax_rate in [0,1] (default 0.5)\n"

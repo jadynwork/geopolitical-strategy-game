@@ -102,8 +102,8 @@ struct InertiaParams {
   static constexpr double k_sanction_resistant_down = 0.28;
   static constexpr double k_indispensable_up = 0.70;
   static constexpr double k_indispensable_down = 0.52;
-  static constexpr double k_trusted_borrower_up = 0.60;
-  static constexpr double k_trusted_borrower_down = 0.45;
+  static constexpr double k_trusted_borrower_up = 0.62;
+  static constexpr double k_trusted_borrower_down = 0.47;
   static constexpr double k_durable_institutions_up = 0.70;
   static constexpr double k_durable_institutions_down = 0.58;
   static constexpr double k_veteran_doctrine_up_1 = 0.36;

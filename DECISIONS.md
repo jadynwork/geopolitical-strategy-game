@@ -255,3 +255,54 @@ and capped at what they hold. The battle report keeps what each side spent.
 Garrisons and rebels have no vehicles and spend nothing.
 
 Reopen this when equipment is produced and stockpiled as its own good.
+
+## D-023 to D-034: Inertia and compounded accomplishment (2026-12-21)
+
+Jadyn approved `docs/INERTIA_ARCHITECTURE.md` on 2026-12-21, and its phases
+landed as PRs #93 to #100 plus the P4 tuning. Each decision keeps its full
+note, with every constant, in `docs/decisions/`; the summary here says what
+changed and what would reopen it. All constants are still PLACEHOLDERS that
+the proof scenarios (`gsg_headless --proof`, ctest label `proof`) hold in
+place.
+
+- **D-023 Save contract (v51)** (`2026-12-21-inertia-save-contract.md`): every
+  saved field the inertia work needs was added at once with neutral defaults,
+  so later slices added dynamics without format bumps. Later bumps: v52
+  anchors, v53 law day counters, v54 starting sliders.
+- **D-024 Stocks and build lag (v52)** (`2026-12-21-inertia-stocks-and-build-lag.md`):
+  effort pipelines with a lag that grows with mass, and industrial depth,
+  trust and doctrine stocks that move toward a target set by effort and set
+  potential output, so a cut no longer erases two years of building within
+  months. Reopen when knowledge gets its own build lag.
+- **D-025 Laws as sticky commitments (v53)** (`2026-12-21-laws-as-sticky-commitments.md`):
+  nine laws that hold slider bands and speed their engine, paid for with
+  political capital, with a cooldown and an unrest cost on change. Reopen
+  when AI governments adopt laws (left out: see D-028).
+- **D-026 War exhaustion, goals and rebuilding** (`2026-12-21-war-exhaustion-goals-and-rebuilding.md`):
+  AI wars end on exhaustion or a held goal, with D-021's one-year timer kept
+  as a three-year safety stop; battle damage costs output until Materials
+  rebuild it; wounded heal only in the rear. This reopens D-020 and D-021 as
+  their own reopen clauses asked.
+- **D-027 Bandwidth, ratchets and mass** (`2026-12-21-bandwidth-ratchets-and-mass.md`):
+  effort shares a bandwidth set by mass and trust; light countries build
+  faster; spending flows give only a quarter of a change's old boost; six
+  ratchets lock in milestones with effects; laws get their special effects.
+  The D-014 debt brake is skipped for a Fiscal Rule holder.
+- **D-028 AI gravity, crises and durable alliances** (`2026-12-21-ai-gravity-crises-and-durable-alliances.md`):
+  AI stances follow other countries' stocks against their start, with a
+  reason; a rising neighbour raises AI military; most war reasons first build
+  a grievance and a 60-day crisis the target can defuse (D-021 reopened
+  again); trusted alliances survive a dip. AI law adoption waits: AI
+  governments trim programs toward zero, so most bands would move the
+  five-year baseline.
+- **D-029 to D-033 The five pages** (`policy-page-inertia`,
+  `overview-engines-and-milestones`, `military-page-doctrine-and-exhaustion`,
+  `diplomacy-page-stances-and-crises`, `trade-page-resilience`): what each
+  page now shows, and the old figures it replaced (D-016's Stability line,
+  the Deterrence row, the placeholder trade pairs, the Military page's
+  population graph).
+- **D-034 Tuning and lock-in proofs** (`2026-12-21-inertia-tuning-and-lock-in.md`):
+  see that note.
+
+Region overlays for war damage and rotation (P3f) wait for the region view
+(#88).
