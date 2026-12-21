@@ -22,6 +22,8 @@
 #include "gsg/terrain/terrain.hpp"
 #include "map_render.hpp"
 #include "region_view.hpp"
+#include "gsg/sim/inertia.hpp"
+#include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
@@ -1157,6 +1159,32 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
   return {box.x + 8, box.y + 24, box.width - 16, box.height - 32};
 }
 
+// The player's three stocks, once per simulated day, for the velocity in the
+// Policy page's section headings (P3a). Not drawn and not saved; reset with
+// the graphs.
+struct StockTrends {
+  std::array<gsg::ui::SampleHistory, 3> stocks{gsg::ui::SampleHistory{k_graph_history_days},
+                                               gsg::ui::SampleHistory{k_graph_history_days},
+                                               gsg::ui::SampleHistory{k_graph_history_days}};
+};
+StockTrends& stock_trends() {
+  static StockTrends trends;
+  return trends;
+}
+// Days of history before a velocity shows (D-016: no fake day-one figure).
+constexpr std::size_t k_trend_days = 30;
+
+void sample_stock_trends(const gsg::WorldState& world) {
+  const auto* player = world.find_country(world.player_country());
+  if (!player || !player->inertia.seeded) {
+    return;
+  }
+  auto& t = stock_trends().stocks;
+  t[0].push(player->inertia.industrial_depth);
+  t[1].push(player->inertia.doctrine);
+  t[2].push(player->inertia.institutional_trust);
+}
+
 // One sample of each metric for the player country, once per simulated day.
 // `economy_ran` is false at the start, before any day has settled: the period
 // flows are then unset, and a sample would plot a fake zero.
@@ -1179,6 +1207,9 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
                                         gsg::MacroParams::k_days_per_year);
   }
   graphs[k_graph_approval].history.push(player->approval);
+  if (economy_ran) {
+    sample_stock_trends(world);
+  }
 }
 
 // Starts every graph with the current values, twice, so day one already shows
@@ -1190,6 +1221,10 @@ void reset_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
   // The economy has not run yet, so the budget graph stays empty until day one.
   sample_player_graphs(graphs, world, false);
   sample_player_graphs(graphs, world, false);
+  for (auto& h : stock_trends().stocks) {
+    h.clear();
+  }
+  sample_stock_trends(world);
 }
 
 // Lay one chart in `box` and set its caption.
@@ -1763,6 +1798,107 @@ void refresh_inspector(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   set_overview_value(hud, hud.overview_resources_value, resources);
 }
 
+// Which engine each policy row feeds (P3a), in row order; -1 for none.
+constexpr int k_row_engine[] = {0, 0, 0, 0, 0, -1, -1, -1, 2, -1, 1, 1, 1, 1, 1};
+static_assert(std::size(k_row_engine) == std::tuple_size_v<decltype(gsg::ui::PlayHud::rows)>,
+              "one engine per policy page row");
+
+// "+0.06/yr" from the last k_trend_days days, or "-" before then.
+[[nodiscard]] std::string stock_velocity(const gsg::ui::SampleHistory& h) {
+  if (h.size() <= k_trend_days) {
+    return "-";
+  }
+  const double now = h.at(h.size() - 1).value_or(0.0);
+  const double then = h.at(h.size() - 1 - k_trend_days).value_or(now);
+  char buf[24];
+  std::snprintf(buf, sizeof(buf), "%+.2f/yr",
+                (now - then) * 365.0 / static_cast<double>(k_trend_days));
+  return buf;
+}
+
+// Pipeline bars, stock headings and the Laws card (P3a), from the player's
+// inertia state.
+void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::CountryState& player) {
+  static constexpr const char* k_section_names[] = {"Economy", "Revenue & security", "Society"};
+  static constexpr const char* k_stock_names[] = {"Industrial depth", "Doctrine", "Trust"};
+  const auto& n = player.inertia;
+  const auto& e = player.inertia_explain;
+  if (!n.seeded) {
+    for (std::size_t k = 0; k < hud.policy_sections.size() && k < 3; ++k) {
+      (void)hud.ui.set_label_text(hud.policy_sections[k].title, k_section_names[k]);
+    }
+    (void)hud.ui.set_label_text(hud.laws.summary, "Laws unavailable");
+    for (const auto& law : hud.laws.rows) {
+      (void)hud.ui.set_label_text(law.name, "");
+      (void)hud.ui.set_label_text(law.status, "");
+      gsg::ui::set_content_visible(hud, law.action, false);
+    }
+    return;
+  }
+  // A row's pipeline is full when its engine's effort has caught up with the
+  // engine's input, either way.
+  for (std::size_t i = 0; i < hud.rows.size(); ++i) {
+    const int engine = k_row_engine[i];
+    if (engine < 0) {
+      continue;
+    }
+    const double effort = n.effort[static_cast<std::size_t>(engine)];
+    const double input = e.input[static_cast<std::size_t>(engine)];
+    const double hi = std::max(effort, input);
+    hud.rows[i].pipeline = hi > 1e-9 ? std::min(effort, input) / hi : 1.0;
+  }
+  const double stocks[] = {n.industrial_depth, n.doctrine, n.institutional_trust};
+  for (std::size_t k = 0; k < hud.policy_sections.size() && k < 3; ++k) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.2f", stocks[k]);
+    const std::string title = std::string(k_section_names[k]) + "  " + k_stock_names[k] + " " +
+                              buf + "  " + stock_velocity(stock_trends().stocks[k]);
+    (void)hud.ui.set_label_text(hud.policy_sections[k].title, title);
+  }
+  const auto& gov = player.government;
+  char summary[96];
+  const double used = e.capacity > 0.0 ? 100.0 * e.load / e.capacity : 0.0;
+  if (gov.cooldown_days > 0) {
+    std::snprintf(summary, sizeof(summary), "Capital %.1f / %.0f   Next law in %u d   Bandwidth %.0f%%",
+                  gov.political_capital, gsg::LawParams::k_capital_cap, gov.cooldown_days, used);
+  } else {
+    std::snprintf(summary, sizeof(summary), "Capital %.1f / %.0f   Laws can pass now   Bandwidth %.0f%%",
+                  gov.political_capital, gsg::LawParams::k_capital_cap, used);
+  }
+  (void)hud.ui.set_label_text(hud.laws.summary, summary);
+  const auto catalogue = gsg::law_catalogue();
+  for (std::size_t i = 0; i < hud.laws.rows.size(); ++i) {
+    const auto& row = hud.laws.rows[i];
+    if (i >= catalogue.size()) {
+      (void)hud.ui.set_label_text(row.name, "");
+      (void)hud.ui.set_label_text(row.status, "");
+      gsg::ui::set_content_visible(hud, row.action, false);
+      continue;
+    }
+    const auto& law = catalogue[i];
+    (void)hud.ui.set_label_text(row.name, std::string(law.name));
+    char status[32];
+    const bool adopted = gsg::is_adopted(gov, law.id);
+    const auto error = adopted ? gsg::can_repeal(gov, law) : gsg::can_enact(gov, law);
+    if (adopted) {
+      std::uint32_t days = 0;
+      for (std::size_t k = 0; k < gov.adopted.size() && k < gov.days_in_force.size(); ++k) {
+        if (gov.adopted[k] == law.id) days = gov.days_in_force[k];
+      }
+      std::snprintf(status, sizeof(status), "In force %u d", days);
+    } else if (error == gsg::LawError::Cooldown) {
+      std::snprintf(status, sizeof(status), "Cooldown %u d", gov.cooldown_days);
+    } else if (error == gsg::LawError::NotEnoughCapital) {
+      std::snprintf(status, sizeof(status), "Needs %.0f capital", law.political_capital_cost);
+    } else {
+      std::snprintf(status, sizeof(status), "Costs %.0f", law.political_capital_cost);
+    }
+    (void)hud.ui.set_label_text(row.status, status);
+    (void)hud.ui.set_label_text(row.action, adopted ? "Repeal" : "Enact");
+    gsg::ui::set_content_visible(hud, row.action, error == gsg::LawError::None);
+  }
+}
+
 void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   const auto& player_id = world.player_country();
   const auto* player = world.find_country(player_id);
@@ -1772,6 +1908,13 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     for (auto& row : hud.rows) {
       (void)hud.ui.set_label_text(row.value, k_unavailable);
       row.level = 0.0;
+      row.pipeline = -1.0;
+    }
+    (void)hud.ui.set_label_text(hud.laws.summary, "Laws unavailable");
+    for (const auto& law : hud.laws.rows) {
+      (void)hud.ui.set_label_text(law.name, "");
+      (void)hud.ui.set_label_text(law.status, "");
+      gsg::ui::set_content_visible(hud, law.action, false);
     }
     return;
   }
@@ -1784,7 +1927,9 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
                                 format_decision_value(level));
     // Levels run from 0 to 1, so the bar is the level as a share of its track.
     hud.rows[i].level = std::clamp(level, 0.0, 1.0);
+    hud.rows[i].pipeline = -1.0;
   }
+  refresh_inertia_policy(hud, *player);
 }
 
 void show_diplo_action(gsg::ui::PlayHud& hud, gsg::ui::WidgetId id, bool on) {
@@ -3188,6 +3333,24 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 }
                 (void)apply_decision_value(sim.world(), player_id,
                                            k_policy_fields[i], v);
+                refresh_policy_rows(hud, sim.world());
+                dirty = true;
+                break;
+              }
+              // Laws card (P3a): enact or repeal, on the same rules as the AI.
+              const auto catalogue = gsg::law_catalogue();
+              for (std::size_t i = 0; i < hud.laws.rows.size() && i < catalogue.size(); ++i) {
+                if (hit != hud.laws.rows[i].action || player_id.empty()) {
+                  continue;
+                }
+                const auto* player = sim.world().find_country(player_id);
+                if (!player) {
+                  break;
+                }
+                const auto& law = catalogue[i];
+                (void)(gsg::is_adopted(player->government, law.id)
+                           ? sim.world().repeal_law(player_id, law.id)
+                           : sim.world().enact_law(player_id, law.id));
                 refresh_policy_rows(hud, sim.world());
                 dirty = true;
                 break;

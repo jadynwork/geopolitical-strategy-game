@@ -29,6 +29,33 @@ struct PlayPolicyRow {
   WidgetId fill = k_invalid_id;   ///< filled part of the bar
   /// Level from 0 to 1, set by the caller. The bar width follows it.
   double level = 0.0;
+  /// Thin bar under the level bar: how far the row's build pipeline has
+  /// caught up with its slider, 0 to 1. Below 0 hides it (rows that feed no
+  /// engine).
+  WidgetId pipe = k_invalid_id;
+  double pipeline = -1.0;
+};
+
+/// One law on the Policy page's Laws card: its name, a short status
+/// ("In force 120 d", "Costs 3", "Cooldown 42 d") and an Enact or Repeal
+/// button, which the caller hides when the law can't change.
+struct PlayLawRow {
+  WidgetId name = k_invalid_id;
+  WidgetId status = k_invalid_id;
+  WidgetId action = k_invalid_id;
+};
+
+inline constexpr std::size_t k_play_law_rows = 9;
+
+/// The Laws card under the three policy columns: political capital and the
+/// legislative cooldown in the heading band, then three columns of laws.
+struct PlayLawsCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  gsg::text::Icon glyph = gsg::text::Icon::Scale;
+  WidgetId summary = k_invalid_id;  ///< capital, cooldown, bandwidth
+  std::array<PlayLawRow, k_play_law_rows> rows{};
 };
 
 /// Pages under the top bar. The globe stays visible behind every page.
@@ -141,6 +168,7 @@ struct PlayHud {
   /// Sectors, revenue and security, and society: one column each.
   std::vector<PlayCardSection> policy_sections;
   std::array<PlayPolicyRow, 15> rows{};
+  PlayLawsCard laws;
 
   WidgetId diplo_panel = k_invalid_id;
   WidgetId diplo_title = k_invalid_id;

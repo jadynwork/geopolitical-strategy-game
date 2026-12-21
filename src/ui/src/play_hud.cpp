@@ -211,8 +211,14 @@ struct Column {
 
 /// Row pitch inside a section card (policy sliders and info rows).
 constexpr int k_section_row_h = 28;
-/// Height of a policy level bar.
+/// Height of a policy level bar, and of the pipeline bar under it.
 constexpr int k_bar_h = 6;
+constexpr int k_pipe_h = 2;
+/// Row pitch on the Laws card (tighter, so the page's charts still fit 720p).
+constexpr int k_law_row_h = 22;
+constexpr std::size_t k_law_rows_per_col = 3;
+constexpr int k_law_btn_w = 64;
+constexpr int k_law_btn_h = 18;
 
 /// Height of a section card showing `rows` rows, from its panel top down.
 [[nodiscard]] int section_height(std::size_t rows) {
@@ -240,6 +246,44 @@ void place_section_frame(PlayHud& hud, const PlayCardSection& sec,
     }
   }
   (void)hud.ui.set_bounds(sec.title, {title_x, top + k_pad, 0, 0});
+}
+
+/// The Laws card at `y`, full width; returns the first free row under it.
+int place_laws(PlayHud& hud, int x, int y, int w) {
+  PlayLawsCard& card = hud.laws;
+  const int cell = gsg::text::cell_height();
+  const int adv = gsg::text::cell_advance();
+  const int rows = static_cast<int>(k_law_rows_per_col);
+  const int h = heading_band() + k_body_gap + rows * k_law_row_h + k_pad;
+  place_panel(hud.ui, card.panel, {x, y, w, h}, heading_band());
+  int title_x = x + k_pad;
+  if (card.icon != k_invalid_id) {
+    if (gsg::text::icon_font_enabled()) {
+      const int icon_w = gsg::text::measure_icon(card.glyph, cell).width;
+      (void)hud.ui.set_bounds(card.icon, {x + k_pad, y + k_pad, icon_w, cell});
+      (void)hud.ui.set_visible(card.icon, true);
+      title_x += icon_w + k_icon_gap;
+    } else {
+      (void)hud.ui.set_visible(card.icon, false);
+    }
+  }
+  (void)hud.ui.set_bounds(card.title, {title_x, y + k_pad, 0, 0});
+  const int summary_w = text_width(hud.ui, card.summary);
+  (void)hud.ui.set_bounds(card.summary, {x + w - k_pad - summary_w, y + k_pad, 0, 0});
+  const int body = y + heading_band() + k_body_gap;
+  const int text_dy = (k_law_row_h - cell) / 2;
+  const int btn_dy = (k_law_row_h - k_law_btn_h) / 2;
+  for (std::size_t i = 0; i < card.rows.size(); ++i) {
+    const auto& row = card.rows[i];
+    const int col_i = static_cast<int>(i / k_law_rows_per_col);
+    const int ry = body + static_cast<int>(i % k_law_rows_per_col) * k_law_row_h;
+    const Column col = page_column(x + k_pad, w - 2 * k_pad, col_i, k_page_cols, k_page_gap);
+    (void)hud.ui.set_bounds(row.name, {col.x, ry + text_dy, 0, 0});
+    (void)hud.ui.set_bounds(row.status, {col.x + 23 * adv, ry + text_dy, 0, 0});
+    (void)hud.ui.set_bounds(row.action, {col.x + col.w - k_law_btn_w, ry + btn_dy,
+                                         k_law_btn_w, k_law_btn_h});
+  }
+  return y + h + k_card_gap;
 }
 
 int place_policy(PlayHud& hud, int x, int y, int w) {
@@ -283,10 +327,16 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
       const int fill_w = static_cast<int>(
           std::lround(std::clamp(row.level, 0.0, 1.0) * bar_w));
       (void)hud.ui.set_bounds(row.fill, {bar_x, bar_y, fill_w, k_bar_h});
+      const bool piped = row.pipeline >= 0.0;
+      const int pipe_w = piped ? static_cast<int>(std::lround(
+                                     std::clamp(row.pipeline, 0.0, 1.0) * bar_w))
+                               : 0;
+      (void)hud.ui.set_bounds(row.pipe,
+                              {bar_x, bar_y + k_bar_h + 2, pipe_w, k_pipe_h});
     }
     bottom = std::max(bottom, top + section_height(sec.count));
   }
-  return bottom + k_card_gap;
+  return place_laws(hud, x, bottom + k_card_gap, w);
 }
 
 int place_diplo(PlayHud& hud, int x, int y, int w) {
@@ -614,6 +664,19 @@ PlayHud build_play_hud(int width, int height) {
     row.plus = ui.add_button({0, 0, 10, 10}, "+", k_z_button);
     row.track = ui.add_panel({0, 0, 10, 10}, k_z_label);
     row.fill = ui.add_panel({0, 0, 0, 0}, k_z_label);
+    row.pipe = ui.add_panel({0, 0, 0, 0}, k_z_label);
+    (void)ui.set_fill(row.pipe, 120, 170, 210, 255);
+  }
+  hud.laws.panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
+  hud.laws.title = ui.add_label(0, 0, "Laws", k_z_label, TextStyle::Heading);
+  hud.laws.icon = ui.add_icon(0, 0, hud.laws.glyph, gsg::text::cell_height(), k_z_label,
+                              TextStyle::Heading);
+  hud.laws.summary = ui.add_label(0, 0, "Political capital  unavailable", k_z_label,
+                                  TextStyle::Muted);
+  for (auto& law : hud.laws.rows) {
+    law.name = ui.add_label(0, 0, "", k_z_label);
+    law.status = ui.add_label(0, 0, "", k_z_label, TextStyle::Muted);
+    law.action = ui.add_button({0, 0, 10, 10}, "Enact", k_z_button);
   }
 
   hud.diplo_panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
@@ -713,7 +776,12 @@ PlayHud build_play_hud(int width, int height) {
   add_sections(PlayTab::Policy, hud.policy_sections);
   for (const auto& row : hud.rows) {
     add_members(PlayTab::Policy, {row.name, row.value, row.minus, row.plus,
-                                  row.track, row.fill});
+                                  row.track, row.fill, row.pipe});
+  }
+  add_members(PlayTab::Policy,
+              {hud.laws.panel, hud.laws.title, hud.laws.icon, hud.laws.summary});
+  for (const auto& law : hud.laws.rows) {
+    add_members(PlayTab::Policy, {law.name, law.status, law.action});
   }
   add_sections(PlayTab::Military, hud.military.sections);
   for (const auto& [label, value] : hud.military.rows) {

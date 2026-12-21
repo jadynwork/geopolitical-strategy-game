@@ -249,6 +249,16 @@ void fill_sample_labels(gsg::ui::PlayHud& hud) {
   for (const auto& row : hud.rows) {
     (void)hud.ui.set_label_text(row.value, "0.00");
   }
+  // Longest texts the game writes on the Policy page (P3a).
+  (void)hud.ui.set_label_text(hud.policy_sections[1].title,
+                              "Revenue & security  Doctrine 0.30  +0.06/yr");
+  (void)hud.ui.set_label_text(hud.laws.summary,
+                              "Capital 3.4 / 10   Next law in 120 d   Bandwidth 120%");
+  for (auto& law : hud.laws.rows) {
+    (void)hud.ui.set_label_text(law.name, "Strategic Reserves Act");
+    (void)hud.ui.set_label_text(law.status, "Cooldown 120 d");
+    (void)hud.ui.set_label_text(law.action, "Repeal");
+  }
   set_line(hud.diplo_target, "Target", "Democratic Republic of the Congo");
   (void)hud.ui.set_label_text(hud.diplo_status, "Sanctions off   War off");
   for (const auto& [label, value] : hud.military.rows) {
@@ -527,6 +537,44 @@ void test_policy_page() {
   fill = widget_of(hud, hud.rows[0].fill);
   expect(track && fill && fill->bounds.width == track->bounds.width,
          "policy level bar is clamped to its track");
+
+  // The pipeline bar sits under the level bar and follows its own share.
+  hud.rows[0].pipeline = 0.25;
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* pipe = widget_of(hud, hud.rows[0].pipe);
+  expect(track && pipe && pipe->bounds.width == track->bounds.width / 4 &&
+             pipe->bounds.y >= track->bounds.y + track->bounds.height,
+         "pipeline bar fills a quarter of the track, under the level bar");
+  hud.rows[0].pipeline = -1.0;
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  pipe = widget_of(hud, hud.rows[0].pipe);
+  expect(pipe && pipe->bounds.width == 0, "pipeline bar hides for rows with no engine");
+
+  // The Laws card runs full width under the policy columns, above 720p's
+  // bottom with room for one graph row and one cause list below it.
+  const auto* laws = widget_of(hud, hud.laws.panel);
+  expect(laws && shown_widget(hud, hud.laws.panel), "policy page shows the Laws card");
+  expect(laws && first && laws->bounds.y >= first->bounds.y + first->bounds.height,
+         "Laws card sits under the policy columns");
+  expect(laws && hud.page_bottom >= laws->bounds.y + laws->bounds.height &&
+             hud.page_bottom + 120 + 8 + 34 + 6 * 18 <= 720 - 12,
+         "the page's graph and cause list still fit under the Laws card at 720p");
+  expect(inside_widget(laws, widget_of(hud, hud.laws.title)) &&
+             inside_widget(laws, widget_of(hud, hud.laws.summary)),
+         "Laws heading and summary stay inside the card");
+  for (std::size_t i = 0; i < hud.laws.rows.size(); ++i) {
+    const auto& law = hud.laws.rows[i];
+    const auto* action = widget_of(hud, law.action);
+    expect_inside(laws, widget_of(hud, law.name), "law name stays inside the card");
+    expect_inside(laws, action, "law button stays inside the card");
+    expect(action && gsg::text::measure("Repeal").width <= action->bounds.width,
+           "law button text fits");
+    expect_clear(widget_of(hud, law.status), action, "law status does not run into its button");
+    if (i % 3 != 0) {
+      expect_clear(widget_of(hud, hud.laws.rows[i - 1].name), widget_of(hud, law.name),
+                   "law rows do not overlap");
+    }
+  }
 }
 
 // A Title label is the heading colour at the larger title size, so it is
