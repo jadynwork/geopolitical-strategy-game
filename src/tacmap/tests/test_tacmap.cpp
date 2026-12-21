@@ -3,6 +3,8 @@
 
 #include "gsg/tacmap/overlay.hpp"
 
+#include <algorithm>
+
 #include <cstdio>
 #include <cstdlib>
 
@@ -82,6 +84,26 @@ void test_overlay_draws_and_returns_hits() {
   EXPECT(count_changed(img, {0, 0, 0, 0}) > 2000);
 }
 
+void test_needs_rest_marks_the_badge() {
+  auto paint = [](bool tired, float detail) {
+    gsg::draw::Image img(800, 600, {0, 0, 0, 0});
+    OverlayScene s;
+    s.detail = detail;
+    CompanyMarker m;
+    m.ground = {400, 400};
+    m.title = "1st Armored Company";
+    m.needs_rest = tired;
+    s.companies.push_back(m);
+    (void)paint_overlay(img, s);
+    return img;
+  };
+  for (const float detail : {0.2f, 1.f}) {
+    const auto fresh = paint(false, detail);
+    const auto tired = paint(true, detail);
+    EXPECT(!std::equal(fresh.bytes().begin(), fresh.bytes().end(), tired.bytes().begin()));
+  }
+}
+
 void test_panels_return_buttons() {
   gsg::draw::Image img(1000, 900, {0, 0, 0, 255});
   EngagementPanelView v;
@@ -120,6 +142,7 @@ int main() {
   test_alpha_over_transparent_keeps_colour();
   test_dashed_line_has_gaps();
   test_overlay_draws_and_returns_hits();
+  test_needs_rest_marks_the_badge();
   test_panels_return_buttons();
   test_wrap_text();
   if (g_failed) {

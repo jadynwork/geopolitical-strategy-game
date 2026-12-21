@@ -2066,6 +2066,45 @@ void test_map_view_tilted_camera() {
          "globe view stays untilted");
 }
 
+void test_shade_rings_fills_ground() {
+  using namespace gsg::globe;
+  OrbitCamera cam;
+  const Vec3 d = lat_lon_to_unit(49.0, 33.0);
+  cam.pitch_radians = std::asin(d.y);
+  cam.yaw_radians = std::atan2(d.x, d.z);
+  cam.distance = 1.f + 0.12f;
+  update_map_camera(cam);
+  auto square = [](float half) {
+    LatLonRing r;
+    r.points = {{49.f - half, 33.f - half}, {49.f - half, 33.f + half},
+                {49.f + half, 33.f + half}, {49.f + half, 33.f - half}};
+    return r;
+  };
+  const int w = 400;
+  const int h = 300;
+  const gsg::draw::Rgba tint{200, 70, 40, 90};
+  auto alpha_at = [&](const gsg::draw::Image& img, double lat, double lon) {
+    float x = 0.f;
+    float y = 0.f;
+    expect(project_lat_lon(cam, w, h, lat, lon, x, y), "probe point is on screen");
+    return static_cast<int>(
+        img.bytes()[(static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)) * 4 + 3]);
+  };
+  gsg::draw::Image img(w, h, {0, 0, 0, 0});
+  shade_rings(img, cam, {square(1.f), square(0.4f)}, tint);
+  expect(alpha_at(img, 49.7, 33.7) == 90, "inside the ring is tinted");
+  expect(alpha_at(img, 49.0, 33.0) == 0, "a hole stays open");
+  expect(alpha_at(img, 50.5, 33.0) == 0, "outside the ring is untouched");
+  // A ring that runs off every side of the screen still fills all of it.
+  gsg::draw::Image full(w, h, {0, 0, 0, 0});
+  shade_rings(full, cam, {square(12.f)}, tint);
+  int filled = 0;
+  for (int i = 0; i < w * h; ++i) {
+    filled += full.bytes()[static_cast<std::size_t>(i) * 4 + 3] == 90 ? 1 : 0;
+  }
+  expect(filled == w * h, "an area larger than the screen fills the screen");
+}
+
 void test_map_zoom_is_altitude_based() {
   using namespace gsg::globe;
   OrbitCamera cam;
@@ -2133,6 +2172,7 @@ int main() {
   test_controls_zoom_clamp();
   test_grab_orbit_tracks_cursor();
   test_map_view_tilted_camera();
+  test_shade_rings_fills_ground();
   test_map_zoom_is_altitude_based();
   test_border_overlay_cache_and_draw();
   test_interactive_lod_faster_than_full();
