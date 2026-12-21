@@ -22,6 +22,7 @@
 #include "gsg/terrain/terrain.hpp"
 #include "map_render.hpp"
 #include "region_view.hpp"
+#include "gsg/sim/assessment.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
@@ -1125,7 +1126,7 @@ constexpr int k_graph_h = 120;
 constexpr int k_chart_gap = 8;
 
 constexpr std::size_t k_graph_treasury = 0;
-constexpr std::size_t k_graph_population = 1;
+constexpr std::size_t k_graph_doctrine = 1;
 constexpr std::size_t k_graph_budget = 2;
 constexpr std::size_t k_graph_approval = 3;
 constexpr std::size_t k_graph_count = 4;
@@ -1146,7 +1147,8 @@ using PlayerGraphs = std::array<MetricGraphUi, k_graph_count>;
   PlayerGraphs graphs;
   graphs[k_graph_treasury] = {.name = "Treasury", .decimals = 1,
                               .page = gsg::ui::PlayTab::Policy};
-  graphs[k_graph_population] = {.name = "Population", .decimals = 0,
+  // P3c: the Military page plots doctrine, its engine, not population.
+  graphs[k_graph_doctrine] = {.name = "Doctrine", .decimals = 2,
                                 .page = gsg::ui::PlayTab::Military};
   graphs[k_graph_budget] = {.name = "Budget balance / yr", .decimals = 1,
                             .page = gsg::ui::PlayTab::Policy};
@@ -1207,14 +1209,8 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
   if (!player) {
     return;
   }
-  double population = 0.0;
-  for (const auto& region : world.regions()) {
-    if (region.country == player->id) {
-      population += region.population;
-    }
-  }
   graphs[k_graph_treasury].history.push(player->treasury);
-  graphs[k_graph_population].history.push(population);
+  graphs[k_graph_doctrine].history.push(player->inertia.doctrine);
   if (economy_ran) {
     graphs[k_graph_budget].history.push(player->period.budget_balance *
                                         gsg::MacroParams::k_days_per_year);
@@ -2089,10 +2085,58 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   (void)hud.ui.set_label_style(
       mil[1].second, c->readiness < 0.5 ? gsg::ui::TextStyle::Warning
                                         : gsg::ui::TextStyle::Body);
-  set_value(mil[2].second, format_percent(c->military_spending));
-  set_value(mil[3].second,
-            format_fixed(c->army_strength * c->readiness, 1));
-  set_value(mil[4].second, format_fixed(c->last_army_tied_down, 1) + " units");
+  const auto& n = c->inertia;
+  {
+    std::string doctrine = n.seeded ? format_percent(n.doctrine) : std::string(k_unavailable);
+    const std::string held = engine_milestone(*c, 2);
+    if (n.seeded && !held.empty()) {
+      doctrine += "  " + held;
+    }
+    set_value(mil[2].second, doctrine);
+  }
+  set_value(mil[3].second, format_percent(c->military_spending));
+  set_value(mil[4].second,
+            format_percent(gsg::veteran_experience_floor(*c)) + " experience");
+  // Credible defence: what an AI weighs before it attacks (assessment.hpp):
+  // the army, raised by doctrine gained since the start, plus half of each
+  // ally's army.
+  {
+    double defence = std::max(0.0, c->army_strength) *
+                     (1.0 + (n.seeded ? std::max(0.0, n.doctrine - n.anchor[2]) : 0.0));
+    for (const auto& ally : world.countries()) {
+      if (ally.id != c->id && world.allied(c->id, ally.id)) {
+        defence += gsg::AssessmentParams::k_allied_projection * std::max(0.0, ally.army_strength);
+      }
+    }
+    std::string text = format_fixed(defence, 1);
+    if (gsg::ratchet_tier(*c, gsg::Ratchet::CredibleDeterrent) > 0) {
+      text += "  deters 3:1";
+    }
+    set_value(mil[5].second, text);
+  }
+  set_value(mil[6].second, format_fixed(c->last_army_tied_down, 1) + " units");
+  set_value(mil[7].second, n.seeded ? format_percent(n.war_exhaustion) : std::string(k_unavailable));
+  (void)hud.ui.set_label_style(
+      mil[7].second, n.seeded && n.war_exhaustion >= gsg::ForcesParams::k_peace_exhaustion
+                         ? gsg::ui::TextStyle::Warning
+                         : gsg::ui::TextStyle::Body);
+  // Wounded heal only away from the front (P2d): a company with a quarter or
+  // more of its men wounded should rotate out.
+  {
+    int rotate = 0;
+    int companies = 0;
+    for (const auto& co : world.forces().companies()) {
+      if (co.owner != c->id) {
+        continue;
+      }
+      ++companies;
+      if (co.wounded > 0 && 4 * co.wounded >= co.troops + co.wounded) {
+        ++rotate;
+      }
+    }
+    set_value(mil[8].second, std::to_string(rotate) + " of " + std::to_string(companies) +
+                                 " companies");
+  }
 
   const auto& trade = hud.trade.rows;
   char balance[32];

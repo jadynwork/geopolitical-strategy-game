@@ -266,7 +266,7 @@ void fill_sample_labels(gsg::ui::PlayHud& hud) {
   (void)hud.ui.set_label_text(hud.diplo_status, "Sanctions off   War off");
   for (const auto& [label, value] : hud.military.rows) {
     (void)label;
-    (void)hud.ui.set_label_text(value, "0.00");
+    (void)hud.ui.set_label_text(value, "34%  Elite veteran doctrine");
   }
   for (const auto& [label, value] : hud.trade.rows) {
     (void)label;

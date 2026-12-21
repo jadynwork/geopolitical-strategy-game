@@ -749,12 +749,15 @@ PlayHud build_play_hud(int width, int height) {
     }
     make_sections(card.sections, specs);
   };
+  // P3c: doctrine and its veteran floor, credibility (what the AI reads),
+  // war exhaustion and the companies that need to rotate out to heal.
   build_card(hud.military,
-             {{"Strength", gsg::text::Icon::Shield, 0, 2},
-              {"Spending", gsg::text::Icon::Cash, 2, 1},
-              {"Posture", gsg::text::Icon::Flag, 3, 2}},
-             {"Army strength", "Readiness", "Military budget", "Deterrence",
-              "Units tied down"});
+             {{"Strength", gsg::text::Icon::Shield, 0, 3},
+              {"Spending", gsg::text::Icon::Cash, 3, 2},
+              {"Posture", gsg::text::Icon::Flag, 5, 4}},
+             {"Army strength", "Readiness", "Doctrine", "Military budget",
+              "New companies start", "Credible defence", "Units tied down",
+              "War exhaustion", "Need rotation"});
   build_card(hud.trade,
              {{"Balance", gsg::text::Icon::Scale, 0, 1},
               {"Food and energy", gsg::text::Icon::Flame, 1, 2},
