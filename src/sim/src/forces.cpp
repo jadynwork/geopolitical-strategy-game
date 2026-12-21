@@ -247,6 +247,7 @@ ForceSide side_from_company(const WorldState& w, const Company& c) {
   s.morale01 = clamp01(c.morale);
   s.experience01 = clamp01(c.experience);
   s.units = c.units;
+  s.lead_squad = c.lead_squad;
   return s;
 }
 
@@ -261,10 +262,10 @@ void push_report(ForcesState& f, EngagementReport report) {
 }
 
 void apply_losses(Company& c, int killed, int wounded, int vehicles_lost) noexcept {
+  killed = std::clamp(killed, 0, std::max(0, c.troops));
+  wounded = std::clamp(wounded, 0, std::max(0, c.troops - killed));
   c.troops -= killed + wounded;
-  if (c.troops < 0) {
-    c.troops = 0;
-  }
+  c.wounded += wounded;
   c.vehicles -= vehicles_lost;
   if (c.vehicles < 0) {
     c.vehicles = 0;
@@ -309,6 +310,61 @@ void apply_losses(Company& c, int killed, int wounded, int vehicles_lost) noexce
     }
   }
   return {};
+}
+
+/// Fix log item 7: wounded men drift back to the line; some are invalided
+/// out. Lead-squad wounds heal out of combat.
+void heal_wounded(Company& c) noexcept {
+  if (c.wounded > 0) {
+    const auto share = [&](double rate) {
+      // Whole men, at least one a day while any remain, so a few wounded
+      // don't sit out forever.
+      return std::max(1, static_cast<int>(std::lround(c.wounded * rate)));
+    };
+    const int room = std::max(0, c.full_troops() - c.troops);
+    const int back = std::min({share(ForcesParams::k_wound_return_per_day), c.wounded, room});
+    c.troops += back;
+    c.wounded -= back;
+    const int lost =
+        c.wounded > 0 ? std::min(c.wounded, static_cast<int>(std::lround(
+                                                c.wounded * ForcesParams::k_wound_invalided_per_day)))
+                      : 0;
+    c.wounded -= lost;
+    if (room == 0) c.wounded = 0; // back at full establishment: nobody to replace
+  }
+  if (c.engagement == 0) {
+    for (auto& m : c.lead_squad) {
+      m.health01 = std::min(1.0, m.health01 + ForcesParams::k_squad_heal_per_day);
+    }
+  }
+}
+
+/// Fix log item 7: the fighting wrecks the town it is fought in. Lowers the
+/// region's infrastructure and, after a destructive battle, knocks its best
+/// resource site down a level.
+void apply_battle_damage(WorldState& w, const std::string& region, double damage01) {
+  damage01 = clamp01(damage01);
+  if (damage01 <= 0.0) return;
+  for (auto& r : w.regions()) {
+    if (r.id != region) continue;
+    r.infrastructure =
+        clamp01(r.infrastructure - ForcesParams::k_battle_infrastructure_damage * damage01);
+    break;
+  }
+  if (damage01 < ForcesParams::k_battle_site_damage_threshold) return;
+  auto& sites = w.forces().sites();
+  const auto it = sites.find(region);
+  if (it == sites.end()) return;
+  auto& levels = it->second;
+  std::size_t best = levels.size();
+  for (std::size_t k = 0; k < levels.size(); ++k) {
+    if (levels[k] > 0 && (best == levels.size() || levels[k] > levels[best])) best = k;
+  }
+  if (best == levels.size()) return;
+  levels[best] = static_cast<std::uint8_t>(levels[best] - 1);
+  bool any = false;
+  for (const auto lv : levels) any = any || lv > 0;
+  if (!any) sites.erase(it);
 }
 
 void remove_dead_companies(ForcesState& f) {
@@ -1057,6 +1113,8 @@ EngagementOutcome auto_resolve_engagement(const EngagementInput& in) noexcept {
     out.winner = EngagementWinner::Inconclusive;
   }
   out.territory_secured01 = clamp01((ratio - 0.3) / 0.5);
+  // Heavier fighting wrecks more of the ground it is fought over.
+  out.damage01 = clamp01(0.5 * (a_frac + d_frac));
   return out;
 }
 
@@ -1122,17 +1180,22 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
 
   Company* atk = f.find_company(e.attacker);
   Company* def = e.defender ? f.find_company(e.defender) : nullptr;
+  const auto gain = [](double g) {
+    return g < 0.0 ? ForcesParams::k_default_experience_gain : g;
+  };
   if (atk) {
     rep.attacker_name = atk->name;
     apply_losses(*atk, out.attacker_killed, out.attacker_wounded, out.attacker_vehicles_lost);
     atk->engagement = 0;
-    atk->experience = clamp01(atk->experience + 0.05);
+    atk->experience = clamp01(atk->experience + gain(out.attacker_experience_gain));
+    if (out.attacker_squad_known) atk->lead_squad = out.attacker_squad;
   }
   if (def) {
     rep.defender_name = def->name;
     apply_losses(*def, out.defender_killed, out.defender_wounded, out.defender_vehicles_lost);
     def->engagement = 0;
-    def->experience = clamp01(def->experience + 0.05);
+    def->experience = clamp01(def->experience + gain(out.defender_experience_gain));
+    if (out.defender_squad_known) def->lead_squad = out.defender_squad;
   } else if (e.rebels) {
     const auto* r = region_by_id(world, e.region);
     rep.defender_name = (r ? r->name : e.region) + " rebels";
@@ -1149,6 +1212,8 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     c->army_strength = std::max(0.0, c->army_strength - out.defender_killed *
                                                           ForcesParams::k_strength_per_soldier);
   }
+
+  apply_battle_damage(world, e.region, out.damage01);
 
   const bool attacker_won = out.winner == EngagementWinner::Attacker;
   if (atk) atk->morale = clamp01(atk->morale + (attacker_won ? 0.1 : -0.2));
@@ -1687,6 +1752,7 @@ void apply_forces_day(WorldState& world) noexcept {
     // Training, morale, upkeep.
     for (auto& c : f.companies()) {
       if (c.training_days > 0) --c.training_days;
+      heal_wounded(c);
       if (c.engagement == 0) {
         c.morale += (ForcesParams::k_rest_morale - c.morale) * ForcesParams::k_morale_recovery;
         if (c.order == CompanyOrder::Retreat && c.path.empty()) c.order = CompanyOrder::Hold;

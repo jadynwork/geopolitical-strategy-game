@@ -183,3 +183,36 @@ older saves load with no rebel force.
 
 Reopen this when rebels need to raise companies of their own, take
 neighbouring regions, or be supplied by a foreign country.
+
+## D-020: Battles leave wounds, experience and damage behind (2026-12-18)
+
+Fix log item 7.
+
+Battle results used to reach the sim only as dead, wounded (both gone for
+good), lost vehicles and captures. Now:
+
+- Wounded leave the line into `Company::wounded`. Each day 4% of them return
+  (at least one) and 1% are invalided out, so about four in five come back
+  within a few weeks. Reinforcing a company back to full establishment sends
+  the rest home.
+- Each company keeps its named lead squad (`Company::lead_squad`): survivors
+  of its last battle, with their wounds (`health01`) and experience. The next
+  battle fields the same soldiers. Wounds heal 0.03 a day out of combat; the
+  dead are gone from the squad. The tactical layer tracks the commanded
+  side's squad, so a company gets its squad from the first battle it is the
+  commanded side of.
+- Company experience gain comes from the battle: 0.02, plus up to 0.06 for
+  kills per soldier fielded, plus 0.02 for winning (about 0.06 on average,
+  close to the old flat 0.05, which stays the fallback). Each squad survivor
+  gains 0.04 plus 0.04 per kill.
+- The share of the battlefield's cover reduced to rubble (`damage01`, about
+  0.06–0.14 on average by terrain) costs the region
+  `k_battle_infrastructure_damage` (0.05) × damage01 infrastructure. A battle
+  that wrecks a quarter or more of it (`k_battle_site_damage_threshold`, about
+  1 battle in 25) knocks the region's best resource site down a level.
+
+The save format is v49; older saves load with nobody wounded and squads named
+at the next battle.
+
+Reopen this when towns and sites appear on the battlefield as their own
+targets, or when wounded need medical spending to recover.

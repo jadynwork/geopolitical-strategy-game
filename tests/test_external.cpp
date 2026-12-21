@@ -348,7 +348,7 @@ GSG_TEST(external_state_survives_save_and_load) {
   }
   GSG_EXPECT(sim.world().countries()[0].external.real_fx != 1.0);
   const std::string text = gsg::serialize_simulation(sim);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=49") != std::string::npos);
   GSG_EXPECT(text.find("ext_real_fx") != std::string::npos);
   gsg::Simulation loaded{};
   gsg::deserialize_simulation(loaded, text);
