@@ -23,6 +23,9 @@ struct UiTheme {
   Rgba label_bad{236, 110, 110, 255};
   /// Cyan accent for card titles (TextStyle::Accent).
   Rgba label_accent{120, 210, 240, 255};
+  /// Level bars (WidgetKind::Bar): the empty track and the plain fill.
+  Rgba bar_track{42, 52, 66, 255};
+  Rgba bar{96, 150, 214, 255};
   Rgba button_normal{30, 40, 52, 255};
   Rgba button_hover{44, 72, 104, 255};
   Rgba button_pressed{18, 24, 32, 255};
