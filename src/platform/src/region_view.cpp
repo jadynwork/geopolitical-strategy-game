@@ -170,9 +170,9 @@ void RegionView::draw_overlay(draw::Image& image) const {
   }
   // Title strip, like the reference's top bar.
   const int w = image.width();
-  std::string title = theater_
-                          ? "OPERATIONAL THEATER: " + theater_->name + " SECTOR MAP"
-                          : "REGION: " + (place_.empty() ? std::string("OPEN WATER") : place_);
+  // Always the state or province under the view: the map has no other
+  // kind of region.
+  std::string title = "REGION: " + (place_.empty() ? std::string("OPEN WATER") : place_);
   title = upper_utf8(title);
   const int bar_y = 34;
   const auto m = text::measure(title, 15);

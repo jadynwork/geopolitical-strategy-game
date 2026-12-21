@@ -1597,10 +1597,7 @@ struct BattleScreen::Impl {
       text.draw(out, lx, cy, eq, px, hc::text);
       cy += lh;
       char terr[96];
-      std::string sector = setup.sector_name;
-      const auto pos = sector.rfind("SECTOR ");
-      sector = pos == std::string::npos ? "Sector" : "Sector " + sector.substr(pos + 7);
-      std::snprintf(terr, sizeof(terr), "Territory Secured: %d%% (%s)", static_cast<int>(std::lround(territory * 100.f)), sector.c_str());
+      std::snprintf(terr, sizeof(terr), "Ground Secured: %d%%", static_cast<int>(std::lround(territory * 100.f)));
       text.draw(out, lx, cy, terr, px, hc::text);
     }
 
@@ -1743,7 +1740,7 @@ struct BattleScreen::Impl {
     }
     if (mode == Mode::Move && hover.x >= 0 && hover_unit < 0 && player_input_open()) {
       const Cover c = battle.best_cover_at(hover);
-      std::string what = c == Cover::Full ? "SECTOR WALL (FULL COVER)" : c == Cover::Half ? "LOW COVER (HALF COVER)" : "OPEN GROUND (NO COVER)";
+      std::string what = c == Cover::Full ? "WALL (FULL COVER)" : c == Cover::Half ? "LOW COVER (HALF COVER)" : "OPEN GROUND (NO COVER)";
       return "MOVING TO " + what;
     }
     if ((mode == Mode::Fire || mode == Mode::Suppress) && target >= 0) {
@@ -1951,7 +1948,7 @@ struct BattleScreen::Impl {
     }
     cy += bh + static_cast<int>(10 * s);
     menu_retreat = {x + static_cast<int>(18 * s), cy, w - static_cast<int>(36 * s), bh};
-    button(out, menu_retreat, setup.patrol ? "RETURN TO MAP" : "RETREAT (CONCEDE SECTOR)", false,
+    button(out, menu_retreat, setup.patrol ? "RETURN TO MAP" : "RETREAT (CONCEDE GROUND)", false,
            menu_retreat.contains(mouse_x, mouse_y), px);
   }
 
@@ -1971,7 +1968,7 @@ struct BattleScreen::Impl {
     int cy = y + static_cast<int>(18 * s);
     text.draw(out, lx, cy, "ENGAGEMENT RESULT // " + upper(setup.sector_name), static_cast<int>(16 * s), hc::muted, true);
     cy += static_cast<int>(30 * s);
-    const std::string head = won ? "SECTOR SECURED" : draw ? "STALEMATE" : "SECTOR LOST";
+    const std::string head = won ? "GROUND SECURED" : draw ? "STALEMATE" : "GROUND LOST";
     text.draw(out, lx, cy, head, static_cast<int>(34 * s), won ? hc::green : draw ? hc::amber : hc::red, true);
     cy += static_cast<int>(56 * s);
     const bool att = setup.player_is_attacker;

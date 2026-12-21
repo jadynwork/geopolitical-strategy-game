@@ -170,11 +170,8 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
   gsg::tactical::EngagementSetup s;
   s.engagement_id = std::to_string(in.id);
   s.region_id = in.region;
-  std::string sector = in.region_name.empty() ? in.region : in.region_name;
-  std::transform(sector.begin(), sector.end(), sector.begin(), [](unsigned char ch) {
-    return static_cast<char>(std::toupper(ch));
-  });
-  s.sector_name = sector + " // SECTOR " + std::to_string(in.id % 9 + 1);
+  // The title names the state or province the fight is in.
+  s.sector_name = gsg::app::upper_utf8(in.region_name.empty() ? in.region : in.region_name);
   switch (in.terrain) {
   case gsg::Terrain::Urban: s.terrain = gsg::tactical::Terrain::Urban; break;
   case gsg::Terrain::Desert: s.terrain = gsg::tactical::Terrain::Desert; break;
@@ -214,10 +211,7 @@ gsg::tactical::EngagementSetup patrol_setup(const gsg::WorldState& world,
       break;
     }
   }
-  std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) {
-    return static_cast<char>(std::toupper(ch));
-  });
-  s.sector_name = name + " // SECTOR " + std::to_string(seed % 9 + 1);
+  s.sector_name = gsg::app::upper_utf8(name);
   gsg::tactical::Terrain base = gsg::tactical::Terrain::Plains;
   if (geo != nullptr) {
     switch (geo->terrain) {
@@ -2498,10 +2492,6 @@ struct StartupData {
       std::cerr << "terrain features: " << features_error << "\n";
     }
     gsg::app::build_admin_set(d->dataset, d->admin);
-    for (auto& t : d->terrain.mutable_theaters()) {
-      gsg::terrain::fit_sectors_to_admin(t, d->admin);
-      gsg::terrain::describe_sectors(t, d->terrain, &d->features);
-    }
   }
   mark("Loading world");
   d->roster = load_roster_world();
@@ -3187,12 +3177,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       return place.region_id;
     };
-    // Theater id -> sim region -> indices of its sectors in that region
-    // (filled on first use; theater ids are stable, pointers are not).
-    std::unordered_map<std::string,
-                       std::unordered_map<std::string, std::vector<std::size_t>>>
-        theater_sectors;
-
     // Latitude / longitude to screen for the war-room overlay: the camera's
     // view-projection plus a front-face test on the unit globe.
     auto make_projector = [&] {
@@ -3243,49 +3227,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         return rings;
       };
-      // Region view: companies stand on the sectors of the open region that
-      // lie inside their sim region (keyed by theater id, which is stable).
-      const gsg::terrain::Theater* th = region_view.theater();
-      if (th && !th->sectors.empty()) {
-        auto& by_region = theater_sectors[th->id];
-        if (by_region.empty()) {
-          for (std::size_t i = 0; i < th->sectors.size(); ++i) {
-            const auto& lb = th->sectors[i].label;
-            by_region[region_of_latlon(lb.lat, lb.lon)].push_back(i);
-          }
-        }
-        const auto* sectors = &by_region;
-        proj.site = [th, sectors](const std::string& id, std::uint32_t key,
-                                  gsg::warroom::MapSite& out) {
-          const auto it = sectors->find(id);
-          return it != sectors->end() &&
-                 gsg::warroom::sector_site(th->sectors, it->second, key, out);
-        };
-        // Sector moves: the sector under a point, and pixels back to the
-        // ground (as the region hover picks it).
-        proj.site_at = [th](double lat, double lon,
-                            gsg::warroom::MapSite& out) {
-          const int i = gsg::terrain::sector_at(th->sectors, lat, lon);
-          if (i < 0) {
-            return false;
-          }
-          gsg::warroom::fill_sector_site(
-              th->sectors[static_cast<std::size_t>(i)], out);
-          return true;
-        };
-        proj.unproject = [cam, w, h](int x, int y, double& lat, double& lon) {
-          const auto hit = gsg::globe::pick_globe(cam, x, y, w, h, 1.f);
-          if (!hit) {
-            return false;
-          }
-          lat = hit->latitude_deg;
-          lon = hit->longitude_deg;
-          return true;
-        };
-      }
+      // Region view: companies stand on their state or province (the sim
+      // region) at every zoom; moves and fights go state to state.
       // 0 at the whole-globe view, 1 at the closest regional zoom.
       proj.detail = gsg::globe::map_detail(camera);
-      // Region view at state scale (no sectors yet): full badges per state.
+      // Region view: full badges per state.
       proj.region_view = region_view.active();
       return proj;
     };
@@ -4017,7 +3963,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             }
             region_view.set_place(std::move(name));
           }
-          // Sector maps belong to the region view; the globe shows none.
+          // Close-up theater imagery belongs to the region view.
           const gsg::terrain::Theater* theater =
               region_view.active() ? theater_stream.update(camera) : nullptr;
           region_view.set_theater(theater);
@@ -4032,12 +3978,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 gsg::app::dxgi_format(theater->height.format),
                 theater->height.width, theater->height.height,
                 gsg::app::texture_mips(theater->height));
-            std::vector<gsg::render::GlobeGpuColorVertex> sector_verts;
-            std::vector<std::uint32_t> sector_indices;
-            gsg::app::build_sector_lines(*theater, sector_verts, sector_indices);
-            renderer.upload_globe_sector_lines(sector_verts, sector_indices);
-            gsg::app::build_admin_lines(*theater, sector_verts, sector_indices);
-            renderer.upload_globe_admin_lines(sector_verts, sector_indices);
             uploaded_theater = theater->id;
           }
           const float map_aspect = static_cast<float>(window.width()) /
@@ -4057,18 +3997,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             renderer.upload_globe_state_lines(state_verts, state_indices);
           }
           land_stream.apply(constants, camera);
-          // State lines in the region view, handing over to the sector
-          // map's own lines up close.
+          // State and province lines in the region view, at every zoom.
           constants.state_lines_alpha =
-              region_view.active() && constants.land_on
-                  ? std::clamp(1.f - constants.sector_alpha, 0.f, 1.f)
-                  : 0.f;
+              region_view.active() && constants.land_on ? 1.f : 0.f;
           constants.region_mode = region_view.active();
-          if (theater) {
-            gsg::app::draw_sector_labels(framebuffer, camera, startup->terrain,
-                                         *theater, constants.sector_alpha,
-                                         region_view.active());
-          }
           if (region_view.active()) {
             refresh_state_labels();
             gsg::app::draw_state_overlays(

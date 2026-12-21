@@ -439,7 +439,7 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     }
     selected_ = static_cast<std::uint32_t>(it->id);
     if (const auto* co = world.forces().find_company(selected_)) {
-      status_ = co->name + (region_view_ ? " selected. Right-click a sector to move."
+      status_ = co->name + (region_view_ ? " selected. Right-click a state or province to move there."
                                          : " selected. Right-click a region to move.");
       res.message = status_;
       // On the globe a company marker opens its region view.

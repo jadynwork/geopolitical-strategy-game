@@ -31,26 +31,14 @@ namespace gsg::app {
 
 [[nodiscard]] DXGI_FORMAT dxgi_format(terrain::TexFormat f) noexcept;
 
-/// Sector borders of a theater as GlobeGpu thick-line ribbons (shared edges
-/// drawn once).
-void build_sector_lines(const terrain::Theater& theater,
-                        std::vector<render::GlobeGpuColorVertex>& verts,
-                        std::vector<std::uint32_t>& indices);
-
 /// Unit-sphere edges as GlobeGpu thick-line ribbons (see VSThick).
 void build_thick_lines(std::span<const std::array<globe::Vec3, 2>> edges,
                        std::vector<render::GlobeGpuColorVertex>& verts,
                        std::vector<std::uint32_t>& indices);
 
 /// Every first-level region (states, provinces, oblasts) of the border data
-/// as admin areas for sector maps; countries with no regions count as one.
+/// as admin areas (coasts and state lines); countries with no regions count as one.
 void build_admin_set(const borders::Dataset& dataset, terrain::AdminSet& out);
-
-/// State / province borders of a theater (fit_sectors_to_admin) as thick
-/// lines.
-void build_admin_lines(const terrain::Theater& theater,
-                       std::vector<render::GlobeGpuColorVertex>& verts,
-                       std::vector<std::uint32_t>& indices);
 
 /// Theater whose detail should be streamed for this camera, or nullptr.
 /// Real imagery packs only (see TheaterStream for any region).
@@ -152,15 +140,6 @@ class Image;
 }
 
 namespace gsg::app {
-
-/// Sector names ("Sector A-1" and a subtitle) over the theater, in the HUD
-/// image. Labels fade with `alpha` (use GlobeGpuConstants::sector_alpha).
-/// `region_style`: the region view's large "SECTOR A-1" labels without the
-/// edge tags of the plate view.
-void draw_sector_labels(draw::Image& image, const globe::OrbitCamera& camera,
-                        const terrain::TerrainSet& terrain,
-                        const terrain::Theater& theater, float alpha,
-                        bool region_style = false);
 
 /// Upper case for map labels, UTF-8 aware for Latin-1 and Latin Extended-A
 /// letters (so "Skåne län" becomes "SKÅNE LÄN", not "SKåNE LäN").
