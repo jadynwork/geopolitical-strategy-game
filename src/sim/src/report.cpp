@@ -1,5 +1,6 @@
 #include "gsg/sim/report.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <sstream>
 
@@ -528,6 +529,35 @@ std::optional<PeriodContributions> make_period_contributions(const WorldState& w
   push_if(out.interest_target, "output_gap", MacroParams::k_taylor_gap * gap);
   push_if(out.interest_target, "risk_premium", e.risk_premium);
   return out;
+}
+
+std::optional<InertiaSnapshot> make_inertia_snapshot(const WorldState& world,
+                                                     std::string_view iso) {
+  const auto* country = find_country_iso(world, iso);
+  if (country == nullptr) {
+    return std::nullopt;
+  }
+  const auto& n = country->inertia;
+  InertiaSnapshot snap;
+  snap.id = country->id;
+  snap.iso2 = country->iso2;
+  snap.seeded = n.seeded;
+  snap.mass = n.mass;
+  snap.effort = n.effort;
+  snap.industrial_depth = n.industrial_depth;
+  snap.knowledge = std::min(1.0, std::max(0.0, country->research_level));
+  snap.institutional_trust = n.institutional_trust;
+  snap.doctrine = n.doctrine;
+  snap.war_exhaustion = n.war_exhaustion;
+  snap.engine_index[static_cast<std::size_t>(Engine::Economy)] =
+      0.5 * (snap.industrial_depth + snap.knowledge);
+  snap.engine_index[static_cast<std::size_t>(Engine::Legitimacy)] = snap.institutional_trust;
+  snap.engine_index[static_cast<std::size_t>(Engine::Military)] = snap.doctrine;
+  snap.ratchet_tier = n.ratchet_tier;
+  snap.political_capital = country->government.political_capital;
+  snap.law_cooldown_days = country->government.cooldown_days;
+  snap.laws = country->government.adopted;
+  return snap;
 }
 
 } // namespace gsg

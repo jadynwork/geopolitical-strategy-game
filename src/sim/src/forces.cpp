@@ -719,6 +719,9 @@ void ForcesState::clear() noexcept {
   sites_.clear();
   name_counters_.clear();
   declarations_.clear();
+  grievances_.clear();
+  crises_.clear();
+  war_goals_.clear();
   next_company_id_ = 1;
   next_engagement_id_ = 1;
   day_ = 0;

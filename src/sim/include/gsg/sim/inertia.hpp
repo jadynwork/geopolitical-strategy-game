@@ -1,0 +1,152 @@
+#pragma once
+
+/// Inertia and compounded accomplishment (docs/INERTIA_ARCHITECTURE.md).
+///
+/// Saved state and pure functions for the three national engines (economy,
+/// legitimacy, military): effort pipelines with build lag, persistent stocks
+/// with slow decay, structural ratchets with hysteresis, the shared-bandwidth
+/// rule and mass (country size as physics).
+///
+/// Every function here is pure and deterministic. The numbers in
+/// InertiaParams are MODEL PARAMETERS, labelled PLACEHOLDER until the proof
+/// tests in the RFC tune them; they are not statistics for any country.
+///
+/// Contract stage (RFC phase P1a): the state is saved (format v51) and the
+/// functions are tested, but the daily simulation does not call them yet, so a
+/// game plays exactly as before. Knowledge, the fourth stock in the RFC, stays
+/// `CountryState::research_level` rather than a second copy.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace gsg {
+
+enum class Engine : std::uint8_t { Economy = 0, Legitimacy = 1, Military = 2 };
+inline constexpr std::size_t k_engine_count = 3;
+using EngineArray = std::array<double, k_engine_count>;
+
+/// Structural thresholds (RFC section 2.4). Tiers go up at `up` and only come
+/// down below the lower `down` value.
+enum class Ratchet : std::uint8_t {
+  SanctionResistant = 0,   ///< industrial depth
+  IndispensableSupplier,   ///< industrial depth or world share of a resource
+  TrustedBorrower,         ///< institutional trust
+  DurableInstitutions,     ///< institutional trust
+  VeteranDoctrine,         ///< doctrine, two tiers
+  CredibleDeterrent,       ///< doctrine tier 1 and deterrence above the median
+  Count
+};
+inline constexpr std::size_t k_ratchet_count = static_cast<std::size_t>(Ratchet::Count);
+
+struct InertiaParams {
+  // --- Build lag (days before mass scaling) --------------------------------
+  static constexpr double k_lag_economy_days = 365.0;
+  static constexpr double k_lag_legitimacy_days = 180.0;
+  static constexpr double k_lag_military_days = 270.0;
+  /// τ = base · (k_lag_mass_base + k_lag_mass_slope · mass): 0.5× to 2×.
+  static constexpr double k_lag_mass_base = 0.5;
+  static constexpr double k_lag_mass_slope = 1.5;
+
+  // --- Mass from dollar GDP -------------------------------------------------
+  /// m = clamp(log10(gdp_usd / k_mass_gdp_floor_usd) / k_mass_log_span, 0, 1):
+  /// about 0 at $1B and 1 at $30T.
+  static constexpr double k_mass_gdp_floor_usd = 1.0e9;
+  static constexpr double k_mass_log_span = 4.5;
+  /// Mass used when a country has no sourced dollar GDP (D-015 gaps).
+  static constexpr double k_mass_default = 0.3;
+
+  // --- Stock dynamics (yearly rates; PLACEHOLDER) --------------------------
+  static constexpr double k_gain_industrial_depth = 0.25;
+  static constexpr double k_gain_trust = 0.30;
+  static constexpr double k_gain_doctrine = 0.30;
+  static constexpr double k_decay_industrial_depth = 0.03;
+  static constexpr double k_decay_trust = 0.04;
+  static constexpr double k_decay_doctrine = 0.05;
+  static constexpr double k_decay_war_exhaustion = 0.25;
+
+  // --- Shared bandwidth -----------------------------------------------------
+  /// capacity = (base + slope · mass) · (trust_base + trust_slope · trust).
+  static constexpr double k_capacity_base = 0.6;
+  static constexpr double k_capacity_mass_slope = 0.6;
+  static constexpr double k_capacity_trust_base = 0.7;
+  static constexpr double k_capacity_trust_slope = 0.6;
+
+  // --- Ratchet thresholds ---------------------------------------------------
+  static constexpr double k_sanction_resistant_up = 0.60;
+  static constexpr double k_sanction_resistant_down = 0.40;
+  static constexpr double k_indispensable_up = 0.75;
+  static constexpr double k_indispensable_down = 0.55;
+  static constexpr double k_trusted_borrower_up = 0.60;
+  static constexpr double k_trusted_borrower_down = 0.45;
+  static constexpr double k_durable_institutions_up = 0.75;
+  static constexpr double k_durable_institutions_down = 0.60;
+  static constexpr double k_veteran_doctrine_up_1 = 0.45;
+  static constexpr double k_veteran_doctrine_down_1 = 0.35;
+  static constexpr double k_veteran_doctrine_up_2 = 0.70;
+  static constexpr double k_veteran_doctrine_down_2 = 0.55;
+
+  /// Starting doctrine: the experience AI starting companies already get.
+  static constexpr double k_default_doctrine = 0.3;
+  static constexpr double k_days_per_year = 365.0;
+};
+
+/// Saved per-country inertia state (format v51). All zero until a new game
+/// seeds it; unseeded countries are left alone.
+struct InertiaState {
+  bool seeded{false};
+  /// Country size in [0, 1] from sourced dollar GDP (saved: the statistics
+  /// pack is not reloaded with a save).
+  double mass{0.0};
+  /// Effort pipelines per engine, and each engine's input at calibration.
+  EngineArray effort{};
+  EngineArray input_start{};
+  /// Persistent national stocks in [0, 1].
+  double industrial_depth{0.0};
+  double institutional_trust{0.0};
+  double doctrine{0.0};
+  double war_exhaustion{0.0};
+  /// Ratchet tier per Ratchet, and the day it last changed.
+  std::array<std::uint8_t, k_ratchet_count> ratchet_tier{};
+  std::array<std::uint64_t, k_ratchet_count> ratchet_day{};
+  /// National gravity: one-year slow average, and the value at calibration.
+  double gravity_slow{0.0};
+  double gravity_start{0.0};
+
+  [[nodiscard]] friend bool operator==(const InertiaState&, const InertiaState&) = default;
+};
+
+/// Ratchet thresholds for one tier: up at `up`, down below `down` (down < up).
+struct RatchetBand {
+  double up{1.0};
+  double down{1.0};
+};
+
+/// clamp(log10(gdp_usd / floor) / span, 0, 1); k_mass_default when gdp_usd is
+/// not positive.
+[[nodiscard]] double mass_from_gdp_usd(double gdp_usd) noexcept;
+
+/// Build lag in days for an engine at a mass: base · (0.5 + 1.5 · mass).
+[[nodiscard]] double build_lag_days(Engine engine, double mass) noexcept;
+
+/// effort + (input − effort) · min(1, dt_days / lag_days). Lag <= 0 returns input.
+[[nodiscard]] double pipeline_step(double effort, double input, double dt_days,
+                                   double lag_days) noexcept;
+
+/// stock + gain · effort · efficiency · (1 − stock) · dt − decay · (stock − floor) · dt,
+/// with yearly gain and decay, dt in years, clamped to [0, 1]. Below the floor
+/// the stock does not decay.
+[[nodiscard]] double stock_step(double stock, double effort, double efficiency, double gain,
+                                double decay, double floor, double dt_years) noexcept;
+
+/// Next tier for a value: one tier up when it reaches that tier's `up`, one
+/// tier down when it falls below the current tier's `down`; otherwise
+/// unchanged. `bands` lists tier 1, 2, ... in order.
+[[nodiscard]] std::uint8_t ratchet_step(std::uint8_t tier, double value,
+                                        const RatchetBand* bands, std::size_t band_count) noexcept;
+
+/// min(1, capacity / load), 1 when load <= 0. capacity from mass and trust.
+[[nodiscard]] double bandwidth_capacity(double mass, double trust) noexcept;
+[[nodiscard]] double bandwidth_efficiency(double load, double capacity) noexcept;
+
+} // namespace gsg

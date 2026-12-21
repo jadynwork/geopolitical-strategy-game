@@ -269,7 +269,7 @@ GSG_TEST(macro_state_survives_save_and_load) {
   }
   GSG_EXPECT(sim.world().countries()[0].macro.calibrated());
   const std::string text = gsg::serialize_simulation(sim);
-  GSG_EXPECT(text.find("version=50") != std::string::npos);
+  GSG_EXPECT(text.find("version=51") != std::string::npos);
   GSG_EXPECT(text.find("macro_capital") != std::string::npos);
   gsg::Simulation loaded{};
   gsg::deserialize_simulation(loaded, text);

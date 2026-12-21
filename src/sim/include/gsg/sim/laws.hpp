@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -26,11 +27,16 @@ struct LawDef {
   LawEffects effects{};
 };
 
-/// The player's government state for laws. Not saved and not yet part of
-/// CountryState: wiring it in is a later step, after the laws are agreed.
+/// A country's government state for laws. Saved on CountryState from format
+/// v51 (docs/INERTIA_ARCHITECTURE.md, section 2.6). The daily simulation does
+/// not regenerate capital or run cooldowns yet: that is RFC phase P2c.
 struct GovernmentState {
   double political_capital{0.0};
   std::vector<std::string> adopted;
+  /// Days left before the next enactment or repeal is allowed.
+  std::uint32_t cooldown_days{0};
+
+  [[nodiscard]] friend bool operator==(const GovernmentState&, const GovernmentState&) = default;
 };
 
 /// PLACEHOLDER catalogue for mechanism work. Replace with the agreed laws.

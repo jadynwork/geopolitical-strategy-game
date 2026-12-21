@@ -198,4 +198,32 @@ struct PeriodContributions {
 [[nodiscard]] std::optional<PeriodContributions>
 make_period_contributions(const WorldState& world, std::string_view iso);
 
+/// Read-only view of one country's inertia state for the UI (the view-model
+/// boundary in docs/INERTIA_ARCHITECTURE.md section 3). UI code binds to this
+/// struct, never to CountryState directly. Not saved.
+struct InertiaSnapshot {
+  std::string id;
+  std::string iso2;
+  bool seeded{false};
+  double mass{0.0};
+  /// Effort pipelines and engine indices (mean of each engine's stocks), in
+  /// Engine order.
+  EngineArray effort{};
+  EngineArray engine_index{};
+  double industrial_depth{0.0};
+  /// Knowledge is research_level, capped at 1 for display.
+  double knowledge{0.0};
+  double institutional_trust{0.0};
+  double doctrine{0.0};
+  double war_exhaustion{0.0};
+  std::array<std::uint8_t, k_ratchet_count> ratchet_tier{};
+  double political_capital{0.0};
+  std::uint32_t law_cooldown_days{0};
+  std::vector<std::string> laws;
+};
+
+/// Inertia view for `iso` (`id` or `iso2`). nullopt if unknown.
+[[nodiscard]] std::optional<InertiaSnapshot>
+make_inertia_snapshot(const WorldState& world, std::string_view iso);
+
 } // namespace gsg
