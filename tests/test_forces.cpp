@@ -593,6 +593,12 @@ GSG_TEST(battle_wounded_leave_the_line_and_most_come_back) {
   GSG_EXPECT(c->wounded > 0);
   GSG_EXPECT(c->troops + c->wounded <= 90 - 5);
   const int line_after = c->troops;
+  // At the front (next to the enemy) nobody comes back to the line (P2d).
+  auto front = w;
+  run_days(front, 20);
+  GSG_EXPECT(front.forces().find_company(id)->troops == line_after);
+  // In the rear, after peace, they do.
+  GSG_EXPECT(w.set_war("aaa", "bbb", false));
   run_days(w, 60);
   c = w.forces().find_company(id);
   GSG_EXPECT(c->wounded == 0);
@@ -773,4 +779,115 @@ GSG_TEST(battle_vehicle_losses_use_materials) {
   GSG_EXPECT(std::abs(region(w, "aaa_cap")->materials - (100.0 - want / 2)) < 1e-9);
   GSG_EXPECT(std::abs(region(w, "aaa_2")->materials - (100.0 - want / 2)) < 1e-9);
   GSG_EXPECT(region(w, "bbb_2")->materials == 100.0);
+}
+
+// ---------------------------------------------------------------- P2d (inertia)
+
+namespace {
+
+/// Whole world days (economy, inertia and forces), topping up `funded`.
+void world_days(gsg::WorldState& w, int days, const char* funded = nullptr) {
+  gsg::DeterministicRng rng(11);
+  for (int i = 0; i < days; ++i) {
+    w.advance_day(rng);
+    if (funded != nullptr) w.find_country(funded)->treasury = 1.0e6;
+  }
+}
+
+} // namespace
+
+GSG_TEST(battle_damage_stands_until_rebuilt_with_materials) {
+  auto w = make_world();
+  (void)w.seed_starting_programs({});
+  const double gdp_before = region(w, "bbb_2")->gdp;
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  o.damage01 = 0.2;
+  (void)fight_once(w, o);
+  GSG_EXPECT(std::abs(region(w, "bbb_2")->war_damage - 0.2) < 1e-12);
+  GSG_EXPECT(region(w, "bbb_2")->gdp < gdp_before * (1.0 - 0.09));
+  GSG_EXPECT(w.set_war("aaa", "bbb", false));
+  w.forces().companies().clear();
+  // Rebuilding draws the region's Materials and takes months, faster with a
+  // higher Materials slider.
+  auto undamaged = w;
+  for (auto& r : undamaged.regions()) r.war_damage = 0.0;
+  auto fast = w;
+  (void)fast.set_materials_spending("bbb", 1.0);
+  world_days(w, 30);
+  world_days(undamaged, 30);
+  world_days(fast, 30);
+  GSG_EXPECT(region(fast, "bbb_2")->war_damage < region(w, "bbb_2")->war_damage);
+  GSG_EXPECT(region(w, "bbb_2")->war_damage > 0.15);
+  GSG_EXPECT(region(w, "bbb_2")->war_damage < 0.2);
+  GSG_EXPECT(region(w, "bbb_2")->materials < region(undamaged, "bbb_2")->materials);
+}
+
+GSG_TEST(battles_and_war_wear_down_the_will_to_fight) {
+  auto w = make_world();
+  (void)w.seed_starting_programs({});
+  gsg::EngagementOutcome o;
+  o.winner = gsg::EngagementWinner::Defender;
+  o.attacker_killed = 40;
+  o.attacker_wounded = 30;
+  o.attacker_vehicles_lost = 2;
+  (void)fight_once(w, o);
+  const double after_battle = w.find_country("aaa")->inertia.war_exhaustion;
+  GSG_EXPECT(after_battle > 0.0);
+  GSG_EXPECT(w.find_country("bbb")->inertia.war_exhaustion < after_battle);
+  // Each day at war adds weariness; peace lets it fade.
+  world_days(w, 100);
+  const double at_war = w.find_country("aaa")->inertia.war_exhaustion;
+  GSG_EXPECT(at_war > after_battle + 0.03);
+  GSG_EXPECT(w.set_war("aaa", "bbb", false));
+  world_days(w, 100);
+  GSG_EXPECT(w.find_country("aaa")->inertia.war_exhaustion < at_war);
+}
+
+GSG_TEST(ai_war_has_a_goal_and_ends_when_a_side_is_exhausted) {
+  auto w = make_world();
+  (void)w.seed_starting_programs({});
+  w.set_player_country("ccc");
+  give_ready_companies(w, "bbb", "bbb_cap", 3);
+  w.find_country("bbb")->army_strength = 10.0;
+  w.find_country("aaa")->army_strength = 2.0;
+  GSG_EXPECT(w.set_relation("aaa", "bbb", -0.8));
+  gsg::DeterministicRng rng(5);
+  for (int i = 0; i < 365 * 12 && w.forces().war_declarations().empty(); ++i) {
+    w.advance_day(rng);
+    w.find_country("bbb")->treasury = 1.0e6;
+    w.find_country("bbb")->army_strength = 10.0;
+    w.find_country("aaa")->army_strength = 2.0;
+    (void)w.set_relation("aaa", "bbb", -0.8);
+  }
+  GSG_EXPECT(!w.forces().war_declarations().empty());
+  if (w.forces().war_declarations().empty()) return;
+  const auto declared = w.forces().war_declarations().back().day;
+  GSG_EXPECT(w.forces().war_goals().size() == 1);
+  GSG_EXPECT(w.forces().war_goals()[0].aggressor == "bbb");
+  GSG_EXPECT(w.forces().war_goals()[0].regions.size() == 1);
+  std::uint64_t ended = 0;
+  for (int i = 0; i < 1200 && w.at_war("aaa", "bbb"); ++i) {
+    w.advance_day(rng);
+    w.find_country("bbb")->treasury = 1.0e6;
+    ended = w.forces().day();
+  }
+  GSG_EXPECT(!w.at_war("aaa", "bbb"));
+  // Exhaustion or the goal ended it, well before the three-year safety stop.
+  GSG_EXPECT(ended < declared + gsg::ForcesParams::k_ai_war_exhaustion_days);
+  GSG_EXPECT(w.forces().war_goals().empty());
+}
+
+GSG_TEST(doctrine_follows_the_armys_veterans) {
+  auto w = make_world();
+  (void)w.seed_starting_programs({});
+  give_ready_companies(w, "aaa", "aaa_cap", 2);
+  for (auto& c : w.forces().companies()) {
+    if (c.owner == "aaa") c.experience = 0.8;
+  }
+  const double anchor = w.find_country("aaa")->inertia.doctrine;
+  world_days(w, 365);
+  GSG_EXPECT(w.find_country("aaa")->inertia.doctrine > anchor + 0.1);
+  // A country with no veterans keeps its doctrine.
+  GSG_EXPECT(std::abs(w.find_country("ccc")->inertia.doctrine - anchor) < 1e-9);
 }
