@@ -64,6 +64,8 @@ struct InertiaParams {
   static constexpr double k_decay_trust = 0.04;
   static constexpr double k_decay_doctrine = 0.05;
   static constexpr double k_decay_war_exhaustion = 0.25;
+  /// Approval lost each day per unit of war exhaustion (P2d).
+  static constexpr double k_exhaustion_approval = 0.0003;
 
   // --- Shared bandwidth -----------------------------------------------------
   /// capacity = (base + slope · mass) · (trust_base + trust_slope · trust).

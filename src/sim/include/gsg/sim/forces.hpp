@@ -434,8 +434,50 @@ struct ForcesParams {
   static constexpr double k_ai_war_strength_ratio = 2.0;
   /// Ready companies an AI needs before it declares.
   static constexpr int k_ai_war_min_companies = 2;
-  /// Two AI countries at war make peace after this many days.
-  static constexpr std::uint64_t k_ai_war_exhaustion_days = 365;
+  /// Two AI countries at war make peace at the latest after this many days
+  /// (a safety stop: war exhaustion normally ends a war first).
+  static constexpr std::uint64_t k_ai_war_exhaustion_days = 1095;
+
+  // --- War exhaustion, goals and logistics (docs/INERTIA_ARCHITECTURE.md
+  // 2.8 and 2.9, phase P2d). PLACEHOLDERS.
+  /// Exhaustion per army-strength point lost, as a share of the army:
+  /// k_exhaustion_casualties · (killed + half the wounded) · strength per
+  /// soldier / army strength.
+  static constexpr double k_exhaustion_casualties = 3.0;
+  /// Exhaustion for the owner of a region a battle wrecks, times damage01.
+  static constexpr double k_exhaustion_damage = 0.05;
+  /// Exhaustion per unit of Materials drawn for lost vehicles, against the
+  /// country's Materials stock (strain).
+  static constexpr double k_exhaustion_materials = 0.5;
+  /// Exhaustion each day at war, times (1 − 0.5 · trust): war weariness.
+  static constexpr double k_exhaustion_per_war_day = 0.0006;
+  /// A decisive battle (in a war-goal region or one with a level 2+ site)
+  /// adds this times territory secured to the loser's exhaustion.
+  static constexpr double k_exhaustion_decisive = 0.05;
+  /// Either side at this exhaustion makes peace (AI wars).
+  static constexpr double k_peace_exhaustion = 0.30;
+  /// Regions in a war goal, at most.
+  static constexpr std::size_t k_war_goal_regions = 3;
+  /// Wounded return only in the rear (no neighbouring region at war); the
+  /// rate scales with national healthcare: rate · (0.5 + healthcare).
+  /// Universal Healthcare multiplies it again.
+  static constexpr double k_universal_healthcare_heal = 1.25;
+  /// Region war damage per unit of a battle's damage01, its output cost
+  /// (a fully wrecked region loses this share of its GDP), and the rebuild:
+  /// up to k_repair_per_day · (0.5 + materials slider) a day, at
+  /// k_repair_materials of the region's Materials per unit rebuilt.
+  static constexpr double k_war_damage_per_battle = 1.0;
+  static constexpr double k_war_damage_output = 0.5;
+  static constexpr double k_repair_per_day = 0.002;
+  static constexpr double k_repair_materials = 50.0;
+  /// Unrest a rebel fight's destruction adds to the region, times damage01,
+  /// against the relief of securing it (careful counter-insurgency wins).
+  static constexpr double k_collateral_unrest = 0.3;
+  /// Armour and mechanized march speed: (0.5 + 0.5 · energy coverage).
+  static constexpr double k_armour_energy_floor = 0.5;
+  /// AI company ceiling at war grows with mass: k_ai_max_companies is the
+  /// cap for the smallest country, plus up to this many for the largest.
+  static constexpr int k_ai_mass_companies = 12;
   /// Declarations kept (newest last).
   static constexpr std::size_t k_war_declaration_keep = 32;
 };

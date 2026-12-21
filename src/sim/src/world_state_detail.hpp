@@ -418,6 +418,22 @@ struct MacroTotals {
                       MacroParams::k_risk_premium_cap);
 }
 
+/// Population-weighted war damage of a country's regions, in [0, 1] (P2d).
+[[nodiscard]] inline double war_damage_index(const std::vector<RegionState>& regions,
+                                             std::string_view country) noexcept {
+  double pop = 0.0;
+  double damaged = 0.0;
+  for (const auto& r : regions) {
+    if (r.country != country) {
+      continue;
+    }
+    const double p = r.population > 0.0 ? r.population : 0.0;
+    pop += p;
+    damaged += p * clamp01(r.war_damage);
+  }
+  return pop > 0.0 ? damaged / pop : 0.0;
+}
+
 [[nodiscard]] inline double potential_of(const MacroState& m, double population,
                                   double supply_factor = 1.0) noexcept {
   const double labor = population * (1.0 - clamp01(m.natural_unemployment));

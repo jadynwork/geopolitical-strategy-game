@@ -33,7 +33,33 @@ EngineArray inertia_engine_inputs(const CountryState& c) noexcept {
 void WorldState::apply_inertia_day() noexcept {
   constexpr double dt_days = 1.0;
   constexpr double dt_years = dt_days / InertiaParams::k_days_per_year;
-  for (auto& country : countries_) {
+  const std::size_t count = countries_.size();
+  // Who is at war with anyone today.
+  std::vector<char> at_war_any(count, 0);
+  if (count >= 2 && wars_.size() == count * (count - 1) / 2) {
+    for (std::size_t i = 0; i < count; ++i) {
+      for (std::size_t j = i + 1; j < count; ++j) {
+        if (wars_[pair_index(i, j, count)] != 0) {
+          at_war_any[i] = 1;
+          at_war_any[j] = 1;
+        }
+      }
+    }
+  }
+  // Veteran experience of each army, troop-weighted (P2d: doctrine follows
+  // the companies' experience, a mean, so a small army of veterans counts as
+  // much as a large one).
+  std::unordered_map<std::string, std::pair<double, double>> veterans;
+  for (const auto& co : forces_.companies()) {
+    if (co.troops <= 0) {
+      continue;
+    }
+    auto& v = veterans[co.owner];
+    v.first += clamp01(co.experience) * co.troops;
+    v.second += co.troops;
+  }
+  for (std::size_t ci = 0; ci < count; ++ci) {
+    CountryState& country = countries_[ci];
     InertiaState& n = country.inertia;
     InertiaExplain e;
     if (!n.seeded) {
@@ -57,6 +83,9 @@ void WorldState::apply_inertia_day() noexcept {
                                   InertiaParams::k_target_slope, InertiaParams::k_target_slope_down, 0.0);
     e.doctrine_target = stock_target(n.anchor[2], n.effort[mil], n.input_start[mil],
                                      InertiaParams::k_target_slope, InertiaParams::k_target_slope_down, 0.0);
+    if (const auto v = veterans.find(country.id); v != veterans.end() && v->second.second > 0.0) {
+      e.doctrine_target = std::max(e.doctrine_target, v->second.first / v->second.second);
+    }
     n.industrial_depth = stock_approach(
         n.industrial_depth, e.depth_target,
         InertiaParams::k_rate_up_industrial_depth * laws.gain[eco], InertiaParams::k_rate_down,
@@ -72,11 +101,42 @@ void WorldState::apply_inertia_day() noexcept {
     n.doctrine = stock_approach(n.doctrine, e.doctrine_target,
                                 InertiaParams::k_rate_up_doctrine * laws.gain[mil],
                                 InertiaParams::k_rate_down, dt_years);
-    n.war_exhaustion = clamp01(n.war_exhaustion *
-                               (1.0 - InertiaParams::k_decay_war_exhaustion * dt_years));
+    if (at_war_any[ci] != 0) {
+      // War weariness (P2d); trust absorbs some of it.
+      n.war_exhaustion = clamp01(n.war_exhaustion + ForcesParams::k_exhaustion_per_war_day *
+                                                        (1.0 - 0.5 * n.institutional_trust));
+    } else {
+      n.war_exhaustion = clamp01(n.war_exhaustion *
+                                 (1.0 - InertiaParams::k_decay_war_exhaustion * dt_years));
+    }
+    if (n.war_exhaustion > 0.0) {
+      country.approval =
+          clamp01(country.approval - InertiaParams::k_exhaustion_approval * n.war_exhaustion);
+    }
     e.level_factor = inertia_level_factor(n);
     e.level_change = before > 0.0 ? e.level_factor / before - 1.0 : 0.0;
     country.inertia_explain = e;
+  }
+  // Rebuilding war damage with the region's Materials (P2d): faster with a
+  // higher Materials slider, slower or stalled when the stock runs short.
+  for (auto& r : regions_) {
+    if (!(r.war_damage > 0.0)) {
+      continue;
+    }
+    const CountryState* owner = find_country(r.country);
+    const double slider = owner ? clamp01(owner->materials_spending) : 0.0;
+    double repair = std::min(r.war_damage, ForcesParams::k_repair_per_day * (0.5 + slider));
+    const double cost = repair * ForcesParams::k_repair_materials;
+    if (cost > r.materials) {
+      repair = r.materials > 0.0 ? r.materials / ForcesParams::k_repair_materials : 0.0;
+    }
+    if (!(repair > 0.0)) {
+      continue;
+    }
+    r.materials = std::max(0.0, r.materials - repair * ForcesParams::k_repair_materials);
+    r.war_damage = clamp01(r.war_damage - repair);
+    const double back = ForcesParams::k_war_damage_output * repair;
+    r.gdp = back < 1.0 ? r.gdp / (1.0 - back) : r.gdp;
   }
 }
 

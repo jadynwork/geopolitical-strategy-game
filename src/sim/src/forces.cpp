@@ -313,6 +313,73 @@ void apply_losses(Company& c, int killed, int wounded, int vehicles_lost) noexce
   return {};
 }
 
+/// War exhaustion (docs/INERTIA_ARCHITECTURE.md 2.8): only seeded countries
+/// carry it.
+void add_exhaustion(WorldState& w, const std::string& country, double amount) {
+  if (country.empty() || !(amount > 0.0)) return;
+  if (auto* c = w.find_country(country)) {
+    if (c->inertia.seeded) {
+      c->inertia.war_exhaustion = clamp01(c->inertia.war_exhaustion + amount);
+    }
+  }
+}
+
+/// A company at the front: in a region owned by an enemy, or next to one.
+bool at_front(const WorldState& w, const std::unordered_map<std::string_view, std::size_t>& idx,
+              const Company& c) {
+  const auto& map = w.forces().map();
+  const auto here = idx.find(c.region);
+  if (here == idx.end()) return false;
+  const auto& owner = w.regions()[here->second].country;
+  if (owner != c.owner && w.at_war(c.owner, owner)) return true;
+  if (!map) return false;
+  const auto* g = map->find(c.region);
+  if (!g) return false;
+  for (const auto n : g->neighbors) {
+    const auto it = idx.find(map->regions[n].id);
+    if (it == idx.end()) continue;
+    const auto& other = w.regions()[it->second].country;
+    if (!other.empty() && other != c.owner && w.at_war(c.owner, other)) return true;
+  }
+  return false;
+}
+
+/// Exhaustion from a battle's casualties, as a share of the army.
+void add_casualty_exhaustion(WorldState& w, const std::string& country, int killed, int wounded) {
+  const auto* c = w.find_country(country);
+  if (!c) return;
+  const double lost =
+      (static_cast<double>(killed) + 0.5 * static_cast<double>(wounded)) *
+      ForcesParams::k_strength_per_soldier;
+  add_exhaustion(w, country,
+                 ForcesParams::k_exhaustion_casualties * lost / std::max(1.0, c->army_strength));
+}
+
+/// Materials strain: Materials drawn against what the country holds.
+void add_materials_exhaustion(WorldState& w, const std::string& country, double used) {
+  if (!(used > 0.0) || country.empty()) return;
+  double stock = 0.0;
+  for (const auto& r : w.regions()) {
+    if (r.country == country && r.materials > 0.0) stock += r.materials;
+  }
+  add_exhaustion(w, country,
+                 ForcesParams::k_exhaustion_materials * used / std::max(1.0, stock + used));
+}
+
+/// A battle in a war-goal region or one with a level 2+ resource site.
+bool decisive_region(const WorldState& w, const std::string& region) {
+  for (const auto& g : w.forces().war_goals()) {
+    if (std::find(g.regions.begin(), g.regions.end(), region) != g.regions.end()) return true;
+  }
+  const auto it = w.forces().sites().find(region);
+  if (it != w.forces().sites().end()) {
+    for (const auto level : it->second) {
+      if (level >= 2) return true;
+    }
+  }
+  return false;
+}
+
 /// Fix log item 18: vehicles lost in battle draw on the owner's Materials
 /// drawn from its regions in proportion to their stocks. Returns the amount
 /// actually taken (less when stocks run short).
@@ -334,7 +401,7 @@ double consume_vehicle_materials(WorldState& w, const std::string& country, int 
 
 /// Fix log item 7: wounded men drift back to the line; some are invalided
 /// out. Lead-squad wounds heal out of combat.
-void heal_wounded(Company& c) noexcept {
+void heal_wounded(Company& c, double return_scale, bool rear) noexcept {
   if (c.wounded > 0) {
     const auto share = [&](double rate) {
       // Whole men, at least one a day while any remain, so a few wounded
@@ -342,7 +409,11 @@ void heal_wounded(Company& c) noexcept {
       return std::max(1, static_cast<int>(std::lround(c.wounded * rate)));
     };
     const int room = std::max(0, c.full_troops() - c.troops);
-    const int back = std::min({share(ForcesParams::k_wound_return_per_day), c.wounded, room});
+    // P2d: wounded return only in the rear, faster with national healthcare.
+    const int back =
+        rear ? std::min({share(ForcesParams::k_wound_return_per_day * return_scale), c.wounded,
+                         room})
+             : 0;
     c.troops += back;
     c.wounded -= back;
     const int lost =
@@ -369,6 +440,14 @@ void apply_battle_damage(WorldState& w, const std::string& region, double damage
     if (r.id != region) continue;
     r.infrastructure =
         clamp01(r.infrastructure - ForcesParams::k_battle_infrastructure_damage * damage01);
+    // P2d: the damage stands until rebuilt with Materials, and the region's
+    // output falls with it (national potential follows, so the output gap
+    // does not close it; see world_inertia.cpp).
+    const double before = r.war_damage;
+    r.war_damage = clamp01(r.war_damage + ForcesParams::k_war_damage_per_battle * damage01);
+    const double hit = ForcesParams::k_war_damage_output * (r.war_damage - before);
+    r.gdp = std::max(0.0, r.gdp * (1.0 - hit));
+    add_exhaustion(w, r.country, ForcesParams::k_exhaustion_damage * damage01);
     break;
   }
   if (damage01 < ForcesParams::k_battle_site_damage_threshold) return;
@@ -1087,7 +1166,25 @@ double company_speed_km_day(const WorldState& world, const Company& c) noexcept 
   if (speed > 1e8) speed = 60.0;
   const auto* r = region_by_id(world, c.region);
   const double infra = r ? clamp01(r->infrastructure) : 0.5;
-  return speed * (0.6 + 0.8 * infra);
+  // P2d: tanks and mechanized infantry run on Energy.
+  const bool armour = c.units[static_cast<std::size_t>(UnitKind::Tank)] > 0 ||
+                      c.units[static_cast<std::size_t>(UnitKind::Mechanized)] > 0;
+  double energy = 1.0;
+  if (armour) {
+    double stock = 0.0;
+    int owned = 0;
+    for (const auto& reg : world.regions()) {
+      if (reg.country == c.owner) {
+        stock += reg.energy;
+        ++owned;
+      }
+    }
+    const double coverage =
+        owned > 0 ? clamp01(stock / (owned * EconomyParams::k_default_resource_stock)) : 1.0;
+    energy = ForcesParams::k_armour_energy_floor +
+             (1.0 - ForcesParams::k_armour_energy_floor) * coverage;
+  }
+  return speed * (0.6 + 0.8 * infra) * energy;
 }
 
 double company_eta_days(const WorldState& world, const Company& c) noexcept {
@@ -1261,6 +1358,19 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
       consume_vehicle_materials(world, e.attacker_country, atk ? out.attacker_vehicles_lost : 0);
   rep.defender_materials_used =
       consume_vehicle_materials(world, e.defender_country, def ? out.defender_vehicles_lost : 0);
+  // P2d: casualties and Materials strain weigh on each side's will to fight.
+  if (!e.rebels) {
+    add_casualty_exhaustion(world, e.attacker_country, out.attacker_killed, out.attacker_wounded);
+    add_casualty_exhaustion(world, e.defender_country, out.defender_killed, out.defender_wounded);
+    add_materials_exhaustion(world, e.attacker_country, rep.attacker_materials_used);
+    add_materials_exhaustion(world, e.defender_country, rep.defender_materials_used);
+    if (decisive_region(world, e.region) && out.winner != EngagementWinner::Inconclusive) {
+      const std::string& loser = out.winner == EngagementWinner::Attacker ? e.defender_country
+                                                                          : e.attacker_country;
+      add_exhaustion(world, loser,
+                     ForcesParams::k_exhaustion_decisive * clamp01(out.territory_secured01));
+    }
+  }
 
   const bool attacker_won = out.winner == EngagementWinner::Attacker;
   if (atk) atk->morale = clamp01(atk->morale + (attacker_won ? 0.1 : -0.2));
@@ -1305,6 +1415,9 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
       } else if (out.winner == EngagementWinner::Defender) {
         r.unrest = clamp01(r.unrest + ForcesParams::k_rebel_win_unrest);
       }
+      // P2d (D-019 reopened): the destruction of the fight turns people
+      // against the side that brought it, win or lose.
+      r.unrest = clamp01(r.unrest + ForcesParams::k_collateral_unrest * clamp01(out.damage01));
       break;
     }
     remove_dead_companies(f);
@@ -1626,6 +1739,67 @@ void detect_contact(WorldState& world,
   return h;
 }
 
+/// P2d: what a declared war is for. A breakaway's regions next to the
+/// aggressor, or the target's border region with the most output, at most
+/// k_war_goal_regions, in region order.
+WarGoal war_goal_for(const WorldState& world,
+                     const std::unordered_map<std::string_view, std::size_t>& idx,
+                     const WarDeclaration& d) {
+  WarGoal goal;
+  goal.aggressor = d.aggressor;
+  goal.target = d.target;
+  goal.reason = d.reason;
+  goal.day = d.day;
+  const auto& map = world.forces().map();
+  if (!map) return goal;
+  std::vector<std::pair<double, std::string>> border;
+  for (const auto& r : world.regions()) {
+    if (r.country != d.target) continue;
+    const auto* g = map->find(r.id);
+    if (!g) continue;
+    for (const auto n : g->neighbors) {
+      const auto it = idx.find(map->regions[n].id);
+      if (it != idx.end() && world.regions()[it->second].country == d.aggressor) {
+        border.emplace_back(r.gdp, r.id);
+        break;
+      }
+    }
+  }
+  std::stable_sort(border.begin(), border.end(),
+                   [](const auto& x, const auto& y) { return x.first > y.first; });
+  const std::size_t keep = d.reason == WarReason::ReclaimBreakaway
+                               ? ForcesParams::k_war_goal_regions
+                               : std::size_t{1};
+  for (std::size_t i = 0; i < border.size() && i < keep; ++i) {
+    goal.regions.push_back(border[i].second);
+  }
+  return goal;
+}
+
+/// The aggressor holds every region of its goal.
+bool goal_achieved(const WorldState& world, const std::string& aggressor,
+                   const std::string& target) {
+  for (const auto& g : world.forces().war_goals()) {
+    if (g.aggressor != aggressor || g.target != target) continue;
+    if (g.regions.empty()) return false;
+    for (const auto& id : g.regions) {
+      const auto* r = region_by_id(world, id);
+      if (!r || r->country != aggressor) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+void drop_war_goal(ForcesState& f, const std::string& aggressor, const std::string& target) {
+  auto& goals = f.war_goals();
+  goals.erase(std::remove_if(goals.begin(), goals.end(),
+                             [&](const WarGoal& g) {
+                               return g.aggressor == aggressor && g.target == target;
+                             }),
+              goals.end());
+}
+
 /// Fix log item 8: whether this AI country declares war now, and on whom.
 /// Same rules the player plays by (set_war), with a stated reason, and rare:
 /// a grace period, a cooldown, enough ready companies, a shared border, and
@@ -1732,6 +1906,13 @@ std::optional<WarDeclaration> ai_war_decision(
 
 void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx) {
   auto& f = world.forces();
+  // P2d: a goal lasts only as long as its war.
+  {
+    auto& goals = f.war_goals();
+    goals.erase(std::remove_if(goals.begin(), goals.end(),
+                               [&](const WarGoal& g) { return !world.at_war(g.aggressor, g.target); }),
+                goals.end());
+  }
   const auto& player = world.player_country();
   const auto& map = f.map();
   const std::uint64_t day = f.day();
@@ -1752,12 +1933,17 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         break;
       }
     }
+    // P2d: the ceiling at war grows with mass, so a superpower can field more
+    // than a city state.
+    const int cap =
+        ForcesParams::k_ai_max_companies +
+        static_cast<int>(std::lround(ForcesParams::k_ai_mass_companies *
+                                     (country.inertia.seeded ? country.inertia.mass : 0.0)));
     const int want =
         at_war_any
-            ? std::min(ForcesParams::k_ai_max_companies,
-                       ForcesParams::k_ai_war_companies_base +
-                           static_cast<int>(country.army_strength /
-                                            ForcesParams::k_ai_strength_per_company))
+            ? std::min(cap, ForcesParams::k_ai_war_companies_base +
+                                static_cast<int>(country.army_strength /
+                                                 ForcesParams::k_ai_strength_per_company))
             : ForcesParams::k_ai_peace_companies;
     if (own < want) {
       UnitCounts u{};
@@ -1803,6 +1989,7 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
     if (!at_war_any && map) {
       if (const auto d = ai_war_decision(world, idx, country, ci)) {
         if (world.set_war(d->aggressor, d->target, true)) {
+          f.war_goals().push_back(war_goal_for(world, idx, *d));
           auto& decl = f.war_declarations();
           decl.push_back(*d);
           if (decl.size() > ForcesParams::k_war_declaration_keep) {
@@ -1886,12 +2073,23 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
           }
         }
       }
-      // Two AI countries tire of a long war (fix log item 8).
+      // P2d: two AI countries make peace when either is exhausted or the
+      // aggressor holds its goal (D-021 reopened); the old one-year timer is
+      // now a three-year safety stop.
       for (const auto& d : f.war_declarations()) {
-        if ((d.aggressor == country.id || d.target == country.id) && d.aggressor != player &&
-            d.target != player && day >= d.day + ForcesParams::k_ai_war_exhaustion_days &&
-            world.at_war(d.aggressor, d.target)) {
+        if ((d.aggressor != country.id && d.target != country.id) || d.aggressor == player ||
+            d.target == player || !world.at_war(d.aggressor, d.target)) {
+          continue;
+        }
+        const auto* a = world.find_country(d.aggressor);
+        const auto* t = world.find_country(d.target);
+        const bool tired =
+            (a && a->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion) ||
+            (t && t->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion);
+        const bool won = goal_achieved(world, d.aggressor, d.target);
+        if (tired || won || day >= d.day + ForcesParams::k_ai_war_exhaustion_days) {
           world.set_war(d.aggressor, d.target, false);
+          drop_war_goal(f, d.aggressor, d.target);
         }
       }
     }
@@ -1937,10 +2135,28 @@ void apply_forces_day(WorldState& world) noexcept {
     auto& sums = f.summaries();
     sums.clear();
 
+    // P2d: how fast each country's wounded return (national healthcare,
+    // population-weighted, and Universal Healthcare).
+    std::unordered_map<std::string, double> health_sum;
+    for (const auto& r : world.regions()) {
+      health_sum[r.country] += (r.population > 0.0 ? r.population : 0.0) * clamp01(r.healthcare);
+    }
+    const auto return_scale = [&](const std::string& owner) {
+      const double p = pop[owner];
+      const double health = p > 0.0 ? health_sum[owner] / p : EconomyParams::k_default_healthcare;
+      double scale = 0.5 + health;
+      if (const auto* oc = world.find_country(owner)) {
+        if (is_adopted(oc->government, "universal_healthcare")) {
+          scale *= ForcesParams::k_universal_healthcare_heal;
+        }
+      }
+      return scale;
+    };
+
     // Training, morale, upkeep.
     for (auto& c : f.companies()) {
       if (c.training_days > 0) --c.training_days;
-      heal_wounded(c);
+      heal_wounded(c, return_scale(c.owner), !at_front(world, idx, c));
       if (c.engagement == 0) {
         c.morale += (ForcesParams::k_rest_morale - c.morale) * ForcesParams::k_morale_recovery;
         if (c.order == CompanyOrder::Retreat && c.path.empty()) c.order = CompanyOrder::Hold;
