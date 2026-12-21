@@ -2729,6 +2729,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       // 0 at the whole-globe view, 1 at the closest regional zoom.
       proj.detail = gsg::globe::map_detail(camera);
+      // Region view at state scale (no sectors yet): full badges per state.
+      proj.region_view = region_view.active();
       return proj;
     };
     auto war_time = [&] {
