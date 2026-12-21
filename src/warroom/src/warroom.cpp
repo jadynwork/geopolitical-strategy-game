@@ -820,6 +820,27 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       }
       const auto* dest = find_region(world, c.path.back());
       p.attack = dest && world.at_war(c.owner, dest->country);
+      // Close sector view: a route to another region only shows its first
+      // stretch, an arrow pointing the way, not a line across the map.
+      if (proj.site && p.points.size() >= 2) {
+        constexpr float k_max_len = 260.f;
+        std::vector<Pt> cut{p.points.front()};
+        float run = 0.f;
+        for (std::size_t i = 1; i < p.points.size(); ++i) {
+          const Pt a = cut.back();
+          const Pt b = p.points[i];
+          const float d = std::hypot(b.x - a.x, b.y - a.y);
+          if (run + d <= k_max_len) {
+            cut.push_back(b);
+            run += d;
+            continue;
+          }
+          const float t = d > 0.f ? (k_max_len - run) / d : 0.f;
+          cut.push_back({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t});
+          break;
+        }
+        p.points = std::move(cut);
+      }
       if (ok && p.points.size() >= 2) scene.paths.push_back(std::move(p));
       if (side == Side::Own) add_label_region(c.path.back());
     }
