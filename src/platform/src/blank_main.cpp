@@ -23,6 +23,7 @@
 #include "map_render.hpp"
 #include "region_view.hpp"
 #include "gsg/sim/assessment.hpp"
+#include "gsg/sim/explain.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
@@ -1283,72 +1284,51 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
   }
 }
 
-// "Why did this change": the largest cash flows of the player country's last
-// economy day, signed (money in +, money out -). Sits under the graphs. The
-// lines are read from EconomyPeriod, which is ephemeral, so this is not saved.
+// "Why did this move" panels (fix log item 13): treasury, GDP, inflation and
+// the interest rate on the Policy page, trade and the exchange rate on the
+// Trade page, unrest on the Military page. The terms come from
+// gsg::cause_report, which reads the sim's own ephemeral cause figures, so
+// nothing here is saved.
 constexpr int k_cause_rows = 6;
 constexpr int k_cause_row_h = 18;
 constexpr int k_cause_h = 34 + k_cause_rows * k_cause_row_h;
+/// Most "why" panels side by side in one row.
+constexpr int k_cause_columns = 4;
 
 struct CauseUi {
   gsg::ui::WidgetId panel = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId heading = gsg::ui::k_invalid_id;
   std::array<gsg::ui::WidgetId, k_cause_rows> rows{};
+  gsg::CauseTopic topic = gsg::CauseTopic::Treasury;
   /// The page whose submenu shows this panel.
   gsg::ui::PlayTab page = gsg::ui::PlayTab::Globe;
 };
+using CausePanels = std::array<CauseUi, gsg::k_cause_topic_count>;
 
-// Every treasury cash line of EconomyPeriod, signed. Costs are stored as
-// positive magnitudes in the period, so they are negated here. Trade and net
-// goods exports are already signed (seller or exporter positive).
-[[nodiscard]] std::vector<gsg::ui::CauseLine> treasury_cash_lines(
-    const gsg::EconomyPeriod& p) {
-  return {
-      {"Income tax", p.income_tax},
-      {"Production tax", p.production_tax},
-      {"Consumption tax", p.consumption_tax},
-      {"Borrowing", p.borrowing},
-      {"Trade", p.trade},
-      {"Net goods exports", p.net_exports},
-      {"Upkeep", -p.upkeep},
-      {"Public spending", -p.public_spending},
-      {"Military", -p.military_spending},
-      {"Army upkeep", -p.army_upkeep},
-      {"Infrastructure", -p.infrastructure},
-      {"Education", -p.education},
-      {"Healthcare", -p.healthcare},
-      {"Anti-corruption", -p.anti_corruption},
-      {"Policing", -p.policing},
-      {"Welfare", -p.welfare},
-      {"Research", -p.research},
-      {"Stability", -p.stability},
-      {"Agriculture", -p.agriculture},
-      {"Energy", -p.energy},
-      {"Materials", -p.materials},
-      {"Interest paid", -p.interest_paid},
-      {"Debt repayment", -p.debt_repayment},
-  };
-}
-
-// Every unrest cause of the player country's last day, averaged over its
-// regions (the same average as the overview's Unrest row). Positive raises
-// unrest. Read from RegionState::unrest_causes, which is ephemeral.
-[[nodiscard]] std::vector<gsg::ui::CauseLine> unrest_cause_lines(
-    const gsg::UnrestCauses& causes) {
-  std::vector<gsg::ui::CauseLine> lines;
-  lines.reserve(causes.size());
-  for (std::size_t k = 0; k < causes.size(); ++k) {
-    lines.push_back(
-        {std::string(gsg::unrest_cause_name(static_cast<gsg::UnrestCause>(k))),
-         causes[k]});
+[[nodiscard]] gsg::ui::PlayTab cause_page(gsg::CauseTopic topic) {
+  switch (topic) {
+  case gsg::CauseTopic::Unrest: return gsg::ui::PlayTab::Military;
+  case gsg::CauseTopic::Trade:
+  case gsg::CauseTopic::ExchangeRate: return gsg::ui::PlayTab::Trade;
+  default: return gsg::ui::PlayTab::Policy;
   }
-  return lines;
 }
 
-// The globe page owns the graphs and cash panels on the right. The other pages
-// take the full width, so these hide while another tab is open.
+[[nodiscard]] CausePanels make_cause_panels(gsg::ui::Ui& ui) {
+  CausePanels panels;
+  for (std::size_t t = 0; t < panels.size(); ++t) {
+    auto& c = panels[t];
+    c.topic = static_cast<gsg::CauseTopic>(t);
+    c.page = cause_page(c.topic);
+    c.panel = ui.add_panel({0, 0, 0, 0}, 20);
+    c.heading = ui.add_label(0, 0, "", 21, gsg::ui::TextStyle::Muted);
+    for (auto& row : c.rows) {
+      row = ui.add_label(0, 0, "", 21);
+    }
+  }
+  return panels;
+}
 
-// `slot` 0 is the cash panel under the graphs; slot 1 sits under it.
 void place_cause_panel(CauseUi& cause, gsg::ui::Ui& ui, gsg::ui::Rect box) {
   (void)ui.set_bounds(cause.panel, box);
   (void)ui.set_bounds(cause.heading, {box.x + 8, box.y + 6, 0, 0});
@@ -1360,9 +1340,10 @@ void place_cause_panel(CauseUi& cause, gsg::ui::Ui& ui, gsg::ui::Rect box) {
 }
 
 // Charts live in the submenu of the page they belong to, in a row under that
-// page's cards. Other pages hide them, and the globe page shows none.
+// page's cards, and the page's "why" panels sit side by side under them.
+// Other pages hide them, and the globe page shows none.
 void show_page_charts(gsg::ui::PlayHud& hud, const PlayerGraphs& graphs,
-                      CauseUi& cash, CauseUi& unrest, int width) {
+                      CausePanels& causes, int width) {
   const gsg::ui::PlayTab tab = hud.tab;
   const int inner_w = width - 2 * k_graph_margin;
   int count = 0;
@@ -1383,70 +1364,50 @@ void show_page_charts(gsg::ui::PlayHud& hud, const PlayerGraphs& graphs,
                  k_graph_h});
     ++col;
   }
-  int cause_y = hud.page_bottom + (count > 0 ? k_graph_h + k_chart_gap : 0);
-  for (CauseUi* cause : {&cash, &unrest}) {
-    const bool on = cause->page == tab;
-    (void)hud.ui.set_visible(cause->panel, on);
-    (void)hud.ui.set_visible(cause->heading, on);
-    for (const auto row : cause->rows) {
+  const int cause_top = hud.page_bottom + (count > 0 ? k_graph_h + k_chart_gap : 0);
+  int on_page = 0;
+  for (const auto& cause : causes) {
+    on_page += cause.page == tab ? 1 : 0;
+  }
+  const int columns = std::max(1, std::min(on_page, k_cause_columns));
+  const int cw = (inner_w - (columns - 1) * k_chart_gap) / columns;
+  int slot = 0;
+  for (auto& cause : causes) {
+    const bool on = cause.page == tab;
+    (void)hud.ui.set_visible(cause.panel, on);
+    (void)hud.ui.set_visible(cause.heading, on);
+    for (const auto row : cause.rows) {
       (void)hud.ui.set_visible(row, on);
     }
     if (!on) {
       continue;
     }
-    place_cause_panel(*cause, hud.ui,
-                      {k_graph_margin, cause_y, inner_w, k_cause_h});
-    cause_y += k_cause_h + k_chart_gap;
+    const int c = slot % columns;
+    const int r = slot / columns;
+    place_cause_panel(cause, hud.ui,
+                      {k_graph_margin + c * (cw + k_chart_gap),
+                       cause_top + r * (k_cause_h + k_chart_gap), cw, k_cause_h});
+    ++slot;
   }
 }
 
-void refresh_cause_panel(CauseUi& cause, gsg::ui::Ui& ui,
-                         const gsg::WorldState& world) {
-  const auto* player = world.find_country(world.player_country());
-  std::vector<gsg::ui::CauseLine> lines;
-  if (player) {
-    lines = gsg::ui::largest_causes(treasury_cash_lines(player->period),
-                                    cause.rows.size());
-  }
-  (void)ui.set_label_text(cause.heading, "Cash flows, last day");
-  for (std::size_t i = 0; i < cause.rows.size(); ++i) {
-    const std::string text =
-        i < lines.size() ? gsg::ui::format_cause(lines[i], 1) : std::string{};
-    (void)ui.set_label_text(cause.rows[i], text);
-  }
-}
-
-// "Why is unrest changing": the largest unrest causes of the player
-// country's last day, region average, signed (+ raises unrest).
-void refresh_unrest_cause_panel(CauseUi& cause, gsg::ui::Ui& ui,
-                                const gsg::WorldState& world) {
-  std::vector<gsg::ui::CauseLine> lines;
-  const auto* player = world.find_country(world.player_country());
-  if (player) {
-    gsg::UnrestCauses mean{};
-    std::size_t owned = 0;
-    for (const auto& region : world.regions()) {
-      if (region.country != player->id) {
-        continue;
-      }
-      ++owned;
-      for (std::size_t k = 0; k < mean.size(); ++k) {
-        mean[k] += region.unrest_causes[k];
-      }
+void refresh_cause_panels(CausePanels& causes, gsg::ui::Ui& ui,
+                          const gsg::WorldState& world) {
+  for (auto& cause : causes) {
+    const gsg::CauseReport report = gsg::cause_report(world, cause.topic);
+    std::vector<gsg::ui::CauseLine> lines;
+    lines.reserve(report.terms.size());
+    for (const auto& t : report.terms) {
+      lines.push_back({t.label, t.amount});
     }
-    if (owned > 0) {
-      for (auto& v : mean) {
-        v /= static_cast<double>(owned);
-      }
-      lines = gsg::ui::largest_causes(unrest_cause_lines(mean),
-                                      cause.rows.size());
+    lines = gsg::ui::largest_causes(std::move(lines), cause.rows.size());
+    (void)ui.set_label_text(cause.heading, report.heading);
+    for (std::size_t i = 0; i < cause.rows.size(); ++i) {
+      const std::string text =
+          i < lines.size() ? gsg::ui::format_cause(lines[i], report.decimals) + report.unit
+                           : std::string{};
+      (void)ui.set_label_text(cause.rows[i], text);
     }
-  }
-  (void)ui.set_label_text(cause.heading, "Unrest change, last day");
-  for (std::size_t i = 0; i < cause.rows.size(); ++i) {
-    const std::string text =
-        i < lines.size() ? gsg::ui::format_cause(lines[i], 4) : std::string{};
-    (void)ui.set_label_text(cause.rows[i], text);
   }
 }
 
@@ -2719,22 +2680,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       graph.label =
           hud.ui.add_label(0, 0, graph.name, 21, gsg::ui::TextStyle::Muted);
     }
-    CauseUi cause_panel;
-    cause_panel.page = gsg::ui::PlayTab::Policy;
-    cause_panel.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
-    cause_panel.heading = hud.ui.add_label(0, 0, "Cash flows, last day", 21,
-                                           gsg::ui::TextStyle::Muted);
-    for (auto& row : cause_panel.rows) {
-      row = hud.ui.add_label(0, 0, "", 21);
-    }
-    CauseUi unrest_panel;
-    unrest_panel.page = gsg::ui::PlayTab::Military;
-    unrest_panel.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
-    unrest_panel.heading = hud.ui.add_label(0, 0, "Unrest change, last day",
-                                            21, gsg::ui::TextStyle::Muted);
-    for (auto& row : unrest_panel.rows) {
-      row = hud.ui.add_label(0, 0, "", 21);
-    }
+    CausePanels cause_panels = make_cause_panels(hud.ui);
 
     std::optional<PlaceSelection> selection;
 
@@ -2826,8 +2772,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       // Place the top bar from the strings just written so a longer frame
       // time cannot sit on top of Regions or the Save button.
       gsg::ui::layout_play_hud(hud, window.width(), window.height());
-      refresh_cause_panel(cause_panel, hud.ui, sim.world());
-      refresh_unrest_cause_panel(unrest_panel, hud.ui, sim.world());
+      refresh_cause_panels(cause_panels, hud.ui, sim.world());
     };
 
     auto enter_playing = [&] {
@@ -3776,7 +3721,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           // The borders are redrawn when the globe comes back.
           framebuffer.clear(gsg::draw::Rgba{18, 22, 28, 255});
           refresh_playing_labels("");
-          show_page_charts(hud, player_graphs, cause_panel, unrest_panel,
+          show_page_charts(hud, player_graphs, cause_panels,
                            framebuffer.width());
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
           draw_player_graphs(framebuffer, hud.ui, player_graphs);
@@ -3844,7 +3789,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         interactive ? "GPU drag %.1f ms" : "GPU frame %.1f ms",
                         last_gpu_frame_ms);
           refresh_playing_labels(frame_buf);
-          show_page_charts(hud, player_graphs, cause_panel, unrest_panel,
+          show_page_charts(hud, player_graphs, cause_panels,
                            framebuffer.width());
           const bool war_layer = hud.tab == gsg::ui::PlayTab::Globe;
           if (war_layer) {
@@ -3891,7 +3836,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                           border_ms);
           }
           refresh_playing_labels(frame_buf);
-          show_page_charts(hud, player_graphs, cause_panel, unrest_panel,
+          show_page_charts(hud, player_graphs, cause_panels,
                            framebuffer.width());
           const bool war_layer = hud.tab == gsg::ui::PlayTab::Globe;
           if (war_layer) {
