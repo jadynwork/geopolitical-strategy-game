@@ -697,6 +697,10 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     } else if (c.training_days > 0) {
       m.subtitle = (here.name.empty() ? region_name(world, c.region) : here.name) + " // training " +
                    std::to_string(c.training_days) + "d";
+    } else if (side == Side::Own && needs_rotation(c)) {
+      // Wounded heal only away from the front (P2d).
+      m.needs_rest = true;
+      m.subtitle = std::to_string(c.wounded) + " wounded // needs rest";
     } else {
       m.subtitle = here.name.empty() ? region_name(world, c.region)
                    : here.detail.empty() ? region_name(world, c.region) + ", " + here.name
@@ -759,6 +763,9 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
         m.order_lines = {std::string("ORDER: ") + (c.order == CompanyOrder::Defend ? "DEFEND " : "HOLD ") +
                              tacmap::upper(region_name(world, c.region)),
                          force_detail(c)};
+      }
+      if (m.needs_rest) {
+        m.order_lines.push_back("WOUNDED: " + std::to_string(c.wounded) + " // HEAL AWAY FROM THE FRONT");
       }
     }
     if (attacking) in_contact.push_back({c.engagement, ground, m.selected});

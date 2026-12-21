@@ -88,6 +88,13 @@ GSG_TEST(forces_region_map_parses_neighbors_and_deposits) {
   GSG_EXPECT(km > 50.0 && km < 60.0);
 }
 
+GSG_TEST(forces_needs_rotation_at_a_quarter_wounded) {
+  GSG_EXPECT(!gsg::needs_rotation(100, 0));
+  GSG_EXPECT(!gsg::needs_rotation(76, 24));
+  GSG_EXPECT(gsg::needs_rotation(75, 25));
+  GSG_EXPECT(!gsg::needs_rotation(0, 0));
+}
+
 GSG_TEST(forces_purchase_pays_and_creates_company) {
   auto w = make_world();
   const double before = w.find_country("aaa")->treasury;

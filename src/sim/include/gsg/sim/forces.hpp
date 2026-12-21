@@ -190,6 +190,15 @@ struct Company {
   [[nodiscard]] friend bool operator==(const Company&, const Company&) = default;
 };
 
+/// A quarter or more of the company's men are wounded. Wounded heal only away
+/// from the front (P2d), so it should rotate out.
+[[nodiscard]] constexpr bool needs_rotation(int troops, int wounded) noexcept {
+  return wounded > 0 && 4 * wounded >= troops + wounded;
+}
+[[nodiscard]] inline bool needs_rotation(const Company& c) noexcept {
+  return needs_rotation(c.troops, c.wounded);
+}
+
 // ---------------------------------------------------------------- engagements
 
 /// One side of an engagement as the resolver sees it.

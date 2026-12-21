@@ -224,6 +224,17 @@ void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float deta
   } else {
     draw_shield_badge(cv, p.shield_c, p.shield_h, m.glyph, c, lit);
   }
+  if (m.needs_rest) {
+    // Medical cross on the badge's lower left corner, shown at every zoom.
+    const float r = full ? 9.f : 7.f;
+    const float half_w = (flags ? p.shield_h * 1.3f : p.shield_h * 0.86f) * 0.5f;
+    const Pt at{p.shield_c.x - half_w + r * 0.4f, p.shield_c.y + p.shield_h * 0.5f - r * 0.6f};
+    const Rgba dark{30, 22, 8, 255};
+    cv.circle(at, r + 1.5f, dark);
+    cv.circle(at, r, k_amber);
+    cv.rect({at.x - r * 0.6f, at.y - r * 0.2f, r * 1.2f, r * 0.4f}, dark);
+    cv.rect({at.x - r * 0.2f, at.y - r * 0.6f, r * 0.4f, r * 1.2f}, dark);
+  }
   if (p.plate.w <= 0.f) return;
   const bool enemy = m.side == Side::Enemy;
   if (flags) {
@@ -245,7 +256,7 @@ void draw_marker(Canvas& cv, const CompanyMarker& m, const Placed& p, float deta
     y += lh;
   }
   if (full && !m.subtitle.empty() && !m.selected) {
-    cv.text(m.subtitle, p.plate.x + 8.f, y, k_sub_px, enemy ? k_red : k_sub,
+    cv.text(m.subtitle, p.plate.x + 8.f, y, k_sub_px, enemy ? k_red : m.needs_rest ? k_amber : k_sub,
             enemy ? text::Face::MonoBold : text::Face::Mono);
     y += lh;
   }

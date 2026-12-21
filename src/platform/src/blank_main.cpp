@@ -22,6 +22,7 @@
 #include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
 #include "map_render.hpp"
+#include "state_overlays.hpp"
 #include "region_view.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/explain.hpp"
@@ -2110,7 +2111,7 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
         continue;
       }
       ++companies;
-      if (co.wounded > 0 && 4 * co.wounded >= co.troops + co.wounded) {
+      if (gsg::needs_rotation(co)) {
         ++rotate;
       }
     }
@@ -2692,6 +2693,35 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
     };
     gsg::ui::SimTimeController sim_time(sim_config.start_date);
+    // War damage and tired companies marked on the states of the region view.
+    // Only the player's own companies are counted.
+    auto state_overlays = [&] {
+      std::vector<gsg::app::StateOverlay> out;
+      const auto& world = sim.world();
+      const auto& rmap = world.forces().map();
+      if (!rmap) {
+        return out;
+      }
+      std::unordered_map<std::string_view, int> tired;
+      for (const auto& co : world.forces().companies()) {
+        if (co.owner == world.player_country() && gsg::needs_rotation(co)) {
+          ++tired[co.region];
+        }
+      }
+      for (const auto& r : world.regions()) {
+        const auto t = tired.find(r.id);
+        const int need_rest = t == tired.end() ? 0 : t->second;
+        if (r.war_damage < gsg::app::k_overlay_min_damage && need_rest == 0) {
+          continue;
+        }
+        if (const auto* g = rmap->find(r.id)) {
+          const auto outline = grouped.outlines.find(r.id);
+          out.push_back({g->lat, g->lon, g->area_km2, r.war_damage, need_rest,
+                         outline == grouped.outlines.end() ? nullptr : &outline->second});
+        }
+      }
+      return out;
+    };
 
     // Region graph for companies (neighbours, terrain, deposits). Shared by
     // every game started in this window; a missing file leaves companies
@@ -4041,6 +4071,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           if (region_view.active()) {
             refresh_state_labels();
+            gsg::app::draw_state_overlays(
+                framebuffer, camera, state_overlays(), constants.sector_alpha,
+                [&terrain = startup->terrain](double lat, double lon, float ex) {
+                  return terrain.loaded() ? terrain.displacement_units(lat, lon, ex) : 0.f;
+                });
             gsg::app::draw_state_labels(framebuffer, camera, startup->terrain, state_labels,
                                         highlight_region_id, constants.sector_alpha);
           }
