@@ -144,7 +144,7 @@ GSG_TEST(inertia_state_laws_and_war_damage_survive_save_and_load) {
   w.forces().war_goals().push_back({"bbb", "aaa", gsg::WarReason::DefendAlly, 471, {}});
 
   const auto text = gsg::serialize_simulation(sim);
-  GSG_EXPECT(text.find("version=51") != std::string::npos);
+  GSG_EXPECT(text.find("version=52") != std::string::npos);
   gsg::Simulation loaded{};
   gsg::deserialize_simulation(loaded, text);
   GSG_EXPECT(loaded.world() == sim.world());
@@ -169,7 +169,7 @@ GSG_TEST(inertia_old_saves_load_with_no_inertia_state) {
                      line.find("_war_damage=") != std::string::npos ||
                      line.rfind("grievance", 0) == 0 || line.rfind("crisis", 0) == 0 ||
                      line.rfind("war_goal", 0) == 0;
-    if (line == "version=51") {
+    if (line == "version=52") {
       old += "version=50\n";
     } else if (!v51) {
       old += line + "\n";
@@ -197,9 +197,134 @@ GSG_TEST(inertia_snapshot_reads_the_saved_state) {
   const auto snap = gsg::make_inertia_snapshot(w, "aaa");
   GSG_EXPECT(snap.has_value());
   GSG_EXPECT(snap->seeded);
-  GSG_EXPECT(near(snap->engine_index[0], 0.4));
+  GSG_EXPECT(near(snap->engine_index[0], 0.6));
   GSG_EXPECT(near(snap->engine_index[1], 0.55));
   GSG_EXPECT(near(snap->engine_index[2], 0.35));
   GSG_EXPECT(snap->laws.size() == 1);
   GSG_EXPECT(!gsg::make_inertia_snapshot(w, "zzz").has_value());
+}
+
+// ---------------------------------------------------------------- P2a
+
+GSG_TEST(inertia_target_rises_with_effort_and_does_not_fall_below_its_anchor) {
+  using P = gsg::InertiaParams;
+  GSG_EXPECT(near(gsg::stock_target(0.4, 0.25, 0.25, P::k_target_slope, P::k_target_slope_down, 0.0),
+                  0.4));
+  GSG_EXPECT(near(gsg::stock_target(0.4, 0.45, 0.25, 0.5, 0.0, 0.0), 0.5));
+  GSG_EXPECT(near(gsg::stock_target(0.4, 0.05, 0.25, 0.5, 0.0, 0.0), 0.4));
+  GSG_EXPECT(near(gsg::stock_target(0.4, 0.05, 0.25, 0.5, 0.5, 0.0), 0.3));
+  GSG_EXPECT(near(gsg::stock_target(0.4, 0.05, 0.25, 0.5, 0.5, 0.35), 0.35));
+  GSG_EXPECT(near(gsg::stock_target(0.9, 1.0, 0.0, 0.5, 0.0, 0.0), 1.0));
+}
+
+GSG_TEST(inertia_stocks_build_faster_than_they_wear) {
+  const double up = gsg::stock_approach(0.4, 0.6, 0.4, 0.06, 1.0);
+  const double down = gsg::stock_approach(0.6, 0.4, 0.4, 0.06, 1.0);
+  GSG_EXPECT(near(up, 0.48));
+  GSG_EXPECT(near(down, 0.588));
+  // Never past the target, even with a long step.
+  GSG_EXPECT(near(gsg::stock_approach(0.4, 0.6, 5.0, 0.06, 1.0), 0.6));
+}
+
+GSG_TEST(inertia_level_factor_is_one_on_the_anchors) {
+  gsg::InertiaState n;
+  GSG_EXPECT(gsg::inertia_level_factor(n) == 1.0);
+  n.seeded = true;
+  n.industrial_depth = 0.4;
+  n.institutional_trust = 0.5;
+  n.anchor = {0.4, 0.5, 0.3};
+  GSG_EXPECT(gsg::inertia_level_factor(n) == 1.0);
+  n.industrial_depth = 0.5;
+  GSG_EXPECT(near(gsg::inertia_level_factor(n),
+                  std::exp(gsg::InertiaParams::k_level_industrial_depth * 0.1)));
+}
+
+namespace {
+
+void run_days(gsg::WorldState& w, int days) {
+  gsg::DeterministicRng rng(7);
+  for (int d = 0; d < days; ++d) {
+    w.advance_day(rng);
+  }
+}
+
+} // namespace
+
+GSG_TEST(inertia_new_game_seeds_every_country_on_its_own_anchors) {
+  auto w = make_small_world();
+  (void)w.seed_starting_programs({});
+  for (const auto& c : w.countries()) {
+    GSG_EXPECT(c.inertia.seeded);
+    GSG_EXPECT(near(c.inertia.mass, gsg::InertiaParams::k_mass_default));
+    GSG_EXPECT(near(c.inertia.industrial_depth, gsg::InertiaParams::k_seed_depth_default));
+    GSG_EXPECT(near(c.inertia.doctrine, gsg::InertiaParams::k_default_doctrine));
+    GSG_EXPECT(c.inertia.anchor[0] == c.inertia.industrial_depth);
+    GSG_EXPECT(c.inertia.effort == c.inertia.input_start);
+    GSG_EXPECT(gsg::inertia_level_factor(c.inertia) == 1.0);
+  }
+}
+
+GSG_TEST(inertia_held_sliders_keep_the_stocks_still) {
+  auto w = make_small_world();
+  (void)w.seed_starting_programs({});
+  const auto start = w.countries()[0].inertia;
+  run_days(w, 400);
+  const auto& now = w.countries()[0].inertia;
+  GSG_EXPECT(now.industrial_depth == start.industrial_depth);
+  GSG_EXPECT(now.institutional_trust == start.institutional_trust);
+  GSG_EXPECT(now.doctrine == start.doctrine);
+  GSG_EXPECT(now.effort == start.effort);
+}
+
+GSG_TEST(inertia_effort_builds_slowly_and_outlasts_the_spending) {
+  auto w = make_small_world();
+  (void)w.seed_starting_programs({});
+  const double anchor = w.countries()[0].inertia.institutional_trust;
+  (void)w.set_education_investment("aaa", 1.0);
+  (void)w.set_healthcare_investment("aaa", 1.0);
+  (void)w.set_stability_spending("aaa", 1.0);
+  run_days(w, 30);
+  const double month = w.countries()[0].inertia.institutional_trust - anchor;
+  run_days(w, 700);
+  const double two_years = w.countries()[0].inertia.institutional_trust - anchor;
+  // Early friction: a month in, almost nothing has been built.
+  GSG_EXPECT(month > 0.0 && month < 0.05 * two_years);
+  GSG_EXPECT(two_years > 0.05);
+  // The other country, which did nothing, is unchanged.
+  GSG_EXPECT(w.countries()[1].inertia.institutional_trust == w.countries()[1].inertia.anchor[1]);
+  // Cut back to the start: a year later most of the gain is still there.
+  (void)w.set_education_investment("aaa", 0.25);
+  (void)w.set_healthcare_investment("aaa", 0.25);
+  (void)w.set_stability_spending("aaa", 0.25);
+  run_days(w, 365);
+  const double after_cut = w.countries()[0].inertia.institutional_trust - anchor;
+  GSG_EXPECT(after_cut > 0.8 * two_years);
+}
+
+GSG_TEST(inertia_v51_save_takes_its_anchors_from_the_stocks) {
+  gsg::Simulation sim{};
+  sim.world() = make_small_world();
+  (void)sim.world().seed_starting_programs({});
+  sim.world().countries()[0].inertia.institutional_trust = 0.61;
+  std::string text = gsg::serialize_simulation(sim);
+  const auto ver = text.find("version=52");
+  GSG_EXPECT(ver != std::string::npos);
+  text.replace(ver, std::string("version=52").size(), "version=51");
+  std::string v51;
+  std::size_t start = 0;
+  while (start < text.size()) {
+    const auto end = text.find('\n', start);
+    const std::string line = text.substr(start, end == std::string::npos ? std::string::npos
+                                                                         : end - start);
+    if (line.find("_anchor=") == std::string::npos) {
+      v51 += line + "\n";
+    }
+    if (end == std::string::npos) {
+      break;
+    }
+    start = end + 1;
+  }
+  gsg::Simulation loaded{};
+  gsg::deserialize_simulation(loaded, v51);
+  GSG_EXPECT(near(loaded.world().countries()[0].inertia.anchor[1], 0.61, 0.0));
 }

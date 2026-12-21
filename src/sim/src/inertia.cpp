@@ -63,6 +63,35 @@ std::uint8_t ratchet_step(std::uint8_t tier, double value, const RatchetBand* ba
   return tier;
 }
 
+double stock_target(double anchor, double effort, double start, double slope,
+                    double slope_down, double floor) noexcept {
+  const double dev = effort - start;
+  const double target = anchor + (dev >= 0.0 ? slope : slope_down) * dev;
+  return std::clamp(target, std::clamp(floor, 0.0, 1.0), 1.0);
+}
+
+double stock_approach(double stock, double target, double rate_up, double rate_down,
+                      double dt_years) noexcept {
+  const double s = clamp01(stock);
+  const double gap = target - s;
+  const double rate = gap > 0.0 ? rate_up : rate_down;
+  const double k = std::min(1.0, std::max(0.0, rate * dt_years));
+  return clamp01(s + gap * k);
+}
+
+double inertia_level_factor(const InertiaState& state) noexcept {
+  if (!state.seeded) {
+    return 1.0;
+  }
+  const double d = state.industrial_depth - state.anchor[0];
+  const double t = state.institutional_trust - state.anchor[1];
+  if (d == 0.0 && t == 0.0) {
+    return 1.0;
+  }
+  return std::exp(InertiaParams::k_level_industrial_depth * d +
+                  InertiaParams::k_level_trust * t);
+}
+
 double bandwidth_capacity(double mass, double trust) noexcept {
   return (InertiaParams::k_capacity_base + InertiaParams::k_capacity_mass_slope * clamp01(mass)) *
          (InertiaParams::k_capacity_trust_base +

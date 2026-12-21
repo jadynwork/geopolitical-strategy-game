@@ -13,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 51;
+constexpr int k_format_version = 52;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -460,6 +460,7 @@ void write_inertia(std::ostream& out, const WorldState& world) {
     out << '\n';
     out << key_for("inertia", i, "gravity") << '=' << n.gravity_slow << ',' << n.gravity_start
         << '\n';
+    out << key_for("inertia", i, "anchor") << '=' << list(n.anchor) << '\n';
     out << key_for("government", i, "capital") << '=' << c.government.political_capital << '\n';
     out << key_for("government", i, "cooldown") << '=' << c.government.cooldown_days << '\n';
     out << key_for("government", i, "laws") << '=';
@@ -521,6 +522,19 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
     const auto gravity = doubles(key_for("inertia", i, "gravity"), 2);
     n.gravity_slow = gravity[0];
     n.gravity_start = gravity[1];
+    // v52: the stocks' calibration anchors. A v51 save has seeded no country
+    // (the stocks only started moving in v52), so the anchors are the stocks.
+    if (const auto it = map.find(key_for("inertia", i, "anchor")); it != map.end()) {
+      const auto anchor = doubles(key_for("inertia", i, "anchor"), 3);
+      for (std::size_t k = 0; k < 3; ++k) {
+        if (anchor[k] < 0.0 || anchor[k] > 1.0) {
+          throw SaveError("inertia anchor out of range");
+        }
+        n.anchor[k] = anchor[k];
+      }
+    } else {
+      n.anchor = {n.industrial_depth, n.institutional_trust, n.doctrine};
+    }
     c.government.political_capital = f64(key_for("government", i, "capital"));
     if (c.government.political_capital < 0.0) {
       throw SaveError("political capital out of range");

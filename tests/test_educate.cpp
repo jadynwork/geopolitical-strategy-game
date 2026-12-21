@@ -146,7 +146,7 @@ GSG_TEST(educate_save_load_preserves_level) {
   GSG_EXPECT(original.world().set_education_investment("gbr", 0.55));
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=51") != std::string::npos);
+  GSG_EXPECT(text.find("version=52") != std::string::npos);
   GSG_EXPECT(text.find("education_investment") != std::string::npos);
 
   gsg::Simulation restored{};

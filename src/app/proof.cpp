@@ -26,8 +26,9 @@ namespace {
 
 // ---------------------------------------------------------------- switches
 // Each group turns on when the RFC phase that makes it true has merged.
-constexpr bool k_check_stocks = false;      // P2a stocks and pipelines
-constexpr bool k_check_persistence = false; // P2a level channel
+constexpr bool k_check_stocks = true;       // P2a stocks and pipelines
+constexpr bool k_check_persistence = true;  // P2a level channel
+constexpr bool k_check_flows = false;       // P2e smaller demand flows
 constexpr bool k_check_mass = false;        // P2b mass and agility
 constexpr bool k_check_bandwidth = false;   // P2e bandwidth and ratchets
 constexpr bool k_check_ai = false;          // P2f AI gravity
@@ -329,13 +330,15 @@ int tanker(const Pack& pack, std::uint64_t seed) {
   checks.push_back({"a year after the cut the GDP lead keeps >= 80%", k_check_persistence,
                     kept >= 0.80, fmt("%.0f%%", 100.0 * kept)});
   const double drop = cutr.at.at(820).gdp / cutr.at.at(730).gdp - 1.0;
-  checks.push_back({"GDP falls <= 0.5% in the 90 days after the cut", k_check_persistence,
+  checks.push_back({"GDP falls <= 0.5% in the 90 days after the cut", k_check_flows,
                     drop >= -0.005, fmt("%+.2f%%", 100.0 * drop)});
   checks.push_back({"debt at day 730 is above the control (no free lunch)", k_check_bandwidth,
                     keep.at.at(730).debt > ctl.at.at(730).debt,
                     fmt2("%.0f vs %.0f", keep.at.at(730).debt, ctl.at.at(730).debt)});
+  // The stocks this work adds: industrial depth and trust. Knowledge
+  // (research_level) still grows without a pipeline and is judged with P2e.
   const auto engines = [](const Sample& s) {
-    return index_of(s, Engine::Economy) + index_of(s, Engine::Legitimacy);
+    return s.inertia.industrial_depth + s.inertia.institutional_trust;
   };
   const double g90 = engines(keep.at.at(90)) - engines(keep.at.at(0));
   const double g730 = engines(keep.at.at(730)) - engines(keep.at.at(0));

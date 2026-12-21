@@ -36,6 +36,7 @@ void WorldState::apply_gdp_day() noexcept {
     country.period.gdp_employment = 0.0;
     country.period.gdp_external = 0.0;
     country.period.gdp_supply_chain = 0.0;
+    country.period.gdp_inertia = 0.0;
   }
 
   std::vector<double> national_gdp(countries_.size(), 0.0);
@@ -222,10 +223,17 @@ void WorldState::apply_gdp_day() noexcept {
       d_supply = base * owner->industry_explain.supply_change;
     }
 
+    // Inertia stocks scale potential (a level line, like the supply factor),
+    // so a built stock holds output instead of being closed as a demand gap.
+    double d_inertia = 0.0;
+    if (owner != nullptr && owner->macro.calibrated() && owner->inertia.seeded) {
+      d_inertia = base * owner->inertia_explain.level_change;
+    }
+
     double next = base + d_infra + d_edu + d_edu_gap + d_unemp + d_unrest + d_unrest_gap +
                   d_infl + d_corrupt + d_health + d_crime + d_tax + d_spend + d_debt +
                   d_program + d_sector + d_trend + d_potential + d_close + d_employ +
-                  d_external + d_supply;
+                  d_external + d_supply + d_inertia;
     double floor = 0.0;
     if (next < 0.0) {
       floor = -next;
@@ -257,6 +265,7 @@ void WorldState::apply_gdp_day() noexcept {
       owner->period.gdp_employment += d_employ;
       owner->period.gdp_external += d_external;
       owner->period.gdp_supply_chain += d_supply;
+      owner->period.gdp_inertia += d_inertia;
     }
   }
 }

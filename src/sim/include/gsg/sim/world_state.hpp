@@ -1112,6 +1112,8 @@ struct EconomyPeriod {
   double gdp_external{0.0};
   /// Stage 6a: GDP moved by the change in the supply-chain factor (industry.hpp).
   double gdp_supply_chain{0.0};
+  /// Output level from the national stocks (inertia.hpp).
+  double gdp_inertia{0.0};
 };
 
 /// Live country entity.
@@ -1194,6 +1196,8 @@ struct CountryState {
   /// Effort pipelines, national stocks, ratchets and mass (saved from v51;
   /// see inertia.hpp). Not yet read by the daily simulation.
   InertiaState inertia{};
+  /// Why the stocks moved on the latest day (ephemeral; not saved).
+  InertiaExplain inertia_explain{};
   /// Political capital, laws in force and the legislative cooldown (saved
   /// from v51; see laws.hpp).
   GovernmentState government{};
@@ -1224,6 +1228,13 @@ struct CountryState {
            a.inertia == b.inertia && a.government == b.government;
   }
 };
+
+/// Effort each engine's sliders ask for today (docs/INERTIA_ARCHITECTURE.md
+/// 2.3): economy is the mean of energy, materials, agriculture,
+/// infrastructure investment and research; legitimacy the mean of stability,
+/// education, healthcare, anti-corruption and welfare; military the military
+/// slider.
+[[nodiscard]] EngineArray inertia_engine_inputs(const CountryState& country) noexcept;
 
 /// Taylor-rule policy rate for the country today (see macro.hpp).
 [[nodiscard]] double macro_policy_rate(const CountryState& country) noexcept;
@@ -1533,6 +1544,12 @@ public:
   void apply_interest_rate_day() noexcept;
   void apply_crime_day() noexcept;
   void apply_gdp_day() noexcept;
+  /// Effort pipelines and national stocks (docs/INERTIA_ARCHITECTURE.md 2.2,
+  /// 2.3). Runs before apply_gdp_day so GDP sees the day's level change.
+  void apply_inertia_day() noexcept;
+  /// Seeds every country's inertia state for a new game (called by
+  /// seed_starting_programs, after the sliders are set).
+  void seed_inertia(const std::vector<data::StatRow>& rows);
   /// Stage 5: trade volumes, real exchange rate, current account, reserves
   /// (external.hpp). Runs before inflation so import prices reach today's
   /// Phillips target.
