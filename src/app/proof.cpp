@@ -1,0 +1,478 @@
+#include "proof.hpp"
+
+#include "gsg/data/loader.hpp"
+#include "gsg/data/statistics.hpp"
+#include "gsg/sim/forces.hpp"
+#include "gsg/sim/inertia.hpp"
+#include "gsg/sim/report.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "gsg/sim/world_state.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace gsg::proof {
+namespace {
+
+// ---------------------------------------------------------------- switches
+// Each group turns on when the RFC phase that makes it true has merged.
+constexpr bool k_check_stocks = false;      // P2a stocks and pipelines
+constexpr bool k_check_persistence = false; // P2a level channel
+constexpr bool k_check_mass = false;        // P2b mass and agility
+constexpr bool k_check_bandwidth = false;   // P2e bandwidth and ratchets
+constexpr bool k_check_ai = false;          // P2f AI gravity
+
+constexpr int k_days = 1460;
+
+// ---------------------------------------------------------------- levers
+
+enum class Lever {
+  Education,
+  Healthcare,
+  Research,
+  Infrastructure,
+  Stability,
+  Agriculture,
+  Energy,
+  Materials,
+  Military,
+};
+
+[[nodiscard]] double& lever_ref(CountryState& c, Lever lever) {
+  switch (lever) {
+  case Lever::Education: return c.education_investment;
+  case Lever::Healthcare: return c.healthcare_investment;
+  case Lever::Research: return c.research_spending;
+  case Lever::Infrastructure: return c.infrastructure_investment;
+  case Lever::Stability: return c.stability_spending;
+  case Lever::Agriculture: return c.agriculture_spending;
+  case Lever::Energy: return c.energy_spending;
+  case Lever::Materials: return c.materials_spending;
+  case Lever::Military: return c.military_spending;
+  }
+  return c.education_investment;
+}
+
+/// On `day`, set `lever` to `value`, or to its starting level plus `value`
+/// when `relative`.
+struct Step {
+  int day = 0;
+  Lever lever = Lever::Education;
+  double value = 0.0;
+  bool relative = false;
+  bool back_to_start = false;
+};
+using Plan = std::vector<Step>;
+
+[[nodiscard]] Plan raise(int day, std::initializer_list<std::pair<Lever, double>> levers) {
+  Plan plan;
+  for (const auto& [lever, delta] : levers) {
+    plan.push_back({day, lever, delta, true, false});
+  }
+  return plan;
+}
+
+[[nodiscard]] Plan set_to(int day, std::initializer_list<std::pair<Lever, double>> levers) {
+  Plan plan;
+  for (const auto& [lever, value] : levers) {
+    plan.push_back({day, lever, value, false, false});
+  }
+  return plan;
+}
+
+[[nodiscard]] Plan back_to_start(int day, std::initializer_list<Lever> levers) {
+  Plan plan;
+  for (const auto lever : levers) {
+    plan.push_back({day, lever, 0.0, false, true});
+  }
+  return plan;
+}
+
+[[nodiscard]] Plan join(std::initializer_list<Plan> plans) {
+  Plan all;
+  for (const auto& p : plans) {
+    all.insert(all.end(), p.begin(), p.end());
+  }
+  return all;
+}
+
+// ---------------------------------------------------------------- new game
+
+struct Pack {
+  data::WorldData world;
+  std::vector<data::StatRow> rows;
+  std::shared_ptr<const RegionMap> map;
+};
+
+[[nodiscard]] std::optional<Pack> load_pack(const fs::path& world_dir) {
+  const auto loaded = data::load_world((world_dir / "countries.gsd").string(),
+                                       (world_dir / "regions.gsd").string());
+  if (!loaded.ok()) {
+    std::cerr << "proof: world data not loaded from " << world_dir << '\n';
+    return std::nullopt;
+  }
+  Pack pack;
+  pack.world = *loaded.world;
+  std::string error;
+  pack.rows = data::load_statistics_file(
+      (world_dir.parent_path() / "statistics" / "indicators.csv").string(), error);
+  if (!error.empty()) {
+    std::cerr << "proof: statistics not loaded: " << error << '\n';
+    return std::nullopt;
+  }
+  try {
+    pack.map = load_region_map((world_dir / "region_geo.csv").string());
+  } catch (const std::exception& ex) {
+    std::cerr << "proof: region map not loaded: " << ex.what() << '\n';
+    return std::nullopt;
+  }
+  return pack;
+}
+
+/// A new game exactly as the game and gsg_headless --forces start one. No
+/// country is the player: every country, the one under test included, keeps
+/// its AI government and AI army, so the country under test defends itself
+/// in AI wars (#90) the same way in the control and the plan run. A plan pins
+/// only the sliders it names (see `play`).
+[[nodiscard]] std::unique_ptr<Simulation> new_game(const Pack& pack, std::uint64_t seed) {
+  SimulationConfig config{};
+  config.rng_seed = seed;
+  auto sim = std::make_unique<Simulation>(config);
+  sim->load_world_data(pack.world);
+  (void)sim->world().seed_external_sector(pack.rows);
+  (void)sim->world().seed_starting_programs(pack.rows);
+  sim->world().forces().set_map(pack.map);
+  seed_starting_forces(sim->world());
+  return sim;
+}
+
+// ---------------------------------------------------------------- samples
+
+struct Sample {
+  double gdp = 0.0;
+  double debt = 0.0;
+  double military_spending = 0.0;
+  InertiaSnapshot inertia{};
+};
+
+struct Run {
+  std::map<int, Sample> at;  // day -> sample
+  std::vector<double> stance_toward;  // every country's stance toward the one under test, at the end
+  std::size_t ai_wars = 0;
+};
+
+[[nodiscard]] double owned_gdp(const WorldState& world, const std::string& id) {
+  double gdp = 0.0;
+  for (const auto& r : world.regions()) {
+    if (r.country == id && !r.rebelling) {
+      gdp += r.gdp;
+    }
+  }
+  return gdp;
+}
+
+[[nodiscard]] Sample sample(const WorldState& world, const std::string& id) {
+  Sample s;
+  const auto* c = world.find_country(id);
+  if (c == nullptr) {
+    return s;
+  }
+  s.gdp = owned_gdp(world, id);
+  s.debt = c->debt;
+  s.military_spending = c->military_spending;
+  if (auto snap = make_inertia_snapshot(world, id)) {
+    s.inertia = *snap;
+  }
+  return s;
+}
+
+/// Plays one country's plan. From each step's day on, the lever is pinned
+/// there every day (the monthly AI government would otherwise move it); a
+/// lever no step names stays with the AI government.
+class Pins {
+public:
+  Pins(const Plan& plan, CountryState* country) : plan_(plan) {
+    if (country != nullptr) {
+      for (const auto& step : plan_) {
+        start_.emplace(step.lever, lever_ref(*country, step.lever));
+      }
+    }
+  }
+  void apply(CountryState* country, int day) {
+    for (const auto& step : plan_) {
+      if (step.day == day) {
+        const double base = start_[step.lever];
+        pinned_[step.lever] = std::clamp(
+            step.back_to_start ? base : (step.relative ? base + step.value : step.value), 0.0, 1.0);
+      }
+    }
+    if (country != nullptr) {
+      for (const auto& [lever, value] : pinned_) {
+        lever_ref(*country, lever) = value;
+      }
+    }
+  }
+
+private:
+  const Plan& plan_;
+  std::map<Lever, double> start_;
+  std::map<Lever, double> pinned_;
+};
+
+[[nodiscard]] Run play(const Pack& pack, std::uint64_t seed, const std::string& id,
+                       const Plan& plan, std::initializer_list<int> sample_days) {
+  auto sim = new_game(pack, seed);
+  auto& world = sim->world();
+  Pins pins(plan, world.find_country(id));
+  Run run;
+  std::vector<int> days(sample_days);
+  for (int day = 0; day <= k_days; ++day) {
+    pins.apply(world.find_country(id), day);
+    if (std::find(days.begin(), days.end(), day) != days.end()) {
+      run.at[day] = sample(world, id);
+    }
+    if (day < k_days) {
+      sim->tick_one_day();
+    }
+  }
+  for (const auto& c : world.countries()) {
+    run.stance_toward.push_back(world.stance_toward(c.id, id));
+  }
+  run.ai_wars = world.forces().war_declarations().size();
+  return run;
+}
+
+// ---------------------------------------------------------------- checks
+
+struct Check {
+  std::string name;
+  bool enabled = false;
+  bool ok = false;
+  std::string measured;
+};
+
+[[nodiscard]] std::string fmt(const char* f, double a) {
+  char buf[96];
+  std::snprintf(buf, sizeof(buf), f, a);
+  return buf;
+}
+[[nodiscard]] std::string fmt2(const char* f, double a, double b) {
+  char buf[128];
+  std::snprintf(buf, sizeof(buf), f, a, b);
+  return buf;
+}
+
+[[nodiscard]] int report(std::string_view scenario, const std::vector<Check>& checks) {
+  int failed = 0;
+  std::cout << "== proof " << scenario << '\n';
+  for (const auto& c : checks) {
+    const char* state = !c.enabled ? "off " : (c.ok ? "PASS" : "FAIL");
+    if (c.enabled && !c.ok) {
+      ++failed;
+    }
+    std::cout << "  [" << state << "] " << c.name << ": " << c.measured << '\n';
+  }
+  std::cout << "  " << failed << " failed\n";
+  return failed;
+}
+
+[[nodiscard]] double index_of(const Sample& s, Engine e) {
+  return s.inertia.engine_index[static_cast<std::size_t>(e)];
+}
+
+[[nodiscard]] int first_ratchet_day(const Pack& pack, std::uint64_t seed, const std::string& id,
+                                    const Plan& plan) {
+  auto sim = new_game(pack, seed);
+  auto& world = sim->world();
+  Pins pins(plan, world.find_country(id));
+  for (int day = 0; day <= k_days; ++day) {
+    pins.apply(world.find_country(id), day);
+    if (const auto* me = world.find_country(id)) {
+      for (const auto tier : me->inertia.ratchet_tier) {
+        if (tier > 0) {
+          return day;
+        }
+      }
+    }
+    sim->tick_one_day();
+  }
+  return -1;
+}
+
+// ---------------------------------------------------------------- S1
+
+int tanker(const Pack& pack, std::uint64_t seed) {
+  const std::string id = "USA";
+  const auto boost = set_to(0, {{Lever::Education, 1.0}, {Lever::Healthcare, 1.0},
+                                {Lever::Research, 1.0}, {Lever::Infrastructure, 1.0}});
+  const auto cut = back_to_start(730, {Lever::Education, Lever::Healthcare, Lever::Research,
+                                       Lever::Infrastructure});
+  const auto days = {0, 90, 365, 730, 820, 1095};
+  const Run ctl = play(pack, seed, id, {}, days);
+  const Run keep = play(pack, seed, id, boost, days);
+  const Run cutr = play(pack, seed, id, join({boost, cut}), days);
+
+  std::vector<Check> checks;
+  const double lead730 = keep.at.at(730).gdp - ctl.at.at(730).gdp;
+  const double lead1095 = cutr.at.at(1095).gdp - ctl.at.at(1095).gdp;
+  const double kept = lead730 > 0.0 ? lead1095 / lead730 : 0.0;
+  checks.push_back({"a year after the cut the GDP lead keeps >= 80%", k_check_persistence,
+                    kept >= 0.80, fmt("%.0f%%", 100.0 * kept)});
+  const double drop = cutr.at.at(820).gdp / cutr.at.at(730).gdp - 1.0;
+  checks.push_back({"GDP falls <= 0.5% in the 90 days after the cut", k_check_persistence,
+                    drop >= -0.005, fmt("%+.2f%%", 100.0 * drop)});
+  checks.push_back({"debt at day 730 is above the control (no free lunch)", k_check_bandwidth,
+                    keep.at.at(730).debt > ctl.at.at(730).debt,
+                    fmt2("%.0f vs %.0f", keep.at.at(730).debt, ctl.at.at(730).debt)});
+  const auto engines = [](const Sample& s) {
+    return index_of(s, Engine::Economy) + index_of(s, Engine::Legitimacy);
+  };
+  const double g90 = engines(keep.at.at(90)) - engines(keep.at.at(0));
+  const double g730 = engines(keep.at.at(730)) - engines(keep.at.at(0));
+  checks.push_back({"early friction: stock gain by day 90 < 10% of the two-year gain",
+                    k_check_stocks, g730 > 0.0 && g90 < 0.10 * g730,
+                    fmt2("%.4f of %.4f", g90, g730)});
+  const double y1 = engines(keep.at.at(365)) - engines(keep.at.at(0));
+  const double y2 = engines(keep.at.at(730)) - engines(keep.at.at(365));
+  checks.push_back({"compounding: year-2 stock gain > year-1 gain", k_check_stocks,
+                    y2 > y1 && y1 > 0.0, fmt2("%.4f vs %.4f", y2, y1)});
+  return report("tanker (USA)", checks);
+}
+
+// ---------------------------------------------------------------- S2
+
+int divergence(const Pack& pack, std::uint64_t seed) {
+  struct Focus {
+    std::string id;
+    Engine engine;
+    Plan plan;
+  };
+  const std::vector<Focus> focus{
+      {"GBR", Engine::Legitimacy,
+       raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Healthcare, 0.4}})},
+      {"USA", Engine::Military, raise(0, {{Lever::Military, 0.3}, {Lever::Research, 0.4}})},
+      {"CHN", Engine::Economy,
+       raise(0, {{Lever::Energy, 0.4}, {Lever::Materials, 0.4}, {Lever::Agriculture, 0.4}})},
+  };
+  std::vector<Run> ctl;
+  std::vector<Run> run;
+  for (const auto& f : focus) {
+    ctl.push_back(play(pack, seed, f.id, {}, {0, k_days}));
+    run.push_back(play(pack, seed, f.id, f.plan, {0, k_days}));
+  }
+  std::vector<Check> checks;
+  const auto gain = [&](std::size_t i, Engine e) {
+    return index_of(run[i].at.at(k_days), e) - index_of(ctl[i].at.at(k_days), e);
+  };
+  for (std::size_t i = 0; i < focus.size(); ++i) {
+    const Engine own = focus[i].engine;
+    bool leads = gain(i, own) > 0.0;
+    for (std::size_t j = 0; j < focus.size(); ++j) {
+      if (j != i && gain(j, own) >= gain(i, own)) {
+        leads = false;
+      }
+    }
+    checks.push_back({focus[i].id + " leads the others on its own engine", k_check_stocks, leads,
+                      fmt("gain %.4f", gain(i, own))});
+    bool blind = false;
+    for (std::size_t e = 0; e < k_engine_count; ++e) {
+      if (static_cast<Engine>(e) != own && gain(i, static_cast<Engine>(e)) < 0.0) {
+        blind = true;
+      }
+    }
+    checks.push_back({focus[i].id + " ends another engine below its control (blind spot)",
+                      k_check_bandwidth, blind,
+                      fmt2("GDP %+.1f%%, debt %+.1f%%",
+                           100.0 * (run[i].at.at(k_days).gdp / ctl[i].at.at(k_days).gdp - 1.0),
+                           100.0 * (run[i].at.at(k_days).debt /
+                                        std::max(1e-9, ctl[i].at.at(k_days).debt) -
+                                    1.0))});
+    int tiers = 0;
+    for (const auto t : run[i].at.at(k_days).inertia.ratchet_tier) {
+      tiers += t;
+    }
+    checks.push_back({focus[i].id + " crosses at least one ratchet", k_check_bandwidth,
+                      tiers > 0, fmt("%.0f tiers", static_cast<double>(tiers))});
+    int moved = 0;
+    for (std::size_t k = 0; k < run[i].stance_toward.size(); ++k) {
+      if (std::fabs(run[i].stance_toward[k] - ctl[i].stance_toward[k]) > 0.05) {
+        ++moved;
+      }
+    }
+    checks.push_back({"at least 3 AI countries change stance toward " + focus[i].id, k_check_ai,
+                      moved >= 3, fmt("%.0f countries", static_cast<double>(moved))});
+  }
+  return report("divergence (GBR, USA, CHN)", checks);
+}
+
+// ---------------------------------------------------------------- S3
+
+int small(const Pack& pack, std::uint64_t seed) {
+  const auto plan =
+      raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Military, 0.3}});
+  const Run est = play(pack, seed, "EST", plan, {0, 365});
+  const Run usa = play(pack, seed, "USA", plan, {0, 365});
+  const auto trust_gain = [](const Run& r) {
+    return r.at.at(365).inertia.institutional_trust - r.at.at(0).inertia.institutional_trust;
+  };
+  std::vector<Check> checks;
+  const double e = trust_gain(est);
+  const double u = trust_gain(usa);
+  checks.push_back({"Estonia's year-1 trust gain is at least twice the USA's", k_check_mass,
+                    u > 0.0 && e >= 2.0 * u, fmt2("%.4f vs %.4f", e, u)});
+  checks.push_back({"Estonia is lighter than the USA", k_check_mass,
+                    est.at.at(0).inertia.mass < usa.at.at(0).inertia.mass,
+                    fmt2("mass %.2f vs %.2f", est.at.at(0).inertia.mass,
+                         usa.at.at(0).inertia.mass)});
+  if (k_check_bandwidth) {
+    const int est_day = first_ratchet_day(pack, seed, "EST", plan);
+    const int usa_day = first_ratchet_day(pack, seed, "USA", plan);
+    checks.push_back({"Estonia crosses a ratchet before day 730, the USA not before 1095", true,
+                      est_day >= 0 && est_day < 730 && (usa_day < 0 || usa_day >= 1095),
+                      fmt2("day %.0f vs %.0f", est_day, usa_day)});
+  } else {
+    checks.push_back({"Estonia crosses a ratchet before day 730, the USA not before 1095", false,
+                      false, "waits for ratchets (P2e)"});
+  }
+  return report("small (EST vs USA)", checks);
+}
+
+} // namespace
+
+int run(std::string_view name, std::uint64_t seed, const fs::path& world_dir) {
+  const auto pack = load_pack(world_dir);
+  if (!pack) {
+    return 2;
+  }
+  int failed = 0;
+  bool known = false;
+  if (name == "tanker" || name == "all") {
+    known = true;
+    failed += tanker(*pack, seed);
+  }
+  if (name == "divergence" || name == "all") {
+    known = true;
+    failed += divergence(*pack, seed);
+  }
+  if (name == "small" || name == "all") {
+    known = true;
+    failed += small(*pack, seed);
+  }
+  if (!known) {
+    std::cerr << "proof: unknown scenario " << name << " (tanker, divergence, small, all)\n";
+    return 2;
+  }
+  return failed > 0 ? 1 : 0;
+}
+
+} // namespace gsg::proof

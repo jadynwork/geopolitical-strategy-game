@@ -3,6 +3,7 @@
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "proof.hpp"
 
 #include <cstdint>
 #include <cstdlib>
@@ -38,6 +39,7 @@ void print_usage(const char* argv0) {
       << "       [--war FROM TO] [--peace FROM TO]\n"
       << "       [--player COUNTRY] [--summary [ISO]] [--report ISO]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world] [--forces]\n"
+      << "       [--proof tanker|divergence|small|all]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
       << "  --tax ID R       Set tax_rate in [0,1] (default 0.5)\n"
@@ -65,7 +67,9 @@ void print_usage(const char* argv0) {
       << "  --report ISO     After days, print full country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n"
       << "  --forces         Load region_geo.csv, give every country its starting\n"
-      << "                   companies, and print a forces summary at the end\n";
+      << "                   companies, and print a forces summary at the end\n"
+      << "  --proof NAME     Run an inertia proof scenario (docs/INERTIA_ARCHITECTURE.md\n"
+      << "                   section 6) with its controls and exit 1 if a check fails\n";
 }
 
 [[nodiscard]] bool parse_u64_arg(std::string_view text, std::uint64_t& out) {
@@ -153,6 +157,7 @@ int main(int argc, char** argv) {
   std::optional<std::string> summary_iso;
   std::optional<std::string> report_iso;
   bool forces = false;
+  std::optional<std::string> proof_name;
 
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
@@ -441,6 +446,10 @@ int main(int argc, char** argv) {
       load_path = std::string{need_value("--load")};
       continue;
     }
+    if (arg == "--proof") {
+      proof_name = std::string{need_value("--proof")};
+      continue;
+    }
     if (arg == "--pause") {
       start_paused = true;
       continue;
@@ -448,6 +457,10 @@ int main(int argc, char** argv) {
     std::cerr << "Unknown argument: " << arg << '\n';
     print_usage(argv[0]);
     return 2;
+  }
+
+  if (proof_name) {
+    return gsg::proof::run(*proof_name, seed, world_dir);
   }
 
   gsg::SimulationConfig config{};
