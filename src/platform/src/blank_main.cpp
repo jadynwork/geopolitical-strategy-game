@@ -17,6 +17,7 @@
 #include "gsg/platform/window.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
@@ -991,7 +992,6 @@ enum class DecisionField : std::uint8_t {
 };
 
 constexpr double k_decision_step = 0.05;
-constexpr double k_aid_amount = 10.0;
 
 [[nodiscard]] const gsg::CountryState* find_sim_country(
     const gsg::WorldState& world, std::string_view iso_or_id) noexcept {
@@ -2239,7 +2239,8 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   (void)hud.ui.set_label_text(hud.diplo_war, "");
   if (!selection || !selection->place.found || selection->place.iso.empty()) {
     set_hud_line(hud.ui, hud.diplo_target, "Target", k_unavailable);
-    (void)hud.ui.set_label_text(hud.diplo_status, "Select a country on the globe");
+    (void)hud.ui.set_label_text(hud.diplo_status,
+                                "Select a country, or right-click one for every option");
     return;
   }
   if (!target) {
@@ -2931,6 +2932,127 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       return place.region_id;
     };
 
+    // Select the country (and region) under a screen pixel: highlight it
+    // and show it in the country card. Off the globe clears the selection.
+    auto select_place_at = [&](int px, int py) {
+      const auto hit = gsg::globe::pick_globe(
+          camera, px, py, window.width(),
+          window.height(), 1.f);
+      if (hit) {
+        PlaceSelection sel;
+        sel.hit = *hit;
+        sel.place = border_index.query(
+            static_cast<double>(hit->latitude_deg),
+            static_cast<double>(hit->longitude_deg));
+        if (sel.place.has_region) {
+          if (const auto mapped = grouped.adm1_to_sim.find(sel.place.region_id);
+              mapped != grouped.adm1_to_sim.end()) {
+            sel.place.region_id = mapped->second;
+          }
+        }
+        selection = std::move(sel);
+
+        if (selection->place.found && !selection->place.iso.empty()) {
+          const bool country_changed =
+              selection->place.iso != highlight_iso;
+          bool region_changed = false;
+          if (country_changed) {
+            highlight_iso = selection->place.iso;
+            const auto rings = adm0_rings_for_iso(dataset, highlight_iso);
+            country_hl_geom =
+                gsg::globe::build_border_geometry(rings, 1.f);
+            country_hl_mesh = gsg::globe::build_selection_highlight(
+                rings, gsg::globe::country_highlight_style());
+            country_hl_cache = {};
+            // The player's own country keeps its green layer; the target
+            // layer stays empty so no orange covers it.
+            if (selection->place.iso == sim.world().player_country()) {
+              country_hl_geom = {};
+              country_hl_mesh = {};
+            }
+          }
+          if (selection->place.has_region &&
+              !selection->place.region_id.empty()) {
+            if (country_changed ||
+                selection->place.region_id != highlight_region_id) {
+              highlight_region_id = selection->place.region_id;
+              const auto outline = grouped.outlines.find(highlight_region_id);
+              if (outline != grouped.outlines.end()) {
+                region_hl_geom = gsg::globe::build_border_geometry(
+                    outline->second, 1.f);
+                region_hl_mesh = gsg::globe::build_selection_highlight(
+                    outline->second, gsg::globe::region_highlight_style());
+              } else {
+                region_hl_geom = {};
+                region_hl_mesh = {};
+              }
+              region_hl_cache = {};
+              region_changed = true;
+            }
+          } else {
+            if (!highlight_region_id.empty()) {
+              region_changed = true;
+            }
+            highlight_region_id.clear();
+            region_hl_geom = {};
+            region_hl_mesh = {};
+            region_hl_cache = {};
+          }
+          upload_hl_gpu(country_changed, region_changed || country_changed);
+        } else {
+          clear_highlights();
+        }
+      } else {
+        selection = std::nullopt;
+        clear_highlights();
+      }
+      dirty = true;
+      borders_need_refresh = true;
+    };
+
+    // Right-click country menu: every diplomatic and trade action the player
+    // has toward a country they do not control, with what each does or why
+    // it is closed (gsg/sim/diplomacy.hpp holds the rules).
+    auto show_country_menu = [&](const std::string& target_id, int mx, int my) {
+      const auto& player_id = sim.world().player_country();
+      const auto* target = sim.world().find_country(target_id);
+      if (player_id.empty() || !target || target_id == player_id) {
+        gsg::ui::close_country_menu(hud);
+        return;
+      }
+      const auto options = gsg::diplomacy_options(sim.world(), player_id, target_id);
+      std::vector<gsg::ui::CountryMenuEntry> entries;
+      entries.reserve(options.size() + 4);
+      std::optional<gsg::DiploGroup> group;
+      for (const auto& o : options) {
+        if (!group || *group != o.group) {
+          group = o.group;
+          gsg::ui::CountryMenuEntry header;
+          header.label = std::string(gsg::diplo_group_name(o.group));
+          header.header = true;
+          entries.push_back(std::move(header));
+        }
+        gsg::ui::CountryMenuEntry e;
+        e.label = o.label;
+        e.detail = o.detail;
+        e.enabled = o.available;
+        e.action = static_cast<int>(o.action);
+        entries.push_back(std::move(e));
+      }
+      gsg::ui::open_country_menu(hud, mx, my, window.width(), window.height(), target_id,
+                                 display_or_id(target->name, target->id),
+                                 gsg::relation_summary(sim.world(), player_id, target_id),
+                                 entries);
+      dirty = true;
+    };
+    // Same place, fresh numbers (after an action or a new day).
+    auto refresh_country_menu = [&] {
+      if (hud.country_menu.open) {
+        const std::string target = hud.country_menu.target;
+        show_country_menu(target, hud.country_menu.anchor_x, hud.country_menu.anchor_y);
+      }
+    };
+
     // Sim region at a latitude / longitude ("" over sea).
     auto region_of_latlon = [&](double lat, double lon) -> std::string {
       const auto place = border_index.query(lat, lon);
@@ -3255,6 +3377,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (sim_time.update(dt) > 0) {
           dirty = true;
         }
+        const auto day_before = sim.clock().day_index();
         while (sim.clock().day_index() < sim_time.clock().day_index()) {
           const auto month = sim.clock().current_date().month;
           sim.world().advance_day(sim.rng());
@@ -3263,6 +3386,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (sim.clock().current_date().month != month) {
             sim.world().apply_ai_governments();
           }
+        }
+        if (sim.clock().day_index() != day_before) {
+          refresh_country_menu();
         }
         // A player engagement waits for Fight / Auto-resolve: hold time.
         if (warroom.wants_pause(sim.world()) && !sim_time.clock().paused()) {
@@ -3371,7 +3497,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           // Escape first closes war-room cards and orders, then the menu.
           if (keys.menu_back) {
-            if (warroom.on_key(sim.world(), 27)) {
+            if (hud.country_menu.open) {
+              gsg::ui::close_country_menu(hud);
+              dirty = true;
+            } else if (warroom.on_key(sim.world(), 27)) {
               dirty = true;
             } else if (region_view.active()) {
               region_view.leave(camera);
@@ -3392,12 +3521,39 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           warroom.on_pointer_move(pointer.x, pointer.y, hover_region);
           dirty = true;
         }
-        if (war_map && pointer.right_click) {
-          const auto r = warroom.on_right_click(
-              sim.world(),
-              region_at(pointer.right_click_x, pointer.right_click_y),
-              pointer.right_click_x, pointer.right_click_y);
-          (void)r;  // the war room shows its own status line
+        // The globe shows on the Globe and Diplomacy pages; the others cover it.
+        const bool globe_shown =
+            war_map || hud.tab == gsg::ui::PlayTab::Diplomacy;
+        if (!globe_shown && hud.country_menu.open) {
+          gsg::ui::close_country_menu(hud);
+          dirty = true;
+        }
+        // Right-clicks on a panel stay with the panel, not the globe behind it.
+        const bool right_on_panel =
+            pointer.right_click &&
+            hud.ui.hit_test(pointer.right_click_x, pointer.right_click_y).has_value();
+        if (globe_shown && pointer.right_click && !right_on_panel) {
+          // A selected company takes the right-click as a move order;
+          // otherwise a country the player does not control opens its menu.
+          const auto r = war_map ? warroom.on_right_click(
+                                       sim.world(),
+                                       region_at(pointer.right_click_x,
+                                                 pointer.right_click_y),
+                                       pointer.right_click_x, pointer.right_click_y)
+                                 : gsg::warroom::ClickResult{};
+          if (!r.consumed) {
+            select_place_at(pointer.right_click_x, pointer.right_click_y);
+            const auto* picked =
+                (selection && selection->place.found && !selection->place.iso.empty())
+                    ? find_sim_country(sim.world(), selection->place.iso)
+                    : nullptr;
+            if (picked && picked->id != sim.world().player_country()) {
+              show_country_menu(picked->id, pointer.right_click_x,
+                                pointer.right_click_y);
+            } else {
+              gsg::ui::close_country_menu(hud);
+            }
+          }
           dirty = true;
         }
         // Fight manually: open the tactical layer on this engagement. The
@@ -3421,8 +3577,31 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         refresh_policy_rows(hud, sim.world());
         refresh_diplomacy(hud, sim.world(), selection);
         bool clicked_ui = false;
+        // The country menu sits over everything: its buttons act, a click
+        // inside it does nothing else, and a click outside closes it.
+        if (hud.country_menu.open && pointer.click) {
+          clicked_ui = true;
+          dirty = true;
+          const auto hit = hud.ui.hit_test(pointer.click_x, pointer.click_y);
+          if (hit && *hit == hud.country_menu.close_btn) {
+            gsg::ui::close_country_menu(hud);
+          } else if (const auto action =
+                         hit ? gsg::ui::country_menu_action(hud, *hit) : std::nullopt) {
+            const std::string target = hud.country_menu.target;
+            const auto res = gsg::perform_diplomacy(
+                sim.world(), sim.world().player_country(), target,
+                static_cast<gsg::DiploAction>(*action));
+            gsg::ui::set_country_menu_result(hud, res.message, res.done);
+            refresh_country_menu();
+            refresh_diplomacy(hud, sim.world(), selection);
+            gsg::ui::layout_play_hud(hud, window.width(), window.height());
+          } else if (!gsg::ui::country_menu_contains(hud, pointer.click_x,
+                                                     pointer.click_y)) {
+            gsg::ui::close_country_menu(hud);
+          }
+        }
         // War-room cards and badges sit over the map and the HUD column.
-        if (war_map && pointer.click) {
+        if (war_map && pointer.click && !clicked_ui) {
           const auto r = warroom.on_click(
               sim.world(), pointer.click_x, pointer.click_y,
               region_at(pointer.click_x, pointer.click_y));
@@ -3531,6 +3710,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   target && !player_id.empty() && target->id != player_id;
               if (foreign_ok) {
                 bool aid_failed = false;
+                std::optional<gsg::DiploResult> alliance;
                 if (hit == hud.sanction_btn) {
                   (void)sim.world().set_sanction(player_id, target->id, true);
                   dirty = true;
@@ -3538,8 +3718,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   (void)sim.world().set_sanction(player_id, target->id, false);
                   dirty = true;
                 } else if (hit == hud.aid_btn) {
-                  aid_failed = !sim.world().send_aid(player_id, target->id,
-                                                     k_aid_amount);
+                  aid_failed = !gsg::perform_diplomacy(sim.world(), player_id, target->id,
+                                                       gsg::DiploAction::SendAid)
+                                    .done;
                   dirty = true;
                 } else if (hit == hud.war_btn) {
                   (void)sim.world().set_war(player_id, target->id, true);
@@ -3548,7 +3729,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   (void)sim.world().set_war(player_id, target->id, false);
                   dirty = true;
                 } else if (hit == hud.alliance_btn) {
-                  (void)sim.world().set_alliance(player_id, target->id, true);
+                  // Same rule as the country menu: they accept only when
+                  // relations are friendly, and the alliance then holds.
+                  alliance = gsg::perform_diplomacy(sim.world(), player_id, target->id,
+                                                    gsg::DiploAction::ProposeAlliance);
                   dirty = true;
                 }
                 refresh_diplomacy(hud, sim.world(), selection);
@@ -3556,6 +3740,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 if (aid_failed) {
                   (void)hud.ui.set_label_text(hud.diplo_status, "Aid failed");
                 }
+                if (alliance) {
+                  (void)hud.ui.set_label_text(hud.diplo_status, alliance->message);
+                }
+                refresh_country_menu();
               } else if (hit == hud.sanction_btn || hit == hud.lift_btn ||
                          hit == hud.aid_btn || hit == hud.war_btn ||
                          hit == hud.peace_btn || hit == hud.alliance_btn) {
@@ -3608,79 +3796,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
 
           if (pointer.click) {
-            const auto hit = gsg::globe::pick_globe(
-                camera, pointer.click_x, pointer.click_y, window.width(),
-                window.height(), 1.f);
-            if (hit) {
-              PlaceSelection sel;
-              sel.hit = *hit;
-              sel.place = border_index.query(
-                  static_cast<double>(hit->latitude_deg),
-                  static_cast<double>(hit->longitude_deg));
-              if (sel.place.has_region) {
-                if (const auto mapped = grouped.adm1_to_sim.find(sel.place.region_id);
-                    mapped != grouped.adm1_to_sim.end()) {
-                  sel.place.region_id = mapped->second;
-                }
-              }
-              selection = std::move(sel);
-
-              if (selection->place.found && !selection->place.iso.empty()) {
-                const bool country_changed =
-                    selection->place.iso != highlight_iso;
-                bool region_changed = false;
-                if (country_changed) {
-                  highlight_iso = selection->place.iso;
-                  const auto rings = adm0_rings_for_iso(dataset, highlight_iso);
-                  country_hl_geom =
-                      gsg::globe::build_border_geometry(rings, 1.f);
-                  country_hl_mesh = gsg::globe::build_selection_highlight(
-                      rings, gsg::globe::country_highlight_style());
-                  country_hl_cache = {};
-                  // The player's own country keeps its green layer; the target
-                  // layer stays empty so no orange covers it.
-                  if (selection->place.iso == sim.world().player_country()) {
-                    country_hl_geom = {};
-                    country_hl_mesh = {};
-                  }
-                }
-                if (selection->place.has_region &&
-                    !selection->place.region_id.empty()) {
-                  if (country_changed ||
-                      selection->place.region_id != highlight_region_id) {
-                    highlight_region_id = selection->place.region_id;
-                    const auto outline = grouped.outlines.find(highlight_region_id);
-                    if (outline != grouped.outlines.end()) {
-                      region_hl_geom = gsg::globe::build_border_geometry(
-                          outline->second, 1.f);
-                      region_hl_mesh = gsg::globe::build_selection_highlight(
-                          outline->second, gsg::globe::region_highlight_style());
-                    } else {
-                      region_hl_geom = {};
-                      region_hl_mesh = {};
-                    }
-                    region_hl_cache = {};
-                    region_changed = true;
-                  }
-                } else {
-                  if (!highlight_region_id.empty()) {
-                    region_changed = true;
-                  }
-                  highlight_region_id.clear();
-                  region_hl_geom = {};
-                  region_hl_mesh = {};
-                  region_hl_cache = {};
-                }
-                upload_hl_gpu(country_changed, region_changed || country_changed);
-              } else {
-                clear_highlights();
-              }
-            } else {
-              selection = std::nullopt;
-              clear_highlights();
-            }
-            dirty = true;
-            borders_need_refresh = true;
+            select_place_at(pointer.click_x, pointer.click_y);
           }
         }
 

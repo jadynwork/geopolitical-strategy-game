@@ -167,6 +167,7 @@ void WorldState::rebuild_relations() noexcept {
   alliances_.assign(pairs, 0);
   sanctions_.assign(n * n, 0);
   wars_.assign(pairs, 0);
+  trade_pacts_.assign(pairs, 0);
 }
 
 std::size_t WorldState::pair_index(std::size_t i, std::size_t j, std::size_t n) noexcept {

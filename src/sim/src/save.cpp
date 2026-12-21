@@ -721,6 +721,8 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "inflation") << '=' << c.inflation << '\n';
     out << key_for("country", i, "interest_rate") << '=' << c.interest_rate << '\n';
     out << key_for("country", i, "seceded_from") << '=' << c.seceded_from << '\n';
+    // Optional inside v48 (absent in older saves; see the fallback on load).
+    out << key_for("country", i, "usd_per_unit") << '=' << c.usd_per_unit << '\n';
   }
 
   // Bilateral relations (unordered pairs) and directed stances. Deterministic
@@ -814,6 +816,25 @@ std::string serialize_simulation(const Simulation& sim) {
       }
     }
     out << "war_count=" << war_i << '\n' << war_block.str();
+  }
+  // Active trade agreements (unordered; i < j). Optional keys inside v48:
+  // older readers ignore them and older saves simply have none.
+  {
+    std::size_t pact_i = 0;
+    std::ostringstream pact_block;
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = i + 1; j < n; ++j) {
+        if (!world.trade_pact(world.countries()[i].id, world.countries()[j].id)) {
+          continue;
+        }
+        pact_block << key_for("trade_pact", pact_i, "a") << '='
+                   << world.countries()[i].id << '\n';
+        pact_block << key_for("trade_pact", pact_i, "b") << '='
+                   << world.countries()[j].id << '\n';
+        ++pact_i;
+      }
+    }
+    out << "trade_pact_count=" << pact_i << '\n' << pact_block.str();
   }
 
   out << "region_count=" << world.region_count() << '\n';
@@ -1211,6 +1232,12 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       c.seceded_from.clear();
     }
+    if (const auto it = map.find(key_for("country", idx, "usd_per_unit")); it != map.end()) {
+      c.usd_per_unit = parse_f64(it->second, "usd_per_unit");
+      if (!(c.usd_per_unit >= 0.0)) {
+        throw SaveError("country usd_per_unit out of range");
+      }
+    }
     countries.push_back(std::move(c));
   }
 
@@ -1391,6 +1418,33 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   WorldState world;
   world.set_countries(std::move(countries));
   world.set_regions(std::move(regions));
+  // Saves from before usd_per_unit: rebuild it from the sourced dollar GDP
+  // and today's GDP (the best figure left).
+  // Same rule as seed_external_sector: sourced countries first, then the
+  // world average for the rest (only when some country has a rate).
+  {
+    double usd_sum = 0.0;
+    double gdp_sum = 0.0;
+    bool missing = false;
+    for (auto& c : world.countries()) {
+      const double gdp = world.national_gdp(c.id);
+      if (!(c.usd_per_unit > 0.0) && c.external.world_weight > 0.0 && gdp > 0.0) {
+        c.usd_per_unit = c.external.world_weight / gdp;
+      }
+      if (c.external.world_weight > 0.0 && gdp > 0.0) {
+        usd_sum += c.external.world_weight;
+        gdp_sum += gdp;
+      }
+      missing = missing || !(c.usd_per_unit > 0.0);
+    }
+    if (missing && gdp_sum > 0.0) {
+      for (auto& c : world.countries()) {
+        if (!(c.usd_per_unit > 0.0)) {
+          c.usd_per_unit = usd_sum / gdp_sum;
+        }
+      }
+    }
+  }
 
   if (version >= 35) {
     const auto pair_count =
@@ -1472,6 +1526,20 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v38 leave at peace
+
+  // Trade agreements: optional keys (absent in saves made before they existed).
+  // Read after relations, sanctions and wars, which decide whether a pact can hold.
+  if (const auto it = map.find("trade_pact_count"); it != map.end()) {
+    const auto pact_count =
+        static_cast<std::size_t>(parse_u64(it->second, "trade_pact_count"));
+    for (std::size_t i = 0; i < pact_count; ++i) {
+      const auto a = require_key(map, key_for("trade_pact", i, "a"));
+      const auto b = require_key(map, key_for("trade_pact", i, "b"));
+      if (!world.set_trade_pact(a, b, true)) {
+        throw SaveError("invalid trade agreement");
+      }
+    }
+  }
 
   if (version >= 40) {
     const auto player = require_key(map, "player_country");

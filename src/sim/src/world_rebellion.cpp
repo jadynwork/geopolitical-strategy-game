@@ -24,6 +24,7 @@ void WorldState::append_country_preserving_relations(CountryState country) {
   std::vector<char> new_alliances(new_pairs, 0);
   std::vector<char> new_sanctions(n * n, 0);
   std::vector<char> new_wars(new_pairs, 0);
+  std::vector<char> new_pacts(new_pairs, 0);
   for (std::size_t i = 0; i < old_n; ++i) {
     for (std::size_t j = i + 1; j < old_n; ++j) {
       const std::size_t old_idx = pair_index(i, j, old_n);
@@ -36,6 +37,9 @@ void WorldState::append_country_preserving_relations(CountryState country) {
       }
       if (old_idx < wars_.size() && new_idx < new_wars.size()) {
         new_wars[new_idx] = wars_[old_idx];
+      }
+      if (old_idx < trade_pacts_.size() && new_idx < new_pacts.size()) {
+        new_pacts[new_idx] = trade_pacts_[old_idx];
       }
     }
   }
@@ -64,6 +68,7 @@ void WorldState::append_country_preserving_relations(CountryState country) {
   alliances_ = std::move(new_alliances);
   sanctions_ = std::move(new_sanctions);
   wars_ = std::move(new_wars);
+  trade_pacts_ = std::move(new_pacts);
 }
 
 std::string WorldState::make_breakaway_country_id(const RegionState& region) const {
@@ -165,6 +170,8 @@ void WorldState::secede_region_at(std::size_t region_index) {
   region.rebel_strength = 0.0;
   brk.readiness = parent->readiness;
   brk.seceded_from = parent_id;
+  // Same currency as the parent at the split.
+  brk.usd_per_unit = parent->usd_per_unit;
   // Spending / tax use CountryState defaults (placeholder).
   append_country_preserving_relations(std::move(brk));
 

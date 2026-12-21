@@ -136,7 +136,9 @@ PairAssessment assess_pair(const WorldState& world, const CountryState& from,
   const double sec_term = AssessmentParams::k_security * a.security;
   const double trust_term = AssessmentParams::k_trust * a.trust;
   const double threat_term = AssessmentParams::k_threat * a.threat;
-  const double stance = std::clamp(dep_term + sec_term + trust_term - threat_term,
+  const double pact_term =
+      world.trade_pact(from.id, toward.id) ? AssessmentParams::k_trade_pact : 0.0;
+  const double stance = std::clamp(dep_term + sec_term + trust_term + pact_term - threat_term,
                                    -AssessmentParams::k_stance_max,
                                    AssessmentParams::k_stance_max);
   if (std::fabs(stance) < AssessmentParams::k_stance_deadband) {
@@ -151,7 +153,7 @@ PairAssessment assess_pair(const WorldState& world, const CountryState& from,
       a.reason = reason;
     }
   };
-  consider(dep_term, StanceReason::Trade);
+  consider(dep_term + pact_term, StanceReason::Trade);
   consider(sec_term, StanceReason::Security);
   consider(trust_term, StanceReason::Trust);
   consider(-threat_term, a.rising ? StanceReason::RisingPower : StanceReason::Threat);
@@ -255,8 +257,11 @@ void WorldState::apply_ai_assessment(
     if (i < neighbours.size()) {
       salient.insert(salient.end(), neighbours[i].begin(), neighbours[i].end());
     }
+    // Allies and trade partners are always on the AI's mind.
     for (std::size_t j = 0; j < n; ++j) {
-      if (j != i && alliances_[pair_index(i, j, n)] != 0) {
+      const std::size_t pair = pair_index(i, j, n);
+      if (j != i && (alliances_[pair] != 0 ||
+                     (pair < trade_pacts_.size() && trade_pacts_[pair] != 0))) {
         salient.push_back(j);
       }
     }
@@ -270,7 +275,14 @@ void WorldState::apply_ai_assessment(
                              std::binary_search(neighbours[i].begin(), neighbours[i].end(), j);
       const double share =
           total > 0.0 ? std::max(0.0, countries_[j].external.world_weight) / total : 0.0;
-      stances_[i * n + j] = assess_pair(*this, self, countries_[j], next_door, share).stance;
+      double stance = assess_pair(*this, self, countries_[j], next_door, share).stance;
+      // An alliance the player signed binds the AI: it keeps the friendly
+      // stance the treaty needs unless its reading of the player turns hostile.
+      if (!player_country_id_.empty() && countries_[j].id == player_country_id_ &&
+          alliances_[pair_index(i, j, n)] != 0 && stance >= 0.0) {
+        stance = std::max(stance, EconomyParams::k_relation_friendly_threshold);
+      }
+      stances_[i * n + j] = stance;
     }
   }
 }

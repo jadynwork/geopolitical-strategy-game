@@ -42,6 +42,17 @@ constexpr int k_action_top = 38 + 3 * 17;
 constexpr int k_z_panel = 20;
 constexpr int k_z_label = 21;
 constexpr int k_z_button = 22;
+constexpr int k_z_menu_panel = 40;
+constexpr int k_z_menu_label = 41;
+constexpr int k_z_menu_button = 42;
+constexpr int k_menu_pad = 10;
+constexpr int k_menu_btn_w = 190;
+constexpr int k_menu_btn_h = 18;
+constexpr int k_menu_pitch = 22;
+constexpr int k_menu_header_pitch = 22;
+constexpr int k_menu_detail_gap = 10;
+constexpr int k_menu_close_w = 22;
+constexpr int k_menu_min_w = 360;
 
 /// Heading band: title, then a rule. Sized from the active face so the rule
 /// never crosses the title.
@@ -842,6 +853,22 @@ PlayHud build_play_hud(int width, int height) {
                         hud.overview_leader_label, hud.overview_leader_value,
                         hud.lift_btn, hud.peace_btn, hud.notice_label};
 
+  // Right-click country menu: above every page, hidden until opened.
+  {
+    auto& m = hud.country_menu;
+    m.panel = ui.add_panel({0, 0, 10, 10}, k_z_menu_panel);
+    m.title = ui.add_label(0, 0, "", k_z_menu_label, TextStyle::Heading);
+    m.summary = ui.add_label(0, 0, "", k_z_menu_label, TextStyle::Muted);
+    m.result = ui.add_label(0, 0, "", k_z_menu_label, TextStyle::Good);
+    m.close_btn = ui.add_button({0, 0, 10, 10}, "x", k_z_menu_button);
+    for (auto& row : m.rows) {
+      row.button = ui.add_button({0, 0, 10, 10}, "", k_z_menu_button);
+      row.label = ui.add_label(0, 0, "", k_z_menu_label, TextStyle::Muted);
+      row.detail = ui.add_label(0, 0, "", k_z_menu_label, TextStyle::Muted);
+    }
+    close_country_menu(hud);
+  }
+
   if (auto* day = ui.find(hud.speed_day_btn)) {
     day->selected = true;
   }
@@ -849,6 +876,143 @@ PlayHud build_play_hud(int width, int height) {
   set_play_tab(hud, PlayTab::Globe);
   layout_play_hud(hud, width, height);
   return hud;
+}
+
+void close_country_menu(PlayHud& hud) {
+  auto& m = hud.country_menu;
+  m.open = false;
+  for (const WidgetId id : {m.panel, m.title, m.summary, m.result, m.close_btn}) {
+    (void)hud.ui.set_visible(id, false);
+  }
+  for (auto& row : m.rows) {
+    (void)hud.ui.set_visible(row.button, false);
+    (void)hud.ui.set_visible(row.label, false);
+    (void)hud.ui.set_visible(row.detail, false);
+    row.action = -1;
+  }
+}
+
+void open_country_menu(PlayHud& hud, int x, int y, int screen_w, int screen_h,
+                       std::string_view target, std::string_view title,
+                       std::string_view summary,
+                       const std::vector<CountryMenuEntry>& entries) {
+  auto& m = hud.country_menu;
+  auto& ui = hud.ui;
+  const bool same_target = m.open && m.target == target;
+  close_country_menu(hud);
+  m.open = true;
+  m.target = std::string(target);
+  m.anchor_x = x;
+  m.anchor_y = y;
+  if (!same_target) {
+    (void)ui.set_label_text(m.result, "");
+  }
+  (void)ui.set_label_text(m.title, std::string(title));
+  (void)ui.set_label_text(m.summary, std::string(summary));
+
+  auto width_of = [&](WidgetId id) {
+    const Widget* w = ui.find(id);
+    return w ? w->bounds.width : 0;
+  };
+  const std::size_t count = std::min(entries.size(), m.rows.size());
+  int detail_w = 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto& e = entries[i];
+    auto& row = m.rows[i];
+    row.action = (!e.header && e.enabled) ? e.action : -1;
+    if (auto* b = ui.find(row.button)) {
+      b->text = e.label;
+    }
+    (void)ui.set_label_text(row.label, e.label);
+    (void)ui.set_label_style(row.label, e.header ? TextStyle::Accent : TextStyle::Muted);
+    (void)ui.set_label_text(row.detail, e.header ? std::string() : e.detail);
+    (void)ui.set_label_style(row.detail, e.enabled ? TextStyle::Body : TextStyle::Muted);
+    if (!e.header) {
+      detail_w = std::max(detail_w, width_of(row.detail));
+    }
+  }
+
+  const int band = k_menu_pad + 2 * k_line + 6;
+  int body_h = 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    body_h += entries[i].header ? k_menu_header_pitch : k_menu_pitch;
+  }
+  const int result_h = k_line + k_menu_pad;
+  const int w = std::max({k_menu_min_w,
+                          width_of(m.title) + k_menu_close_w + 3 * k_menu_pad,
+                          width_of(m.summary) + 2 * k_menu_pad,
+                          k_menu_btn_w + k_menu_detail_gap + detail_w + 2 * k_menu_pad});
+  const int h = band + k_body_gap + body_h + result_h;
+  // Keep the whole menu on screen; open toward the free side.
+  int px = x + 4;
+  int py = y + 4;
+  if (px + w > screen_w - k_margin) px = std::max(k_margin, x - w - 4);
+  if (py + h > screen_h - k_margin) py = std::max(k_margin, screen_h - k_margin - h);
+  px = std::max(0, std::min(px, std::max(0, screen_w - w)));
+  py = std::max(0, py);
+
+  place_panel(ui, m.panel, {px, py, w, h}, band);
+  (void)ui.set_bounds(m.title, {px + k_menu_pad, py + k_menu_pad, 0, 0});
+  (void)ui.set_bounds(m.summary, {px + k_menu_pad, py + k_menu_pad + k_line, 0, 0});
+  (void)ui.set_bounds(m.close_btn, {px + w - k_menu_pad - k_menu_close_w, py + k_menu_pad,
+                                    k_menu_close_w, k_menu_btn_h});
+  for (const WidgetId id : {m.panel, m.title, m.summary, m.close_btn, m.result}) {
+    (void)ui.set_visible(id, true);
+  }
+
+  int ry = py + band + k_body_gap;
+  const int text_h = gsg::text::cell_height();
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto& e = entries[i];
+    auto& row = m.rows[i];
+    const int pitch = e.header ? k_menu_header_pitch : k_menu_pitch;
+    const int text_y = ry + std::max(0, (k_menu_btn_h - text_h) / 2);
+    if (e.header) {
+      (void)ui.set_bounds(row.label, {px + k_menu_pad, text_y + 2, 0, 0});
+      (void)ui.set_visible(row.label, true);
+    } else {
+      if (e.enabled) {
+        (void)ui.set_bounds(row.button, {px + k_menu_pad, ry, k_menu_btn_w, k_menu_btn_h});
+        (void)ui.set_visible(row.button, true);
+      } else {
+        (void)ui.set_bounds(row.label, {px + k_menu_pad + 8, text_y, 0, 0});
+        (void)ui.set_visible(row.label, true);
+      }
+      (void)ui.set_bounds(row.detail,
+                          {px + k_menu_pad + k_menu_btn_w + k_menu_detail_gap, text_y, 0, 0});
+      (void)ui.set_visible(row.detail, true);
+    }
+    ry += pitch;
+  }
+  (void)ui.set_bounds(m.result, {px + k_menu_pad, ry + 2, 0, 0});
+}
+
+std::optional<int> country_menu_action(const PlayHud& hud, WidgetId id) {
+  const auto& m = hud.country_menu;
+  if (!m.open || id == k_invalid_id) {
+    return std::nullopt;
+  }
+  for (const auto& row : m.rows) {
+    if (row.button == id && row.action >= 0) {
+      return row.action;
+    }
+  }
+  return std::nullopt;
+}
+
+bool country_menu_contains(const PlayHud& hud, int x, int y) {
+  const auto& m = hud.country_menu;
+  if (!m.open) {
+    return false;
+  }
+  const Widget* w = hud.ui.find(m.panel);
+  return w && w->visible && w->bounds.contains(x, y);
+}
+
+void set_country_menu_result(PlayHud& hud, std::string_view text, bool good) {
+  auto& m = hud.country_menu;
+  (void)hud.ui.set_label_text(m.result, std::string(text));
+  (void)hud.ui.set_label_style(m.result, good ? TextStyle::Good : TextStyle::Bad);
 }
 
 }  // namespace gsg::ui
