@@ -351,7 +351,7 @@ GSG_TEST(forces_save_load_round_trip) {
     w.forces().sites()[w.regions().front().id] = gsg::SiteLevels{1, 0, 2, 0, 0};
     for (int i = 0; i < 3; ++i) sim.tick_one_day();
     const auto text = gsg::serialize_simulation(sim);
-    GSG_EXPECT(text.find("version=52") != std::string::npos);
+    GSG_EXPECT(text.find("version=53") != std::string::npos);
     gsg::Simulation loaded{};
     gsg::deserialize_simulation(loaded, text);
     GSG_EXPECT(loaded.world().forces() == sim.world().forces());

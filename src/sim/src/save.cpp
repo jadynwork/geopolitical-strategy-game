@@ -13,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 52;
+constexpr int k_format_version = 53;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -468,6 +468,17 @@ void write_inertia(std::ostream& out, const WorldState& world) {
       out << (k ? ";" : "") << c.government.adopted[k];
     }
     out << '\n';
+    // v53: law day counters and an early repeal's pending trust hit.
+    out << key_for("government", i, "law_days") << '=';
+    for (std::size_t k = 0; k < c.government.adopted.size(); ++k) {
+      out << (k ? "," : "")
+          << (k < c.government.days_in_force.size() ? c.government.days_in_force[k] : 0u);
+    }
+    out << '\n';
+    out << key_for("government", i, "since_change") << '=' << c.government.days_since_change
+        << '\n';
+    out << key_for("government", i, "trust_hit") << '=' << c.government.pending_trust_hit
+        << '\n';
   }
 }
 
@@ -545,6 +556,26 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
     const std::string laws = require_key(map, key_for("government", i, "laws"));
     if (!laws.empty()) {
       c.government.adopted = split_list(laws, ';');
+    }
+    c.government.days_in_force.assign(c.government.adopted.size(), 0);
+    c.government.days_since_change = GovernmentState::k_no_change;
+    c.government.pending_trust_hit = 0.0;
+    if (const auto it = map.find(key_for("government", i, "law_days")); it != map.end()) {
+      const auto parts = it->second.empty() ? std::vector<std::string>{}
+                                            : split_list(it->second, ',');
+      if (parts.size() != c.government.adopted.size()) {
+        throw SaveError("government law_days size mismatch");
+      }
+      for (std::size_t k = 0; k < parts.size(); ++k) {
+        c.government.days_in_force[k] =
+            static_cast<std::uint32_t>(parse_u64(parts[k], "government law_days"));
+      }
+      c.government.days_since_change = static_cast<std::uint32_t>(parse_u64(
+          require_key(map, key_for("government", i, "since_change")), "government since_change"));
+      c.government.pending_trust_hit = f64(key_for("government", i, "trust_hit"));
+      if (c.government.pending_trust_hit < 0.0) {
+        throw SaveError("government trust_hit out of range");
+      }
     }
   }
   for (std::size_t i = 0; i < world.regions().size(); ++i) {

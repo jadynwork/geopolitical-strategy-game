@@ -475,6 +475,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
     region.unrest = clamp01(region.unrest + delta);
     note_unrest(region, UnrestCause::Noise, before);
   }
+  apply_laws_day();
   apply_macro_day();
   apply_economy_day();
   apply_stability_day();

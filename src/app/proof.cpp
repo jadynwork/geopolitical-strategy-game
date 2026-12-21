@@ -72,13 +72,16 @@ struct Step {
   double value = 0.0;
   bool relative = false;
   bool back_to_start = false;
+  /// When set, the step enacts this law instead, on its day or on the first
+  /// later day the rules allow (capital and cooldown).
+  std::string law;
 };
 using Plan = std::vector<Step>;
 
 [[nodiscard]] Plan raise(int day, std::initializer_list<std::pair<Lever, double>> levers) {
   Plan plan;
   for (const auto& [lever, delta] : levers) {
-    plan.push_back({day, lever, delta, true, false});
+    plan.push_back({day, lever, delta, true, false, {}});
   }
   return plan;
 }
@@ -86,7 +89,7 @@ using Plan = std::vector<Step>;
 [[nodiscard]] Plan set_to(int day, std::initializer_list<std::pair<Lever, double>> levers) {
   Plan plan;
   for (const auto& [lever, value] : levers) {
-    plan.push_back({day, lever, value, false, false});
+    plan.push_back({day, lever, value, false, false, {}});
   }
   return plan;
 }
@@ -94,7 +97,18 @@ using Plan = std::vector<Step>;
 [[nodiscard]] Plan back_to_start(int day, std::initializer_list<Lever> levers) {
   Plan plan;
   for (const auto lever : levers) {
-    plan.push_back({day, lever, 0.0, false, true});
+    plan.push_back({day, lever, 0.0, false, true, {}});
+  }
+  return plan;
+}
+
+[[nodiscard]] Plan enact(int day, std::initializer_list<const char*> laws) {
+  Plan plan;
+  for (const char* law : laws) {
+    Step step;
+    step.day = day;
+    step.law = law;
+    plan.push_back(step);
   }
   return plan;
 }
@@ -205,13 +219,26 @@ public:
   Pins(const Plan& plan, CountryState* country) : plan_(plan) {
     if (country != nullptr) {
       for (const auto& step : plan_) {
-        start_.emplace(step.lever, lever_ref(*country, step.lever));
+        if (step.law.empty()) {
+          start_.emplace(step.lever, lever_ref(*country, step.lever));
+        }
       }
     }
   }
+  void apply(WorldState& world, const std::string& id, int day) {
+    for (const auto& step : plan_) {
+      if (!step.law.empty() && step.day == day) {
+        laws_.push_back(step.law);
+      }
+    }
+    for (auto it = laws_.begin(); it != laws_.end();) {
+      it = world.enact_law(id, *it) == LawError::None ? laws_.erase(it) : it + 1;
+    }
+    apply(world.find_country(id), day);
+  }
   void apply(CountryState* country, int day) {
     for (const auto& step : plan_) {
-      if (step.day == day) {
+      if (step.law.empty() && step.day == day) {
         const double base = start_[step.lever];
         pinned_[step.lever] = std::clamp(
             step.back_to_start ? base : (step.relative ? base + step.value : step.value), 0.0, 1.0);
@@ -228,6 +255,7 @@ private:
   const Plan& plan_;
   std::map<Lever, double> start_;
   std::map<Lever, double> pinned_;
+  std::vector<std::string> laws_;
 };
 
 [[nodiscard]] Run play(const Pack& pack, std::uint64_t seed, const std::string& id,
@@ -238,7 +266,7 @@ private:
   Run run;
   std::vector<int> days(sample_days);
   for (int day = 0; day <= k_days; ++day) {
-    pins.apply(world.find_country(id), day);
+    pins.apply(world, id, day);
     if (std::find(days.begin(), days.end(), day) != days.end()) {
       run.at[day] = sample(world, id);
     }
@@ -297,7 +325,7 @@ struct Check {
   auto& world = sim->world();
   Pins pins(plan, world.find_country(id));
   for (int day = 0; day <= k_days; ++day) {
-    pins.apply(world.find_country(id), day);
+    pins.apply(world, id, day);
     if (const auto* me = world.find_country(id)) {
       for (const auto tier : me->inertia.ratchet_tier) {
         if (tier > 0) {
@@ -362,10 +390,14 @@ int divergence(const Pack& pack, std::uint64_t seed) {
   };
   const std::vector<Focus> focus{
       {"GBR", Engine::Legitimacy,
-       raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Healthcare, 0.4}})},
-      {"USA", Engine::Military, raise(0, {{Lever::Military, 0.3}, {Lever::Research, 0.4}})},
+       join({raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Healthcare, 0.4}}),
+             enact(0, {"fiscal_rule", "civil_service_reform"})})},
+      {"USA", Engine::Military,
+       join({raise(0, {{Lever::Military, 0.3}, {Lever::Research, 0.4}}),
+             enact(0, {"professional_army", "forward_basing"})})},
       {"CHN", Engine::Economy,
-       raise(0, {{Lever::Energy, 0.4}, {Lever::Materials, 0.4}, {Lever::Agriculture, 0.4}})},
+       join({raise(0, {{Lever::Energy, 0.4}, {Lever::Materials, 0.4}, {Lever::Agriculture, 0.4}}),
+             enact(0, {"industrial_policy_act", "strategic_reserves_act"})})},
   };
   std::vector<Run> ctl;
   std::vector<Run> run;
@@ -422,7 +454,8 @@ int divergence(const Pack& pack, std::uint64_t seed) {
 
 int small(const Pack& pack, std::uint64_t seed) {
   const auto plan =
-      raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Military, 0.3}});
+      join({raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Military, 0.3}}),
+            enact(0, {"professional_army", "civil_service_reform"})});
   const Run est = play(pack, seed, "EST", plan, {0, 365});
   const Run usa = play(pack, seed, "USA", plan, {0, 365});
   const auto trust_gain = [](const Run& r) {

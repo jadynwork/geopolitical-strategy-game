@@ -135,7 +135,10 @@ GSG_TEST(inertia_state_laws_and_war_damage_survive_save_and_load) {
   a.inertia.gravity_start = 0.1;
   a.government.political_capital = 4.5;
   a.government.cooldown_days = 37;
-  a.government.adopted = {"universal_healthcare", "defence_pact_reform"};
+  a.government.adopted = {"universal_healthcare", "fiscal_rule"};
+  a.government.days_in_force = {40, 3};
+  a.government.days_since_change = 3;
+  a.government.pending_trust_hit = 0.03;
   w.regions()[1].war_damage = 0.25;
   w.forces().grievances().push_back({"aaa", "bbb", gsg::WarReason::Opportunism, 0.4});
   w.forces().crises().push_back({3, "aaa", "bbb", gsg::WarReason::BorderHostility, 400, 460, 0.7});
@@ -144,7 +147,7 @@ GSG_TEST(inertia_state_laws_and_war_damage_survive_save_and_load) {
   w.forces().war_goals().push_back({"bbb", "aaa", gsg::WarReason::DefendAlly, 471, {}});
 
   const auto text = gsg::serialize_simulation(sim);
-  GSG_EXPECT(text.find("version=52") != std::string::npos);
+  GSG_EXPECT(text.find("version=53") != std::string::npos);
   gsg::Simulation loaded{};
   gsg::deserialize_simulation(loaded, text);
   GSG_EXPECT(loaded.world() == sim.world());
@@ -169,7 +172,7 @@ GSG_TEST(inertia_old_saves_load_with_no_inertia_state) {
                      line.find("_war_damage=") != std::string::npos ||
                      line.rfind("grievance", 0) == 0 || line.rfind("crisis", 0) == 0 ||
                      line.rfind("war_goal", 0) == 0;
-    if (line == "version=52") {
+    if (line == "version=53") {
       old += "version=50\n";
     } else if (!v51) {
       old += line + "\n";
@@ -307,16 +310,18 @@ GSG_TEST(inertia_v51_save_takes_its_anchors_from_the_stocks) {
   (void)sim.world().seed_starting_programs({});
   sim.world().countries()[0].inertia.institutional_trust = 0.61;
   std::string text = gsg::serialize_simulation(sim);
-  const auto ver = text.find("version=52");
+  const auto ver = text.find("version=53");
   GSG_EXPECT(ver != std::string::npos);
-  text.replace(ver, std::string("version=52").size(), "version=51");
+  text.replace(ver, std::string("version=53").size(), "version=51");
   std::string v51;
   std::size_t start = 0;
   while (start < text.size()) {
     const auto end = text.find('\n', start);
     const std::string line = text.substr(start, end == std::string::npos ? std::string::npos
                                                                          : end - start);
-    if (line.find("_anchor=") == std::string::npos) {
+    if (line.find("_anchor=") == std::string::npos && line.find("_law_days=") == std::string::npos &&
+        line.find("_since_change=") == std::string::npos &&
+        line.find("_trust_hit=") == std::string::npos) {
       v51 += line + "\n";
     }
     if (end == std::string::npos) {

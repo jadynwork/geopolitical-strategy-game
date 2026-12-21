@@ -1282,6 +1282,7 @@ enum class UnrestCause : std::uint8_t {
   FoodShortage,       // food running short or out
   Spread,             // riots, rebels or civil war in sibling regions
   GovernmentChange,   // a change of government capped unrest
+  LawChange,          // a law enacted or repealed in the last 30 days (laws.hpp)
   Count
 };
 
@@ -1466,6 +1467,11 @@ public:
   bool set_energy_spending(std::string_view country_id, double level) noexcept;
   bool set_materials_spending(std::string_view country_id, double level) noexcept;
   bool set_debt_repayment(std::string_view country_id, double level) noexcept;
+  /// Enacts or repeals a law for a country (laws.hpp): spends political
+  /// capital, starts the legislative cooldown and 30 days of unrest. Returns
+  /// why it was refused, or LawError::None.
+  LawError enact_law(std::string_view country_id, std::string_view law_id);
+  LawError repeal_law(std::string_view country_id, std::string_view law_id);
   /// Directed stance from one country toward another in [-1, 1].
   bool set_stance(std::string_view from_id, std::string_view toward_id,
                   double stance) noexcept;
@@ -1550,6 +1556,10 @@ public:
   /// Seeds every country's inertia state for a new game (called by
   /// seed_starting_programs, after the sliders are set).
   void seed_inertia(const std::vector<data::StatRow>& rows);
+  /// Laws in force (laws.hpp): cooldown and counters, capital regeneration,
+  /// slider bands, approval, and the unrest of a recent change. Runs first in
+  /// advance_day so the bands hold whatever set the sliders.
+  void apply_laws_day() noexcept;
   /// Stage 5: trade volumes, real exchange rate, current account, reserves
   /// (external.hpp). Runs before inflation so import prices reach today's
   /// Phillips target.

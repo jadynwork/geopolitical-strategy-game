@@ -317,7 +317,7 @@ GSG_TEST(secession_save_load_and_old_save) {
     original.replace_state(std::move(clock), std::move(rng), std::move(world));
   }
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=52") != std::string::npos);
+  GSG_EXPECT(text.find("version=53") != std::string::npos);
   GSG_EXPECT(text.find("rebelling_days=") != std::string::npos);
   GSG_EXPECT(text.find("seceded_from=") != std::string::npos);
 
@@ -398,7 +398,7 @@ region0_gdp=0x1.f4p+9
   GSG_EXPECT(old.world().regions()[0].rebelling_days == 0);
   GSG_EXPECT(old.world().regions()[0].country == "aaa");
   const auto upgraded = gsg::serialize_simulation(old);
-  GSG_EXPECT(upgraded.find("version=52") != std::string::npos);
+  GSG_EXPECT(upgraded.find("version=53") != std::string::npos);
 }
 
 GSG_TEST(secession_determinism) {
