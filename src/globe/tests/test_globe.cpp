@@ -2095,6 +2095,17 @@ void test_shade_rings_fills_ground() {
   expect(alpha_at(img, 49.7, 33.7) == 90, "inside the ring is tinted");
   expect(alpha_at(img, 49.0, 33.0) == 0, "a hole stays open");
   expect(alpha_at(img, 50.5, 33.0) == 0, "outside the ring is untouched");
+  // A corner on a sparse stretch survives next to a very detailed one.
+  LatLonRing uneven;
+  for (int i = 0; i <= 20000; ++i) {
+    uneven.points.push_back({48.f, 32.f + 2.f * static_cast<float>(i) / 20000.f});
+  }
+  uneven.points.push_back({50.f, 34.f});
+  uneven.points.push_back({50.f, 32.f});
+  gsg::draw::Image corner(w, h, {0, 0, 0, 0});
+  shade_rings(corner, cam, {uneven}, tint);
+  expect(alpha_at(corner, 49.8, 33.8) == 90, "far corner of an uneven ring is tinted");
+  expect(alpha_at(corner, 49.8, 32.2) == 90, "near corner of an uneven ring is tinted");
   // A ring that runs off every side of the screen still fills all of it.
   gsg::draw::Image full(w, h, {0, 0, 0, 0});
   shade_rings(full, cam, {square(12.f)}, tint);

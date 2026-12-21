@@ -16,7 +16,7 @@
   only. Everything fades with the sector grid, like the state names.
 
 The tint is drawn on the CPU into the HUD image (`globe::shade_rings`) from the
-grouped region outlines, at most about 600 points a ring, and only for states
+grouped region outlines, thinned to about 400 steps across a ring, and only for states
 with damage.
 
 ## Reopen when

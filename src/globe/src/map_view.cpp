@@ -115,11 +115,28 @@ void shade_rings(gsg::draw::Image& image, const OrbitCamera& camera,
   float top = static_cast<float>(h);
   float bottom = 0.f;
   for (const auto& ring : rings) {
-    // Enough points for a tint; full outlines run to tens of thousands.
-    const std::size_t step = std::max<std::size_t>(1, ring.points.size() / 600);
+    // Full outlines run to tens of thousands of points: keep one per step of
+    // ground. By distance, not by count, so corners on sparse stretches
+    // (straight borders beside a detailed coast) survive.
+    float lat0 = 90.f;
+    float lat1 = -90.f;
+    float lon0 = 180.f;
+    float lon1 = -180.f;
+    for (const auto& p : ring.points) {
+      lat0 = std::min(lat0, p.latitude_deg);
+      lat1 = std::max(lat1, p.latitude_deg);
+      lon0 = std::min(lon0, p.longitude_deg);
+      lon1 = std::max(lon1, p.longitude_deg);
+    }
+    const float step = std::max(lat1 - lat0, lon1 - lon0) / 400.f;
+    const LatLon* kept = nullptr;
     pts.clear();
-    for (std::size_t i = 0; i < ring.points.size(); i += step) {
-      const auto& p = ring.points[i];
+    for (const auto& p : ring.points) {
+      if (kept != nullptr && std::abs(p.latitude_deg - kept->latitude_deg) < step &&
+          std::abs(p.longitude_deg - kept->longitude_deg) < step) {
+        continue;
+      }
+      kept = &p;
       const Vec3 n = lat_lon_to_unit(p.latitude_deg, p.longitude_deg);
       float x = 0.f;
       float y = 0.f;
