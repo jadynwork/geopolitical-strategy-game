@@ -1,6 +1,7 @@
 #include "gsg/sim/forces.hpp"
 
 #include "gsg/sim/world_state.hpp"
+#include "gsg/sim/assessment.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -481,6 +482,13 @@ void remove_dead_companies(ForcesState& f) {
 } // namespace
 
 // ---------------------------------------------------------------- AI wars
+
+std::string crisis_text(const WorldState& world, const Crisis& c) {
+  const auto* a = world.find_country(c.aggressor);
+  const auto* t = world.find_country(c.target);
+  return (a ? a->name : c.aggressor) + " threatens " + (t ? t->name : c.target) + " " +
+         std::string(war_reason_text(c.reason));
+}
 
 std::string_view war_reason_text(WarReason reason) noexcept {
   switch (reason) {
@@ -1801,29 +1809,34 @@ void drop_war_goal(ForcesState& f, const std::string& aggressor, const std::stri
               goals.end());
 }
 
-/// Fix log item 8: whether this AI country declares war now, and on whom.
-/// Same rules the player plays by (set_war), with a stated reason, and rare:
-/// a grace period, a cooldown, enough ready companies, a shared border, and
-/// a seeded roll per reason.
+/// Fix log item 8, with P2f crises: whether this AI country declares war
+/// now, and on whom. Same rules the player plays by (set_war), with a stated
+/// reason, and rare: a grace period, a cooldown, enough ready companies and a
+/// shared border. An ally under attack next door is answered on a seeded
+/// roll as before. Every other reason first builds a grievance while it
+/// holds; at 1 the grievance surfaces as a crisis the target can defuse, and
+/// only a crisis that survives its k_crisis_days can end in war, on a seeded
+/// roll. Updates this country's grievances and crises as it goes.
 std::optional<WarDeclaration> ai_war_decision(
-    const WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx,
+    WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx,
     const CountryState& country, std::size_t ci) {
-  const auto& f = world.forces();
+  auto& f = world.forces();
   const auto& map = f.map();
   const std::uint64_t day = f.day();
-  if (!map || day < ForcesParams::k_ai_war_grace_days) return std::nullopt;
+  if (!map) return std::nullopt;
+  bool gates = day >= ForcesParams::k_ai_war_grace_days;
   for (const auto& d : f.war_declarations()) {
     if (d.aggressor == country.id && day < d.day + ForcesParams::k_ai_war_cooldown_days) {
-      return std::nullopt;
+      gates = false;
     }
   }
   const auto* cap = region_by_id(world, country.capital_region);
-  if (!cap || cap->country != country.id || cap->rebelling) return std::nullopt;
+  if (!cap || cap->country != country.id || cap->rebelling) gates = false;
   int ready = 0;
   for (const auto& c : f.companies()) {
     if (c.owner == country.id && c.engagement == 0 && c.training_days == 0) ++ready;
   }
-  if (ready < ForcesParams::k_ai_war_min_companies) return std::nullopt;
+  if (ready < ForcesParams::k_ai_war_min_companies) gates = false;
 
   // Neighbours across a land border, in region order (deterministic).
   std::vector<std::string> neighbours;
@@ -1846,65 +1859,131 @@ std::optional<WarDeclaration> ai_war_decision(
                                   (fnv1a(target) << 1) ^ (static_cast<std::uint64_t>(reason) + ci));
     return unit_from(h);
   };
-  const auto try_reason = [&](const std::string& target, WarReason reason,
-                              double chance) -> std::optional<WarDeclaration> {
-    if (world.at_war(country.id, target) || world.allied(country.id, target)) return std::nullopt;
-    if (roll(target, reason) >= chance) return std::nullopt;
-    return WarDeclaration{day, country.id, target, reason};
+  const auto open_war = [&](const std::string& target) {
+    return !world.at_war(country.id, target) && !world.allied(country.id, target);
   };
   // 1. An ally under attack next door.
-  for (const auto& target : neighbours) {
-    for (const auto& ally : world.countries()) {
-      if (ally.id == country.id || ally.id == target) continue;
-      if (world.allied(country.id, ally.id) && world.at_war(ally.id, target)) {
-        if (auto d = try_reason(target, WarReason::DefendAlly, ForcesParams::k_ai_war_chance_ally)) {
-          return d;
+  if (gates) {
+    for (const auto& target : neighbours) {
+      for (const auto& ally : world.countries()) {
+        if (ally.id == country.id || ally.id == target) continue;
+        if (world.allied(country.id, ally.id) && world.at_war(ally.id, target)) {
+          if (open_war(target) &&
+              roll(target, WarReason::DefendAlly) < ForcesParams::k_ai_war_chance_ally) {
+            return WarDeclaration{day, country.id, target, WarReason::DefendAlly};
+          }
+          break;
         }
-        break;
       }
     }
   }
+  // 2-4. Which grievances hold today.
+  std::vector<std::pair<std::string, WarReason>> holding;
   const double own_strength = country.army_strength;
   const bool militarist = government_personality(country.iso2.empty() ? country.id : country.iso2) ==
                           GovernmentPersonality::militarist;
   for (const auto& target : neighbours) {
     const auto* t = world.find_country(target);
-    if (!t) continue;
+    if (!t || !open_war(target)) continue;
     // 2. A breakaway of ours.
     if (t->seceded_from == country.id && own_strength > t->army_strength) {
-      if (auto d = try_reason(target, WarReason::ReclaimBreakaway,
-                              ForcesParams::k_ai_war_chance_reclaim)) {
-        return d;
-      }
+      holding.emplace_back(target, WarReason::ReclaimBreakaway);
+      continue;
     }
+    // P2f: the target's credible defence and its allies count (assessment.hpp).
+    const bool deterred = war_readiness(world, country, *t).deterred;
     // 3. A hostile neighbour we far outgun.
-    // P2e: a credible deterrent needs a bigger margin to attack.
-    const double ratio = ratchet_tier(*t, Ratchet::CredibleDeterrent) > 0
-                             ? InertiaParams::k_deterrent_ratio
-                             : ForcesParams::k_ai_war_strength_ratio;
-    if (world.relation_between(country.id, target) <= EconomyParams::k_relation_hostile_threshold &&
-        own_strength >= ratio * t->army_strength && own_strength > 0.0) {
-      if (auto d = try_reason(target, WarReason::BorderHostility,
-                              ForcesParams::k_ai_war_chance_border)) {
-        return d;
-      }
+    if (!deterred &&
+        world.relation_between(country.id, target) <= EconomyParams::k_relation_hostile_threshold) {
+      holding.emplace_back(target, WarReason::BorderHostility);
+      continue;
     }
     // 4. A militarist government preys on a neighbour in turmoil.
-    if (militarist && own_strength >= ratio * t->army_strength && own_strength > 0.0) {
+    if (militarist && !deterred) {
       bool turmoil = t->approval < ForcesParams::k_ai_war_turmoil_approval;
       for (const auto& r : world.regions()) {
         if (turmoil) break;
         turmoil = r.country == target && r.rebelling;
       }
-      if (turmoil) {
-        if (auto d = try_reason(target, WarReason::Opportunism,
-                                ForcesParams::k_ai_war_chance_opportunism)) {
-          return d;
-        }
+      if (turmoil) holding.emplace_back(target, WarReason::Opportunism);
+    }
+  }
+  // Grievances build while their reason holds and fade when it doesn't.
+  auto& grievances = f.grievances();
+  for (auto& g : grievances) {
+    if (g.aggressor != country.id) continue;
+    const bool holds = std::any_of(holding.begin(), holding.end(), [&](const auto& h) {
+      return h.first == g.target && h.second == g.reason;
+    });
+    g.value += holds ? ForcesParams::k_grievance_step : -ForcesParams::k_grievance_relief;
+  }
+  for (const auto& [target, reason] : holding) {
+    const bool known = std::any_of(grievances.begin(), grievances.end(), [&](const Grievance& g) {
+      return g.aggressor == country.id && g.target == target && g.reason == reason;
+    });
+    if (!known && grievances.size() < ForcesParams::k_grievance_keep) {
+      grievances.push_back({country.id, target, reason, ForcesParams::k_grievance_step});
+    }
+  }
+  grievances.erase(std::remove_if(grievances.begin(), grievances.end(),
+                                  [](const Grievance& g) { return !(g.value > 0.0); }),
+                   grievances.end());
+  for (auto& g : grievances) {
+    g.value = std::min(g.value, ForcesParams::k_grievance_max);
+  }
+  // A grievance at 1 surfaces as a crisis; a crisis lasts k_crisis_days.
+  auto& crises = f.crises();
+  const auto grievance_of = [&](const Crisis& c) -> double {
+    for (const auto& g : grievances) {
+      if (g.aggressor == c.aggressor && g.target == c.target && g.reason == c.reason) {
+        return g.value;
+      }
+    }
+    return 0.0;
+  };
+  for (const auto& g : grievances) {
+    if (g.aggressor != country.id || g.value < ForcesParams::k_crisis_threshold) continue;
+    const bool open = std::any_of(crises.begin(), crises.end(), [&](const Crisis& c) {
+      return c.aggressor == g.aggressor && c.target == g.target;
+    });
+    if (!open && crises.size() < ForcesParams::k_grievance_keep) {
+      const auto id = static_cast<std::uint32_t>(
+          mix64(day ^ fnv1a(g.aggressor) ^ (fnv1a(g.target) << 1)) & 0x7FFFFFFFu);
+      crises.push_back({id, g.aggressor, g.target, g.reason, day,
+                        day + ForcesParams::k_crisis_days, g.value});
+    }
+  }
+  std::optional<WarDeclaration> decision;
+  for (auto& c : crises) {
+    if (c.aggressor != country.id) continue;
+    c.grievance = grievance_of(c);
+    if (day < c.day_ends || decision) continue;
+    // The crisis is over: it survived if the grievance still stands.
+    if (gates && c.grievance >= ForcesParams::k_crisis_threshold && open_war(c.target)) {
+      const double chance = c.reason == WarReason::ReclaimBreakaway
+                                ? ForcesParams::k_crisis_war_chance_reclaim
+                                : ForcesParams::k_crisis_war_chance;
+      if (roll(c.target, c.reason) < chance) {
+        decision = WarDeclaration{day, country.id, c.target, c.reason};
       }
     }
   }
-  return std::nullopt;
+  // Ended crises close, defused ones (grievance gone) at once; their
+  // grievance starts again from nothing.
+  const auto closes = [&](const Crisis& c) {
+    return c.aggressor == country.id && (day >= c.day_ends || !(c.grievance > 0.0));
+  };
+  for (const auto& c : crises) {
+    if (!closes(c) || !(day >= c.day_ends)) continue;
+    grievances.erase(std::remove_if(grievances.begin(), grievances.end(),
+                                    [&](const Grievance& g) {
+                                      return g.aggressor == c.aggressor && g.target == c.target &&
+                                             g.reason == c.reason;
+                                    }),
+                     grievances.end());
+  }
+  crises.erase(std::remove_if(crises.begin(), crises.end(), closes), crises.end());
+  return decision;
 }
 
 void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx) {

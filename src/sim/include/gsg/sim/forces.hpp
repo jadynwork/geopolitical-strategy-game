@@ -319,7 +319,7 @@ struct WarDeclaration {
 [[nodiscard]] std::string war_declaration_text(const WorldState& world, const WarDeclaration& d);
 
 /// A grievance one AI country builds up against another while a war reason
-/// holds (docs/INERTIA_ARCHITECTURE.md 2.8; saved from v51). Not yet used.
+/// holds (docs/INERTIA_ARCHITECTURE.md 2.8; saved from v51; used from P2f).
 struct Grievance {
   std::string aggressor;
   std::string target;
@@ -345,6 +345,9 @@ struct Crisis {
 
 /// What a declared war is for: the regions the aggressor means to take or
 /// restore (saved from v51). Peace settles on these regions.
+/// "Ruritania threatens Borduria over a hostile border" (P2f).
+[[nodiscard]] std::string crisis_text(const WorldState& world, const Crisis& c);
+
 struct WarGoal {
   std::string aggressor;
   std::string target;
@@ -432,6 +435,21 @@ struct ForcesParams {
   static constexpr double k_ai_war_turmoil_approval = 0.45;
   /// Army strength the aggressor needs over a hostile neighbour.
   static constexpr double k_ai_war_strength_ratio = 2.0;
+  /// P2f crises before war (INERTIA_ARCHITECTURE.md 2.8). A reason that
+  /// holds adds k_grievance_step to its grievance each AI period and one that
+  /// doesn't takes k_grievance_relief off; at k_crisis_threshold a crisis
+  /// opens for k_crisis_days, and if the grievance still stands when it ends,
+  /// war follows on a seeded roll of k_crisis_war_chance (reclaiming a
+  /// breakaway: k_crisis_war_chance_reclaim). The monthly k_ai_war_chance_*
+  /// rolls now apply only to defending an ally.
+  static constexpr double k_grievance_step = 0.25;
+  static constexpr double k_grievance_relief = 0.5;
+  static constexpr double k_grievance_max = 2.0;
+  static constexpr double k_crisis_threshold = 1.0;
+  static constexpr std::uint64_t k_crisis_days = 60;
+  static constexpr double k_crisis_war_chance = 0.35;
+  static constexpr double k_crisis_war_chance_reclaim = 0.6;
+  static constexpr std::size_t k_grievance_keep = 64;
   /// Ready companies an AI needs before it declares.
   static constexpr int k_ai_war_min_companies = 2;
   /// Two AI countries at war make peace at the latest after this many days

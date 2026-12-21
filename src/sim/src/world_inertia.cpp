@@ -2,6 +2,7 @@
 // P2a). The maths is in inertia.hpp; this file applies it to every seeded
 // country once a day, and seeds new games from the statistics pack.
 #include "gsg/sim/inertia.hpp"
+#include "gsg/sim/assessment.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
 
@@ -255,6 +256,18 @@ void WorldState::apply_inertia_day() noexcept {
       country.readiness =
           std::max(clamp01(country.readiness), InertiaParams::k_readiness_doctrine * n.doctrine);
     }
+    // Gravity's one-year average (P2f); a save from before P2f starts it here.
+    {
+      const double g = national_gravity(n);
+      if (!(n.gravity_slow > 0.0)) {
+        n.gravity_slow = g;
+        if (!(n.gravity_start > 0.0)) {
+          n.gravity_start = g;
+        }
+      } else {
+        n.gravity_slow += (g - n.gravity_slow) * dt_days / AssessmentParams::k_gravity_slow_days;
+      }
+    }
     e.level_factor = inertia_level_factor(n);
     e.level_change = before > 0.0 ? e.level_factor / before - 1.0 : 0.0;
     country.inertia_explain = e;
@@ -353,6 +366,8 @@ void WorldState::seed_inertia(const std::vector<data::StatRow>& rows) {
               k_bands_durable.size());
     seed_tier(Ratchet::VeteranDoctrine, n.doctrine, k_bands_veteran.data(),
               k_bands_veteran.size());
+    n.gravity_slow = national_gravity(n);
+    n.gravity_start = n.gravity_slow;
     country.inertia = n;
     country.inertia_explain = InertiaExplain{};
     country.government.political_capital = LawParams::k_starting_capital;

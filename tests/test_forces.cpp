@@ -891,3 +891,33 @@ GSG_TEST(doctrine_follows_the_armys_veterans) {
   // A country with no veterans keeps its doctrine.
   GSG_EXPECT(std::abs(w.find_country("ccc")->inertia.doctrine - anchor) < 1e-9);
 }
+
+// ---------------------------------------------------------------- P2f crises
+
+GSG_TEST(ai_grievance_surfaces_as_a_crisis_that_the_target_can_defuse) {
+  auto w = make_world();
+  w.set_player_country("ccc");
+  give_ready_companies(w, "bbb", "bbb_cap", 3);
+  w.find_country("bbb")->army_strength = 10.0;
+  w.find_country("aaa")->army_strength = 2.0;
+  GSG_EXPECT(w.set_relation("aaa", "bbb", -0.8));
+  int day = 0;
+  for (; day < 365 && w.forces().crises().empty(); ++day) {
+    gsg::apply_forces_day(w);
+    w.find_country("bbb")->treasury = 1.0e6;
+  }
+  GSG_EXPECT(!w.forces().crises().empty());
+  if (w.forces().crises().empty()) return;
+  const auto c = w.forces().crises().front();
+  GSG_EXPECT(c.aggressor == "bbb" && c.target == "aaa");
+  GSG_EXPECT(c.reason == gsg::WarReason::BorderHostility);
+  GSG_EXPECT(c.day_ends == c.day_started + gsg::ForcesParams::k_crisis_days);
+  GSG_EXPECT(gsg::crisis_text(w, c) == "bbb threatens aaa over a hostile border");
+  GSG_EXPECT(w.forces().war_declarations().empty());
+  // aaa mends the relation: the grievance fades and the crisis closes, no war.
+  GSG_EXPECT(w.set_relation("aaa", "bbb", 0.0));
+  run_days(w, static_cast<int>(gsg::ForcesParams::k_crisis_days) + 90);
+  GSG_EXPECT(w.forces().crises().empty());
+  GSG_EXPECT(w.forces().grievances().empty());
+  GSG_EXPECT(!w.at_war("aaa", "bbb"));
+}

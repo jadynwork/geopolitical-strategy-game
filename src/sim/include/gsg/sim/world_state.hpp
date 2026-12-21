@@ -1598,6 +1598,12 @@ public:
   /// or of id when iso2 is empty, and is not saved.
   void apply_ai_governments() noexcept;
 
+  /// P2f (assessment.hpp): every AI country reads its salient countries
+  /// (neighbours, allies, the highest-gravity ten) and sets its stance toward
+  /// each to the assessment's offset, zero inside the deadband. Run monthly
+  /// at the end of apply_ai_governments. `neighbours` is land_neighbours().
+  void apply_ai_assessment(const std::vector<std::vector<std::size_t>>& neighbours) noexcept;
+
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
     return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
            a.relations_ == b.relations_ && a.stances_ == b.stances_ &&

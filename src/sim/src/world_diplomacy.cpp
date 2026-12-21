@@ -260,6 +260,12 @@ bool WorldState::trade_blocked_between(std::size_t a, std::size_t b) const noexc
   return false;
 }
 
+namespace {
+/// How far below the friendly threshold a trusted alliance survives
+/// (× the lower of the two countries' institutional trust).
+constexpr double k_alliance_durability = 0.3;
+} // namespace
+
 void WorldState::apply_relations_day() noexcept {
   const std::size_t n = countries_.size();
   const std::size_t pairs = n < 2 ? 0 : (n * (n - 1)) / 2;
@@ -297,10 +303,18 @@ void WorldState::apply_relations_day() noexcept {
       const bool stances_friendly =
           stance_ij >= EconomyParams::k_relation_friendly_threshold &&
           stance_ji >= EconomyParams::k_relation_friendly_threshold;
+      // P2f durable alliances: once formed, an alliance between trusted
+      // states holds until the stances fall further than they had to rise.
+      const double trust = std::min(
+          countries_[i].inertia.seeded ? countries_[i].inertia.institutional_trust : 0.0,
+          countries_[j].inertia.seeded ? countries_[j].inertia.institutional_trust : 0.0);
+      const double keep_threshold = EconomyParams::k_relation_friendly_threshold -
+                                    k_alliance_durability * clamp01(trust);
+      const bool stances_keep = stance_ij >= keep_threshold && stance_ji >= keep_threshold;
       const bool not_hostile =
           relations_[idx] > EconomyParams::k_relation_hostile_threshold;
       if (alliances_[idx] != 0) {
-        if (!stances_friendly || !not_hostile || either_sanctions || wartime) {
+        if (!stances_keep || !not_hostile || either_sanctions || wartime) {
           alliances_[idx] = 0;
         }
       } else if (stances_friendly && not_hostile && !either_sanctions &&

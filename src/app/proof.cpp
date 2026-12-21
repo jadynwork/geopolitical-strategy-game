@@ -2,6 +2,7 @@
 
 #include "gsg/data/loader.hpp"
 #include "gsg/data/statistics.hpp"
+#include "gsg/sim/assessment.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/report.hpp"
@@ -31,7 +32,7 @@ constexpr bool k_check_persistence = true;  // P2a level channel
 constexpr bool k_check_flows = true;        // P2e smaller demand flows
 constexpr bool k_check_mass = true;         // P2b mass and agility (with P2e)
 constexpr bool k_check_bandwidth = true;    // P2e bandwidth and ratchets
-constexpr bool k_check_ai = false;          // P2f AI gravity
+constexpr bool k_check_ai = true;           // P2f AI gravity
 
 constexpr int k_days = 1460;
 
@@ -185,6 +186,8 @@ struct Sample {
 struct Run {
   std::map<int, Sample> at;  // day -> sample
   std::vector<double> stance_toward;  // every country's stance toward the one under test, at the end
+  std::vector<gsg::StanceReason> reason_toward;  // and why, from the assessment at the end
+  std::vector<double> military;  // every country's military slider at the end
   std::size_t ai_wars = 0;
 };
 
@@ -279,6 +282,19 @@ private:
   }
   for (const auto& c : world.countries()) {
     run.stance_toward.push_back(world.stance_toward(c.id, id));
+    run.military.push_back(c.military_spending);
+  }
+  const auto neighbours = gsg::land_neighbours(world);
+  double total = 0.0;
+  for (const auto& c : world.countries()) total += std::max(0.0, c.external.world_weight);
+  const auto* me = world.find_country(id);
+  const auto& all = world.countries();
+  const std::size_t mi = static_cast<std::size_t>(me - all.data());
+  for (std::size_t k = 0; k < all.size(); ++k) {
+    const bool next_door =
+        std::binary_search(neighbours[k].begin(), neighbours[k].end(), mi);
+    const double share = total > 0.0 ? std::max(0.0, me->external.world_weight) / total : 0.0;
+    run.reason_toward.push_back(gsg::assess_pair(world, all[k], *me, next_door, share).reason);
   }
   run.ai_wars = world.forces().war_declarations().size();
   return run;
@@ -399,17 +415,21 @@ int divergence(const Pack& pack, std::uint64_t seed) {
     std::string id;
     Engine engine;
     Plan plan;
+    gsg::StanceReason reason;
   };
   const std::vector<Focus> focus{
       {"GBR", Engine::Legitimacy,
        join({raise(0, {{Lever::Stability, 0.6}, {Lever::Education, 0.6}, {Lever::Healthcare, 0.6}}),
-             enact(0, {"fiscal_rule", "civil_service_reform"})})},
+             enact(0, {"fiscal_rule", "civil_service_reform"})}),
+       gsg::StanceReason::Trust},
       {"USA", Engine::Military,
        join({raise(0, {{Lever::Military, 0.3}, {Lever::Research, 0.4}}),
-             enact(0, {"professional_army", "forward_basing"})})},
+             enact(0, {"professional_army", "forward_basing"})}),
+       gsg::StanceReason::Security},
       {"CHN", Engine::Economy,
        join({raise(0, {{Lever::Energy, 0.6}, {Lever::Materials, 0.6}, {Lever::Agriculture, 0.6}}),
-             enact(0, {"industrial_policy_act", "strategic_reserves_act"})})},
+             enact(0, {"industrial_policy_act", "strategic_reserves_act"})}),
+       gsg::StanceReason::Trade},
   };
   std::vector<Run> ctl;
   std::vector<Run> run;
@@ -418,6 +438,7 @@ int divergence(const Pack& pack, std::uint64_t seed) {
     run.push_back(play(pack, seed, f.id, f.plan, {0, k_days}));
   }
   std::vector<Check> checks;
+  int rising = 0;
   const auto gain = [&](std::size_t i, Engine e) {
     return index_of(run[i].at.at(k_days), e) - index_of(ctl[i].at.at(k_days), e);
   };
@@ -453,13 +474,23 @@ int divergence(const Pack& pack, std::uint64_t seed) {
                       tiers > 0, fmt("%.0f new tiers", static_cast<double>(tiers))});
     int moved = 0;
     for (std::size_t k = 0; k < run[i].stance_toward.size(); ++k) {
-      if (std::fabs(run[i].stance_toward[k] - ctl[i].stance_toward[k]) > 0.05) {
+      if (std::fabs(run[i].stance_toward[k] - ctl[i].stance_toward[k]) > 0.05 &&
+          run[i].reason_toward[k] == focus[i].reason) {
         ++moved;
       }
     }
-    checks.push_back({"at least 3 AI countries change stance toward " + focus[i].id, k_check_ai,
-                      moved >= 3, fmt("%.0f countries", static_cast<double>(moved))});
+    checks.push_back({"at least 3 AI countries change stance toward " + focus[i].id + " for " +
+                          std::string(gsg::stance_reason_name(focus[i].reason)),
+                      k_check_ai, moved >= 3, fmt("%.0f countries", static_cast<double>(moved))});
+    for (std::size_t k = 0; k < run[i].reason_toward.size(); ++k) {
+      if (run[i].reason_toward[k] == gsg::StanceReason::RisingPower &&
+          run[i].military[k] > ctl[i].military[k]) {
+        ++rising;
+      }
+    }
   }
+  checks.push_back({"at least one AI neighbour of a rising power raises its military",
+                    k_check_ai, rising >= 1, fmt("%.0f countries", static_cast<double>(rising))});
   return report("divergence (GBR, USA, CHN)", checks);
 }
 
