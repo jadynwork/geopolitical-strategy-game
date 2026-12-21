@@ -10,6 +10,7 @@
 #include "gsg/sim/supply.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "gsg/tacmap/overlay.hpp"
+#include "gsg/tacmap/panels.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -148,6 +149,8 @@ private:
   };
   void run_command(WorldState& world, Command c);
   [[nodiscard]] std::string buy_region(const WorldState& world) const;
+  void paint_battle(draw::Image& image, const WorldState& world, const Engagement& e);
+  void paint_commands(draw::Image& image, const WorldState& world);
   void paint_raise(draw::Image& image, const WorldState& world);
   void paint_resources(draw::Image& image, const WorldState& world);
   void paint_reports(draw::Image& image, const WorldState& world);
@@ -174,6 +177,10 @@ private:
   std::uint64_t estimate_seed_ = 0;  // with the id, survives a loaded save
   EngagementOutcome estimate_{};
   std::string status_;
+  // The status line fades after a few seconds.
+  std::string shown_status_;
+  float shown_since_s_ = 0.f;
+  float last_time_s_ = 0.f;
 
   // Hit areas from the last paint.
   std::vector<tacmap::MarkerHit> marker_hits_;
@@ -185,8 +192,6 @@ private:
   int hovered_id_ = 0;
   bool panels_ready_ = false;
   tacmap::RectF engagement_rect_{};
-  std::string engagement_site_;
-  std::string engagement_site_detail_;
   bool region_view_ = false;      // last paint_map was in the region view
   // Region view: the sector key each engagement was placed at (chosen once,
   // on screen and clear of the panels).
