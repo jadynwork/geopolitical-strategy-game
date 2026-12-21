@@ -286,6 +286,17 @@ std::string relation_summary(const WorldState& world, std::string_view actor,
   if (world.trade_pact(actor, target)) s += "  |  Trade agreement";
   if (world.sanctioning(actor, target)) s += "  |  You sanction them";
   if (world.sanctioning(target, actor)) s += "  |  They sanction you";
+  // Why the other side leans the way it does (its monthly assessment).
+  if (target != world.player_country()) {
+    const double view = world.stance_toward(target, actor);
+    if (view != 0.0) {
+      const PairAssessment a = assess_pair(world, target, actor);
+      s += "  |  Their stance " + signed2(view);
+      if (a.reason != StanceReason::None) {
+        s += " (" + std::string(stance_reason_name(a.reason)) + ")";
+      }
+    }
+  }
   return s;
 }
 
@@ -340,9 +351,12 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
             amount(world.trade_pact_yearly_income(actor, target)) + "/yr income");
   } else {
     std::string why = block;
-    if (why.empty() && rel <= EP::k_pact_accept_relation) {
-      why = "They refuse: relations " + signed2(rel) + ", need above " +
-            signed2(EP::k_pact_accept_relation);
+    // The other side weighs the relation and its own stance toward the actor
+    // (an AI that depends on or trusts the actor courts the deal).
+    const double willing = rel + 0.5 * their_stance;
+    if (why.empty() && willing <= EP::k_pact_accept_relation) {
+      why = "They refuse: relations " + signed2(rel) + ", their stance " +
+            signed2(their_stance);
     }
     add(DiploAction::ProposeTradePact, DiploGroup::Trade, "Propose trade agreement",
         why.empty(),

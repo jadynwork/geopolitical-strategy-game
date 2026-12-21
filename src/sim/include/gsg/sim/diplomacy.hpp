@@ -13,7 +13,7 @@
 ///     stance toward the target (+1, 0, -1). Relation drifts toward the mean
 ///     of both stances (world_state.hpp, bilateral relations).
 ///   Propose trade agreement: the target accepts when the pair can trade and
-///     relation > k_pact_accept_relation. While it holds the relation target
+///     relation + 0.5 * its stance toward the actor > k_pact_accept_relation. While it holds the relation target
 ///     is lifted (pact_relation_target, up to k_pact_relation_target), an AI
 ///     partner adds AssessmentParams::k_trade_pact to its stance, and both
 ///     treasuries earn
