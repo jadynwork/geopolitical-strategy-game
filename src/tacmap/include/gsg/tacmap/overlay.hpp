@@ -31,6 +31,8 @@ struct CompanyMarker {
   bool selected = false;
   bool hovered = false;
   bool in_combat = false;
+  /// Too many wounded: an amber cross on the badge and an amber subtitle.
+  bool needs_rest = false;
   /// Lines of the order box shown beside a selected company.
   std::vector<std::string> order_lines;
   /// 0..1 bar under the label (troops / establishment). < 0 hides it.

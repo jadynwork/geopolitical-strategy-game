@@ -190,6 +190,15 @@ struct Company {
   [[nodiscard]] friend bool operator==(const Company&, const Company&) = default;
 };
 
+/// A quarter or more of the company's men are wounded. Wounded heal only away
+/// from the front (P2d), so it should rotate out.
+[[nodiscard]] constexpr bool needs_rotation(int troops, int wounded) noexcept {
+  return wounded > 0 && 4 * wounded >= troops + wounded;
+}
+[[nodiscard]] inline bool needs_rotation(const Company& c) noexcept {
+  return needs_rotation(c.troops, c.wounded);
+}
+
 // ---------------------------------------------------------------- engagements
 
 /// One side of an engagement as the resolver sees it.
@@ -474,6 +483,11 @@ struct ForcesParams {
   static constexpr double k_exhaustion_decisive = 0.05;
   /// Either side at this exhaustion makes peace (AI wars).
   static constexpr double k_peace_exhaustion = 0.30;
+  /// A country the player attacked fights on at least this long before it
+  /// takes a peace offer, and refuses while its army is this many times the
+  /// player's (it expects to win).
+  static constexpr std::uint64_t k_peace_min_war_days = 90;
+  static constexpr double k_peace_winning_ratio = 2.0;
   /// Regions in a war goal, at most.
   static constexpr std::size_t k_war_goal_regions = 3;
   /// Wounded return only in the rear (no neighbouring region at war); the
@@ -700,6 +714,34 @@ PurchaseResult develop_site(WorldState& world, std::string_view country, std::st
 /// Input the resolver would get for a pending engagement.
 [[nodiscard]] EngagementInput engagement_input(const WorldState& world,
                                                const Engagement& engagement);
+
+/// How an AI country at war answers a peace offer from `from`.
+enum class PeaceAnswer : std::uint8_t {
+  NotAtWar = 0,
+  AcceptCapitalLost,   ///< its capital has fallen
+  AcceptExhausted,     ///< war exhaustion reached k_peace_exhaustion
+  AcceptGoalHeld,      ///< it holds everything it went to war for
+  AcceptLongWar,       ///< the war reached the k_ai_war_exhaustion_days stop
+  AcceptDefender,      ///< it never wanted the war
+  RefuseGoal,          ///< it still wants its war goal
+  RefuseWinning,       ///< its army is far stronger
+  RefuseTooSoon,       ///< attacked less than k_peace_min_war_days ago
+};
+[[nodiscard]] constexpr bool accepts(PeaceAnswer a) noexcept {
+  return a >= PeaceAnswer::AcceptCapitalLost && a <= PeaceAnswer::AcceptDefender;
+}
+/// Short reason for the screen ("it still wants its war goal").
+[[nodiscard]] std::string_view peace_answer_text(PeaceAnswer answer) noexcept;
+/// What `to` would answer today. The same reasons end a war between two AI
+/// countries, so the player is held to the rules the AI lives by.
+[[nodiscard]] PeaceAnswer peace_answer(const WorldState& world, std::string_view from,
+                                       std::string_view to);
+/// Offers peace: ends the war when `to` accepts. Returns the answer.
+PeaceAnswer offer_peace(WorldState& world, std::string_view from, std::string_view to);
+/// `from` goes to war with `to` and the day is recorded (as a war goal with
+/// no regions), so the target's answer to a peace offer can depend on it.
+bool declare_war(WorldState& world, std::string_view from, std::string_view to);
+
 /// Applies an outcome to a pending engagement (casualties, retreat,
 /// capture) and removes it. Returns false for an unknown id.
 bool resolve_engagement(WorldState& world, std::uint32_t engagement,

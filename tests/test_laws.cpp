@@ -1,3 +1,4 @@
+#include <string>
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "test_harness.hpp"
@@ -192,4 +193,70 @@ GSG_TEST(an_early_repeal_lowers_trust_the_next_day) {
   const double after = w.find_country("aaa")->inertia.institutional_trust;
   GSG_EXPECT(after < before - 0.9 * gsg::LawParams::k_early_repeal_trust);
   GSG_EXPECT(w.find_country("aaa")->government.pending_trust_hit == 0.0);
+}
+
+GSG_TEST(ai_law_choice_answers_a_need_before_its_favourite) {
+  auto gov = with_capital(3.0);
+  gsg::AiLawView v;
+  v.favourite = "fiscal_rule";
+  // Its favourite waits until there is capital to spare.
+  GSG_EXPECT(gsg::ai_law_to_enact(gov, v).empty());
+  gov.political_capital = 3.0 + gsg::LawParams::k_ai_law_reserve;
+  GSG_EXPECT(gsg::ai_law_to_enact(gov, v) == "fiscal_rule");
+  // War and a cut-off trade come first, and may spend the reserve.
+  gov.political_capital = 3.0;
+  v.trade_shock = 0.10;
+  GSG_EXPECT(gsg::ai_law_to_enact(gov, v) == "strategic_reserves_act");
+  v.at_war = true;
+  GSG_EXPECT(gsg::ai_law_to_enact(gov, v) == "conscription");
+  v.approval = 0.2;
+  GSG_EXPECT(gsg::ai_law_to_enact(gov, v) == "professional_army");
+  // A broke government takes on no professional army; a busy one nothing.
+  v.risk_premium = 0.10;
+  v.trade_shock = 0.0;
+  GSG_EXPECT(gsg::ai_law_to_enact(gov, v).empty());
+  v = {};
+  v.favourite = "fiscal_rule";
+  gov.political_capital = 10.0;
+  gov.cooldown_days = 5;
+  GSG_EXPECT(gsg::ai_law_to_enact(gov, v).empty());
+}
+
+GSG_TEST(ai_repeals_a_law_once_its_need_has_passed_but_never_early) {
+  auto gov = with_capital(5.0);
+  gov.adopted = {"conscription"};
+  gov.days_in_force = {gsg::LawParams::k_early_repeal_days - 1};
+  gsg::AiLawView v;
+  GSG_EXPECT(gsg::ai_law_to_repeal(gov, v).empty());
+  gov.days_in_force = {gsg::LawParams::k_early_repeal_days};
+  GSG_EXPECT(gsg::ai_law_to_repeal(gov, v) == "conscription");
+  v.at_war = true;
+  GSG_EXPECT(gsg::ai_law_to_repeal(gov, v).empty());
+  gov.adopted = {"universal_healthcare"};
+  GSG_EXPECT(gsg::ai_law_to_repeal(gov, v).empty());
+  v.risk_premium = gsg::LawParams::k_ai_law_premium_bad;
+  GSG_EXPECT(gsg::ai_law_to_repeal(gov, v) == "universal_healthcare");
+}
+
+GSG_TEST(ai_governments_legislate_but_never_for_the_player_or_a_scripted_country) {
+  auto w = law_world();
+  w.set_player_country("aaa");
+  w.apply_ai_governments();
+  GSG_EXPECT(w.find_country("aaa")->government.adopted.empty());
+  GSG_EXPECT(w.find_country("bbb")->government.adopted.size() == 1);
+  auto x = law_world();
+  x.set_player_country("aaa");
+  x.set_scripted_laws("bbb");
+  x.apply_ai_governments();
+  GSG_EXPECT(x.find_country("bbb")->government.adopted.empty());
+}
+
+GSG_TEST(every_law_says_what_it_does) {
+  for (const auto& law : gsg::law_catalogue()) {
+    const auto text = gsg::law_effect_text(law);
+    GSG_EXPECT(text.find("% faster") != std::string::npos);
+    GSG_EXPECT(text.size() < 110);
+  }
+  GSG_EXPECT(gsg::law_effect_text(*gsg::find_law("civil_service_reform")) ==
+             "Trust builds 30% faster, all programs 15% sooner, anti-corruption at least 20%");
 }

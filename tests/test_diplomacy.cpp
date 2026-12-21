@@ -280,6 +280,11 @@ GSG_TEST(stance_actions_and_hostile_toggles) {
   GSG_EXPECT(find(opts, DiploAction::ProposeAlliance)->detail == "At war");
   // A stale menu cannot break the rules.
   GSG_EXPECT(!gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::ProposeTradePact).done);
+  // Just attacked, they fight on; once exhausted they take the offer.
+  GSG_EXPECT(!find(opts, DiploAction::MakePeace)->available);
+  GSG_EXPECT(!gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::MakePeace).done);
+  GSG_EXPECT(world.at_war("aaa", "bbb"));
+  world.find_country("bbb")->inertia.war_exhaustion = gsg::ForcesParams::k_peace_exhaustion;
   GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::MakePeace).done);
   GSG_EXPECT(!world.at_war("aaa", "bbb"));
 }

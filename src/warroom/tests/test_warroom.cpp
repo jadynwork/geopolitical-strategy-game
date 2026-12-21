@@ -2,6 +2,7 @@
 
 #include "gsg/warroom/warroom.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <functional>
 #include <optional>
@@ -96,6 +97,25 @@ void test_paint_shows_companies_and_hq() {
   EXPECT(selected);
 }
 
+void test_tired_company_is_marked() {
+  auto w = make_world();
+  w.set_player_country("aaa");
+  const auto r = gsg::purchase_company(w, "aaa", "aaa_cap", {3, 0, 0, 0, 0, 0});
+  auto* c = w.forces().find_company(r.company);
+  c->training_days = 0;
+  auto paint = [&] {
+    gsg::warroom::WarRoom room;
+    gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
+    room.paint(img, w, projector(), 0.f);
+    return img;
+  };
+  c->wounded = 1;
+  const auto fresh = paint();
+  c->wounded = c->troops;
+  const auto tired = paint();
+  EXPECT(!std::equal(fresh.bytes().begin(), fresh.bytes().end(), tired.bytes().begin()));
+}
+
 void test_right_click_orders_move() {
   auto w = make_world();
   const auto r = gsg::purchase_company(w, "aaa", "aaa_cap", {3, 0, 0, 0, 0, 0});
@@ -164,6 +184,7 @@ void test_manual_fight_is_handed_to_caller() {
 
 int main() {
   test_paint_shows_companies_and_hq();
+  test_tired_company_is_marked();
   test_right_click_orders_move();
   test_raise_card_buys_a_company();
   test_engagement_waits_and_auto_resolves();

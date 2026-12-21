@@ -357,6 +357,23 @@ inline void adjust_army(CountryState& country, double military, double owned_d,
       } else if (delta > room) {
         delta = room;
       }
+    } else if (delta < 0.0) {
+      // Spending below the default shrinks the army only down to what that
+      // spending supports, the same floor the AI moves toward. Without it a
+      // country whose real military share seeds the slider under the default
+      // (China, 1.7% of GDP) lost its whole army within two years while the
+      // player did nothing.
+      double floor_level =
+          EconomyParams::k_army_supported_per_region * clamp01(military) * owned_d;
+      if (floor_level > cap) {
+        floor_level = cap;
+      }
+      const double room = army - floor_level;
+      if (room <= 0.0) {
+        delta = 0.0;
+      } else if (-delta > room) {
+        delta = -room;
+      }
     }
   }
   if (delta > 0.0) {

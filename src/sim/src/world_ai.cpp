@@ -323,6 +323,7 @@ void WorldState::apply_ai_governments() noexcept {
         0.25 * tighten * w.repay * (0.45 + 0.55 * larger_of(debt_pressure, deficit));
     pull_slider(country.debt_repayment, repay_target, 0.0, EconomyParams::k_ai_repay_max);
   }
+  apply_ai_laws(neighbours);
   apply_ai_assessment(neighbours);
 }
 

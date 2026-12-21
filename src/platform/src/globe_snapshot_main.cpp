@@ -10,6 +10,7 @@
 // exactly as the game window composites them.
 
 #include "map_render.hpp"
+#include "state_overlays.hpp"
 #include "region_view.hpp"
 
 #include "gsg/borders/borders.hpp"
@@ -61,6 +62,7 @@ struct View {
   float altitude;
   bool region = false;  ///< Open the region view (bird's-eye sector map)
   bool companies = false;  // stage the war room over this view
+  bool damage = false;     // sample war damage and tired companies (overlay check)
 };
 
 // Globe views, then the region view across biomes.
@@ -78,6 +80,7 @@ constexpr View k_views[] = {
     // The same with companies: badges per state, routes state to state.
     {"08c_region_texas_companies", 31.5, -98.5, 0.07f, true, true},
     {"09c_region_ukraine_companies", 49.0, 33.0, 0.12f, true, true},
+    {"29_region_ukraine_war_damage", 49.0, 33.0, 0.12f, true, false, true},
     // Small islands and coasts at mid zoom, outside any theater.
     {"30_coast_greek_islands", 37.2, 25.2, 0.05f, true},
     {"31_coast_caribbean", 18.3, -64.8, 0.03f, true},
@@ -620,6 +623,26 @@ int main(int argc, char** argv) {
       if (theater) {
         gsg::app::draw_sector_labels(hud, camera, terrain, *theater, c.sector_alpha,
                                      view.region);
+      }
+      if (view.damage) {
+        // Made-up damage on every state in sight, worse toward the east.
+        std::unordered_map<std::string, std::vector<gsg::globe::LatLonRing>> outlines;
+        for (const auto& country : border_data.countries) {
+          for (const auto& r : country.regions) {
+            const auto it = to_sim.find(r.id);
+            auto& dest = outlines[it == to_sim.end() ? r.id : it->second];
+            for (const auto& ring : r.rings) dest.push_back(ring_to_latlon(ring));
+          }
+        }
+        std::vector<gsg::app::StateOverlay> marks;
+        for (const auto& s : state_labels) {
+          if (std::abs(s.lat - view.lat) > 5.0 || std::abs(s.lon - view.lon) > 8.0) continue;
+          const double damage = std::clamp((s.lon - 31.0) / 9.0, 0.0, 0.9);
+          const auto it = outlines.find(s.id);
+          marks.push_back({s.lat, s.lon, s.area_km2, damage, marks.size() % 4 == 0 ? 2 : 0,
+                           it == outlines.end() ? nullptr : &it->second});
+        }
+        gsg::app::draw_state_overlays(hud, camera, marks, c.sector_alpha);
       }
       if (region.active()) {
         gsg::app::draw_state_labels(hud, camera, terrain, state_labels, {}, c.sector_alpha);
