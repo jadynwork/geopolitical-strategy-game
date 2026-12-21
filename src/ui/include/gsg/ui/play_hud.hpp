@@ -181,6 +181,11 @@ struct PlayHud {
   WidgetId diplo_title = k_invalid_id;
   WidgetId diplo_target = k_invalid_id;
   WidgetId diplo_status = k_invalid_id;
+  /// P3d: the target's stance toward the player and why, any crisis it is in,
+  /// and the war goal and exhaustion while at war.
+  WidgetId diplo_stance = k_invalid_id;
+  WidgetId diplo_crisis = k_invalid_id;
+  WidgetId diplo_war = k_invalid_id;
   WidgetId sanction_btn = k_invalid_id;
   WidgetId lift_btn = k_invalid_id;
   WidgetId aid_btn = k_invalid_id;

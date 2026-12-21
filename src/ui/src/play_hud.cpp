@@ -37,7 +37,8 @@ constexpr int k_tab_gap = 6;
 constexpr int k_action_h = 18;
 constexpr int k_action_pitch = 22;
 constexpr int k_action_gap = 6;
-constexpr int k_action_top = 38;  ///< Diplomacy actions, below target and status
+/// Diplomacy actions, below the target, status, stance, crisis and war lines.
+constexpr int k_action_top = 38 + 3 * 17;
 constexpr int k_z_panel = 20;
 constexpr int k_z_label = 21;
 constexpr int k_z_button = 22;
@@ -367,6 +368,9 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
   const int body = y + band + k_body_gap;
   (void)hud.ui.set_bounds(hud.diplo_target, {x + k_pad, body, 0, 0});
   (void)hud.ui.set_bounds(hud.diplo_status, {x + k_pad, body + k_line, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_stance, {x + k_pad, body + 2 * k_line, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_crisis, {x + k_pad, body + 3 * k_line, 0, 0});
+  (void)hud.ui.set_bounds(hud.diplo_war, {x + k_pad, body + 4 * k_line, 0, 0});
 
   const int action_y = body + k_action_top;
   int slot = 0;
@@ -708,6 +712,9 @@ PlayHud build_play_hud(int width, int height) {
   hud.diplo_target = ui.add_label(0, 0, "Target  unavailable", k_z_label);
   hud.diplo_status = ui.add_label(0, 0, "Sanctions off   War off", k_z_label,
                                   TextStyle::Muted);
+  hud.diplo_stance = ui.add_label(0, 0, "", k_z_label);
+  hud.diplo_crisis = ui.add_label(0, 0, "", k_z_label, TextStyle::Muted);
+  hud.diplo_war = ui.add_label(0, 0, "", k_z_label, TextStyle::Muted);
   hud.sanction_btn = ui.add_button({0, 0, 10, 10}, "Impose sanctions", k_z_button);
   hud.lift_btn = ui.add_button({0, 0, 10, 10}, "Lift sanctions", k_z_button);
   hud.aid_btn = ui.add_button({0, 0, 10, 10}, "Send aid", k_z_button);
@@ -818,7 +825,8 @@ PlayHud build_play_hud(int width, int height) {
   }
   add_members(PlayTab::Diplomacy,
               {hud.diplo_panel, hud.diplo_title, hud.diplo_target,
-               hud.diplo_status, hud.sanction_btn, hud.lift_btn, hud.aid_btn,
+               hud.diplo_status, hud.diplo_stance, hud.diplo_crisis, hud.diplo_war,
+               hud.sanction_btn, hud.lift_btn, hud.aid_btn,
                hud.war_btn, hud.peace_btn, hud.alliance_btn});
   add_sections(PlayTab::Trade, hud.trade.sections);
   for (const auto& [label, value] : hud.trade.rows) {

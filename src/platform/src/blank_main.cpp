@@ -2157,6 +2157,87 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   set_value(trade[4].second, pair_text(c->goods_exports, c->goods_imports));
 }
 
+// The reason behind the target's stance toward the player (P3d). The
+// assessment walks the region map, so it is cached per pair and sim day.
+[[nodiscard]] gsg::StanceReason stance_reason_cached(const gsg::WorldState& world,
+                                                     const std::string& from,
+                                                     const std::string& toward) {
+  struct Cache {
+    std::string from;
+    std::string toward;
+    std::uint64_t day = ~std::uint64_t{0};
+    gsg::StanceReason reason = gsg::StanceReason::None;
+  };
+  static Cache cache;
+  const std::uint64_t day = world.forces().day();
+  if (cache.from != from || cache.toward != toward || cache.day != day) {
+    cache = {from, toward, day, gsg::assess_pair(world, from, toward).reason};
+  }
+  return cache.reason;
+}
+
+// Stance, crisis and war lines on the Diplomacy card (P3d).
+void refresh_diplomacy_inertia(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                               const gsg::CountryState& target) {
+  const auto& me = world.player_country();
+  const double stance = world.stance_toward(target.id, me);
+  const char* mood = stance >= 0.3    ? "aligning with you"
+                     : stance >= 0.05 ? "warming to you"
+                     : stance <= -0.3 ? "hostile to you"
+                     : stance <= -0.05 ? "wary of you"
+                                       : "neutral toward you";
+  std::string line = std::string("Their stance: ") + mood;
+  const auto reason = stance_reason_cached(world, target.id, me);
+  if (reason != gsg::StanceReason::None && (stance >= 0.05 || stance <= -0.05)) {
+    line += " (" + std::string(gsg::stance_reason_name(reason)) + ")";
+  }
+  (void)hud.ui.set_label_text(hud.diplo_stance, line);
+
+  // A crisis between the target and the player first, else any of the target's.
+  const gsg::Crisis* crisis = nullptr;
+  for (const auto& c : world.forces().crises()) {
+    const bool with_me = (c.aggressor == target.id && c.target == me) ||
+                         (c.aggressor == me && c.target == target.id);
+    const bool theirs = c.aggressor == target.id || c.target == target.id;
+    if (with_me || (theirs && !crisis)) {
+      crisis = &c;
+      if (with_me) break;
+    }
+  }
+  if (crisis) {
+    const auto today = world.forces().day();
+    const auto left = crisis->day_ends > today ? crisis->day_ends - today : 0;
+    (void)hud.ui.set_label_text(hud.diplo_crisis, "Crisis: " + gsg::crisis_text(world, *crisis) +
+                                                      ", " + std::to_string(left) + " d left");
+    (void)hud.ui.set_label_style(hud.diplo_crisis, gsg::ui::TextStyle::Warning);
+  } else {
+    (void)hud.ui.set_label_text(hud.diplo_crisis, "No crisis");
+    (void)hud.ui.set_label_style(hud.diplo_crisis, gsg::ui::TextStyle::Muted);
+  }
+
+  if (!world.at_war(me, target.id)) {
+    (void)hud.ui.set_label_text(hud.diplo_war, "At peace");
+    return;
+  }
+  std::size_t regions = 0;
+  bool theirs = false;
+  for (const auto& g : world.forces().war_goals()) {
+    if ((g.aggressor == target.id && g.target == me) ||
+        (g.aggressor == me && g.target == target.id)) {
+      regions = g.regions.size();
+      theirs = g.aggressor == target.id;
+    }
+  }
+  const auto* mine = world.find_country(me);
+  char buf[128];
+  std::snprintf(buf, sizeof(buf), "%s%zu regions   Exhaustion you %.0f%% / them %.0f%%, peace at %.0f%%",
+                regions > 0 ? (theirs ? "Their war goal: " : "Your war goal: ") : "No war goal: ",
+                regions, mine ? 100.0 * mine->inertia.war_exhaustion : 0.0,
+                100.0 * target.inertia.war_exhaustion,
+                100.0 * gsg::ForcesParams::k_peace_exhaustion);
+  (void)hud.ui.set_label_text(hud.diplo_war, buf);
+}
+
 void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const std::optional<PlaceSelection>& selection) {
   const auto& player_id = world.player_country();
@@ -2180,6 +2261,9 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   show_diplo_action(hud, hud.lift_btn, foreign && sanctioned);
   show_diplo_action(hud, hud.aid_btn, foreign);
 
+  (void)hud.ui.set_label_text(hud.diplo_stance, "");
+  (void)hud.ui.set_label_text(hud.diplo_crisis, "");
+  (void)hud.ui.set_label_text(hud.diplo_war, "");
   if (!selection || !selection->place.found || selection->place.iso.empty()) {
     set_hud_line(hud.ui, hud.diplo_target, "Target", k_unavailable);
     (void)hud.ui.set_label_text(hud.diplo_status, "Select a country on the globe");
@@ -2202,6 +2286,7 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   std::snprintf(status, sizeof(status), "Sanctions %s   War %s",
                 sanctioned ? "ON" : "off", wartime ? "ON" : "off");
   (void)hud.ui.set_label_text(hud.diplo_status, status);
+  refresh_diplomacy_inertia(hud, world, *target);
 }
 
 void redraw_scene(gsg::draw::Image& image, const gsg::globe::OrbitCamera& camera,

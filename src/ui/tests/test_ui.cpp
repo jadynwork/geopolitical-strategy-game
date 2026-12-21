@@ -264,6 +264,11 @@ void fill_sample_labels(gsg::ui::PlayHud& hud) {
   }
   set_line(hud.diplo_target, "Target", "Democratic Republic of the Congo");
   (void)hud.ui.set_label_text(hud.diplo_status, "Sanctions off   War off");
+  (void)hud.ui.set_label_text(hud.diplo_stance, "Their stance: aligning with you (rising power)");
+  (void)hud.ui.set_label_text(hud.diplo_crisis,
+                              "Crisis: Ruritania threatens Borduria over a hostile border, 42 d left");
+  (void)hud.ui.set_label_text(hud.diplo_war,
+                              "War goal: 3 regions   Exhaustion you 12% / them 25%, peace at 30%");
   for (const auto& [label, value] : hud.military.rows) {
     (void)label;
     (void)hud.ui.set_label_text(value, "34%  Elite veteran doctrine");
@@ -672,7 +677,8 @@ void test_diplomacy_page() {
   expect(diplo && shown_widget(hud, hud.diplo_panel),
          "diplomacy page shows the diplomacy card");
   const gsg::ui::WidgetId diplo_ids[] = {
-      hud.diplo_title, hud.diplo_target, hud.diplo_status};
+      hud.diplo_title, hud.diplo_target, hud.diplo_status, hud.diplo_stance,
+      hud.diplo_crisis, hud.diplo_war};
   for (const auto id : diplo_ids) {
     expect_inside(diplo, widget_of(hud, id), "diplomacy text stays inside");
   }
@@ -702,6 +708,16 @@ void test_diplomacy_page() {
   }
   expect_clear(widget_of(hud, hud.diplo_status), widget_of(hud, hud.war_btn),
                "diplomacy status does not overlap the buttons");
+  for (const auto id : {hud.diplo_stance, hud.diplo_crisis, hud.diplo_war}) {
+    for (const auto button : actions) {
+      if (shown_widget(hud, button)) {
+        expect_clear(widget_of(hud, id), widget_of(hud, button),
+                     "diplomacy stance, crisis and war lines stay above the buttons");
+      }
+    }
+  }
+  expect_clear(widget_of(hud, hud.diplo_stance), widget_of(hud, hud.diplo_crisis),
+               "diplomacy lines do not overlap");
 
   gsg::ui::set_content_visible(hud, hud.peace_btn, true);
   expect(shown_widget(hud, hud.peace_btn),
