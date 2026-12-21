@@ -2148,13 +2148,25 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
       trade[0].second, net > 0.0   ? gsg::ui::TextStyle::Good
                        : net < 0.0 ? gsg::ui::TextStyle::Bad
                                    : gsg::ui::TextStyle::Body);
-  set_value(trade[1].second,
-            pair_text(c->last_food_exported, c->last_food_imported));
-  set_value(trade[2].second,
-            pair_text(c->last_energy_exported, c->last_energy_imported));
-  set_value(trade[3].second,
-            pair_text(c->last_materials_exported, c->last_materials_imported));
-  set_value(trade[4].second, pair_text(c->goods_exports, c->goods_imports));
+  set_value(trade[1].second, pair_text(c->goods_exports, c->goods_imports));
+  // Supply chains (stage 6a) and what makes them resilient (P2e).
+  const double f = c->industry.supply_factor;
+  set_value(trade[2].second, c->industry.active() ? format_percent(f) : std::string(k_unavailable));
+  (void)hud.ui.set_label_style(trade[2].second, c->industry.active() && f < 0.995
+                                                    ? gsg::ui::TextStyle::Bad
+                                                    : gsg::ui::TextStyle::Body);
+  set_value(trade[3].second, c->industry.trades()
+                                 ? format_percent(c->industry_explain.missing)
+                                 : std::string(k_unavailable));
+  {
+    std::string depth = n.seeded ? format_percent(n.industrial_depth) : std::string(k_unavailable);
+    const std::string held = engine_milestone(*c, 0);
+    if (n.seeded && !held.empty()) {
+      depth += "  " + held;
+    }
+    set_value(trade[4].second, depth);
+  }
+  set_value(trade[5].second, format_percent(gsg::immediate_diversion(*c)));
 }
 
 // The reason behind the target's stance toward the player (P3d). The

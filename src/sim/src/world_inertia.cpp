@@ -51,6 +51,16 @@ std::uint8_t ratchet_tier(const CountryState& c, Ratchet r) noexcept {
   return c.inertia.seeded ? tier_of(c.inertia, r) : 0;
 }
 
+double immediate_diversion(const CountryState& c) noexcept {
+  double diversion = ratchet_tier(c, Ratchet::SanctionResistant) > 0
+                         ? InertiaParams::k_resistant_diversion
+                         : IndustryParams::k_immediate_diversion;
+  if (is_adopted(c.government, "strategic_reserves_act")) {
+    diversion = std::min(1.0, diversion + LawParams::k_reserves_diversion);
+  }
+  return diversion;
+}
+
 std::string milestone_text(const WorldState& world, const MilestoneEvent& e) {
   const auto* c = world.find_country(e.country);
   const std::string name = c ? c->name : e.country;

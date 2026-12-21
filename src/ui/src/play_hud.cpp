@@ -765,12 +765,14 @@ PlayHud build_play_hud(int width, int height) {
              {"Army strength", "Readiness", "Doctrine", "Military budget",
               "New companies start", "Credible defence", "Units tied down",
               "War exhaustion", "Need rotation"});
+  // P3e: supply chains and resilience replace the placeholder resource pairs,
+  // which the overview's external figures already cover.
   build_card(hud.trade,
-             {{"Balance", gsg::text::Icon::Scale, 0, 1},
-              {"Food and energy", gsg::text::Icon::Flame, 1, 2},
-              {"Materials and goods", gsg::text::Icon::Package, 3, 2}},
-             {"Trade balance / day", "Food exp / imp", "Energy exp / imp",
-              "Materials exp / imp", "Goods exp / imp"});
+             {{"Balance", gsg::text::Icon::Scale, 0, 2},
+              {"Supply chains", gsg::text::Icon::Package, 2, 2},
+              {"Resilience", gsg::text::Icon::Factory, 4, 2}},
+             {"Trade balance / day", "Goods exp / imp", "Supply factor",
+              "Inputs cut off", "Industrial depth", "Re-routed at once"});
 
   // Page membership. Anything not listed (top bar, tab bar, badge) is always
   // on screen.

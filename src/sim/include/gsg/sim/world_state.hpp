@@ -1241,6 +1241,9 @@ struct CountryState {
 [[nodiscard]] std::uint8_t ratchet_tier(const CountryState& country, Ratchet ratchet) noexcept;
 /// Experience a newly raised company starts with under veteran doctrine.
 [[nodiscard]] double veteran_experience_floor(const CountryState& country) noexcept;
+/// Share of newly blocked trade a country re-routes at once (stage 6a, raised
+/// by Sanction-resistant and the Strategic Reserves Act; P2e).
+[[nodiscard]] double immediate_diversion(const CountryState& country) noexcept;
 class WorldState;
 /// News line for a ratchet crossing: "United Kingdom became a trusted
 /// borrower", "Estonia lost its credible deterrent" (P3b).
