@@ -288,6 +288,9 @@ struct EngagementReport {
   EngagementOutcome outcome;
   bool region_captured{false};
   std::uint64_t day{0};
+  /// Materials stock each side spent replacing lost vehicles (item 18).
+  double attacker_materials_used{0.0};
+  double defender_materials_used{0.0};
 };
 
 // ---------------------------------------------------------------- AI wars
@@ -358,6 +361,10 @@ struct ForcesParams {
   /// A battle destroying at least this share of the battlefield knocks the
   /// region's best resource site down one level. PLACEHOLDER.
   static constexpr double k_battle_site_damage_threshold = 0.25;
+  /// Materials stock each vehicle lost in battle costs its owner (fix
+  /// log item 18), taken from the owner's regions in proportion to their
+  /// stocks. A region's default stock is 100. PLACEHOLDER.
+  static constexpr double k_materials_per_vehicle = 2.0;
   /// Army strength removed per soldier killed (strategic feedback).
   static constexpr double k_strength_per_soldier = 0.001;
   /// Daily morale recovery toward k_rest_morale out of combat.

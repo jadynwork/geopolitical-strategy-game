@@ -313,6 +313,25 @@ void apply_losses(Company& c, int killed, int wounded, int vehicles_lost) noexce
   return {};
 }
 
+/// Fix log item 18: vehicles lost in battle draw on the owner's Materials
+/// drawn from its regions in proportion to their stocks. Returns the amount
+/// actually taken (less when stocks run short).
+double consume_vehicle_materials(WorldState& w, const std::string& country, int vehicles_lost) {
+  if (vehicles_lost <= 0 || country.empty()) return 0.0;
+  double want = vehicles_lost * ForcesParams::k_materials_per_vehicle;
+  double total = 0.0;
+  for (const auto& r : w.regions()) {
+    if (r.country == country && r.materials > 0.0) total += r.materials;
+  }
+  if (total <= 0.0) return 0.0;
+  if (want > total) want = total;
+  const double share = want / total;
+  for (auto& r : w.regions()) {
+    if (r.country == country && r.materials > 0.0) r.materials -= r.materials * share;
+  }
+  return want;
+}
+
 /// Fix log item 7: wounded men drift back to the line; some are invalided
 /// out. Lead-squad wounds heal out of combat.
 void heal_wounded(Company& c) noexcept {
@@ -1235,6 +1254,10 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
   }
 
   apply_battle_damage(world, e.region, out.damage01);
+  rep.attacker_materials_used =
+      consume_vehicle_materials(world, e.attacker_country, atk ? out.attacker_vehicles_lost : 0);
+  rep.defender_materials_used =
+      consume_vehicle_materials(world, e.defender_country, def ? out.defender_vehicles_lost : 0);
 
   const bool attacker_won = out.winner == EngagementWinner::Attacker;
   if (atk) atk->morale = clamp01(atk->morale + (attacker_won ? 0.1 : -0.2));

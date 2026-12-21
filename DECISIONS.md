@@ -244,3 +244,14 @@ up to 12 (was a flat 6 at most).
 
 Reopen this when relations come from real data, or when wars need goals
 (take a region, then stop) instead of a one-year limit.
+
+## D-022: Vehicles lost in battle cost Materials (2026-12-19)
+
+Fix log item 18. The battle screen said equipment losses consume Materials;
+the sim only removed the vehicles. Now each vehicle a company loses costs its
+owner `k_materials_per_vehicle` (2, against a region's default stock of 100)
+of Materials, drawn from the owner's regions in proportion to their stocks
+and capped at what they hold. The battle report keeps what each side spent.
+Garrisons and rebels have no vehicles and spend nothing.
+
+Reopen this when equipment is produced and stockpiled as its own good.
