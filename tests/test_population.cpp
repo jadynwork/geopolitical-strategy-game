@@ -112,7 +112,7 @@ GSG_TEST(population_save_load_preserves_value) {
   original.world().regions()[0].population = 1234567.5;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=49") != std::string::npos);
+  GSG_EXPECT(text.find("version=50") != std::string::npos);
   GSG_EXPECT(text.find("population") != std::string::npos);
 
   gsg::Simulation restored{};

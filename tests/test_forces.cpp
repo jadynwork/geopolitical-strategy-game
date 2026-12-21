@@ -338,6 +338,8 @@ GSG_TEST(forces_save_load_round_trip) {
     first.path = {"x", "y"};
     first.progress_km = 3.5;
     first.wounded = 7;
+    w.forces().war_declarations().push_back(
+        {200, first.owner, "zzz", gsg::WarReason::DefendAlly});
     first.lead_squad = {{"SGT. KONE", 0, 0.45, 0.3}, {"BMP-2 IFV", 7, 1.0, 0.125}};
     if (w.forces().companies().size() > 1) {
       // A sector move in progress survives the round trip.
@@ -349,7 +351,7 @@ GSG_TEST(forces_save_load_round_trip) {
     w.forces().sites()[w.regions().front().id] = gsg::SiteLevels{1, 0, 2, 0, 0};
     for (int i = 0; i < 3; ++i) sim.tick_one_day();
     const auto text = gsg::serialize_simulation(sim);
-    GSG_EXPECT(text.find("version=49") != std::string::npos);
+    GSG_EXPECT(text.find("version=50") != std::string::npos);
     gsg::Simulation loaded{};
     gsg::deserialize_simulation(loaded, text);
     GSG_EXPECT(loaded.world().forces() == sim.world().forces());
@@ -654,4 +656,95 @@ GSG_TEST(battle_damage_hurts_infrastructure_and_sites) {
     // A light battle leaves the sites standing.
     GSG_EXPECT(w.forces().sites().at("bbb_2")[0] == 2);
   }
+}
+
+// ---------------------------------------------------------------- fix log item 8
+
+namespace {
+
+/// Runs forces days until some AI declaration appears (or `days` pass).
+/// Only `funded` gets its treasury topped up, so other AIs don't raise
+/// armies and redraw the map meanwhile.
+const gsg::WarDeclaration* run_until_declared(gsg::WorldState& w, int days, const char* funded) {
+  for (int i = 0; i < days && w.forces().war_declarations().empty(); ++i) {
+    gsg::apply_forces_day(w);
+    w.find_country(funded)->treasury = 1.0e6;
+  }
+  return w.forces().war_declarations().empty() ? nullptr
+                                                : &w.forces().war_declarations().back();
+}
+
+void give_ready_companies(gsg::WorldState& w, const char* country, const char* region, int n) {
+  w.find_country(country)->treasury = 1.0e6;
+  for (int i = 0; i < n; ++i) {
+    const auto id = gsg::purchase_company(w, country, region, units(3)).company;
+    w.forces().find_company(id)->training_days = 0;
+  }
+  w.find_country(country)->treasury = 0.0;
+}
+
+} // namespace
+
+GSG_TEST(ai_declares_war_on_a_weak_hostile_neighbour_with_a_reason) {
+  auto w = make_world();
+  w.set_player_country("ccc");
+  give_ready_companies(w, "bbb", "bbb_cap", 3);
+  w.find_country("bbb")->army_strength = 10.0;
+  w.find_country("aaa")->army_strength = 2.0;
+  GSG_EXPECT(w.set_relation("aaa", "bbb", -0.8));
+  const auto* d = run_until_declared(w, 365 * 12, "bbb");
+  GSG_EXPECT(d != nullptr);
+  if (d == nullptr) return;
+  GSG_EXPECT(d->aggressor == "bbb" && d->target == "aaa");
+  GSG_EXPECT(d->reason == gsg::WarReason::BorderHostility);
+  GSG_EXPECT(d->day >= gsg::ForcesParams::k_ai_war_grace_days);
+  GSG_EXPECT(w.at_war("aaa", "bbb"));
+  const auto text = gsg::war_declaration_text(w, *d);
+  GSG_EXPECT(text == "bbb declares war on aaa over a hostile border");
+  // Two AI countries tire of it within the exhaustion period.
+  run_days(w, static_cast<int>(gsg::ForcesParams::k_ai_war_exhaustion_days) + 31);
+  GSG_EXPECT(!w.at_war("aaa", "bbb"));
+}
+
+GSG_TEST(ai_does_not_declare_war_without_a_reason) {
+  auto w = make_world();
+  w.set_player_country("ccc");
+  give_ready_companies(w, "bbb", "bbb_cap", 3);
+  give_ready_companies(w, "aaa", "aaa_cap", 3);
+  // Hostile but evenly matched: no war.
+  w.find_country("bbb")->army_strength = 3.0;
+  w.find_country("aaa")->army_strength = 2.0;
+  GSG_EXPECT(w.set_relation("aaa", "bbb", -0.8));
+  GSG_EXPECT(run_until_declared(w, 365 * 5, "bbb") == nullptr);
+  GSG_EXPECT(!w.at_war("aaa", "bbb"));
+}
+
+GSG_TEST(ai_joins_a_war_to_defend_its_ally) {
+  auto w = make_world();
+  // aaa (the player) is at war with bbb; ccc, bbb's ally, borders aaa.
+  GSG_EXPECT(w.set_alliance("bbb", "ccc", true));
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  w.find_country("bbb")->treasury = 0.0; // bbb can't raise an army to end the war first
+  give_ready_companies(w, "ccc", "ccc_cap", 3);
+  const auto* d = run_until_declared(w, 365 * 3, "ccc");
+  GSG_EXPECT(d != nullptr);
+  if (d == nullptr) return;
+  GSG_EXPECT(d->aggressor == "ccc" && d->target == "aaa");
+  GSG_EXPECT(d->reason == gsg::WarReason::DefendAlly);
+  GSG_EXPECT(w.at_war("ccc", "aaa"));
+}
+
+GSG_TEST(ai_war_declarations_are_deterministic) {
+  auto run = [] {
+    auto w = make_world();
+    w.set_player_country("ccc");
+    give_ready_companies(w, "bbb", "bbb_cap", 3);
+    w.find_country("bbb")->army_strength = 10.0;
+    GSG_EXPECT(w.set_relation("aaa", "bbb", -0.8));
+    const auto* d = run_until_declared(w, 365 * 12, "bbb");
+    return d ? d->day : 0;
+  };
+  const auto a = run();
+  GSG_EXPECT(a != 0);
+  GSG_EXPECT(a == run());
 }

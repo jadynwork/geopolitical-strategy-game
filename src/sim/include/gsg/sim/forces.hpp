@@ -290,6 +290,31 @@ struct EngagementReport {
   std::uint64_t day{0};
 };
 
+// ---------------------------------------------------------------- AI wars
+
+/// Why an AI country went to war (fix log item 8). The design doc asks the AI
+/// to follow the player's rules and say why it fights.
+enum class WarReason : std::uint8_t {
+  ReclaimBreakaway = 0, ///< the target seceded from the aggressor
+  DefendAlly,           ///< the target is at war with the aggressor's ally
+  BorderHostility,      ///< hostile neighbour, and the aggressor is much stronger
+  Opportunism,          ///< a militarist government preys on a neighbour in turmoil
+};
+[[nodiscard]] std::string_view war_reason_text(WarReason reason) noexcept;
+
+/// A war an AI country declared (saved: it also spaces out declarations).
+struct WarDeclaration {
+  std::uint64_t day{0};
+  std::string aggressor;
+  std::string target;
+  WarReason reason{WarReason::BorderHostility};
+
+  [[nodiscard]] friend bool operator==(const WarDeclaration&, const WarDeclaration&) = default;
+};
+
+/// "Ruritania declares war on Borduria to reclaim the breakaway region".
+[[nodiscard]] std::string war_declaration_text(const WorldState& world, const WarDeclaration& d);
+
 // ---------------------------------------------------------------- resources
 
 /// Resource sites built in one region, levels 0..k_max_site_level per kind.
@@ -340,8 +365,35 @@ struct ForcesParams {
   static constexpr double k_rest_morale = 0.7;
   /// Soldiers per regional garrison at readiness 1.
   static constexpr double k_garrison_troops = 120.0;
-  /// Most companies an AI country keeps.
-  static constexpr int k_ai_max_companies = 6;
+  /// Companies an AI country keeps at peace, and the most it raises at war:
+  /// k_ai_war_companies_base plus one per k_ai_strength_per_company of army
+  /// strength, up to k_ai_max_companies (fix log item 8; was a flat 6).
+  static constexpr int k_ai_peace_companies = 3;
+  static constexpr int k_ai_war_companies_base = 4;
+  static constexpr double k_ai_strength_per_company = 5.0;
+  static constexpr int k_ai_max_companies = 12;
+  /// AI war declarations (fix log item 8). PLACEHOLDERS. No AI declares in
+  /// the first k_ai_war_grace_days of a game, nor within
+  /// k_ai_war_cooldown_days of its last declaration. A reason that holds
+  /// turns into war on a seeded roll of the given chance per AI decision
+  /// (every k_ai_period_days).
+  static constexpr std::uint64_t k_ai_war_grace_days = 180;
+  static constexpr std::uint64_t k_ai_war_cooldown_days = 730;
+  static constexpr double k_ai_war_chance_ally = 0.30;
+  static constexpr double k_ai_war_chance_reclaim = 0.10;
+  static constexpr double k_ai_war_chance_border = 0.05;
+  static constexpr double k_ai_war_chance_opportunism = 0.05;
+  /// A neighbour counts as in turmoil below this approval, or with a region
+  /// in rebellion.
+  static constexpr double k_ai_war_turmoil_approval = 0.45;
+  /// Army strength the aggressor needs over a hostile neighbour.
+  static constexpr double k_ai_war_strength_ratio = 2.0;
+  /// Ready companies an AI needs before it declares.
+  static constexpr int k_ai_war_min_companies = 2;
+  /// Two AI countries at war make peace after this many days.
+  static constexpr std::uint64_t k_ai_war_exhaustion_days = 365;
+  /// Declarations kept (newest last).
+  static constexpr std::size_t k_war_declaration_keep = 32;
 };
 
 /// Per-country running totals for the HUD (not saved; rebuilt each day).
@@ -418,13 +470,19 @@ public:
   }
   [[nodiscard]] CountryForcesSummary summary_of(std::string_view country) const;
 
+  /// Wars AI countries declared, newest last (saved).
+  [[nodiscard]] const std::vector<WarDeclaration>& war_declarations() const noexcept {
+    return declarations_;
+  }
+  [[nodiscard]] std::vector<WarDeclaration>& war_declarations() noexcept { return declarations_; }
+
   void clear() noexcept;
 
   [[nodiscard]] friend bool operator==(const ForcesState& a, const ForcesState& b) noexcept {
     return a.companies_ == b.companies_ && a.engagements_ == b.engagements_ &&
            a.sites_ == b.sites_ && a.next_company_id_ == b.next_company_id_ &&
            a.next_engagement_id_ == b.next_engagement_id_ && a.day_ == b.day_ &&
-           a.name_counters_ == b.name_counters_;
+           a.name_counters_ == b.name_counters_ && a.declarations_ == b.declarations_;
   }
 
 private:
@@ -432,6 +490,7 @@ private:
   std::vector<Engagement> engagements_;
   std::unordered_map<std::string, SiteLevels> sites_;
   std::unordered_map<std::string, std::uint32_t> name_counters_;
+  std::vector<WarDeclaration> declarations_;
   std::uint32_t next_company_id_{1};
   std::uint32_t next_engagement_id_{1};
   std::uint64_t day_{0};
