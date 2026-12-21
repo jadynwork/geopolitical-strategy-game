@@ -1683,6 +1683,13 @@ public:
   /// or of id when iso2 is empty, and is not saved.
   void apply_ai_governments() noexcept;
 
+  /// AI governments enact and repeal laws by need and personality (laws.hpp,
+  /// ai_law_to_enact). Run monthly from apply_ai_governments.
+  void apply_ai_laws(const std::vector<std::vector<std::size_t>>& neighbours);
+  /// Keeps one AI country from legislating on its own, so a scripted run
+  /// (gsg_headless --proof) decides its laws. Empty clears. Not saved.
+  void set_scripted_laws(std::string_view country_id) { no_ai_laws_id_ = country_id; }
+
   /// P2f (assessment.hpp): every AI country reads its salient countries
   /// (neighbours, allies, the highest-gravity ten) and sets its stance toward
   /// each to the assessment's offset, zero inside the deadband. Run monthly
@@ -1722,6 +1729,7 @@ private:
   std::vector<MilestoneEvent> milestones_;
   std::vector<char> trade_pacts_; // 0/1; same pair order as relations_
   /// Empty = no player country (default new game / older saves).
+  std::string no_ai_laws_id_;
   std::string player_country_id_;
   ForcesState forces_;
 };

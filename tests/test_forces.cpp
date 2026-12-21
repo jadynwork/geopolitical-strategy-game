@@ -921,3 +921,53 @@ GSG_TEST(ai_grievance_surfaces_as_a_crisis_that_the_target_can_defuse) {
   GSG_EXPECT(w.forces().grievances().empty());
   GSG_EXPECT(!w.at_war("aaa", "bbb"));
 }
+
+// ---------------------------------------------------------------- peace offers
+
+GSG_TEST(attacked_country_takes_peace_after_a_while_unless_it_is_winning) {
+  auto w = make_world();
+  (void)w.seed_starting_programs({});
+  w.set_player_country("aaa");
+  GSG_EXPECT(gsg::offer_peace(w, "aaa", "bbb") == gsg::PeaceAnswer::NotAtWar);
+  GSG_EXPECT(gsg::declare_war(w, "aaa", "bbb"));
+  GSG_EXPECT(!gsg::declare_war(w, "aaa", "bbb"));
+  w.find_country("aaa")->army_strength = 5.0;
+  w.find_country("bbb")->army_strength = 5.0;
+  GSG_EXPECT(gsg::offer_peace(w, "aaa", "bbb") == gsg::PeaceAnswer::RefuseTooSoon);
+  GSG_EXPECT(w.at_war("aaa", "bbb"));
+  world_days(w, static_cast<int>(gsg::ForcesParams::k_peace_min_war_days));
+  w.find_country("aaa")->army_strength = 5.0;
+  w.find_country("bbb")->army_strength = 20.0;
+  GSG_EXPECT(gsg::offer_peace(w, "aaa", "bbb") == gsg::PeaceAnswer::RefuseWinning);
+  w.find_country("bbb")->army_strength = 5.0;
+  GSG_EXPECT(gsg::offer_peace(w, "aaa", "bbb") == gsg::PeaceAnswer::AcceptDefender);
+  GSG_EXPECT(!w.at_war("aaa", "bbb"));
+  GSG_EXPECT(w.forces().war_goals().empty());
+}
+
+GSG_TEST(ai_aggressor_wants_its_goal_until_it_is_exhausted_or_has_it) {
+  auto w = make_world();
+  (void)w.seed_starting_programs({});
+  w.set_player_country("aaa");
+  GSG_EXPECT(w.set_war("aaa", "bbb", true));
+  gsg::WarGoal g;
+  g.aggressor = "bbb";
+  g.target = "aaa";
+  g.regions = {"aaa_2"};
+  w.forces().war_goals().push_back(g);
+  GSG_EXPECT(gsg::offer_peace(w, "aaa", "bbb") == gsg::PeaceAnswer::RefuseGoal);
+  auto held = w;
+  for (auto& r : held.regions()) {
+    if (r.id == "aaa_2") r.country = "bbb";
+  }
+  GSG_EXPECT(gsg::offer_peace(held, "aaa", "bbb") == gsg::PeaceAnswer::AcceptGoalHeld);
+  auto tired = w;
+  tired.find_country("bbb")->inertia.war_exhaustion = gsg::ForcesParams::k_peace_exhaustion;
+  GSG_EXPECT(gsg::offer_peace(tired, "aaa", "bbb") == gsg::PeaceAnswer::AcceptExhausted);
+  GSG_EXPECT(!tired.at_war("aaa", "bbb"));
+  auto fallen = w;
+  for (auto& r : fallen.regions()) {
+    if (r.id == "bbb_cap") r.country = "aaa";
+  }
+  GSG_EXPECT(gsg::offer_peace(fallen, "aaa", "bbb") == gsg::PeaceAnswer::AcceptCapitalLost);
+}

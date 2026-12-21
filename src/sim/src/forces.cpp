@@ -2200,6 +2200,76 @@ void send_strays_home(WorldState& world,
 
 } // namespace
 
+// ---------------------------------------------------------------- peace
+
+std::string_view peace_answer_text(PeaceAnswer answer) noexcept {
+  switch (answer) {
+  case PeaceAnswer::NotAtWar: return "you are not at war";
+  case PeaceAnswer::AcceptCapitalLost: return "its capital has fallen";
+  case PeaceAnswer::AcceptExhausted: return "it is exhausted";
+  case PeaceAnswer::AcceptGoalHeld: return "it has what it wanted";
+  case PeaceAnswer::AcceptLongWar: return "the war has gone on too long";
+  case PeaceAnswer::AcceptDefender: return "it never wanted this war";
+  case PeaceAnswer::RefuseGoal: return "it still wants its war goal";
+  case PeaceAnswer::RefuseWinning: return "it expects to win";
+  case PeaceAnswer::RefuseTooSoon: return "it is still defending itself";
+  }
+  return "";
+}
+
+PeaceAnswer peace_answer(const WorldState& world, std::string_view from, std::string_view to) {
+  const auto* us = world.find_country(from);
+  const auto* them = world.find_country(to);
+  if (!us || !them || !world.at_war(us->id, them->id)) return PeaceAnswer::NotAtWar;
+  const auto* cap = region_by_id(world, them->capital_region);
+  if (cap && cap->country != them->id) return PeaceAnswer::AcceptCapitalLost;
+  if (them->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion) {
+    return PeaceAnswer::AcceptExhausted;
+  }
+  const std::uint64_t day = world.forces().day();
+  for (const auto& g : world.forces().war_goals()) {
+    const bool theirs = g.aggressor == them->id && g.target == us->id;
+    const bool ours = g.aggressor == us->id && g.target == them->id;
+    if (!theirs && !ours) continue;
+    if (day >= g.day + ForcesParams::k_ai_war_exhaustion_days) return PeaceAnswer::AcceptLongWar;
+    if (theirs) {
+      return goal_achieved(world, them->id, us->id) ? PeaceAnswer::AcceptGoalHeld
+                                                    : PeaceAnswer::RefuseGoal;
+    }
+    if (day < g.day + ForcesParams::k_peace_min_war_days) return PeaceAnswer::RefuseTooSoon;
+  }
+  if (them->army_strength > 0.0 &&
+      them->army_strength >= ForcesParams::k_peace_winning_ratio * us->army_strength) {
+    return PeaceAnswer::RefuseWinning;
+  }
+  return PeaceAnswer::AcceptDefender;
+}
+
+PeaceAnswer offer_peace(WorldState& world, std::string_view from, std::string_view to) {
+  const PeaceAnswer answer = peace_answer(world, from, to);
+  if (accepts(answer)) {
+    const std::string a = world.find_country(from)->id;
+    const std::string b = world.find_country(to)->id;
+    world.set_war(a, b, false);
+    drop_war_goal(world.forces(), a, b);
+    drop_war_goal(world.forces(), b, a);
+  }
+  return answer;
+}
+
+bool declare_war(WorldState& world, std::string_view from, std::string_view to) {
+  const auto* a = world.find_country(from);
+  const auto* b = world.find_country(to);
+  if (!a || !b || a == b || world.at_war(a->id, b->id)) return false;
+  WarGoal goal;
+  goal.aggressor = a->id;
+  goal.target = b->id;
+  goal.day = world.forces().day();
+  if (!world.set_war(a->id, b->id, true)) return false;
+  world.forces().war_goals().push_back(std::move(goal));
+  return true;
+}
+
 void apply_forces_day(WorldState& world) noexcept {
   auto& f = world.forces();
   f.set_counters(f.next_company_id(), f.next_engagement_id(), f.day() + 1);

@@ -703,6 +703,7 @@ PlayHud build_play_hud(int width, int height) {
     row.track = ui.add_panel({0, 0, 10, 10}, k_z_label);
     row.fill = ui.add_panel({0, 0, 0, 0}, k_z_label);
     row.pipe = ui.add_panel({0, 0, 0, 0}, k_z_label);
+    (void)ui.set_fill(row.fill, 96, 140, 200, 255);
     (void)ui.set_fill(row.pipe, 120, 170, 210, 255);
   }
   hud.laws.panel = ui.add_panel({0, 0, 10, 10}, k_z_panel);
