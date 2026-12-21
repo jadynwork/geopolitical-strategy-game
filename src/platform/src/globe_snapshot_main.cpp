@@ -649,6 +649,28 @@ int main(int argc, char** argv) {
         mp.detail = gsg::globe::map_detail(camera);
         // Companies stand on their states, as in the game's region view.
         mp.region_view = region.active();
+        // As in the game: up close, a state's companies gather near the
+        // middle of the view when its centre is off screen.
+        if (region.active()) {
+          const double flat = region.center_lat();
+          const double flon = region.center_lon();
+          const std::string fregion = region_at(flat, flon);
+          const double cell =
+              std::max(0.02, static_cast<double>(gsg::globe::map_altitude(camera)) * 57.2958 * 0.5);
+          mp.anchor = [&, flat, flon, fregion, cell](const std::string& id, double& la, double& lo) {
+            float x = 0.f;
+            float y = 0.f;
+            if (gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y, height_fn) &&
+                x > 0.1f * k_width && x < 0.9f * k_width && y > 0.15f * k_height &&
+                y < 0.9f * k_height) {
+              return false;
+            }
+            if (id.empty() || id != fregion) return false;
+            la = (std::floor(flat / cell) + 0.5) * cell;
+            lo = (std::floor(flon / cell) + 0.5) * cell;
+            return true;
+          };
+        }
         gsg::warroom::WarRoom room;
         room.set_manual_available(true);
         room.select_company(demo.selected);

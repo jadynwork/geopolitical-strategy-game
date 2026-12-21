@@ -500,6 +500,8 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     const auto* g = map->find(id);
     if (!g) return false;
     out = MapSite{}; out.lat = g->lat; out.lon = g->lon;
+    // Up close inside a big state its centre is off screen: gather there.
+    if (proj.anchor) (void)proj.anchor(id, out.lat, out.lon);
     return true;
   };
   auto project_ring = [&](const MapSite& s) {

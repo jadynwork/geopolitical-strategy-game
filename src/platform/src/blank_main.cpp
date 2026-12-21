@@ -3229,6 +3229,31 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       };
       // Region view: companies stand on their state or province (the sim
       // region) at every zoom; moves and fights go state to state.
+      if (region_view.active()) {
+        // Up close the state's centre is often off screen: its companies
+        // and fights gather near the middle of the view instead, on a
+        // coarse grid so they do not slide with every small pan.
+        const double focus_lat = region_view.center_lat();
+        const double focus_lon = region_view.center_lon();
+        const std::string focus_region = region_of_latlon(focus_lat, focus_lon);
+        const double cell =
+            std::max(0.02, static_cast<double>(gsg::globe::map_altitude(camera)) * 57.2958 * 0.5);
+        proj.anchor = [cam, w, h, height_fn, focus_region, focus_lat, focus_lon, cell](
+                          const std::string& region, double& lat, double& lon) {
+          float x = 0.f;
+          float y = 0.f;
+          if (gsg::globe::project_lat_lon(cam, w, h, lat, lon, x, y, height_fn) &&
+              x > 0.1f * w && x < 0.9f * w && y > 0.15f * h && y < 0.9f * h) {
+            return false;
+          }
+          if (region.empty() || region != focus_region) {
+            return false;
+          }
+          lat = (std::floor(focus_lat / cell) + 0.5) * cell;
+          lon = (std::floor(focus_lon / cell) + 0.5) * cell;
+          return true;
+        };
+      }
       // 0 at the whole-globe view, 1 at the closest regional zoom.
       proj.detail = gsg::globe::map_detail(camera);
       // Region view: full badges per state.
