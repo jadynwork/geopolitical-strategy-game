@@ -600,6 +600,9 @@ float card_height(const CardView& v) {
   const float lh = Canvas::line_height(k_body_px, text::Face::Mono) + 6.f;
   float h = 18.f + (Canvas::line_height(18) - 2.f) * (v.subtitle.empty() ? 1.f : 2.f) + 16.f;
   h += v.rows.size() * lh + 8.f;
+  for (const auto& r : v.rows) {
+    if (!r.sub.empty()) h += lh - 6.f;
+  }
   h += v.footer.size() * (lh - 4.f);
   if (!v.action.empty()) h += 52.f;
   return h + 12.f;
@@ -651,10 +654,15 @@ std::vector<ButtonHit> paint_card(draw::Image& image, RectF a, const CardView& v
       cv.text(row.right, right_edge - rw, y, k_body_px, Rgba{220, 230, 236, 255}, text::Face::Mono);
     }
     y += lh;
+    if (!row.sub.empty()) {
+      cv.text(row.sub, tx, y - 5.f, k_body_px - 2, row.sub_color, text::Face::Mono);
+      y += lh - 6.f;
+    }
   }
   y += 4.f;
-  for (const auto& f : v.footer) {
-    cv.text(f, x, y, k_body_px - 1, Rgba{170, 186, 196, 255}, text::Face::Mono);
+  for (std::size_t i = 0; i < v.footer.size(); ++i) {
+    const Rgba c = i < v.footer_colors.size() ? v.footer_colors[i] : Rgba{170, 186, 196, 255};
+    cv.text(v.footer[i], x, y, k_body_px - 1, c, text::Face::Mono);
     y += lh - 4.f;
   }
   if (!v.action.empty()) {
