@@ -24,7 +24,10 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure -C Release
+        run: ctest --test-dir build --output-on-failure -C Release -LE proof
+
+      - name: Inertia proof scenarios
+        run: ctest --test-dir build --output-on-failure -C Release -L proof -j 3
 
       - name: Smoke headless runner
         run: ./build/src/app/gsg_headless --days 10 --speed 2 --seed 1
@@ -61,7 +64,7 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure -C Release
+        run: ctest --test-dir build --output-on-failure -C Release -LE proof
 
       - name: Smoke headless runner
         shell: pwsh
