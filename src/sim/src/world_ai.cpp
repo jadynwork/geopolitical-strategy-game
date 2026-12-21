@@ -1,6 +1,7 @@
 // AI governments: how computer-run countries set their policy sliders.
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
+#include "gsg/sim/assessment.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -95,7 +96,9 @@ GovernmentPersonality government_personality(std::string_view iso_or_id) noexcep
 }
 
 void WorldState::apply_ai_governments() noexcept {
-  for (auto& country : countries_) {
+  const auto neighbours = land_neighbours(*this);
+  for (std::size_t ci = 0; ci < countries_.size(); ++ci) {
+    auto& country = countries_[ci];
     if (!player_country_id_.empty() && country.id == player_country_id_) {
       continue;
     }
@@ -272,6 +275,8 @@ void WorldState::apply_ai_governments() noexcept {
       }
       military_target += war_bump;
     }
+    // P2f: a fast-rising neighbour with a growing army ("rising power").
+    military_target += rising_power_military(*this, ci, neighbours);
     pull_slider(country.military_spending, military_target, EconomyParams::k_ai_military_min,
                 EconomyParams::k_ai_military_max);
 
@@ -318,6 +323,7 @@ void WorldState::apply_ai_governments() noexcept {
         0.25 * tighten * w.repay * (0.45 + 0.55 * larger_of(debt_pressure, deficit));
     pull_slider(country.debt_repayment, repay_target, 0.0, EconomyParams::k_ai_repay_max);
   }
+  apply_ai_assessment(neighbours);
 }
 
 } // namespace gsg
