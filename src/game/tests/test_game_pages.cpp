@@ -52,6 +52,52 @@ void test_country_menu(gsg::WorldState& world) {
   (void)world.set_war("USA", "FRA", false);
 }
 
+void test_offers(gsg::WorldState& world) {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  using K = gsg::OfferKind;
+  using R = gsg::OfferReason;
+  // Every kind with every reason reads as short, whole sentences.
+  for (int k = 0; k < static_cast<int>(K::Count); ++k) {
+    for (int r = 0; r < static_cast<int>(R::Count); ++r) {
+      gsg::DiploOffer o;
+      o.id = 9;
+      o.from = "CAN";
+      o.third = "RUS";
+      o.kind = static_cast<K>(k);
+      o.reason = static_cast<R>(r);
+      o.day_ends = world.forces().day() + 1;
+      const auto view = offer_view(world, o);
+      expect(view.who == "Canada" && view.when == "1 day to answer", "the card names the sender");
+      expect(!view.title.empty() && !view.reason.empty() && view.reason.size() <= 60,
+             "an offer says what and why");
+      expect(view.lines.size() >= 2 && view.lines.size() <= gsg::ui::k_decision_lines,
+             "an offer says what it brings");
+    }
+  }
+  gsg::DiploOffer o;
+  o.id = 9;
+  o.from = "CAN";
+  o.kind = K::TradeAgreement;
+  o.day_ends = world.forces().day() + 60;
+  world.offers().open = {o};
+  expect(unseen_offer(world) == 9u, "a new offer is waiting");
+  world.forces().crises().push_back({1, "RUS", "USA", gsg::WarReason::BorderHostility, 0, 60, 1.0});
+  expect(!unseen_offer(world), "a threat to the player comes first");
+  world.forces().crises().clear();
+  expect(show_offer(hud, world, 9) && hud.decision.open && !unseen_offer(world), "shown once");
+  refresh_offers(hud, world);
+  expect(hud.decision.open, "the card stays while the offer does");
+  expect(answer_offer(hud, world, true) == "Trade agreement signed with Canada" &&
+             world.trade_pact("USA", "CAN") && !hud.decision.open,
+         "accepting signs it and closes the card");
+  world.offers().open = {o};
+  expect(show_offer(hud, world, 9), "shown again");
+  world.offers().open.clear();
+  refresh_offers(hud, world);
+  expect(!hud.decision.open, "the card closes when its offer is gone");
+  (void)world.set_trade_pact("USA", "CAN", false);
+}
+
 void test_politics_line(gsg::WorldState& world) {
   auto* country = world.find_country("USA");
   expect(country != nullptr, "player exists");
@@ -120,6 +166,7 @@ int main() {
   sim.load_world_data(*loaded.world);
   expect(sim.world().set_player_country("USA"), "player country is set");
   test_country_menu(sim.world());
+  test_offers(sim.world());
   test_politics_line(sim.world());
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";

@@ -2,6 +2,8 @@
 // does, so page layout can be checked without Windows:
 //   gsg_pages_shot <out_dir> [country_id] [days] [width] [height] [selected_id]
 // `selected_id` is a country picked on the globe (Map and Diplomacy pages).
+// The Map page is drawn once more with the newest offer from an AI country on
+// it, when one is open.
 #include "gsg/data/loader.hpp"
 #include "gsg/data/statistics.hpp"
 #include "gsg/draw/image.hpp"
@@ -105,6 +107,7 @@ int main(int argc, char** argv) {
       {gsg::ui::PlayTab::Globe, "overview"},
   };
   int failed = 0;
+  bool offer_drawn = false;
   for (const auto& [tab, name] : pages) {
     gsg::ui::set_play_tab(hud, tab);
     refresh_top_bar(hud, sim.world(), sim_time);
@@ -113,6 +116,7 @@ int main(int argc, char** argv) {
     refresh_milestone_notice(hud, sim.world());
     refresh_policy_rows(hud, sim.world());
     refresh_diplomacy(hud, sim.world(), selection);
+    refresh_offers(hud, sim.world());
     refresh_info_cards(hud, sim.world());
     gsg::ui::layout_play_hud(hud, width, height);
     refresh_cause_panels(causes, hud.ui, sim.world());
@@ -127,6 +131,17 @@ int main(int argc, char** argv) {
       ++failed;
     } else {
       std::printf("%s\n", path.c_str());
+    }
+    const auto& offers = sim.world().offers().open;
+    if (tab == gsg::ui::PlayTab::Globe && !offers.empty() && !offer_drawn) {
+      offer_drawn = true;
+      show_offer(hud, sim.world(), offers.back().id);
+      gsg::ui::layout_play_hud(hud, width, height);
+      gsg::draw::paint_ui(image, hud.ui, gsg::draw::UiTheme{});
+      const auto offer_path = (out_dir / "offer.ppm").string();
+      if (!gsg::draw::write_ppm(image, offer_path)) ++failed;
+      std::printf("%s\n", offer_path.c_str());
+      gsg::ui::close_decision(hud);
     }
   }
   return failed == 0 ? 0 : 1;

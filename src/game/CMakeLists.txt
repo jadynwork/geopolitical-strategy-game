@@ -38,6 +38,7 @@ add_library(gsg_game
   src/diplomacy.cpp
   src/hud.cpp
   src/menus.cpp
+  src/offers.cpp
   src/policy.cpp
 )
 add_library(gsg::game ALIAS gsg_game)

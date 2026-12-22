@@ -49,6 +49,19 @@ constexpr int k_z_button = 22;
 constexpr int k_z_menu_panel = 40;
 constexpr int k_z_menu_label = 41;
 constexpr int k_z_menu_button = 42;
+constexpr int k_z_card_panel = 50;
+constexpr int k_z_card_label = 51;
+constexpr int k_z_card_button = 52;
+/// Decision card: roomier than a page card, since it stands alone.
+constexpr int k_card_min_w = 400;
+constexpr int k_card_pad = 16;
+constexpr int k_card_icon = 34;
+constexpr int k_card_title_px = 20;
+constexpr int k_card_line = 25;
+constexpr int k_card_btn_h = 32;
+constexpr int k_offer_row_h = 30;
+constexpr int k_offer_btn_w = 64;
+constexpr int k_offer_btn_h = 22;
 constexpr int k_menu_pad = 10;
 constexpr int k_menu_btn_w = 180;
 constexpr int k_menu_btn_h = 26;
@@ -429,6 +442,110 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
   return y + h + k_card_gap;
 }
 
+/// Open offers at `y`: who wants what, how long it stands, and a button.
+int place_offers(PlayHud& hud, int x, int y, int w) {
+  auto& ui = hud.ui;
+  const OffersCard& card = hud.offers;
+  if (!content_ok(hud, card.panel)) {
+    return y;
+  }
+  const int cell = gsg::text::cell_height();
+  const int band = heading_band();
+  place_heading(ui, card.icon, card.title, x, y);
+  int at = y + band + 5;
+  for (const auto& row : card.rows) {
+    if (!content_ok(hud, row.button)) {
+      continue;
+    }
+    const int text_y = at + (k_offer_row_h - cell) / 2;
+    const int btn_x = x + w - k_pad - k_offer_btn_w;
+    (void)ui.set_bounds(row.button, {btn_x, at + (k_offer_row_h - k_offer_btn_h) / 2,
+                                     k_offer_btn_w, k_offer_btn_h});
+    const int when_x = btn_x - 10 - text_width(ui, row.when);
+    (void)ui.set_bounds(row.when, {when_x, text_y, 0, 0});
+    (void)ui.set_bounds(row.swatch, {x + k_pad, at + (k_offer_row_h - k_swatch_h) / 2,
+                                     k_swatch_w, k_swatch_h});
+    const int text_x = x + k_pad + k_swatch_w + 8;
+    fit_label(ui, row.text, when_x - 10 - text_x);
+    (void)ui.set_bounds(row.text, {text_x, text_y, 0, 0});
+    at += k_offer_row_h;
+  }
+  const int h = at + 5 - y;
+  place_panel(ui, card.panel, {x, y, w, h}, band);
+  return y + h + k_card_gap;
+}
+
+/// The decision card in the middle of the window, a little above centre.
+void place_decision(PlayHud& hud, int width, int height) {
+  auto& ui = hud.ui;
+  const DecisionCard& d = hud.decision;
+  if (!d.open) {
+    return;
+  }
+  const int cell = gsg::text::cell_height();
+  const int text_x = k_card_pad + k_card_icon + 12;
+  int w = std::max({k_card_min_w, text_x + text_width(ui, d.title) + k_card_pad,
+                    text_x + text_width(ui, d.reason) + k_card_pad});
+  int count = 0;
+  for (const auto& line : d.lines) {
+    if (has_text(ui, line.text)) {
+      w = std::max(w, k_card_pad * 2 + cell + 10 + text_width(ui, line.text));
+      ++count;
+    }
+  }
+  w = std::min(w, width - 2 * k_margin);
+  const bool note = has_text(ui, d.note);
+  const int band = heading_band();
+  const int h = band + k_card_pad + k_card_title_px + 8 + cell + k_card_pad +
+                count * k_card_line + (note ? cell + 8 : 0) + 8 + k_card_btn_h + k_card_pad;
+  int x = (width - w) / 2;
+  if (hud.tab == PlayTab::Diplomacy) {  // beside the page's cards when it fits
+    const int clear = k_margin + k_diplo_w + k_card_gap;
+    if (clear + w <= width - k_margin) x = std::max(x, clear);
+  }
+  const int y = std::max(k_margin, (height - h) * 2 / 5);
+  place_panel(ui, d.panel, {x, y, w, h}, band);
+  const int when_x = x + w - k_card_pad - text_width(ui, d.when);
+  (void)ui.set_bounds(d.when, {when_x, y + k_pad, 0, 0});
+  (void)ui.set_bounds(d.swatch, {x + k_card_pad, y + k_pad + (cell - k_swatch_h) / 2,
+                                 k_swatch_w, k_swatch_h});
+  const int who_x = x + k_card_pad + k_swatch_w + 8;
+  fit_label(ui, d.who, when_x - 10 - who_x);
+  (void)ui.set_bounds(d.who, {who_x, y + k_pad, 0, 0});
+
+  int at = y + band + k_card_pad;
+  place_icon(ui, d.icon, x + k_card_pad, at + (k_card_title_px + 8 + cell - k_card_icon) / 2,
+             k_card_icon);
+  for (const WidgetId id : {d.title, d.reason}) {
+    fit_label(ui, id, w - text_x - k_card_pad);
+  }
+  (void)ui.set_bounds(d.title, {x + text_x, at, 0, 0});
+  at += k_card_title_px + 8;
+  (void)ui.set_bounds(d.reason, {x + text_x, at, 0, 0});
+  at += cell + k_card_pad;
+  for (const auto& line : d.lines) {
+    if (!has_text(ui, line.text)) {
+      continue;
+    }
+    const int line_y = at + (k_card_line - cell) / 2;
+    place_icon(ui, line.icon, x + k_card_pad, line_y, cell);
+    fit_label(ui, line.text, w - 2 * k_card_pad - cell - 10);
+    (void)ui.set_bounds(line.text, {x + k_card_pad + cell + 10, line_y, 0, 0});
+    at += k_card_line;
+  }
+  if (note) {
+    fit_label(ui, d.note, w - 2 * k_card_pad);
+    (void)ui.set_bounds(d.note, {x + k_card_pad, at + 4, 0, 0});
+    at += cell + 8;
+  }
+  at += 8;
+  const WidgetId buttons[] = {d.accept_btn, d.decline_btn, d.later_btn};
+  for (int i = 0; i < 3; ++i) {
+    const Column c = page_column(x + k_card_pad, w - 2 * k_card_pad, i, 3, k_action_gap);
+    (void)ui.set_bounds(buttons[i], {c.x, at, c.w, k_card_btn_h});
+  }
+}
+
 void place_top_bar(PlayHud& hud, int width) {
   auto& ui = hud.ui;
   const int cell = gsg::text::cell_height();
@@ -564,11 +681,14 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       break;
     case PlayTab::Diplomacy:
       hud.page_bottom = place_diplo(hud, k_margin, top, std::min(k_diplo_w, page_w));
+      hud.page_bottom =
+          place_offers(hud, k_margin, hud.page_bottom, std::min(k_diplo_w, page_w));
       break;
     case PlayTab::Trade:
       hud.page_bottom = place_cards(hud, hud.trade, k_margin, top, page_w);
       break;
   }
+  place_decision(hud, width, height);
 }
 
 void set_play_tab(PlayHud& hud, PlayTab tab) {
@@ -926,6 +1046,15 @@ PlayHud build_play_hud(int width, int height) {
   hud.peace_btn = button("Offer peace");
   hud.war_btn = button("Declare war");
   (void)ui.set_fill(hud.war_btn, 110, 40, 44, 255);
+  hud.offers.panel = panel();
+  hud.offers.title = label("Offers", TextStyle::Heading);
+  hud.offers.icon = icon(hud.offers.glyph, TextStyle::Heading);
+  for (auto& row : hud.offers.rows) {
+    row.swatch = swatch();
+    row.text = label("");
+    row.when = label("", TextStyle::Muted);
+    row.button = button("Answer");
+  }
   claim_page(PlayTab::Diplomacy);
 
   // Hidden until the data behind them says otherwise.
@@ -935,6 +1064,32 @@ PlayHud build_play_hud(int width, int height) {
   set_notice(hud, "");
   for (const Meter& m : hud.diplo_exhaustion) {
     set_meter_visible(hud, m, false);
+  }
+
+  set_offers(hud, {});
+
+  // Decision card: above everything, hidden until opened.
+  {
+    auto& d = hud.decision;
+    d.panel = ui.add_panel({0, 0, 10, 10}, k_z_card_panel);
+    d.swatch = ui.add_panel({0, 0, k_swatch_w, k_swatch_h}, k_z_card_label);
+    (void)ui.set_fill(d.swatch, 72, 80, 90, 255);
+    d.who = ui.add_label(0, 0, "", k_z_card_label, TextStyle::Heading);
+    d.when = ui.add_label(0, 0, "", k_z_card_label, TextStyle::Muted);
+    d.icon = ui.add_icon(0, 0, Icon::Flag, k_card_icon, k_z_card_label, TextStyle::Accent);
+    d.title = ui.add_label(0, 0, "", k_z_card_label, TextStyle::Heading);
+    (void)ui.set_text_size(d.title, k_card_title_px);
+    d.reason = ui.add_label(0, 0, "", k_z_card_label);
+    for (auto& line : d.lines) {
+      line.icon = ui.add_icon(0, 0, Icon::Flag, gsg::text::cell_height(), k_z_card_label);
+      line.text = ui.add_label(0, 0, "", k_z_card_label);
+    }
+    d.note = ui.add_label(0, 0, "", k_z_card_label, TextStyle::Muted);
+    d.accept_btn = ui.add_button({0, 0, 10, 10}, "Accept", k_z_card_button);
+    (void)ui.set_fill(d.accept_btn, 28, 98, 74, 255);
+    d.decline_btn = ui.add_button({0, 0, 10, 10}, "Decline", k_z_card_button);
+    d.later_btn = ui.add_button({0, 0, 10, 10}, "Decide later", k_z_card_button);
+    close_decision(hud);
   }
 
   // Right-click country menu: above every page, hidden until opened.
@@ -960,6 +1115,94 @@ PlayHud build_play_hud(int width, int height) {
   set_play_tab(hud, PlayTab::Globe);
   layout_play_hud(hud, width, height);
   return hud;
+}
+
+void set_offers(PlayHud& hud, const std::vector<OfferRowView>& rows) {
+  const std::size_t count = std::min(rows.size(), k_offer_rows);
+  const OffersCard& card = hud.offers;
+  for (const WidgetId id : {card.panel, card.title, card.icon}) {
+    set_content_visible(hud, id, count > 0);
+  }
+  for (std::size_t i = 0; i < k_offer_rows; ++i) {
+    const auto& row = card.rows[i];
+    const bool on = i < count;
+    for (const WidgetId id : {row.swatch, row.text, row.when, row.button}) {
+      set_content_visible(hud, id, on);
+    }
+    (void)hud.ui.set_label_text(row.text, on ? rows[i].text : "");
+    (void)hud.ui.set_label_text(row.when, on ? rows[i].when : "");
+    (void)hud.ui.set_label_style(row.when, on ? rows[i].when_tone : TextStyle::Muted);
+  }
+  if (Widget* tab = hud.ui.find(hud.tab_buttons[static_cast<std::size_t>(PlayTab::Diplomacy)])) {
+    tab->text = count > 0 ? "Diplomacy (" + std::to_string(count) + ")" : "Diplomacy";
+  }
+}
+
+std::optional<std::size_t> offer_row_for_button(const PlayHud& hud, WidgetId id) {
+  for (std::size_t i = 0; i < k_offer_rows; ++i) {
+    if (hud.offers.rows[i].button == id) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+void open_decision(PlayHud& hud, std::uint32_t subject, const DecisionView& view) {
+  auto& d = hud.decision;
+  auto& ui = hud.ui;
+  d.open = true;
+  d.subject = subject;
+  (void)ui.set_label_text(d.who, view.who);
+  (void)ui.set_label_text(d.when, view.when);
+  (void)ui.set_label_text(d.title, view.title);
+  (void)ui.set_label_text(d.reason, view.reason);
+  (void)ui.set_label_text(d.note, view.note);
+  if (Widget* w = ui.find(d.icon)) {
+    w->icon = view.icon;
+  }
+  for (std::size_t i = 0; i < d.lines.size(); ++i) {
+    const auto& line = d.lines[i];
+    const bool on = i < view.lines.size();
+    (void)ui.set_label_text(line.text, on ? view.lines[i].text : "");
+    if (on) {
+      (void)ui.set_label_style(line.icon, view.lines[i].tone);
+      if (Widget* w = ui.find(line.icon)) {
+        w->icon = view.lines[i].icon;
+      }
+    }
+    (void)ui.set_visible(line.icon, on);
+    (void)ui.set_visible(line.text, on);
+  }
+  const std::pair<WidgetId, const std::string&> buttons[] = {
+      {d.accept_btn, view.accept}, {d.decline_btn, view.decline}, {d.later_btn, view.later}};
+  for (const auto& [id, text] : buttons) {
+    if (Widget* w = ui.find(id)) {
+      w->text = text;
+    }
+    (void)ui.set_visible(id, true);
+  }
+  for (const WidgetId id : {d.panel, d.swatch, d.who, d.when, d.icon, d.title, d.reason, d.note}) {
+    (void)ui.set_visible(id, true);
+  }
+}
+
+void close_decision(PlayHud& hud) {
+  auto& d = hud.decision;
+  d.open = false;
+  d.subject = 0;
+  for (const WidgetId id : {d.panel, d.swatch, d.who, d.when, d.icon, d.title, d.reason, d.note,
+                            d.accept_btn, d.decline_btn, d.later_btn}) {
+    (void)hud.ui.set_visible(id, false);
+  }
+  for (const auto& line : d.lines) {
+    (void)hud.ui.set_visible(line.icon, false);
+    (void)hud.ui.set_visible(line.text, false);
+  }
+}
+
+bool decision_contains(const PlayHud& hud, int x, int y) {
+  const auto* w = hud.decision.open ? hud.ui.find(hud.decision.panel) : nullptr;
+  return w && w->bounds.contains(hud.ui.to_layout(x), hud.ui.to_layout(y));
 }
 
 void close_country_menu(PlayHud& hud) {

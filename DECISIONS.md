@@ -519,3 +519,13 @@ passes now read only bit 1).
 This was checked on Linux by placement previews and tests
 (`gsg_terrain_props_preview`, `test_props`). The drawing itself can only be
 seen in the Windows CI's WARP snapshots (11 and 13 are the close views).
+
+## D-047: AI countries make offers (2026-12-22)
+
+*Decided for Jadyn while away.* AI countries with a reason now come to the
+player with an alliance, a trade agreement, or goods one side is short of. The
+best case each month goes out, at most one every 60 days and one a year per
+country, on a card that says why and what it brings. Nothing is random, and a
+stronger, more trusted player is courted by more countries. Full note:
+`docs/decisions/2026-12-22-ai-offers.md`. Reopen when AI countries should make
+each other offers, or when an alliance should bind the player to fight.

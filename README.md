@@ -37,6 +37,8 @@ rasterizer are written in this repo.
   spending cuts lead to protests and then revolt. Rebels take their share of
   the army and can be fought, and a region can secede.
 - **Diplomacy.** Stances, relations, alliances, sanctions, aid, war and peace.
+  Countries with a reason to come to you with offers of their own: an alliance,
+  a trade agreement, or goods one of you is short of.
   Right-click any country you do not control for every option toward it, each
   with what it will do or why it is closed right now.
 - **Trade between countries.** Trade agreements pay both treasuries and warm
