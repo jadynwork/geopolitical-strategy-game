@@ -579,3 +579,26 @@ most, in points a year, and sliders carry a mark where a law stops them.
 
 The save version stays 54: the army baseline is an optional key, set on the
 first day when a save lacks it.
+
+## D-054: What sets the game apart, civil war first (2026-12-22)
+
+Jadyn agreed to four ideas for standing out from SuperPower 3, Red Lines and
+Systemic War, and to build civil war first:
+
+1. Civil war is the signature: a region your policies wrecked rebels, and you
+   fight your own people in its towns.
+2. Policy shows up in battle (ammunition, morale).
+3. Battles hit home (approval, elections, allies).
+4. After a war the game tells the story back, from the first decision to the end.
+
+Civil war goes first because it builds on what is already here: the five unrest
+stages, rebels as a force (D-019) and the squad battles. The wording is in
+`docs/DESIGN.md`, "What sets it apart".
+
+**Not decided:** what the squad view is for, whether skipping it should cost
+something, and whether the player leads one elite squad or whichever company is
+fighting. Those are listed in `docs/DESIGN.md` as open ideas. Don't build on
+them until Jadyn picks.
+
+`docs/DESIGN.md` comes from the `audit/claude-infra` branch, without its
+status tables, which described the code on Dec 17.
