@@ -4,6 +4,7 @@
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "proof.hpp"
+#include "gsg/sim/rules.hpp"
 
 #include <cstdint>
 #include <cstdlib>
@@ -468,6 +469,13 @@ int main(int argc, char** argv) {
     std::cerr << "Unknown argument: " << arg << '\n';
     print_usage(argv[0]);
     return 2;
+  }
+
+  // Unit specs, laws and site economics (fix log item 28) sit beside the
+  // world pack in rules/; without them the compiled defaults stay.
+  if (const auto rules = gsg::load_rules((world_dir.parent_path() / "rules").string()); !rules.ok) {
+    std::cerr << "Bad rules file: " << rules.error << '\n';
+    return 1;
   }
 
   if (proof_name) {

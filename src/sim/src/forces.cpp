@@ -1,4 +1,5 @@
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/rules.hpp"
 #include "gsg/sim/supply.hpp"
 
 #include "gsg/sim/world_state.hpp"
@@ -80,26 +81,6 @@ constexpr double k_earth_km = 6371.0;
   return v;
 }
 
-constexpr std::array<UnitSpec, k_unit_kind_count> k_specs{{
-    {"Rifle platoon", "Rifle", 30, 0, 6.0, 3.0, 1.0, 1.2, 60.0, 14},
-    {"Mechanized platoon", "Mech", 30, 4, 40.0, 8.0, 2.2, 2.0, 90.0, 30},
-    {"Tank platoon", "Tank", 16, 4, 50.0, 10.0, 3.5, 2.5, 70.0, 45},
-    {"Recon section", "Recon", 12, 2, 10.0, 3.0, 0.8, 0.6, 120.0, 14},
-    {"Artillery battery", "Arty", 40, 4, 35.0, 7.0, 3.0, 0.8, 60.0, 40},
-    {"Anti-tank team", "AT", 10, 0, 4.0, 1.5, 1.2, 1.5, 60.0, 10},
-}};
-
-struct SiteEconomy {
-  double cost_musd;
-  double revenue_musd_year;
-};
-constexpr std::array<SiteEconomy, k_resource_kind_count> k_sites{{
-    {800.0, 600.0},  // oil
-    {600.0, 420.0},  // gas
-    {400.0, 260.0},  // minerals
-    {150.0, 90.0},   // farmland
-    {120.0, 70.0},   // timber
-}};
 
 [[nodiscard]] std::unordered_map<std::string_view, std::size_t> region_index(const WorldState& w) {
   std::unordered_map<std::string_view, std::size_t> out;
@@ -200,7 +181,7 @@ constexpr std::array<SiteEconomy, k_resource_kind_count> k_sites{{
 [[nodiscard]] double units_power(const UnitCounts& u, bool attack) noexcept {
   double p = 0.0;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    p += static_cast<double>(u[k]) * (attack ? k_specs[k].attack : k_specs[k].defense);
+    p += static_cast<double>(u[k]) * (attack ? unit_specs()[k].attack : unit_specs()[k].defense);
   }
   return p;
 }
@@ -649,7 +630,7 @@ std::string_view forces_error_text(ForcesError e) noexcept {
 
 const UnitSpec& unit_spec(UnitKind kind) noexcept {
   const auto i = static_cast<std::size_t>(kind);
-  return k_specs[i < k_unit_kind_count ? i : 0];
+  return unit_specs()[i < k_unit_kind_count ? i : 0];
 }
 
 // ---------------------------------------------------------------- map
@@ -755,7 +736,7 @@ double distance_km(double lat1, double lon1, double lat2, double lon2) noexcept 
 int Company::full_troops() const noexcept {
   int n = 0;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    n += units[k] * k_specs[k].troops;
+    n += units[k] * unit_specs()[k].troops;
   }
   return n;
 }
@@ -763,7 +744,7 @@ int Company::full_troops() const noexcept {
 int Company::full_vehicles() const noexcept {
   int n = 0;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    n += units[k] * k_specs[k].vehicles;
+    n += units[k] * unit_specs()[k].vehicles;
   }
   return n;
 }
@@ -852,7 +833,7 @@ double money_per_musd(const WorldState& world, std::string_view country) noexcep
 double units_cost_musd(const UnitCounts& units) noexcept {
   double cost = 0.0;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    cost += units[k] * k_specs[k].cost_musd;
+    cost += units[k] * unit_specs()[k].cost_musd;
   }
   return cost;
 }
@@ -860,14 +841,14 @@ double units_cost_musd(const UnitCounts& units) noexcept {
 double site_cost_musd(ResourceKind kind, int level) noexcept {
   const auto i = static_cast<std::size_t>(kind);
   if (i >= k_resource_kind_count) return 0.0;
-  return k_sites[i].cost_musd * (1.0 + 0.6 * level);
+  return site_economy(static_cast<ResourceKind>(i)).cost_musd * (1.0 + 0.6 * level);
 }
 
 double site_revenue_musd_year(ResourceKind kind, double deposit, int level,
                               double infrastructure) noexcept {
   const auto i = static_cast<std::size_t>(kind);
   if (i >= k_resource_kind_count || level <= 0) return 0.0;
-  return k_sites[i].revenue_musd_year * clamp01(deposit) * level *
+  return site_economy(static_cast<ResourceKind>(i)).revenue_musd_year * clamp01(deposit) * level *
          (0.6 + 0.8 * clamp01(infrastructure));
 }
 
@@ -889,7 +870,7 @@ ForcesError check_own_region(const WorldState& w, std::string_view country,
 int max_build_days(const UnitCounts& u) noexcept {
   int d = 0;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    if (u[k] > 0) d = std::max(d, k_specs[k].build_days);
+    if (u[k] > 0) d = std::max(d, unit_specs()[k].build_days);
   }
   return d;
 }
@@ -1197,7 +1178,7 @@ std::string company_destination(const Company& c) {
 double company_speed_km_day(const WorldState& world, const Company& c) noexcept {
   double speed = 1e9;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    if (c.units[k] > 0) speed = std::min(speed, k_specs[k].speed_km_day);
+    if (c.units[k] > 0) speed = std::min(speed, unit_specs()[k].speed_km_day);
   }
   if (speed > 1e8) speed = 60.0;
   const auto* r = region_by_id(world, c.region);
@@ -2386,7 +2367,7 @@ void apply_forces_day(WorldState& world) noexcept {
       }
       double upkeep = 0.0;
       for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-        upkeep += c.units[k] * k_specs[k].upkeep_musd_year;
+        upkeep += c.units[k] * unit_specs()[k].upkeep_musd_year;
       }
       auto& s = sums[c.owner];
       s.companies += 1;

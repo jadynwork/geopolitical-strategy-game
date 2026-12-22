@@ -1,4 +1,5 @@
 #include "gsg/sim/laws.hpp"
+#include "gsg/sim/rules.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,36 +9,6 @@ namespace gsg {
 
 namespace {
 
-using L = PolicyLever;
-
-// PLACEHOLDER values (docs/INERTIA_ARCHITECTURE.md 2.6).
-constexpr std::array<LawDef, 9> k_laws{{
-    {"industrial_policy_act", "Industrial Policy Act", 0, 3.0,
-     {{{L::Energy, 0.40, 1.0}, {L::Materials, 0.40, 1.0}}}, 1.25, 1.0, -0.0003,
-     ""},
-    {"strategic_reserves_act", "Strategic Reserves Act", 0, 2.0,
-     {{{L::Energy, 0.30, 1.0}, {L::Materials, 0.30, 1.0}}}, 1.10, 1.0, 0.0,
-     "more blocked trade re-routed"},
-    {"export_promotion", "Export Promotion", 0, 2.0,
-     {{{L::TaxRate, 0.0, 0.55}, {}}}, 1.10, 1.0, 0.0,
-     ""},
-    {"fiscal_rule", "Fiscal Rule", 1, 3.0,
-     {{{L::DebtRepayment, 0.10, 1.0}, {}}}, 1.15, 1.0, 0.0,
-     "cheaper credit, no debt brake"},
-    {"civil_service_reform", "Civil Service Reform", 1, 4.0,
-     {{{L::AntiCorruption, 0.20, 1.0}, {}}}, 1.30, 0.85, 0.0, ""},
-    {"universal_healthcare", "Universal Healthcare", 1, 3.0,
-     {{{L::Healthcare, 0.40, 1.0}, {}}}, 1.10, 1.0, 0.0002,
-     "wounded heal faster"},
-    {"professional_army", "Professional Army", 2, 3.0,
-     {{{L::Military, 0.30, 1.0}, {}}}, 1.40, 1.0, 0.0,
-     "army upkeep +10%"},
-    {"conscription", "Conscription", 2, 2.0, {{{}, {}}}, 1.10, 1.0, -0.0005,
-     "bigger army possible"},
-    {"forward_basing", "Forward Basing", 2, 3.0,
-     {{{L::Military, 0.35, 1.0}, {}}}, 1.15, 1.0, 0.0,
-     "power projection +30%"},
-}};
 
 [[nodiscard]] double clamp01(double v) noexcept { return std::clamp(v, 0.0, 1.0); }
 
@@ -57,7 +28,6 @@ void start_change(GovernmentState& gov, double mass, double trust) {
 
 } // namespace
 
-std::span<const LawDef> law_catalogue() noexcept { return k_laws; }
 
 std::string law_effect_text(const LawDef& law) {
   const auto pct = [](double v) { return std::to_string(std::lround(100.0 * v)) + "%"; };
@@ -98,7 +68,7 @@ std::string law_effect_text(const LawDef& law) {
 }
 
 const LawDef* find_law(std::string_view id) noexcept {
-  for (const auto& law : k_laws) {
+  for (const auto& law : law_catalogue()) {
     if (law.id == id) {
       return &law;
     }

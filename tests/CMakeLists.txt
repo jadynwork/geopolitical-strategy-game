@@ -43,6 +43,7 @@ add_executable(gsg_tests
   test_diplomacy.cpp
   test_forces.cpp
   test_supply.cpp
+  test_rules.cpp
   test_explain.cpp
   test_player_summary.cpp
   test_secession.cpp

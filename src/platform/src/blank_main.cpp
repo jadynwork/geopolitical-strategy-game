@@ -30,6 +30,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/report.hpp"
+#include "gsg/sim/rules.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/tactical/engagement.hpp"
@@ -771,6 +772,12 @@ struct StartupData {
     }
   }
   mark("Loading world");
+  // Unit specs, laws and site economics (fix log item 28).
+  if (const auto rules = gsg::load_rules(
+          (std::filesystem::path{GSG_DEFAULT_WORLD_DIR}.parent_path() / "rules").string());
+      !rules.ok) {
+    throw std::runtime_error("Bad rules file: " + rules.error);
+  }
   d->roster = load_roster_world();
   d->country_choices = build_country_choices(d->roster);
   mark("Starting");
