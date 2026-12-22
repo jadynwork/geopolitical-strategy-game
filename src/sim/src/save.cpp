@@ -114,6 +114,76 @@ constexpr int k_min_supported_version = 2;
   }
 }
 
+/// D-055: depots of equipment, licences and the fallen companies (optional
+/// keys, so older saves load with none).
+void write_equipment(std::ostream& out, const ForcesState& f) {
+  std::size_t n = 0;
+  for (const auto& [country, sets] : f.arsenals()) {
+    for (const auto& [id, e] : sets) {
+      out << "arsenal" << n++ << '=' << country << ';' << id << ';' << e.sets << ';' << e.bought << '\n';
+    }
+  }
+  out << "arsenal_count=" << n << '\n';
+  n = 0;
+  for (const auto& [country, ids] : f.licences()) {
+    for (const auto& id : ids) out << "licence" << n++ << '=' << country << ';' << id << '\n';
+  }
+  out << "licence_count=" << n << '\n';
+  out << "fallen_count=" << f.fallen().size() << '\n';
+  for (std::size_t i = 0; i < f.fallen().size(); ++i) {
+    const auto& c = f.fallen()[i];
+    out << key_for("fallen", i, "day") << '=' << c.day << '\n';
+    out << key_for("fallen", i, "owner") << '=' << c.owner << '\n';
+    out << key_for("fallen", i, "name") << '=' << c.name << '\n';
+    out << key_for("fallen", i, "region") << '=' << c.region << '\n';
+    out << key_for("fallen", i, "experience") << '=' << c.experience << '\n';
+    out << key_for("fallen", i, "record") << '=' << c.battles << ',' << c.wins << '\n';
+  }
+}
+
+void read_equipment(const std::unordered_map<std::string, std::string>& map, ForcesState& f) {
+  const auto count = [&](const char* key) -> std::size_t {
+    const auto it = map.find(key);
+    return it == map.end() ? 0 : static_cast<std::size_t>(parse_u64(it->second, key));
+  };
+  const auto whole = [](const std::string& s, const char* field) {
+    const auto v = parse_i64(s, field);
+    if (v < 0 || v > 1'000'000) {
+      throw SaveError(std::string{field} + " out of range");
+    }
+    return static_cast<int>(v);
+  };
+  for (std::size_t i = 0, n = count("arsenal_count"); i < n; ++i) {
+    const auto parts = split_list(require_key(map, "arsenal" + std::to_string(i)), ';');
+    if (parts.size() != 4) {
+      throw SaveError("arsenal entry malformed");
+    }
+    f.arsenals()[parts[0]][parts[1]] = {whole(parts[2], "arsenal sets"), whole(parts[3], "arsenal bought")};
+  }
+  for (std::size_t i = 0, n = count("licence_count"); i < n; ++i) {
+    const auto parts = split_list(require_key(map, "licence" + std::to_string(i)), ';');
+    if (parts.size() != 2) {
+      throw SaveError("licence entry malformed");
+    }
+    f.licences()[parts[0]].insert(parts[1]);
+  }
+  for (std::size_t i = 0, n = count("fallen_count"); i < n; ++i) {
+    FallenCompany c;
+    c.day = parse_u64(require_key(map, key_for("fallen", i, "day")), "fallen day");
+    c.owner = require_key(map, key_for("fallen", i, "owner"));
+    c.name = require_key(map, key_for("fallen", i, "name"));
+    c.region = require_key(map, key_for("fallen", i, "region"));
+    c.experience = parse_f64(require_key(map, key_for("fallen", i, "experience")), "fallen experience");
+    const auto record = split_list(require_key(map, key_for("fallen", i, "record")), ',');
+    if (record.size() != 2) {
+      throw SaveError("fallen record malformed");
+    }
+    c.battles = whole(record[0], "fallen battles");
+    c.wins = whole(record[1], "fallen wins");
+    f.fallen().push_back(std::move(c));
+  }
+}
+
 void write_forces(std::ostream& out, const ForcesState& f) {
   out << "forces_day=" << f.day() << '\n';
   out << "forces_next_company=" << f.next_company_id() << '\n';
@@ -156,7 +226,22 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("company", i, "site") << '=' << c.site_lat << ',' << c.site_lon << '\n';
     out << key_for("company", i, "site_move") << '=' << (c.site_moving ? 1 : 0) << ',' << c.site_to_lat
         << ',' << c.site_to_lon << ',' << c.site_progress_km << '\n';
+    // D-055, optional: gear by unit type, then favored, battles and wins,
+    // then the regions it won in.
+    out << key_for("company", i, "gear") << '=';
+    for (std::size_t k = 0; k < c.gear.size(); ++k) {
+      out << (k ? ";" : "") << c.gear[k];
+    }
+    out << '\n';
+    out << key_for("company", i, "record") << '=' << (c.favored ? 1 : 0) << ',' << c.battles << ','
+        << c.wins << '\n';
+    out << key_for("company", i, "honours") << '=';
+    for (std::size_t k = 0; k < c.honours.size(); ++k) {
+      out << (k ? ";" : "") << c.honours[k];
+    }
+    out << '\n';
   }
+  write_equipment(out, f);
   out << "engagement_count=" << f.engagements().size() << '\n';
   for (std::size_t i = 0; i < f.engagements().size(); ++i) {
     const auto& e = f.engagements()[i];
@@ -455,8 +540,25 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       c.site_to_lon = parse_f64(move[2], "company site move");
       c.site_progress_km = parse_f64(move[3], "company site move");
     }
+    // D-055 (absent in older saves): standard gear and an empty record.
+    if (const auto it = map.find(key_for("company", i, "gear")); it != map.end()) {
+      const auto gear = split_list(it->second, ';');
+      if (gear.size() != c.gear.size()) {
+        throw SaveError("company gear size mismatch");
+      }
+      std::copy(gear.begin(), gear.end(), c.gear.begin());
+      const auto record = split_list(require_key(map, key_for("company", i, "record")), ',');
+      if (record.size() != 3) {
+        throw SaveError("company record size mismatch");
+      }
+      c.favored = parse_u64(record[0], "company favored") != 0;
+      c.battles = static_cast<int>(parse_u64(record[1], "company battles"));
+      c.wins = static_cast<int>(parse_u64(record[2], "company wins"));
+      c.honours = split_list(require_key(map, key_for("company", i, "honours")), ';');
+    }
     f.companies().push_back(std::move(c));
   }
+  read_equipment(map, f);
   const auto n_eng = static_cast<std::size_t>(u64("engagement_count"));
   for (std::size_t i = 0; i < n_eng; ++i) {
     Engagement e;

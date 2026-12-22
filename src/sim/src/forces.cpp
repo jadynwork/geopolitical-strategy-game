@@ -1,4 +1,8 @@
 #include "gsg/sim/forces.hpp"
+
+#include "forces_detail.hpp"
+#include "gsg/sim/company_quality.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/rules.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/supply.hpp"
@@ -177,14 +181,6 @@ constexpr double k_earth_km = 6371.0;
   return n;
 }
 
-[[nodiscard]] double units_power(const UnitCounts& u, bool attack) noexcept {
-  double p = 0.0;
-  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    p += static_cast<double>(u[k]) * (attack ? unit_specs()[k].attack : unit_specs()[k].defense);
-  }
-  return p;
-}
-
 [[nodiscard]] int garrison_troops(const WorldState& w, const RegionState& region) noexcept {
   const auto* c = w.find_country(region.country);
   if (!c || region.rebelling) {
@@ -228,8 +224,9 @@ ForceSide side_from_company(const WorldState& w, const Company& c) {
                       (1.0 - ForcesParams::k_ammo_floor) *
                           army_goods_cover(w, c.owner, &RegionState::materials);
   const double str = c.strength01() * ammo;
-  s.attack = units_power(c.units, true) * str;
-  s.defense = units_power(c.units, false) * str;
+  s.attack = company_attack(w, c) * str;
+  s.defense = company_defense(w, c) * str;
+  s.gear_quality = company_gear_quality(w, c);
   s.quality01 = clamp01(country_readiness(w, c.owner) * (0.6 + 0.4 * c.experience) + 0.1);
   s.morale01 = clamp01(c.morale);
   s.experience01 = clamp01(c.experience);
@@ -396,6 +393,18 @@ double consume_vehicle_materials(WorldState& w, const std::string& country, int 
   return want;
 }
 
+/// A battle goes on the company's record, and a region it won in on its
+/// honours (D-055).
+void record_battle(Company& c, const std::string& region, bool won) {
+  ++c.battles;
+  if (!won) return;
+  ++c.wins;
+  auto& h = c.honours;
+  h.erase(std::remove(h.begin(), h.end(), region), h.end());
+  h.push_back(region);
+  if (h.size() > k_honours_keep) h.erase(h.begin());
+}
+
 /// Fix log item 7: wounded men drift back to the line; some are invalided
 /// out. Lead-squad wounds heal out of combat.
 void heal_wounded(Company& c, double return_scale, bool rear) noexcept {
@@ -436,6 +445,18 @@ void refit_vehicles(WorldState& w, Company& c, bool at_war) {
   double stock = 0.0;
   for (const auto& r : w.regions()) {
     if (r.country == c.owner && r.materials > 0.0) stock += r.materials;
+  }
+  // D-055: gear the country can't make has no spare parts at home, so its
+  // losses are replaced from the depots, a whole set at a time.
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    const auto kind = static_cast<UnitKind>(k);
+    if (c.units[k] == 0 || unit_spec(kind).vehicles == 0) continue;
+    const auto& gear = company_equipment(c, kind);
+    if (can_make(w, c.owner, gear)) continue;
+    if (take_from_arsenal(w, c.owner, gear.id, 1)) {
+      c.vehicles += std::min(missing, unit_spec(kind).vehicles);
+    }
+    return;
   }
   const int afford = static_cast<int>(stock / ForcesParams::k_materials_per_vehicle);
   const int n = std::min({missing, ForcesParams::k_refit_vehicles_per_day, afford});
@@ -481,16 +502,39 @@ void apply_battle_damage(WorldState& w, const std::string& region, double damage
   if (!any) sites.erase(it);
 }
 
-void remove_dead_companies(ForcesState& f) {
+/// Strikes companies with too few men left off the list. Their name and
+/// record go to the fallen, their gear is lost, and losing a proud one is a
+/// blow to the whole army (D-055).
+void remove_dead_companies(WorldState& w) {
+  auto& f = w.forces();
   auto& cs = f.companies();
-  cs.erase(std::remove_if(cs.begin(), cs.end(),
-                          [](const Company& c) {
-                            const int full = c.full_troops();
-                            return full <= 0 ||
-                                   static_cast<double>(c.troops) <
-                                       ForcesParams::k_disband_strength * full;
-                          }),
-           cs.end());
+  const auto dead = [](const Company& c) {
+    const int full = c.full_troops();
+    return full <= 0 || static_cast<double>(c.troops) < ForcesParams::k_disband_strength * full;
+  };
+  std::vector<Company> gone;
+  for (const auto& c : cs) {
+    if (dead(c)) gone.push_back(c);
+  }
+  if (gone.empty()) return;
+  cs.erase(std::remove_if(cs.begin(), cs.end(), dead), cs.end());
+  for (const auto& c : gone) {
+    f.fallen().push_back({f.day(), c.owner, c.name, c.region, c.experience, c.battles, c.wins});
+    settle_arsenal(w, c.owner);
+    const auto tier = company_tier(c);
+    if (tier < CompanyTier::Veteran) continue;
+    const bool elite = tier == CompanyTier::Elite;
+    add_exhaustion(w, c.owner, CompanyParams::k_loss_exhaustion * (elite ? 3.0 : 1.0));
+    for (auto& other : cs) {
+      if (other.owner == c.owner) {
+        other.morale = clamp01(other.morale - CompanyParams::k_loss_morale * (elite ? 2.0 : 1.0));
+      }
+    }
+  }
+  auto& fallen = f.fallen();
+  if (fallen.size() > ForcesState::k_fallen_keep) {
+    fallen.erase(fallen.begin(), fallen.end() - static_cast<std::ptrdiff_t>(ForcesState::k_fallen_keep));
+  }
 }
 
 } // namespace
@@ -638,6 +682,10 @@ std::string_view forces_error_text(ForcesError e) noexcept {
   case ForcesError::NoMap: return "region map not loaded";
   case ForcesError::DepotExists: return "this region already has a supply depot";
   case ForcesError::TooManyDepots: return "you hold the most supply depots allowed";
+  case ForcesError::UnknownEquipment: return "no such equipment for this unit";
+  case ForcesError::SameEquipment: return "it already has this equipment";
+  case ForcesError::NoEquipment: return "no sets to spare, and your industry can't build more";
+  case ForcesError::FullStrength: return "nobody to replace";
   }
   return "error";
 }
@@ -838,6 +886,9 @@ void ForcesState::clear() noexcept {
   war_goals_.clear();
   depots_.clear();
   occupations_.clear();
+  arsenals_.clear();
+  licences_.clear();
+  fallen_.clear();
   next_company_id_ = 1;
   next_engagement_id_ = 1;
   day_ = 0;
@@ -876,10 +927,10 @@ double site_revenue_musd_year(ResourceKind kind, double deposit, int level,
 
 // ---------------------------------------------------------------- purchase
 
-namespace {
+namespace detail {
 
-ForcesError check_own_region(const WorldState& w, std::string_view country,
-                             std::string_view region, const RegionState** out) {
+ForcesError check_own_region(const WorldState& w, std::string_view country, std::string_view region,
+                             const RegionState** out) {
   if (!w.find_country(country)) return ForcesError::UnknownCountry;
   const auto* r = region_by_id(w, region);
   if (!r) return ForcesError::UnknownRegion;
@@ -889,21 +940,19 @@ ForcesError check_own_region(const WorldState& w, std::string_view country,
   return ForcesError::None;
 }
 
-int max_build_days(const UnitCounts& u) noexcept {
-  int d = 0;
-  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    if (u[k] > 0) d = std::max(d, unit_specs()[k].build_days);
-  }
-  return d;
+ForcesError check_refit(const WorldState& w, const Company* c) {
+  if (!c) return ForcesError::UnknownCompany;
+  if (c->engagement != 0) return ForcesError::InCombat;
+  return check_own_region(w, c->owner, c->region);
 }
 
-} // namespace
+} // namespace detail
 
 PurchaseResult purchase_company(WorldState& world, std::string_view country,
                                 std::string_view region, const UnitCounts& units,
-                                std::string name) {
+                                std::string name, const GearChoice& gear) {
   PurchaseResult res;
-  if (auto e = check_own_region(world, country, region, nullptr); e != ForcesError::None) {
+  if (auto e = detail::check_own_region(world, country, region); e != ForcesError::None) {
     res.error = e;
     return res;
   }
@@ -916,14 +965,20 @@ PurchaseResult purchase_company(WorldState& world, std::string_view country,
     res.error = ForcesError::TooManyUnits;
     return res;
   }
-  const double cost = units_cost_musd(units) * money_per_musd(world, country);
+  const auto quote = raise_quote(world, country, units, gear);
+  const double cost = quote.cost_musd * money_per_musd(world, country);
   auto* c = world.find_country(country);
+  res.cost_money = cost;
+  if (quote.error != ForcesError::None) {
+    res.error = quote.error;
+    return res;
+  }
   if (c->treasury < cost) {
     res.error = ForcesError::NotEnoughMoney;
-    res.cost_money = cost;
     return res;
   }
   c->treasury -= cost;
+  draw_sets(world, country, units, gear);
   auto& f = world.forces();
   Company co;
   co.id = f.next_company_id();
@@ -931,31 +986,30 @@ PurchaseResult purchase_company(WorldState& world, std::string_view country,
   co.owner = std::string(country);
   co.region = std::string(region);
   co.units = units;
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    if (units[k] > 0 && chosen_equipment(gear, static_cast<UnitKind>(k)).generation !=
+                            k_generation_standard) {
+      co.gear[k] = gear[k];
+    }
+  }
   co.troops = co.full_troops();
   co.vehicles = co.full_vehicles();
-  // P2e: veteran doctrine gives newly raised companies a floor of experience.
-  co.experience = veteran_experience_floor(*c);
+  // D-055: recruits bring what schools and trust give them, and at least what
+  // veteran doctrine passes down (P2e).
+  co.experience = training_outlook(world, country).recruit;
   co.morale = ForcesParams::k_rest_morale;
-  co.training_days = static_cast<std::uint32_t>(max_build_days(units));
+  co.training_days = static_cast<std::uint32_t>(quote.days);
   co.name = name.empty() ? auto_name(f, country, company_role(units)) : std::move(name);
   f.companies().push_back(co);
+  settle_arsenal(world, country);
   res.company = co.id;
-  res.cost_money = cost;
   return res;
 }
 
 PurchaseResult reinforce_company(WorldState& world, std::uint32_t id, const UnitCounts& units) {
   PurchaseResult res;
   auto* co = world.forces().find_company(id);
-  if (!co) {
-    res.error = ForcesError::UnknownCompany;
-    return res;
-  }
-  if (co->engagement != 0) {
-    res.error = ForcesError::InCombat;
-    return res;
-  }
-  if (auto e = check_own_region(world, co->owner, co->region, nullptr); e != ForcesError::None) {
+  if (auto e = detail::check_refit(world, co); e != ForcesError::None) {
     res.error = e;
     return res;
   }
@@ -968,15 +1022,23 @@ PurchaseResult reinforce_company(WorldState& world, std::uint32_t id, const Unit
     res.error = ForcesError::TooManyUnits;
     return res;
   }
-  const double cost = units_cost_musd(units) * money_per_musd(world, co->owner);
+  const auto quote = raise_quote(world, co->owner, units, co->gear);
+  const double cost = quote.cost_musd * money_per_musd(world, co->owner);
+  res.cost_money = cost;
+  if (quote.error != ForcesError::None) {
+    res.error = quote.error;
+    return res;
+  }
   auto* c = world.find_country(co->owner);
   if (!c || c->treasury < cost) {
     res.error = ForcesError::NotEnoughMoney;
-    res.cost_money = cost;
     return res;
   }
   c->treasury -= cost;
+  const std::string owner = co->owner;
+  draw_sets(world, owner, units, co->gear);
   // Refill missing men too (replacements come with the new units).
+  const int before = co->troops;
   const int missing = co->full_troops() - co->troops;
   const int missing_v = co->full_vehicles() - co->vehicles;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
@@ -984,10 +1046,16 @@ PurchaseResult reinforce_company(WorldState& world, std::uint32_t id, const Unit
   }
   co->troops = co->full_troops() - missing / 2;
   co->vehicles = co->full_vehicles() - missing_v / 2;
-  co->training_days = std::max<std::uint32_t>(co->training_days,
-                                              static_cast<std::uint32_t>(max_build_days(units)));
-  res.company = co->id;
-  res.cost_money = cost;
+  // D-055: the newcomers water its experience down.
+  if (co->troops > before) {
+    const double recruits = co->troops - before;
+    co->experience =
+        (co->experience * before + recruit_experience(world, *co) * recruits) / co->troops;
+  }
+  co->training_days =
+      std::max<std::uint32_t>(co->training_days, static_cast<std::uint32_t>(quote.days));
+  settle_arsenal(world, owner);
+  res.company = id;
   return res;
 }
 
@@ -999,7 +1067,7 @@ PurchaseResult develop_site(WorldState& world, std::string_view country, std::st
     res.error = ForcesError::NoMap;
     return res;
   }
-  if (auto e = check_own_region(world, country, region, nullptr); e != ForcesError::None) {
+  if (auto e = detail::check_own_region(world, country, region); e != ForcesError::None) {
     res.error = e;
     return res;
   }
@@ -1198,11 +1266,7 @@ std::string company_destination(const Company& c) {
 }
 
 double company_speed_km_day(const WorldState& world, const Company& c) noexcept {
-  double speed = 1e9;
-  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    if (c.units[k] > 0) speed = std::min(speed, unit_specs()[k].speed_km_day);
-  }
-  if (speed > 1e8) speed = 60.0;
+  const double speed = company_road_speed(c);
   const auto* r = region_by_id(world, c.region);
   const double infra = r ? clamp01(r->infrastructure) : 0.5;
   // P2d: tanks and mechanized infantry run on Energy.
@@ -1368,6 +1432,7 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     atk->engagement = 0;
     atk->experience = clamp01(atk->experience + gain(out.attacker_experience_gain));
     if (out.attacker_squad_known) atk->lead_squad = out.attacker_squad;
+    record_battle(*atk, e.region, out.winner == EngagementWinner::Attacker);
   }
   if (def) {
     rep.defender_name = def->name;
@@ -1375,6 +1440,7 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     def->engagement = 0;
     def->experience = clamp01(def->experience + gain(out.defender_experience_gain));
     if (out.defender_squad_known) def->lead_squad = out.defender_squad;
+    record_battle(*def, e.region, out.winner == EngagementWinner::Defender);
   } else if (e.rebels) {
     const auto* r = region_by_id(world, e.region);
     rep.defender_name = (r ? r->name : e.region) + " rebels";
@@ -1473,7 +1539,7 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
       r.unrest = clamp01(r.unrest + ForcesParams::k_collateral_unrest * clamp01(out.damage01));
       break;
     }
-    remove_dead_companies(f);
+    remove_dead_companies(world);
     push_report(f, std::move(rep));
     return true;
   }
@@ -1515,7 +1581,7 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
       }
     }
   }
-  remove_dead_companies(f);
+  remove_dead_companies(world);
   push_report(f, std::move(rep));
   return true;
 }
@@ -2006,6 +2072,51 @@ std::optional<WarDeclaration> ai_war_decision(
   return decision;
 }
 
+/// D-055: an AI country lives by the same rules. It refills battered
+/// companies, favors its best one, and in peace gives that one the modern
+/// sets its industry can build, one unit type at a time.
+void ai_tend_companies(WorldState& world, const std::string& country, bool at_war) {
+  auto& f = world.forces();
+  std::uint32_t best = 0;
+  double best_experience = -1.0;
+  std::vector<std::uint32_t> own;
+  for (const auto& c : f.companies()) {
+    if (c.owner != country) continue;
+    own.push_back(c.id);
+    if (c.experience > best_experience) {
+      best_experience = c.experience;
+      best = c.id;
+    }
+  }
+  if (best == 0) return;
+  for (const auto id : own) {
+    auto* c = f.find_company(id);
+    c->favored = id == best;
+    if (c->path.empty() && c->strength01() < CompanyParams::k_ai_refill_strength) {
+      (void)refill_company(world, id);
+    }
+  }
+  if (at_war) return;
+  const auto* owner = world.find_country(country);
+  const double per_musd = money_per_musd(world, country);
+  double top_cost = 0.0;
+  UnitKind top = UnitKind::Rifle;
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    const auto kind = static_cast<UnitKind>(k);
+    const auto& next = equipment_of(kind, k_generation_modern);
+    if (next.generation != k_generation_modern) continue;
+    const auto q = refit_quote(world, best, kind, next.id);
+    if (q.error == ForcesError::None && q.cost_musd > top_cost &&
+        owner->treasury > q.cost_musd * per_musd * CompanyParams::k_ai_gear_reserve) {
+      top_cost = q.cost_musd;
+      top = kind;
+    }
+  }
+  if (top_cost > 0.0) {
+    (void)refit_company(world, best, top, equipment_of(top, k_generation_modern).id);
+  }
+}
+
 void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx) {
   auto& f = world.forces();
   // A crisis whose war came some other way is over, and so is one whose
@@ -2074,6 +2185,7 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         if (!spot.empty()) (void)purchase_company(world, country.id, spot, u);
       }
     }
+    ai_tend_companies(world, country.id, at_war_any);
     // Fix log item 17: supply depots behind an army at war.
     if (map && at_war_any) ai_build_depot(world, country.id);
     // Resources: develop the best affordable deposit.
@@ -2288,7 +2400,9 @@ void apply_forces_day(WorldState& world) noexcept {
     // P2d: how fast each country's wounded return (national healthcare,
     // population-weighted, and Universal Healthcare).
     std::unordered_map<std::string, double> health_sum;
+    std::unordered_map<std::string, double> school_sum;
     for (const auto& r : world.regions()) {
+      school_sum[r.country] += (r.population > 0.0 ? r.population : 0.0) * clamp01(r.education);
       health_sum[r.country] += (r.population > 0.0 ? r.population : 0.0) * clamp01(r.healthcare);
     }
     const auto return_scale = [&](const std::string& owner) {
@@ -2354,6 +2468,27 @@ void apply_forces_day(WorldState& world) noexcept {
                                EconomyParams::k_default_resource_stock * g.regions));
     };
 
+    // D-055: each country trains only so much a day, shared among its
+    // companies. Counted once per owner.
+    struct Drill {
+      TrainingOutlook outlook;
+      int companies{0};
+      int favored{0};
+    };
+    std::unordered_map<std::string, Drill> drills;
+    for (const auto& c : f.companies()) {
+      auto [it, fresh] = drills.try_emplace(c.owner);
+      if (fresh) {
+        if (const auto* oc = world.find_country(c.owner)) {
+          const double p = pop[c.owner];
+          it->second.outlook = training_outlook(
+              *oc, p > 0.0 ? school_sum[c.owner] / p : EconomyParams::k_default_education);
+        }
+      }
+      ++it->second.companies;
+      if (c.favored) ++it->second.favored;
+    }
+
     // Training, supply, morale, upkeep.
     for (auto& c : f.companies()) {
       if (c.training_days > 0) --c.training_days;
@@ -2367,7 +2502,16 @@ void apply_forces_day(WorldState& world) noexcept {
       const double sup = std::min(supply_at(c), fed(g));
       const bool rear = !at_front(world, idx, c) && sup >= ForcesParams::k_refit_supply;
       heal_wounded(c, return_scale(c.owner) * sup, rear);
-      if (rear && c.engagement == 0) refit_vehicles(world, c, at_war_any(c.owner));
+      if (rear && c.engagement == 0) {
+        refit_vehicles(world, c, at_war_any(c.owner));
+        // Drill, up to what training alone can teach.
+        const auto& d = drills[c.owner];
+        if (c.path.empty() && c.experience < d.outlook.ceiling) {
+          c.experience = std::min(d.outlook.ceiling,
+                                  c.experience + d.outlook.per_day *
+                                                     training_share(c.favored, d.companies, d.favored));
+        }
+      }
       if (sup < ForcesParams::k_attrition_supply && c.troops > 0 &&
           (f.day() + c.id) % ForcesParams::k_attrition_period_days == 0) {
         // Out of supply: men fall out sick or hurt, counted every few days so
@@ -2379,15 +2523,16 @@ void apply_forces_day(WorldState& world) noexcept {
         c.wounded += out;
       }
       if (c.engagement == 0) {
-        const double rest =
-            ForcesParams::k_rest_morale * (1.0 - ForcesParams::k_supply_morale * (1.0 - sup));
+        const auto tier = company_tier(c);
+        const double pride = tier == CompanyTier::Elite     ? 2.0 * CompanyParams::k_veteran_morale
+                             : tier == CompanyTier::Veteran ? CompanyParams::k_veteran_morale
+                                                            : 0.0;
+        const double rest = (ForcesParams::k_rest_morale + pride) *
+                            (1.0 - ForcesParams::k_supply_morale * (1.0 - sup));
         c.morale += (rest - c.morale) * ForcesParams::k_morale_recovery;
         if (c.order == CompanyOrder::Retreat && c.path.empty()) c.order = CompanyOrder::Hold;
       }
-      double upkeep = 0.0;
-      for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-        upkeep += c.units[k] * unit_specs()[k].upkeep_musd_year;
-      }
+      const double upkeep = company_upkeep_musd_year(c);
       auto& s = sums[c.owner];
       s.companies += 1;
       s.troops += c.troops;
@@ -2466,7 +2611,7 @@ void apply_forces_day(WorldState& world) noexcept {
     for (const auto id : ready) (void)auto_resolve_pending(world, id);
 
     ai_turn(world, idx);
-    remove_dead_companies(f);
+    remove_dead_companies(world);
     apply_war_support_day(world);
   } catch (...) {
     // Allocation failure: skip the forces day rather than abort the sim.
