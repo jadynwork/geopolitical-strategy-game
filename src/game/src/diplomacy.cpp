@@ -353,6 +353,7 @@ std::vector<gsg::ui::CountryMenuEntry> country_menu_entries(const gsg::WorldStat
     gsg::ui::CountryMenuEntry entry;
     entry.label = option.label;
     entry.enabled = option.available;
+    entry.danger = option.action == gsg::DiploAction::DeclareWar;
     entry.action = static_cast<int>(option.action);
     entry.detail = option.available ? effect_text(world, *me, target, option)
                                     : refusal_text(world, me->id, target, option);

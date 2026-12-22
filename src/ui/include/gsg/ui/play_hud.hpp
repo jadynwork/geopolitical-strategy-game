@@ -133,6 +133,7 @@ struct CountryMenuEntry {
   bool header = false;
   bool enabled = false;
   int action = -1;  ///< caller's action code, returned on click
+  bool danger = false;  ///< drawn red: hard to take back
 };
 
 inline constexpr std::size_t k_country_menu_rows = 24;

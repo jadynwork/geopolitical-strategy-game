@@ -1011,6 +1011,10 @@ void open_country_menu(PlayHud& hud, int x, int y, int screen_w, int screen_h,
     row.action = (!e.header && e.enabled) ? e.action : -1;
     if (auto* b = ui.find(row.button)) {
       b->text = e.label;
+      b->fill_r = 110;
+      b->fill_g = 40;
+      b->fill_b = 44;
+      b->fill_a = e.danger ? 255 : 0;
     }
     (void)ui.set_label_text(row.label, e.label);
     (void)ui.set_label_style(row.label, e.header ? TextStyle::Accent : TextStyle::Muted);
