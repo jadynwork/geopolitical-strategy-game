@@ -2,6 +2,7 @@
 
 #include "gsg/game/hud.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/crisis.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/settlement.hpp"
 
@@ -225,10 +226,7 @@ bool show_offer(gsg::ui::PlayHud& hud, gsg::WorldState& world, std::uint32_t id)
 }
 
 std::optional<std::uint32_t> unseen_offer(const gsg::WorldState& world) {
-  const auto& me = world.player_country();
-  const auto& crises = world.forces().crises();
-  const bool threatened = std::any_of(crises.begin(), crises.end(),
-                                      [&](const gsg::Crisis& c) { return c.target == me; });
+  const bool threatened = gsg::crisis_against(world, world.player_country()) != nullptr;
   for (const auto& o : world.offers().open) {
     if (!o.seen && (o.kind == OfferKind::Peace || !threatened)) {
       return o.id;

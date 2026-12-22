@@ -29,6 +29,7 @@ add_library(gsg_sim
   src/external.cpp
   src/industry.cpp
   src/inertia.cpp
+  src/crisis.cpp
   src/forces.cpp
   src/diplomacy.cpp
   src/offers.cpp
