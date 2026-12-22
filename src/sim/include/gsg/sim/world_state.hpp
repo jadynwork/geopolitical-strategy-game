@@ -1297,7 +1297,7 @@ class WorldState;
 /// a credible deterrent.
 [[nodiscard]] bool projects_power(const CountryState& country) noexcept;
 /// Who keeps a country's trade routes open: itself, or the first ally that
-/// projects power; nullptr when nobody does (D-056).
+/// projects power; nullptr when nobody does (D-057).
 [[nodiscard]] const CountryState* route_guardian(const WorldState& world,
                                                  const CountryState& country) noexcept;
 /// Share of newly blocked trade a country re-routes at once (stage 6a, raised

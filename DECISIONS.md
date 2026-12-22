@@ -622,7 +622,7 @@ absurd."
   smooth blobs; crates are boarded and drums have rims.
 - `gsg_tactical_model_shot` draws contact sheets of the models for checking.
 
-## D-056: Military reach guards allies and trade routes (2026-12-22)
+## D-057: Military reach guards allies and trade routes (2026-12-22)
 
 The notes ask for military strength that compounds into force projection and
 corridor control. Until now power projection only calmed unrest at home.
