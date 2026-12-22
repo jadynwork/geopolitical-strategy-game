@@ -240,6 +240,10 @@ struct BattleScreen::Impl {
   // clear of both (draw_unit_labels).
   std::vector<RectI> hud_rects;
   std::vector<RectI> placed_labels;
+  // While set, draw_tooltip only measures its box (into tooltip_box) so unit
+  // labels can step around it instead of peeking out from under it.
+  bool tooltip_measure_only = false;
+  RectI tooltip_box{};
   RectI action_btn[static_cast<int>(Action::Count)];
   std::vector<std::pair<RectI, int>> roster_btns;
   RectI menu_resume, menu_retreat, menu_auto, result_btn;
@@ -690,8 +694,10 @@ struct BattleScreen::Impl {
     return k_zoom_levels[zoom_level] * std::clamp(static_cast<float>(h) / 900.f, 0.6f, 2.6f);
   }
 
+  // Panels and text keep the same share of the screen at any window size,
+  // up to 4K and beyond, like the strategy screens (gsg::ui::scale_for_window).
   float ui_scale() const {
-    return std::clamp(static_cast<float>(ui_h) / 930.f, 0.74f, 1.6f);
+    return std::clamp(static_cast<float>(ui_h) / 930.f, 0.74f, 3.2f);
   }
 
   void update(const BattleInput& in, double dt_d) {
@@ -1119,6 +1125,13 @@ struct BattleScreen::Impl {
     // Panels first, then the unit labels placed around them, then anything
     // that pops up over both (tooltips, lists, menus).
     draw_hud(out);
+    tooltip_box = {};
+    tooltip_measure_only = true;
+    draw_tooltip(out);
+    tooltip_measure_only = false;
+    if (tooltip_box.w > 0) {
+      hud_rects.push_back(tooltip_box);
+    }
     draw_unit_labels(out);
     draw_hud_overlays(out);
     frame_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -1913,6 +1926,7 @@ struct BattleScreen::Impl {
       // Shield markers on the sides of the destination that give cover.
       static constexpr Point dirs[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
       for (Point dd : dirs) {
+        if (tooltip_measure_only) break;
         const Point q{hover.x + dd.x, hover.y + dd.y};
         if (!battle.map().in_bounds(q)) continue;
         const Cover qc = tile_cover(battle.map().at(q).kind);
@@ -1943,6 +1957,10 @@ struct BattleScreen::Impl {
     const int w = iw + pad + tw + pad;
     const int x = static_cast<int>(sx) + static_cast<int>(10 * s);
     const int y = static_cast<int>(sy) - h - static_cast<int>(40 * s);
+    if (tooltip_measure_only) {
+      tooltip_box = {x, y, w, h};
+      return;
+    }
     hud::fill(out, {x, y, w, h}, Rgba{8, 20, 30, 235});
     hud::frame(out, {x, y, w, h}, accent);
     hud::fill(out, {x, y, iw, h}, Rgba{30, 80, 104, 235});
