@@ -984,3 +984,25 @@ GSG_TEST(ai_aggressor_wants_its_goal_until_it_is_exhausted_or_has_it) {
   }
   GSG_EXPECT(gsg::offer_peace(fallen, "aaa", "bbb") == gsg::PeaceAnswer::AcceptCapitalLost);
 }
+
+// D-048: the world's oil, gas and minerals make a supplier it can't do without.
+GSG_TEST(forces_a_big_oil_producer_becomes_an_indispensable_supplier) {
+  auto w = make_world();
+  (void)w.seed_starting_programs({});
+  const auto tier = [&](std::size_t country) {
+    return gsg::ratchet_tier(w.countries()[country], gsg::Ratchet::IndispensableSupplier);
+  };
+  gsg::DeterministicRng rng(7);
+  w.advance_day(rng);
+  GSG_EXPECT(tier(0) == 0);
+  GSG_EXPECT(w.countries()[0].inertia_explain.site_share == 0.0);
+  w.forces().sites()["aaa_cap"] = gsg::SiteLevels{3, 0, 0, 0, 0};
+  w.advance_day(rng);
+  GSG_EXPECT(w.countries()[0].inertia_explain.site_share > 0.99);
+  GSG_EXPECT(tier(0) == 1);
+  GSG_EXPECT(tier(1) == 0);
+  // The wells are lost, and so is the standing.
+  w.forces().sites().clear();
+  w.advance_day(rng);
+  GSG_EXPECT(tier(0) == 0);
+}

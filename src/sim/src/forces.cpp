@@ -131,11 +131,7 @@ constexpr double k_earth_km = 6371.0;
 }
 
 [[nodiscard]] double region_scale(const RegionGeo* geo) noexcept {
-  if (!geo) {
-    return 1.0;
-  }
-  const double s = geo->area_km2 / 20000.0;
-  return s < 0.25 ? 0.25 : (s > 4.0 ? 4.0 : s);
+  return geo ? region_output_scale(*geo) : 1.0;
 }
 
 [[nodiscard]] std::string ordinal(std::uint32_t n) {
@@ -355,7 +351,8 @@ void add_materials_exhaustion(WorldState& w, const std::string& country, double 
                  ForcesParams::k_exhaustion_materials * used / std::max(1.0, stock + used));
 }
 
-/// A battle in a war-goal region or one with a level 2+ resource site.
+/// A battle in a war-goal region, one with a level 2+ resource site, or one
+/// that carries a large share of its country's output.
 bool decisive_region(const WorldState& w, const std::string& region) {
   for (const auto& g : w.forces().war_goals()) {
     if (std::find(g.regions.begin(), g.regions.end(), region) != g.regions.end()) return true;
@@ -366,7 +363,17 @@ bool decisive_region(const WorldState& w, const std::string& region) {
       if (level >= 2) return true;
     }
   }
-  return false;
+  const auto* here = region_by_id(w, region);
+  if (!here) return false;
+  double national = 0.0;
+  int regions = 0;
+  for (const auto& r : w.regions()) {
+    if (r.country != here->country) continue;
+    national += std::max(0.0, r.gdp);
+    ++regions;
+  }
+  return regions >= ForcesParams::k_decisive_min_regions && national > 0.0 &&
+         here->gdp >= ForcesParams::k_decisive_output_share * national;
 }
 
 /// Fix log item 18: vehicles lost in battle draw on the owner's Materials
@@ -721,6 +728,11 @@ std::shared_ptr<RegionMap> load_region_map(const std::string& path) {
   std::ostringstream buf;
   buf << in.rdbuf();
   return parse_region_map(buf.str());
+}
+
+double region_output_scale(const RegionGeo& geo) noexcept {
+  const double s = geo.area_km2 / 20000.0;
+  return s < 0.25 ? 0.25 : (s > 4.0 ? 4.0 : s);
 }
 
 double region_distance_km(const RegionGeo& a, const RegionGeo& b) noexcept {

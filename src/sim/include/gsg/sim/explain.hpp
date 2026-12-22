@@ -46,6 +46,10 @@ struct CauseTerm {
 /// What moves the real exchange rate, percent per year (+ strengthens it).
 [[nodiscard]] std::vector<CauseTerm> exchange_rate_causes(const CountryState& country);
 
+/// What moved a national strength on the last day, in points (percent of the
+/// full scale) a year (+ builds it).
+[[nodiscard]] std::vector<CauseTerm> stock_causes(const CountryState& country, Engine engine);
+
 /// The "why" panels the game shows, one per topic.
 enum class CauseTopic : std::uint8_t {
   Treasury = 0,

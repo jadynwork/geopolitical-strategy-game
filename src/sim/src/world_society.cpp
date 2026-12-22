@@ -167,7 +167,8 @@ void WorldState::apply_unemployment_day() noexcept {
       }
     }
     if (owner_index < n && at_war_flag[owner_index] != 0) {
-      target += EconomyParams::k_unemployment_war_pressure;
+      target += EconomyParams::k_unemployment_war_pressure *
+                wartime_strain(countries_[owner_index]);
     }
     if (owner_index < n && rebelling_flag[owner_index] != 0) {
       target += EconomyParams::k_unemployment_rebellion_pressure;

@@ -1,4 +1,5 @@
 #include "gsg/sim/inertia.hpp"
+#include "gsg/sim/macro.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -22,6 +23,27 @@ std::string_view ratchet_name(Ratchet ratchet) noexcept {
   case Ratchet::Count: break;
   }
   return "Ratchet";
+}
+
+std::string_view stock_cause_name(StockCause cause) noexcept {
+  switch (cause) {
+  case StockCause::Programs: return "Government programs";
+  case StockCause::Laws: return "Laws";
+  case StockCause::Overload: return "Too many programs at once";
+  case StockCause::Labour: return "Workers available";
+  case StockCause::Sites: return "Oil, gas and mines";
+  case StockCause::Veterans: return "Veteran companies";
+  case StockCause::Fading: return "Fading without spending";
+  case StockCause::Neglect: return "Crowded out";
+  case StockCause::Unrest: return "Unrest";
+  case StockCause::WarExhaustion: return "War exhaustion";
+  case StockCause::HarshPolicy: return "Harsh taxes or cuts";
+  case StockCause::WarDamage: return "War damage";
+  case StockCause::BlockedTrade: return "Trade cut off";
+  case StockCause::BrokenLaw: return "Law dropped too soon";
+  case StockCause::Count: break;
+  }
+  return "Other";
 }
 
 double mass_from_gdp_usd(double gdp_usd) noexcept {
@@ -98,11 +120,15 @@ double inertia_level_factor(const InertiaState& state) noexcept {
   }
   const double d = state.industrial_depth - state.anchor[0];
   const double t = state.institutional_trust - state.anchor[1];
-  if (d == 0.0 && t == 0.0) {
-    return 1.0;
+  double labour = 1.0;
+  if (state.army_labour > 0.0) {
+    labour = std::pow(1.0 - std::min(0.5, state.army_labour), 1.0 - MacroParams::k_capital_share);
   }
-  return std::exp(InertiaParams::k_level_industrial_depth * d +
-                  InertiaParams::k_level_trust * t);
+  if (d == 0.0 && t == 0.0) {
+    return labour;
+  }
+  return labour * std::exp(InertiaParams::k_level_industrial_depth * d +
+                           InertiaParams::k_level_trust * t);
 }
 
 double bandwidth_capacity(double mass, double trust) noexcept {
