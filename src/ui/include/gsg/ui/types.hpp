@@ -31,7 +31,8 @@ struct PointerInput {
 };
 
 /// Icon draws `icon` in its bounds height; its color comes from `style`.
-enum class WidgetKind : std::uint8_t { Panel, Label, Button, Icon };
+/// Bar draws a level from 0 to 1 (see Widget::level); its fill follows `style`.
+enum class WidgetKind : std::uint8_t { Panel, Label, Button, Icon, Bar };
 
 /// One bitmap face. Heading, body, and muted are roles on that face
 /// (weight and color), not a second font.
@@ -54,8 +55,20 @@ struct Widget {
   int z = 0;           ///< Higher draws/hits above lower
   bool visible = true;
   TextStyle style = TextStyle::Body;
-  /// Glyph for an Icon widget (unused by other kinds).
+  /// Glyph for an Icon widget, or for a button with `has_icon`.
   gsg::text::Icon icon = gsg::text::Icon::Target;
+  /// Buttons only: draw `icon` before the text.
+  bool has_icon = false;
+  /// Text height in pixels for a label. 0 uses the style's own size.
+  int px = 0;
+  /// Bar only. `level` is the filled share. `ghost` is where the level is
+  /// heading, drawn paler past the fill. `mark` is a tick on the bar, such as
+  /// the next milestone. Below 0 hides the ghost or the mark.
+  double level = 0.0;
+  double ghost = -1.0;
+  double mark = -1.0;
+  /// Bar only: `level` runs from -1 to 1 and fills from the middle.
+  bool centered = false;
   /// Pixels from the top of a panel to a 1px rule. 0 draws none.
   int divider = 0;
 
@@ -64,11 +77,16 @@ struct Widget {
   bool pressed = false;
   /// Sticky selection (active speed, open policy). `update` does not clear it.
   bool selected = false;
-  /// Panel fill override. Alpha 0 keeps the theme panel color.
+  /// Panel, bar or button fill override. Alpha 0 keeps the theme color.
   std::uint8_t fill_r = 0;
   std::uint8_t fill_g = 0;
   std::uint8_t fill_b = 0;
   std::uint8_t fill_a = 0;
 };
+
+/// Pixel height a label's text is measured and drawn at (0 = default).
+[[nodiscard]] inline int text_pixel_size(const Widget& w) noexcept {
+  return w.px > 0 ? w.px : style_pixel_size(w.style);
+}
 
 }  // namespace gsg::ui

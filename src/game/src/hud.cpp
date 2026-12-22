@@ -3,6 +3,7 @@
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/forces.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
@@ -54,46 +55,6 @@ namespace gsg::game {
   return display_or_id(place.country_name, place.iso);
 }
 
-[[nodiscard]] std::string region_status_text(
-    const gsg::borders::LookupResult& place, const gsg::WorldState& world) {
-  if (!place.found) {
-    return k_empty_place;
-  }
-  if (!place.has_region) {
-    return "No region";
-  }
-  const gsg::RegionState* live = nullptr;
-  for (const auto& region : world.regions()) {
-    if (region.id == place.region_id) {
-      live = &region;
-      break;
-    }
-  }
-  const std::string name =
-      live ? display_or_id(live->name, live->id)
-           : display_or_id(place.region_name, place.region_id);
-  if (!live) {
-    return name;
-  }
-  char buf[160];
-  const double pop = live->population;
-  if (pop >= 1000000.0) {
-    std::snprintf(buf, sizeof(buf), "%s  %.1fM  unrest %.0f%%", name.c_str(),
-                  pop / 1000000.0, live->unrest * 100.0);
-  } else if (pop >= 1000.0) {
-    std::snprintf(buf, sizeof(buf), "%s  %.0fk  unrest %.0f%%", name.c_str(),
-                  pop / 1000.0, live->unrest * 100.0);
-  } else {
-    std::snprintf(buf, sizeof(buf), "%s  %.0f  unrest %.0f%%", name.c_str(), pop,
-                  live->unrest * 100.0);
-  }
-  const gsg::UnrestStage stage = gsg::unrest_stage(*live);
-  if (stage == gsg::UnrestStage::Calm) {
-    return buf;
-  }
-  return std::string(buf) + "  " + std::string(gsg::unrest_stage_name(stage));
-}
-
 void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
   if (auto* widget = ui.find(id)) {
     widget->text = text;
@@ -116,31 +77,105 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
 }
 
 // Population in a short form, so a large count does not run into the next
-// column: 1.46 bn, 42.6 m, 384 k, or the whole number below a thousand.
+// column: 1.46B, 42.6M, 384K, or the whole number below a thousand.
 [[nodiscard]] std::string format_people(double n) {
   char buf[32];
   if (n >= 1e9) {
-    std::snprintf(buf, sizeof(buf), "%.2f bn", n / 1e9);
+    std::snprintf(buf, sizeof(buf), "%.2fB", n / 1e9);
   } else if (n >= 1e6) {
-    std::snprintf(buf, sizeof(buf), "%.1f m", n / 1e6);
+    std::snprintf(buf, sizeof(buf), "%.*fM", n >= 1e8 ? 0 : 1, n / 1e6);
   } else if (n >= 1e3) {
-    std::snprintf(buf, sizeof(buf), "%.0f k", n / 1e3);
+    std::snprintf(buf, sizeof(buf), "%.0fK", n / 1e3);
   } else {
     std::snprintf(buf, sizeof(buf), "%.0f", n);
   }
   return buf;
 }
 
+[[nodiscard]] std::string format_money(double musd) {
+  double v = std::fabs(musd);
+  const char* unit = "M";
+  if (v >= 999500.0) {
+    v /= 1e6;
+    unit = "T";
+  } else if (v >= 999.5) {
+    v /= 1e3;
+    unit = "B";
+  }
+  std::string text = format_fixed(v, v < 9.95 ? 1 : 0);
+  if (text.ends_with(".0")) {
+    text.resize(text.size() - 2);
+  }
+  if (text == "0") {
+    return "$0";
+  }
+  return (musd < 0.0 ? "-$" : "$") + text + unit;
+}
+
+[[nodiscard]] std::string format_dollars(double usd) {
+  std::string text = format_fixed(usd, 0);
+  for (std::size_t at = text.size(); at > 3 && text[at - 4] != '-';) {
+    at -= 3;
+    text.insert(at, ",");
+  }
+  return "$" + text;
+}
+
+[[nodiscard]] std::string format_money_change(double musd) {
+  const std::string text = format_money(musd);
+  return text == "$0" || text.front() == '-' ? text : "+" + text;
+}
+
+[[nodiscard]] double treasury_musd(const gsg::WorldState& world,
+                                   const gsg::CountryState& country, double units) {
+  const double per = gsg::money_per_musd(world, country.id);
+  return per > 0.0 ? units / per : 0.0;
+}
+
+[[nodiscard]] std::string format_date(const gsg::CalendarDate& date) {
+  static constexpr const char* k_months[] = {
+      "January", "February", "March",     "April",   "May",      "June",
+      "July",    "August",   "September", "October", "November", "December"};
+  if (!date.is_valid()) {
+    return date.to_string();
+  }
+  return std::to_string(date.day) + " " + k_months[date.month - 1] + " " +
+         std::to_string(date.year);
+}
+
+[[nodiscard]] double mean_unrest(const gsg::WorldState& world, std::string_view country) {
+  double sum = 0.0;
+  std::size_t owned = 0;
+  for (const auto& region : world.regions()) {
+    if (region.country == country) {
+      sum += region.unrest;
+      ++owned;
+    }
+  }
+  return owned > 0 ? sum / static_cast<double>(owned) : 0.0;
+}
+
+[[nodiscard]] gsg::ui::TextStyle tone_high_bad(double v, double warn, double bad) noexcept {
+  return v >= bad    ? gsg::ui::TextStyle::Bad
+         : v >= warn ? gsg::ui::TextStyle::Warning
+                     : gsg::ui::TextStyle::Body;
+}
+
+[[nodiscard]] gsg::ui::TextStyle tone_low_bad(double v, double warn, double bad) noexcept {
+  return v <= bad    ? gsg::ui::TextStyle::Bad
+         : v <= warn ? gsg::ui::TextStyle::Warning
+                     : gsg::ui::TextStyle::Body;
+}
+
 void mark_speed_buttons(gsg::ui::PlayHud& hud, std::uint32_t speed) {
-  auto mark = [&](gsg::ui::WidgetId id, bool on, const char* label) {
-    set_button_text(hud.ui, id, label);
+  auto mark = [&](gsg::ui::WidgetId id, bool on) {
     if (auto* button = hud.ui.find(id)) {
       button->selected = on;
     }
   };
-  mark(hud.speed_day_btn, speed == 1, "1d/s");
-  mark(hud.speed_week_btn, speed == 7, "7d/s");
-  mark(hud.speed_month_btn, speed == 30, "30d/s");
+  mark(hud.speed_day_btn, speed == 1);
+  mark(hud.speed_week_btn, speed == 7);
+  mark(hud.speed_month_btn, speed == 30);
 }
 
 /// H shows the legend. It stays hidden otherwise: diplomacy already reaches
@@ -151,30 +186,42 @@ void layout_playing_legend(gsg::ui::PlayHud& hud, gsg::ui::ControlsLegend& legen
   gsg::ui::layout_controls_legend(hud.ui, legend, width, height);
 }
 
-void refresh_top_bar(gsg::ui::PlayHud& hud,
-                     const gsg::ui::SimTimeController& sim_time, bool show_adm1,
-                     const char* frame_text) {
+void refresh_top_bar(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                     const gsg::ui::SimTimeController& sim_time) {
+  using gsg::ui::TextStyle;
   const auto& clock = sim_time.clock();
-  (void)hud.ui.set_label_text(hud.date_label, clock.current_date().to_string());
-  (void)hud.ui.set_label_text(hud.state_label, clock.paused() ? "PAUSED" : "PLAY");
+  const std::string date = format_date(clock.current_date());
+  if (const auto* shown = hud.ui.find(hud.date_label); shown && shown->text != date) {
+    // The last command's result has been read by the time a day passes.
+    (void)hud.ui.set_label_text(hud.message_label, "");
+  }
+  (void)hud.ui.set_label_text(hud.date_label, date);
+  (void)hud.ui.set_label_text(hud.state_label, clock.paused() ? "Paused" : "");
   set_button_text(hud.ui, hud.pause_btn, clock.paused() ? "Play" : "Pause");
   mark_speed_buttons(hud, clock.speed());
-  (void)hud.ui.set_label_text(hud.adm1_label,
-                              show_adm1 ? "Regions ON (R)" : "Regions OFF (R)");
-  if (frame_text) {
-    (void)hud.ui.set_label_text(hud.frame_label, frame_text);
-  }
-}
 
-void set_overview_value(gsg::ui::PlayHud& hud, gsg::ui::WidgetId id,
-                       const std::string& value) {
-  std::string text = value;
-  // Value column is shared; keep a figure from running across the panel.
-  // Count code points, not bytes, so a name is never cut inside a UTF-8
-  // sequence ("Lourenço" must not end in half of "ç").
-  constexpr std::size_t k_max_chars = 40;
-  text.resize(gsg::text::prefix_bytes(text, k_max_chars));
-  (void)hud.ui.set_label_text(id, std::move(text));
+  const auto* c = world.find_country(world.player_country());
+  if (!c) {
+    for (std::size_t i = 0; i < hud.top_stats.size(); ++i) {
+      gsg::ui::set_top_stat(hud, i, k_no_data, TextStyle::Heading, gsg::ui::Trend::None);
+    }
+    return;
+  }
+  const auto plain = [](TextStyle tone) {
+    return tone == TextStyle::Body ? TextStyle::Heading : tone;
+  };
+  const double unrest = mean_unrest(world, c->id);
+  gsg::ui::set_top_stat(hud, 0, format_money(treasury_musd(world, *c, c->treasury)),
+                        c->treasury < 0.0 ? TextStyle::Bad : TextStyle::Heading,
+                        stock_trend(k_trend_treasury, std::fabs(c->treasury) * 0.01));
+  gsg::ui::set_top_stat(hud, 1, format_percent(c->approval),
+                        plain(tone_low_bad(c->approval, 0.40, 0.25)),
+                        stock_trend(k_trend_approval, 0.002));
+  gsg::ui::set_top_stat(hud, 2, format_percent(unrest),
+                        plain(tone_high_bad(unrest, 0.30, 0.50)),
+                        stock_trend(k_trend_unrest, 0.002, /*up_is_good=*/false));
+  gsg::ui::set_top_stat(hud, 3, format_fixed(c->army_strength, 0), TextStyle::Heading,
+                        stock_trend(k_trend_army, 0.5));
 }
 
 // World state has no flag color. A stable palette entry keeps the swatch
@@ -194,13 +241,18 @@ void set_overview_value(gsg::ui::PlayHud& hud, gsg::ui::WidgetId id,
   return k_palette[hash % (sizeof(k_palette) / sizeof(k_palette[0]))];
 }
 
-void set_swatch(gsg::ui::PlayHud& hud, std::string_view iso) {
+void set_country_swatch(gsg::ui::PlayHud& hud, gsg::ui::WidgetId swatch,
+                        const gsg::WorldState& world, std::string_view iso) {
   if (iso.empty()) {
-    (void)hud.ui.set_fill(hud.overview_swatch, 72, 80, 90, 255);
+    (void)hud.ui.set_fill(swatch, 72, 80, 90, 255);
+    return;
+  }
+  if (iso == world.player_country()) {
+    (void)hud.ui.set_fill(swatch, 120, 230, 150, 255);
     return;
   }
   const auto rgb = country_swatch_rgb(iso);
-  (void)hud.ui.set_fill(hud.overview_swatch, rgb[0], rgb[1], rgb[2], 255);
+  (void)hud.ui.set_fill(swatch, rgb[0], rgb[1], rgb[2], 255);
 }
 
 [[nodiscard]] const gsg::data::Country* find_data_country(
@@ -229,23 +281,7 @@ void set_swatch(gsg::ui::PlayHud& hud, std::string_view iso) {
     case gsg::data::GovernmentType::one_party_state:
       return "One-party state";
   }
-  return k_unavailable;
-}
-
-void set_overview_politics(gsg::ui::PlayHud& hud, const gsg::data::Country* facts) {
-  const bool has_government = facts && facts->government.has_value();
-  const bool has_leader = facts && facts->leader && !facts->leader->empty();
-  gsg::ui::set_content_visible(hud, hud.overview_gov_label, has_government);
-  gsg::ui::set_content_visible(hud, hud.overview_gov_value, has_government);
-  gsg::ui::set_content_visible(hud, hud.overview_leader_label, has_leader);
-  gsg::ui::set_content_visible(hud, hud.overview_leader_value, has_leader);
-  if (has_government) {
-    set_overview_value(hud, hud.overview_gov_value,
-                       government_text(*facts->government));
-  }
-  if (has_leader) {
-    set_overview_value(hud, hud.overview_leader_value, *facts->leader);
-  }
+  return k_no_data;
 }
 
 [[nodiscard]] StatIndex load_stat_index(const std::string& world_dir, const std::string& indicator) {
@@ -268,68 +304,6 @@ void set_overview_politics(gsg::ui::PlayHud& hud, const gsg::data::Country* fact
   return index;
 }
 
-// Debt row value: the game's own debt, then the sourced reference value. The
-// year and source are not shown here, so the value fits its column.
-[[nodiscard]] std::string debt_value_text(double sim_debt,
-                                          const StatIndex& index,
-                                          const std::string& iso3) {
-  // Four digits and up drop the decimal, so the figure stays in its column.
-  std::string text = format_fixed(sim_debt, sim_debt >= 1000.0 ? 0 : 1);
-  const auto it = index.find(iso3);
-  if (it == index.end() || !it->second.value) {
-    return text;
-  }
-  text += " ref ";
-  text += format_fixed(*it->second.value, 0) + "%";
-  return text;
-}
-
-// GDP per person in current US dollars, from the PR 16 pack, with its year. The
-// game's own GDP is an index in game units, not money, so dividing it
-// by population gives a number that means nothing. Without a sourced row the
-// line says unavailable.
-[[nodiscard]] std::string gdp_per_person_text(const StatIndex& index,
-                                              const std::string& iso3) {
-  const auto it = index.find(iso3);
-  if (it == index.end() || !it->second.value) {
-    return k_unavailable;
-  }
-  // Value and year only, like the Debt row, so the text fits its column. The
-  // tag is added only for an estimate, since a sourced value needs no mark.
-  const auto& row = it->second;
-  std::string text = format_fixed(*row.value, 0);
-  if (row.year) {
-    text += "  (" + std::to_string(*row.year);
-    if (row.status == gsg::data::StatStatus::Estimated) {
-      text += ", est.";
-    }
-    text += ")";
-  }
-  return text;
-}
-
-void clear_overview(gsg::ui::PlayHud& hud) {
-  (void)hud.ui.set_label_text(hud.overview_name, k_unavailable);
-  set_swatch(hud, {});
-  gsg::ui::set_content_visible(hud, hud.overview_gov_label, false);
-  gsg::ui::set_content_visible(hud, hud.overview_gov_value, false);
-  gsg::ui::set_content_visible(hud, hud.overview_leader_label, false);
-  gsg::ui::set_content_visible(hud, hud.overview_leader_value, false);
-  const gsg::ui::WidgetId values[] = {
-      hud.overview_pop_value,        hud.overview_gdp_value,
-      hud.overview_per_value,        hud.overview_treasury_value,
-      hud.overview_approval_value,   hud.overview_stability_value,
-      hud.overview_debt_value,       hud.overview_army_value,
-      hud.overview_upkeep_value,     hud.overview_unrest_value,
-      hud.overview_resources_value};
-  for (const gsg::ui::WidgetId id : values) {
-    set_overview_value(hud, id, k_unavailable);
-  }
-  for (const gsg::ui::WidgetId id : hud.overview_engine_values) {
-    set_overview_value(hud, id, k_unavailable);
-  }
-}
-
 // The held milestone of each engine, shortest name first in importance.
 [[nodiscard]] std::string engine_milestone(const gsg::CountryState& c, int engine) {
   using gsg::Ratchet;
@@ -350,35 +324,52 @@ void clear_overview(gsg::ui::PlayHud& hud) {
   }
 }
 
-// Economy, legitimacy and military lines on the country card (P3b): level,
-// velocity (the player's only: other countries keep no history) and the
-// milestone held. Trust takes the old Stability row.
-void refresh_overview_engines(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
-                              const gsg::CountryState& c) {
+[[nodiscard]] NextMilestone next_milestone(const gsg::CountryState& c, int engine) {
+  using gsg::Ratchet;
+  using P = gsg::InertiaParams;
+  const auto tier = [&](Ratchet r) { return gsg::ratchet_tier(c, r); };
+  switch (engine) {
+    case 0:
+      if (tier(Ratchet::SanctionResistant) == 0) return {"Sanction-resistant", P::k_sanction_resistant_up};
+      if (tier(Ratchet::IndispensableSupplier) == 0) return {"Indispensable supplier", P::k_indispensable_up};
+      return {};
+    case 1:
+      if (tier(Ratchet::TrustedBorrower) == 0) return {"Trusted borrower", P::k_trusted_borrower_up};
+      if (tier(Ratchet::DurableInstitutions) == 0) return {"Durable institutions", P::k_durable_institutions_up};
+      return {};
+    default:
+      if (tier(Ratchet::VeteranDoctrine) == 0) return {"Veteran doctrine", P::k_veteran_doctrine_up_1};
+      if (tier(Ratchet::VeteranDoctrine) == 1) return {"Elite veteran doctrine", P::k_veteran_doctrine_up_2};
+      return {};
+  }
+}
+
+[[nodiscard]] gsg::ui::MeterView engine_meter(const gsg::WorldState& world,
+                                              const gsg::CountryState& c, int engine) {
+  gsg::ui::MeterView view;
   const auto& n = c.inertia;
   if (!n.seeded) {
-    set_overview_value(hud, hud.overview_stability_value, k_unavailable);
-    for (const auto id : hud.overview_engine_values) {
-      set_overview_value(hud, id, k_unavailable);
-    }
-    return;
+    view.value = k_no_data;
+    return view;
   }
-  set_overview_value(hud, hud.overview_stability_value, format_percent(n.institutional_trust));
-  const double level[] = {n.industrial_depth, n.institutional_trust, n.doctrine};
-  // stock_trends() keeps depth, doctrine, trust in that order.
-  const std::size_t trend[] = {0, 2, 1};
-  const bool player = c.id == world.player_country();
-  for (std::size_t k = 0; k < hud.overview_engine_values.size(); ++k) {
-    std::string text = format_percent(level[k]);
-    if (player) {
-      text += " " + stock_velocity(stock_trends().stocks[trend[k]]);
-    }
-    const std::string milestone = engine_milestone(c, static_cast<int>(k));
-    if (!milestone.empty()) {
-      text += "  " + milestone;
-    }
-    set_overview_value(hud, hud.overview_engine_values[k], text);
+  const auto& e = c.inertia_explain;
+  const auto k = static_cast<std::size_t>(engine);
+  view.level = std::array{n.industrial_depth, n.institutional_trust, n.doctrine}[k];
+  view.ghost = std::array{e.depth_target, e.trust_target, e.doctrine_target}[k];
+  view.value = format_percent(view.level);
+  if (c.id == world.player_country()) {
+    static constexpr std::size_t k_trends[] = {k_trend_depth, k_trend_trust, k_trend_doctrine};
+    view.trend = stock_trend(k_trends[k], 0.001);
   }
+  const NextMilestone next = next_milestone(c, engine);
+  view.mark = next.at;
+  view.note = engine_milestone(c, engine);
+  if (!view.note.empty()) {
+    view.note_tone = gsg::ui::TextStyle::Good;
+  } else if (next.at >= 0.0) {
+    view.note = std::string("Next: ") + next.name;
+  }
+  return view;
 }
 
 // The newest milestone of the last 30 days at the tab bar's right, the
@@ -396,23 +387,7 @@ void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& worl
       pick = &e;  // newest last, so a later one wins unless the earlier was ours
     }
   }
-  if (!pick) {
-    gsg::ui::set_content_visible(hud, hud.notice_label, false);
-    return;
-  }
-  (void)hud.ui.set_label_text(hud.notice_label, gsg::milestone_text(world, *pick));
-  gsg::ui::set_content_visible(hud, hud.notice_label, true);
-}
-
-// Inspector values sit in their own label beside the key label.
-void set_insp_value(gsg::ui::Ui& ui, gsg::ui::WidgetId id,
-                    const std::string& value) {
-  constexpr std::size_t k_max_chars = 40;
-  std::string text = value;
-  if (text.size() > k_max_chars) {
-    text.resize(k_max_chars);
-  }
-  (void)ui.set_label_text(id, std::move(text));
+  gsg::ui::set_notice(hud, pick ? gsg::milestone_text(world, *pick) : std::string());
 }
 
 } // namespace gsg::game

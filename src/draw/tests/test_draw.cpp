@@ -182,18 +182,16 @@ void test_play_hud_paints_readable_panels() {
   theme.button_text = {232, 238, 242, 255};
   gsg::draw::paint_ui(image, hud.ui, theme);
 
-  const auto* panel = hud.ui.find(hud.inspector_panel);
-  const auto* title = hud.ui.find(hud.insp_title);
-  expect(panel && title, "inspector widgets exist for paint");
+  const auto* panel = hud.ui.find(hud.country.panel);
+  const auto* title = hud.ui.find(hud.country.meters.front().label);
+  expect(panel && title, "country card widgets exist for paint");
   if (!panel || !title) {
     return;
   }
   expect(image.get(panel->bounds.x, panel->bounds.y) == theme.panel_edge,
          "panel edge is the softer outline");
-  // The inspector card has its own navy fill (see play_hud.cpp).
-  expect(image.get(panel->bounds.x + 4, panel->bounds.y + 4) ==
-             (gsg::draw::Rgba{14, 28, 44, 255}),
-         "inspector interior is the navy card fill");
+  expect(image.get(panel->bounds.x + 4, panel->bounds.y + 4) == theme.panel,
+         "card interior is the panel fill");
 
   bool found_ink = false;
   const int x1 = title->bounds.x + title->bounds.width;
@@ -201,13 +199,44 @@ void test_play_hud_paints_readable_panels() {
   for (int y = title->bounds.y; y < y1 && !found_ink; ++y) {
     for (int x = title->bounds.x; x < x1; ++x) {
       const auto px = image.get(x, y);
-      // The title is cyan (TextStyle::Accent): green and blue are bright.
       if (px.g >= 180 && px.b >= 180) {
         found_ink = true;
       }
     }
   }
-  expect(found_ink, "inspector title paints bright text on the panel");
+  expect(found_ink, "card text paints bright on the panel");
+}
+
+void test_bars() {
+  const gsg::draw::UiTheme theme{};
+  gsg::draw::Image image(120, 40);
+  image.clear(theme.background);
+  gsg::ui::Ui ui;
+  const auto id = ui.add_bar({10, 10, 100, 8});
+  auto* bar = ui.find(id);
+  expect(bar != nullptr, "bar exists");
+  if (!bar) {
+    return;
+  }
+  bar->level = 0.4;
+  bar->ghost = 0.6;
+  bar->mark = 0.8;
+  gsg::draw::paint_ui(image, ui, theme);
+  expect(image.get(20, 14) == theme.bar, "bar is filled up to its level");
+  expect(image.get(60, 14) != theme.bar && image.get(60, 14) != theme.bar_track,
+         "where the level is heading is a paler part");
+  expect(image.get(80, 14) == theme.bar_track, "the rest is the empty track");
+  expect(image.get(90, 9) == theme.label_heading, "the milestone is a tick across the bar");
+
+  // From the middle out: a negative level fills to the left.
+  bar->centered = true;
+  bar->level = -0.5;
+  bar->style = gsg::ui::TextStyle::Bad;
+  image.clear(theme.background);
+  gsg::draw::paint_ui(image, ui, theme);
+  expect(image.get(45, 14) == theme.label_bad && image.get(20, 14) == theme.bar_track &&
+             image.get(90, 14) == theme.bar_track,
+         "a centred bar fills from the middle");
 }
 
 void test_ppm_roundtrip() {
@@ -239,6 +268,7 @@ int main() {
   test_controls_legend_scene_paints();
   test_button_states_differ();
   test_play_hud_paints_readable_panels();
+  test_bars();
   test_ppm_roundtrip();
 
   if (g_failed != 0) {
