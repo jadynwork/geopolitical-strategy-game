@@ -1,4 +1,5 @@
 // Unrest stages, rebellion, secession and breakaway countries.
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
 
@@ -517,6 +518,10 @@ void WorldState::apply_rebellion_day() noexcept {
       if (!(regions_[idx].rebelling &&
             regions_[idx].rebelling_days >=
                 EconomyParams::k_secession_rebelling_days_required)) {
+        continue;
+      }
+      // Occupied land that throws its occupier out goes home (D-046).
+      if (restore_region(*this, regions_[idx])) {
         continue;
       }
       if (breakaway_id.empty()) {
