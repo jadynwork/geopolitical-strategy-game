@@ -519,3 +519,13 @@ passes now read only bit 1).
 This was checked on Linux by placement previews and tests
 (`gsg_terrain_props_preview`, `test_props`). The drawing itself can only be
 seen in the Windows CI's WARP snapshots (11 and 13 are the close views).
+
+## D-045: Crises the player can answer (2026-12-22)
+
+A country threatened by an AI country can hold talks, pay, mobilise or call the
+bluff, and anyone else can mediate or promise to defend it. Each answer uses a
+different strength (trust, treasury, army) and shows the chance of war it leads
+to. AI countries behave as before when the player does nothing. Extends D-028
+and D-032. Full note:
+`docs/decisions/2026-12-22-crises-the-player-can-answer.md`. Reopen when AI
+countries should answer crises themselves, or when the player can start one.

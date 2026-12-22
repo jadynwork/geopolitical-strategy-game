@@ -351,15 +351,51 @@ struct Crisis {
   std::uint64_t day_started{0};
   std::uint64_t day_ends{0};
   double grievance{0.0};
+  /// What has been done about it (crisis.hpp; optional save keys). The relief
+  /// says what settled it in the end.
+  double talks_relief{0.0};
+  double deal_relief{0.0};
+  /// Day of the last round of talks, 0 before the first.
+  std::uint64_t talks_day{0};
+  /// The target has mobilised against the threat.
+  bool stood_firm{false};
+  /// A third country that will fight beside the target. Empty for none.
+  std::string guarantor{};
 
   [[nodiscard]] friend bool operator==(const Crisis&, const Crisis&) = default;
 };
 
-/// What a declared war is for: the regions the aggressor means to take or
-/// restore (saved from v51). Peace settles on these regions.
+/// How a crisis ended.
+enum class CrisisEnd : std::uint8_t {
+  War = 0,
+  Passed,      ///< the deadline came and they did not dare
+  CauseGone,   ///< what they held against the target is over
+  Deterred,    ///< an attack became too costly
+  Talks,       ///< talked down
+  Deal,        ///< paid off
+  BluffCalled, ///< faced down on the spot
+};
+
+/// A crisis that is over: news, and the peace it bought (optional save keys).
+struct CrisisOutcome {
+  std::uint64_t day{0};
+  std::string aggressor;
+  std::string target;
+  WarReason reason{WarReason::BorderHostility};
+  CrisisEnd how{CrisisEnd::Passed};
+  /// The aggressor builds no new grievance against the target before this day.
+  std::uint64_t respite_until{0};
+  /// The country that backed the target, if any.
+  std::string guarantor{};
+
+  [[nodiscard]] friend bool operator==(const CrisisOutcome&, const CrisisOutcome&) = default;
+};
+
 /// "Ruritania threatens Borduria over a hostile border" (P2f).
 [[nodiscard]] std::string crisis_text(const WorldState& world, const Crisis& c);
 
+/// What a declared war is for: the regions the aggressor means to take or
+/// restore (saved from v51). Peace settles on these regions.
 struct WarGoal {
   std::string aggressor;
   std::string target;
@@ -452,7 +488,8 @@ struct ForcesParams {
   /// doesn't takes k_grievance_relief off; at k_crisis_threshold a crisis
   /// opens for k_crisis_days, and if the grievance still stands when it ends,
   /// war follows on a seeded roll of k_crisis_war_chance (reclaiming a
-  /// breakaway: k_crisis_war_chance_reclaim). The monthly k_ai_war_chance_*
+  /// breakaway: k_crisis_war_chance_reclaim), scaled by how strong the
+  /// grievance is (crisis.hpp). The monthly k_ai_war_chance_*
   /// rolls now apply only to defending an ally.
   static inline double k_grievance_step = 0.25;
   static inline double k_grievance_relief = 0.5;
@@ -655,6 +692,11 @@ public:
   [[nodiscard]] std::vector<Grievance>& grievances() noexcept { return grievances_; }
   [[nodiscard]] const std::vector<Crisis>& crises() const noexcept { return crises_; }
   [[nodiscard]] std::vector<Crisis>& crises() noexcept { return crises_; }
+  /// Crises that are over, newest last.
+  [[nodiscard]] const std::vector<CrisisOutcome>& crisis_outcomes() const noexcept {
+    return crisis_outcomes_;
+  }
+  [[nodiscard]] std::vector<CrisisOutcome>& crisis_outcomes() noexcept { return crisis_outcomes_; }
   [[nodiscard]] const std::vector<WarGoal>& war_goals() const noexcept { return war_goals_; }
   [[nodiscard]] std::vector<WarGoal>& war_goals() noexcept { return war_goals_; }
 
@@ -673,6 +715,7 @@ public:
            a.next_engagement_id_ == b.next_engagement_id_ && a.day_ == b.day_ &&
            a.name_counters_ == b.name_counters_ && a.declarations_ == b.declarations_ &&
            a.grievances_ == b.grievances_ && a.crises_ == b.crises_ &&
+           a.crisis_outcomes_ == b.crisis_outcomes_ &&
            a.war_goals_ == b.war_goals_ && a.depots_ == b.depots_;
   }
 
@@ -684,6 +727,7 @@ private:
   std::vector<WarDeclaration> declarations_;
   std::vector<Grievance> grievances_;
   std::vector<Crisis> crises_;
+  std::vector<CrisisOutcome> crisis_outcomes_;
   std::vector<WarGoal> war_goals_;
   std::vector<std::string> depots_;
   std::uint32_t next_company_id_{1};
@@ -807,6 +851,9 @@ PeaceAnswer offer_peace(WorldState& world, std::string_view from, std::string_vi
 /// `from` goes to war with `to` and the day is recorded (as a war goal with
 /// no regions), so the target's answer to a peace offer can depend on it.
 bool declare_war(WorldState& world, std::string_view from, std::string_view to);
+/// An AI country goes to war for a stated reason: sets the war, its goal and
+/// the recorded declaration.
+bool ai_declare_war(WorldState& world, const WarDeclaration& d);
 
 /// Applies an outcome to a pending engagement (casualties, retreat,
 /// capture) and removes it. Returns false for an unknown id.
