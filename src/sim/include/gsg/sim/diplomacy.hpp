@@ -58,31 +58,31 @@ namespace gsg {
 
 struct DiplomacyParams {
   /// Share of the donor's GDP sent by one "Send aid".
-  static constexpr double k_aid_gdp_share = 0.005;
+  static inline double k_aid_gdp_share = 0.005;
   /// Smallest aid package (placeholder worlds with tiny GDP).
-  static constexpr double k_aid_min = 10.0;
+  static inline double k_aid_min = 10.0;
   /// Relation per unit of aid as a share of the recipient's GDP (a gift of
   /// 0.25% of its GDP buys +0.05), capped per gift and scaled by
   /// (1 - relation) so goodwill gets harder to buy as relations warm.
-  static constexpr double k_aid_relation_per_gdp_share = 20.0;
-  static constexpr double k_aid_relation_cap = 0.05;
+  static inline double k_aid_relation_per_gdp_share = 20.0;
+  static inline double k_aid_relation_cap = 0.05;
   /// Largest shipment, in days of the buyer's use.
-  static constexpr double k_deal_max_days = 30.0;
+  static inline double k_deal_max_days = 30.0;
   /// The seller keeps at least this many days of its own use.
-  static constexpr double k_deal_seller_keep_days = 60.0;
+  static inline double k_deal_seller_keep_days = 60.0;
   /// The buyer stocks up to this many days of its own use.
-  static constexpr double k_deal_buyer_target_days = 120.0;
+  static inline double k_deal_buyer_target_days = 120.0;
   /// A deal smaller than this many days of the buyer's use is not offered.
-  static constexpr double k_deal_min_days = 1.0;
+  static inline double k_deal_min_days = 1.0;
   /// Yearly cost of a good as a share of the buyer's GDP: the price anchor
   /// for government deals (treasury units are GDP units).
-  static constexpr double k_food_gdp_share = 0.04;
-  static constexpr double k_energy_gdp_share = 0.04;
-  static constexpr double k_materials_gdp_share = 0.03;
+  static inline double k_food_gdp_share = 0.04;
+  static inline double k_energy_gdp_share = 0.04;
+  static inline double k_materials_gdp_share = 0.03;
   /// Price cut between trade agreement partners.
-  static constexpr double k_deal_pact_discount = 0.1;
+  static inline double k_deal_pact_discount = 0.1;
   /// Relation gained by both sides from each completed deal.
-  static constexpr double k_deal_relation_bonus = 0.02;
+  static inline double k_deal_relation_bonus = 0.02;
 };
 
 enum class DiploAction : std::uint8_t {

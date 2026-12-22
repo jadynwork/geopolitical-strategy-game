@@ -55,49 +55,49 @@ namespace gsg {
 
 struct ExternalParams {
   /// Price elasticity of exports to the real exchange rate (εx).
-  static constexpr double k_export_price_elasticity = 0.8;
+  static inline double k_export_price_elasticity = 0.8;
   /// Price elasticity of imports to the real exchange rate (εm).
-  static constexpr double k_import_price_elasticity = 0.6;
+  static inline double k_import_price_elasticity = 0.6;
   /// Elasticity of exports to world demand (the world output gap) (ηx).
-  static constexpr double k_export_income_elasticity = 1.5;
+  static inline double k_export_income_elasticity = 1.5;
   /// Elasticity of imports to domestic demand (the own output gap) (ηm).
-  static constexpr double k_import_income_elasticity = 1.5;
+  static inline double k_import_income_elasticity = 1.5;
   /// Cap on extra imports per unit of extra output (ηm · m0). Entrepot
   /// economies (imports above GDP) buy mostly re-exports and export inputs,
   /// so their imports do not rise one-for-one with domestic demand; the
   /// trade loop is also only stable while this stays below 1.
-  static constexpr double k_max_marginal_import = 0.5;
+  static inline double k_max_marginal_import = 0.5;
   /// Cap on the import share of the consumer basket used for pass-through,
   /// for the same reason (gross imports above GDP are not all consumed).
-  static constexpr double k_max_basket_import_share = 0.5;
+  static inline double k_max_basket_import_share = 0.5;
   /// Yearly log appreciation per point of real rate above the start (θr).
-  static constexpr double k_fx_real_rate = 2.0;
+  static inline double k_fx_real_rate = 2.0;
   /// The real-rate gap that moves the currency is capped at this size: past
   /// a few points, capital controls and credibility, not the rate, decide.
-  static constexpr double k_fx_real_rate_gap_cap = 0.05;
+  static inline double k_fx_real_rate_gap_cap = 0.05;
   /// Yearly log depreciation per point of risk premium above the start (θρ).
-  static constexpr double k_fx_risk_premium = 2.0;
+  static inline double k_fx_risk_premium = 2.0;
   /// Yearly log depreciation per point of current account below the start (θca).
-  static constexpr double k_fx_current_account = 1.0;
+  static inline double k_fx_current_account = 1.0;
   /// Yearly log depreciation at full reserve stress (θR).
-  static constexpr double k_fx_reserve_stress = 0.10;
+  static inline double k_fx_reserve_stress = 0.10;
   /// Yearly reversion of ln q toward 0 (θppp). ln 2 / 0.15 is a half-life of
   /// about 4.6 years, inside the 3-5 years usually reported for real exchange
   /// rate deviations.
-  static constexpr double k_fx_ppp_reversion = 0.15;
+  static inline double k_fx_ppp_reversion = 0.15;
   /// Share of an import-price change passed into consumer prices.
-  static constexpr double k_import_pass_through = 0.6;
+  static inline double k_import_pass_through = 0.6;
   /// Cap on the import-price term of the inflation target, yearly rate.
-  static constexpr double k_import_inflation_cap = 0.10;
+  static inline double k_import_inflation_cap = 0.10;
   /// Reserves worth this many months of imports count as adequate.
-  static constexpr double k_adequate_import_months = 3.0;
+  static inline double k_adequate_import_months = 3.0;
   /// World inflation π* used to move the nominal rate (the model's target).
-  static constexpr double k_world_inflation = 0.02;
+  static inline double k_world_inflation = 0.02;
   /// The real exchange rate stays inside [1/k_q_bound, k_q_bound].
-  static constexpr double k_q_bound = 4.0;
+  static inline double k_q_bound = 4.0;
   /// Reserves never go below zero; this floor keeps months-of-imports finite.
-  static constexpr double k_min_import_share = 1e-6;
-  static constexpr double k_days_per_year = 365.0;
+  static inline double k_min_import_share = 1e-6;
+  static inline double k_days_per_year = 365.0;
 };
 
 /// Saved per-country external state. `export_share0 <= 0` or

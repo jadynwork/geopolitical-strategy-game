@@ -31,69 +31,69 @@ namespace gsg {
 
 struct MacroParams {
   /// Capital share of output α in Y = A K^α L^(1−α).
-  static constexpr double k_capital_share = 1.0 / 3.0;
+  static inline double k_capital_share = 1.0 / 3.0;
   /// Capital depreciation δ per year.
-  static constexpr double k_depreciation = 0.05;
+  static inline double k_depreciation = 0.05;
   /// Starting capital / yearly output. Used once to calibrate K, then A.
-  static constexpr double k_capital_output_ratio = 3.0;
+  static inline double k_capital_output_ratio = 3.0;
   /// Gross private investment as a share of output (s).
-  static constexpr double k_private_investment_share = 0.20;
+  static inline double k_private_investment_share = 0.20;
   /// Extra investment share at infrastructure investment slider 1.
-  static constexpr double k_public_investment_share = 0.05;
+  static inline double k_public_investment_share = 0.05;
   /// Yearly TFP growth per unit of research_level.
-  static constexpr double k_tfp_research_growth = 0.02;
+  static inline double k_tfp_research_growth = 0.02;
   /// Okun coefficient β: unemployment points per point of output gap.
-  static constexpr double k_okun = 0.5;
+  static inline double k_okun = 0.5;
   /// Phillips slope κ: yearly inflation points per point of output gap.
-  static constexpr double k_phillips_slope = 0.3;
+  static inline double k_phillips_slope = 0.3;
   /// Expectations: weight on last settle's inflation (adaptive part) per year.
-  static constexpr double k_expectation_adaptive = 0.6;
+  static inline double k_expectation_adaptive = 0.6;
   /// Expectations: pull toward the inflation target (anchoring) per year.
-  static constexpr double k_expectation_anchor = 0.3;
+  static inline double k_expectation_anchor = 0.3;
   /// Inflation target π*.
-  static constexpr double k_inflation_target = 0.02;
+  static inline double k_inflation_target = 0.02;
   /// Neutral real interest rate r*.
-  static constexpr double k_neutral_real_rate = 0.02;
+  static inline double k_neutral_real_rate = 0.02;
   /// Taylor weights φπ and φy (Taylor 1993 values).
-  static constexpr double k_taylor_inflation = 0.5;
-  static constexpr double k_taylor_gap = 0.5;
+  static inline double k_taylor_inflation = 0.5;
+  static inline double k_taylor_gap = 0.5;
   /// Debt / GDP above which lenders charge a premium.
-  static constexpr double k_safe_debt_ratio = 0.9;
+  static inline double k_safe_debt_ratio = 0.9;
   /// Premium in yearly rate per point of debt / GDP above the safe ratio.
-  static constexpr double k_risk_premium_slope = 0.03;
+  static inline double k_risk_premium_slope = 0.03;
   /// Cap on the risk premium.
-  static constexpr double k_risk_premium_cap = 0.15;
+  static inline double k_risk_premium_cap = 0.15;
   /// Yearly GDP growth lost per point of real policy rate above neutral.
-  static constexpr double k_rate_demand_effect = 0.5;
+  static inline double k_rate_demand_effect = 0.5;
   // --- Stage 2: supply side ---------------------------------------------
   /// Yearly share of the output gap that closes (demand returns to potential).
-  static constexpr double k_gap_closing = 1.2;
+  static inline double k_gap_closing = 1.2;
   /// Log-level semi-elasticities of regional output to structural conditions.
   /// Changes since calibration shift the output LEVEL once; they are not a
   /// permanent growth drag. Model parameters, not statistics.
-  static constexpr double k_level_infrastructure = 0.3;
-  static constexpr double k_level_education = 0.5;
-  static constexpr double k_level_healthcare = 0.3;
-  static constexpr double k_level_corruption = -0.4;
-  static constexpr double k_level_crime = -0.2;
-  static constexpr double k_level_unrest = -0.3;
+  static inline double k_level_infrastructure = 0.3;
+  static inline double k_level_education = 0.5;
+  static inline double k_level_healthcare = 0.3;
+  static inline double k_level_corruption = -0.4;
+  static inline double k_level_crime = -0.2;
+  static inline double k_level_unrest = -0.3;
   /// Extra disruption per point of unrest above k_level_unrest_threshold.
-  static constexpr double k_level_unrest_disruption = -0.5;
-  static constexpr double k_level_unrest_threshold = 0.5;
+  static inline double k_level_unrest_disruption = -0.5;
+  static inline double k_level_unrest_threshold = 0.5;
   /// Per point of inflation above the target.
-  static constexpr double k_level_inflation = -0.3;
+  static inline double k_level_inflation = -0.3;
   /// Per point of tax rate above the default rate.
-  static constexpr double k_level_tax = -0.2;
+  static inline double k_level_tax = -0.2;
 
   // --- Stage 3: fiscal accounts in GDP units -----------------------------
   /// Tax revenue / GDP when the data has none (test worlds). Model default.
-  static constexpr double k_default_tax_revenue_share = 0.20;
+  static inline double k_default_tax_revenue_share = 0.20;
   /// Starting treasury as a share of yearly GDP (no cash data exists).
-  static constexpr double k_starting_cash_share = 0.05;
+  static inline double k_starting_cash_share = 0.05;
 
   /// Days between settlements (the design map settles the economy monthly).
   static constexpr std::uint32_t k_settle_days = 30;
-  static constexpr double k_days_per_year = 365.0;
+  static inline double k_days_per_year = 365.0;
 
   // --- Stage 3.2: fiscal response (debt brake) ---------------------------
   // The calibrated spending level holds the starting debt ratio only while
@@ -104,8 +104,8 @@ struct MacroParams {
   // Debt below the start changes nothing; sliders are the only way up.
   // Placeholder values: they set the speed of the reply, not any real
   // government's rule.
-  static constexpr double k_fiscal_response = 10.0;
-  static constexpr double k_fiscal_step = 0.10;
+  static inline double k_fiscal_response = 10.0;
+  static inline double k_fiscal_step = 0.10;
 };
 
 /// Y = A · K^α · L^(1−α). Returns 0 when any input is not positive.

@@ -1,4 +1,5 @@
 #include "gsg/sim/rules.hpp"
+#include "gsg/sim/tuning.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -335,6 +336,7 @@ RulesLoadResult load_rules(const std::string& dir) {
   if (read("units.csv", text)) note(load_unit_specs_csv(text));
   if (read("laws.csv", text)) note(load_laws_csv(text));
   if (read("sites.csv", text)) note(load_sites_csv(text));
+  if (read("tuning.csv", text)) note(load_tuning_csv(text));
   return first;
 }
 
@@ -343,6 +345,7 @@ void reset_rules() noexcept {
   s.units = k_default_specs;
   s.sites = k_default_sites;
   s.laws.assign(k_default_laws.begin(), k_default_laws.end());
+  reset_tuning();
 }
 
 std::string unit_specs_csv() {
