@@ -160,6 +160,58 @@ struct CountryMenu {
   std::string target;
 };
 
+/// One answer to a crisis: a button, what it does to the risk of war, and what
+/// it costs (or why it is closed).
+struct CrisisAction {
+  WidgetId button = k_invalid_id;
+  WidgetId effect = k_invalid_id;
+  WidgetId cost = k_invalid_id;
+};
+
+inline constexpr std::size_t k_crisis_rows = 2;
+inline constexpr std::size_t k_crisis_others = 3;
+
+/// The crisis on the Diplomacy page, at the right edge so the globe stays in
+/// view: who threatens whom and why, the risk of war, how the defence stands,
+/// and the answers in two columns, talking it down and facing it down. Filled
+/// by `set_crisis_card`, hidden while there is no crisis.
+struct CrisisCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId cause = k_invalid_id;
+  Meter risk;
+  Meter defence;
+  std::array<WidgetId, 2> heads{};  ///< talk it down, face it down
+  std::array<std::array<CrisisAction, k_crisis_rows>, 2> actions{};
+  WidgetId reply = k_invalid_id;
+  WidgetId others_head = k_invalid_id;
+  std::array<WidgetId, k_crisis_others> others{};
+  bool on = false;
+};
+
+/// What the crisis card shows.
+struct CrisisCardView {
+  struct Action {
+    std::string label;
+    std::string effect;
+    TextStyle effect_tone = TextStyle::Body;
+    std::string cost;
+    bool enabled = false;
+    bool danger = false;  ///< drawn red: can start a war today
+  };
+  std::string title;
+  std::string cause;
+  std::string defence_label;
+  MeterView risk;
+  MeterView defence;
+  std::array<std::vector<Action>, 2> actions;
+  std::string reply;
+  TextStyle reply_tone = TextStyle::Body;
+  /// Other open crises, one button each.
+  std::vector<std::string> others;
+};
+
 struct PlayHud {
   Ui ui;
   PlayTab tab = PlayTab::Globe;
@@ -195,6 +247,8 @@ struct PlayHud {
   WidgetId notice_panel = k_invalid_id;
   WidgetId notice_icon = k_invalid_id;
   WidgetId notice_label = k_invalid_id;
+  /// The tag is about a crisis: a click on it opens the Diplomacy page.
+  bool notice_is_crisis = false;
 
   /// The country on view: the selected one, or the player's own.
   PlayCard country;
@@ -237,6 +291,8 @@ struct PlayHud {
   WidgetId war_btn = k_invalid_id;
   WidgetId peace_btn = k_invalid_id;
   WidgetId alliance_btn = k_invalid_id;
+
+  CrisisCard crisis;
 
   CountryMenu country_menu;
 
@@ -300,8 +356,18 @@ void set_back_to_player(PlayHud& hud, bool on, std::string_view text);
 /// Show or hide the selected region's card.
 void set_region_card(PlayHud& hud, bool on);
 
-/// Milestone tag at the right of the tab bar. Empty text hides it.
-void set_notice(PlayHud& hud, std::string_view text);
+/// Tag at the right of the tab bar. Empty text hides it. The tone colours it:
+/// red for a threat, green for one that is over, amber for a milestone.
+void set_notice(PlayHud& hud, std::string_view text,
+                TextStyle tone = TextStyle::Warning);
+
+/// Whether `id` is part of the tag.
+[[nodiscard]] bool is_notice(const PlayHud& hud, WidgetId id) noexcept;
+
+/// Fill and show the crisis card. Rows past the ones it has are dropped.
+void set_crisis_card(PlayHud& hud, const CrisisCardView& view);
+
+void hide_crisis_card(PlayHud& hud);
 
 /// The text lines of the Diplomacy card, top to bottom. Extra lines are
 /// dropped and unused ones cleared.
