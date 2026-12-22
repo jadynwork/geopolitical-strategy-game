@@ -1698,8 +1698,11 @@ public:
   /// ai_law_to_enact). Run monthly from apply_ai_governments.
   void apply_ai_laws(const std::vector<std::vector<std::size_t>>& neighbours);
   /// Keeps one AI country from legislating on its own, so a scripted run
-  /// (gsg_headless --proof) decides its laws. Empty clears. Not saved.
+  /// (gsg_headless --proof) decides its laws. Its government also faces no
+  /// elections or coups (politics.hpp), which would repeal scripted laws and
+  /// change its personality mid-plan. Empty clears. Not saved.
   void set_scripted_laws(std::string_view country_id) { no_ai_laws_id_ = country_id; }
+  [[nodiscard]] const std::string& scripted_laws_country() const noexcept { return no_ai_laws_id_; }
 
   /// P2f (assessment.hpp): every AI country reads its salient countries
   /// (neighbours, allies, the highest-gravity ten) and sets its stance toward

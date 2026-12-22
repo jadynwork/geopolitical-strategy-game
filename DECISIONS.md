@@ -439,7 +439,10 @@ player keeps the country. A **crackdown** (`order_crackdown`, outside
 democracies, every 180 days at most) raises policing by 0.2, costs 0.15
 Labour support and 0.03 unrest, and closes the coup risk.
 
-Saved in the optional `politicsN_clock` key. Events (election ahead, snap
+The country a proof scenario scripts (`set_scripted_laws`) faces no
+elections or coups, which would repeal its scripted laws mid-plan; the other
+194 countries vote and plot in the proofs as in the game. Saved in the
+optional `politicsN_clock` key. Events (election ahead, snap
 election, won, lost, coup risk, coup, crackdown) go to a feed for the news,
 not saved; putting them and a Factions card on screen is for the screen
 layout work. The roster override list grows to 76, adding Gulf and other

@@ -251,3 +251,12 @@ GSG_TEST(politics_democracies_cannot_order_a_crackdown) {
   GSG_EXPECT(gsg::order_crackdown(world, "aaa") == gsg::CrackdownError::Democracy);
   GSG_EXPECT(gsg::order_crackdown(world, "zzz") == gsg::CrackdownError::UnknownCountry);
 }
+
+GSG_TEST(politics_a_scripted_country_faces_no_election) {
+  auto world = one_country(gsg::Regime::Democracy);
+  world.countries()[0].approval = 0.1;
+  world.countries()[0].politics.next_election_day = 5;
+  world.set_scripted_laws("aaa");
+  run_days(world, 1, 30);
+  GSG_EXPECT(world.politics_events().empty());
+}

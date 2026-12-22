@@ -233,6 +233,9 @@ void apply_votes_and_coups_day(WorldState& world, CountryState& c) {
   const std::uint64_t today = world.forces().day();
   if (p.opposition_days > 0) --p.opposition_days;
   if (p.crackdown_cooldown > 0) --p.crackdown_cooldown;
+  if (!world.scripted_laws_country().empty() && world.scripted_laws_country() == c.id) {
+    return;  // a scripted run decides this government (set_scripted_laws)
+  }
   if (p.regime == Regime::Democracy) {
     p.coup_risk_days = 0;
     if (p.next_election_day == 0) {
