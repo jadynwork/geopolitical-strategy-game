@@ -202,18 +202,6 @@ constexpr double k_earth_km = 6371.0;
   return static_cast<int>(std::lround(troops));
 }
 
-/// Rebel fighters a rebelling region puts in the field: the garrison scale
-/// from the rebels' own strength (2 points = one full garrison), at a
-/// militia's middling readiness. 0 when the region has no rebel force.
-[[nodiscard]] int rebel_troops(const RegionState& region) noexcept {
-  if (!region.rebelling || !(region.rebel_strength > 0.0)) {
-    return 0;
-  }
-  double scale = region.rebel_strength / 2.0;
-  scale = scale < 0.25 ? 0.25 : (scale > 2.0 ? 2.0 : scale);
-  return static_cast<int>(std::lround(ForcesParams::k_garrison_troops * 0.65 * scale));
-}
-
 ForceSide side_from_company(const WorldState& w, const Company& c) {
   ForceSide s;
   s.company = c.id;
@@ -726,7 +714,32 @@ std::shared_ptr<RegionMap> load_region_map(const std::string& path) {
   }
   std::ostringstream buf;
   buf << in.rdbuf();
-  return parse_region_map(buf.str());
+  auto map = parse_region_map(buf.str());
+  // Its towns, from the file next to it (absent in small test worlds).
+  const auto slash = path.find_last_of("/\\");
+  const std::string dir = slash == std::string::npos ? std::string{} : path.substr(0, slash + 1);
+  if (std::ifstream towns(dir + "region_towns.csv", std::ios::binary); towns) {
+    std::ostringstream text;
+    text << towns.rdbuf();
+    add_region_towns(*map, text.str());
+  }
+  return map;
+}
+
+void add_region_towns(RegionMap& map, std::string_view text) {
+  bool header = true;
+  for (const auto raw : split(text, '\n')) {
+    const auto line = trim(raw);
+    if (line.empty() || line.front() == '#') continue;
+    if (std::exchange(header, false) && line.substr(0, 9) == "region_id") continue;
+    const auto cols = split(line, ',');
+    if (cols.size() != 4) {
+      throw std::runtime_error("region_towns: expected 4 columns");
+    }
+    const auto i = map.index(trim(cols[0]));
+    if (i == k_no_region) continue;
+    map.regions[i].towns.push_back({std::string(trim(cols[1])), to_double(cols[2]), to_double(cols[3])});
+  }
 }
 
 double region_output_scale(const RegionGeo& geo) noexcept {
@@ -834,6 +847,8 @@ void ForcesState::clear() noexcept {
   crises_.clear();
   war_goals_.clear();
   depots_.clear();
+  uprisings_.clear();
+  uprising_events_.clear();
   next_company_id_ = 1;
   next_engagement_id_ = 1;
   day_ = 0;
@@ -1301,21 +1316,35 @@ EngagementInput engagement_input(const WorldState& world, const Engagement& e) {
     if (const auto* g = map->find(e.region)) in.terrain = g->terrain;
   }
   in.seed = e.seed;
+  if (!e.place.empty()) {
+    // Civil war: the fight is in the streets of a town.
+    in.place = e.place;
+    in.terrain = Terrain::Urban;
+  }
   const auto& f = world.forces();
-  if (const auto* a = f.find_company(e.attacker)) in.attacker = side_from_company(world, *a);
-  if (e.defender != 0) {
-    if (const auto* d = f.find_company(e.defender)) in.defender = side_from_company(world, *d);
-  } else if (e.rebels) {
+  const auto rebel_side = [&] {
     ForceSide g;
     const auto* r = region_by_id(world, e.region);
     g.name = (r ? r->name : e.region) + " rebels";
     g.troops = e.garrison_troops;
-    g.vehicles = 0;
+    // The soldiers who changed sides brought vehicles and training with them.
+    // An Uprising (named place) is the only kind that organises.
+    g.vehicles = r && !e.place.empty() ? rebel_vehicles(*r) : 0;
     g.defense = e.garrison_troops / 25.0;
     g.attack = e.garrison_troops / 35.0;
-    g.quality01 = 0.35;
+    g.quality01 = r && !e.place.empty() ? rebel_quality(*r) : CivilWarParams::k_militia_quality;
     g.morale01 = 0.75;
-    in.defender = g;
+    return g;
+  };
+  if (const auto* a = f.find_company(e.attacker)) {
+    in.attacker = side_from_company(world, *a);
+  } else if (e.rebels) {
+    in.attacker = rebel_side();
+  }
+  if (e.defender != 0) {
+    if (const auto* d = f.find_company(e.defender)) in.defender = side_from_company(world, *d);
+  } else if (e.rebels) {
+    in.defender = rebel_side();
   } else {
     ForceSide g;
     g.country = e.defender_country;
@@ -1351,6 +1380,8 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
   rep.defender_country = e.defender_country;
   rep.outcome = out;
   rep.day = f.day();
+  rep.rebels = e.rebels;
+  rep.place = e.place;
 
   Company* atk = f.find_company(e.attacker);
   Company* def = e.defender ? f.find_company(e.defender) : nullptr;
@@ -1363,6 +1394,9 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     atk->engagement = 0;
     atk->experience = clamp01(atk->experience + gain(out.attacker_experience_gain));
     if (out.attacker_squad_known) atk->lead_squad = out.attacker_squad;
+  } else if (e.rebels) {
+    const auto* r = region_by_id(world, e.region);
+    rep.attacker_name = (r ? r->name : e.region) + " rebels";
   }
   if (def) {
     rep.defender_name = def->name;
@@ -1453,14 +1487,27 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
   // leave the rebel force; securing ground calms the region, losing to the
   // rebels emboldens them. The region never changes hands here.
   if (e.rebels) {
+    // The rebels may be on either side (civil_war.hpp).
+    const bool rebels_attacked = e.attacker == 0;
+    const Company* own = rebels_attacked ? def : atk;
+    const bool decided = out.winner != EngagementWinner::Inconclusive;
+    const bool owner_won = decided && attacker_won != rebels_attacked;
+    const int rebels_killed = rebels_attacked ? out.attacker_killed : out.defender_killed;
+    // Holding a town the rebels threw themselves at secures all of it that
+    // they did not take.
+    const double secured = rebels_attacked ? 1.0 - clamp01(out.territory_secured01)
+                                           : clamp01(out.territory_secured01);
+    if (decided && !e.place.empty()) {
+      settle_place(world, e.region, e.place, owner_won && own && own->troops > 0);
+    }
+    begin_regroup(f, e.region);
     for (auto& r : world.regions()) {
       if (r.id != e.region) continue;
-      r.rebel_strength = std::max(0.0, r.rebel_strength - out.defender_killed *
+      r.rebel_strength = std::max(0.0, r.rebel_strength - rebels_killed *
                                                               ForcesParams::k_strength_per_soldier);
-      if (attacker_won && atk && atk->troops > 0) {
-        r.unrest = clamp01(r.unrest - ForcesParams::k_secure_unrest_relief *
-                                          clamp01(out.territory_secured01));
-      } else if (out.winner == EngagementWinner::Defender) {
+      if (owner_won && own && own->troops > 0) {
+        r.unrest = clamp01(r.unrest - ForcesParams::k_secure_unrest_relief * secured);
+      } else if (decided && !owner_won) {
         r.unrest = clamp01(r.unrest + ForcesParams::k_rebel_win_unrest);
       }
       // P2d (D-019 reopened): the destruction of the fight turns people
@@ -1626,7 +1673,7 @@ namespace {
 
 void start_engagement(WorldState& world, Company& atk, std::uint32_t defender_id,
                       const std::string& defender_country, int garrison,
-                      bool rebels = false) {
+                      bool rebels = false, std::string place = {}) {
   auto& f = world.forces();
   Engagement e;
   e.id = f.next_engagement_id();
@@ -1638,6 +1685,7 @@ void start_engagement(WorldState& world, Company& atk, std::uint32_t defender_id
   e.defender_country = defender_country;
   e.garrison_troops = garrison;
   e.rebels = rebels;
+  e.place = std::move(place);
   e.seed = mix64(f.day() * 0x100000001B3ULL ^ hash_text(atk.region) ^ e.id);
   e.day_started = f.day();
   atk.engagement = e.id;
@@ -1651,6 +1699,29 @@ void start_engagement(WorldState& world, Company& atk, std::uint32_t defender_id
   e.awaiting_player = !f.auto_resolve_player() && !player.empty() &&
                       (atk.owner == player || defender_country == player);
   f.engagements().push_back(e);
+}
+
+/// The rebels of a region assault the place its owner's company holds.
+void start_rebel_attack(WorldState& world, Company& def, int fighters, std::string place) {
+  auto& f = world.forces();
+  Engagement e;
+  e.id = f.next_engagement_id();
+  f.set_counters(f.next_company_id(), e.id + 1, f.day());
+  e.region = def.region;
+  e.attacker = 0;
+  e.defender = def.id;
+  e.defender_country = def.owner;
+  e.garrison_troops = fighters;
+  e.rebels = true;
+  e.place = std::move(place);
+  e.seed = mix64(f.day() * 0x100000001B3ULL ^ hash_text(def.region) ^ e.id);
+  e.day_started = f.day();
+  def.engagement = e.id;
+  def.path.clear();
+  stop_site_move(def);
+  const auto& player = world.player_country();
+  e.awaiting_player = !f.auto_resolve_player() && !player.empty() && def.owner == player;
+  f.engagements().push_back(std::move(e));
 }
 
 void march(WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx) {
@@ -1751,14 +1822,17 @@ void detect_contact(WorldState& world,
     if (region.country == a.owner && rebel_troops(region) > 0) {
       // The owner's company is on rebel ground: it fights the rebels, one
       // engagement at a time per region.
-      bool busy = false;
-      for (const auto& e : f.engagements()) {
-        if (e.region == a.region && e.defender == 0) {
-          busy = true;
-          break;
-        }
+      const bool busy = std::any_of(
+          f.engagements().begin(), f.engagements().end(),
+          [&](const Engagement& e) { return e.rebels && e.region == a.region; });
+      if (busy) continue;
+      auto plan = plan_rebel_contact(world, region, a);
+      if (plan.kind == RebelContact::RebelsAttack) {
+        start_rebel_attack(world, a, rebel_troops(region), std::move(plan.place));
+      } else if (plan.kind == RebelContact::OwnerAttacks) {
+        start_engagement(world, a, 0, std::string{}, rebel_troops(region), true,
+                         std::move(plan.place));
       }
-      if (!busy) start_engagement(world, a, 0, std::string{}, rebel_troops(region), true);
       continue;
     }
     if (region.country != a.owner && world.at_war(a.owner, region.country)) {

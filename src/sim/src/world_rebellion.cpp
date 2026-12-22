@@ -176,6 +176,7 @@ void WorldState::secede_region_at(std::size_t region_index) {
   append_country_preserving_relations(std::move(brk));
 
   region.country = countries_.back().id;
+  note_secession(*this, region.id, parent_id);
   region.rebelling = false;
   region.rebelling_days = 0;
   region.high_unrest_days = 0;
@@ -452,7 +453,9 @@ void WorldState::apply_rebellion_day() noexcept {
   for (std::size_t i = 0; i < regions_.size(); ++i) {
     if (regions_[i].rebelling &&
         regions_[i].rebelling_days >=
-            EconomyParams::k_secession_rebelling_days_required) {
+            EconomyParams::k_secession_rebelling_days_required &&
+        // Not while the government still holds a town there (D-056).
+        rebels_hold_region(forces_, regions_[i].id)) {
       seceding.push_back(i);
     }
   }
@@ -575,6 +578,7 @@ void WorldState::join_breakaway_at(std::size_t region_index,
   breakaway->army_strength += move_army + clamp_low_zero(region.rebel_strength);
   region.rebel_strength = 0.0;
 
+  note_secession(*this, region.id, region.country);
   region.country = breakaway_id;
   region.rebelling = false;
   region.rebelling_days = 0;

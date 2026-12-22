@@ -114,6 +114,95 @@ constexpr int k_min_supported_version = 2;
   }
 }
 
+/// Civil wars (D-056). Optional keys: nothing is written while there are none,
+/// and saves without them load with none.
+void write_uprisings(std::ostream& out, const ForcesState& f) {
+  if (f.uprisings().empty() && f.uprising_events().empty()) {
+    return;
+  }
+  out << "uprising_count=" << f.uprisings().size() << '\n';
+  for (std::size_t i = 0; i < f.uprisings().size(); ++i) {
+    const auto& u = f.uprisings()[i];
+    out << key_for("uprising", i, "region") << '=' << u.region << '\n';
+    out << key_for("uprising", i, "country") << '=' << u.country << '\n';
+    out << key_for("uprising", i, "days") << '=' << u.day_started << ',' << u.regroup_until << ','
+        << u.next_attack << '\n';
+    out << key_for("uprising", i, "first_strength") << '=' << u.first_strength << '\n';
+    // name|lat|lon|rebels, places separated by ';'.
+    out << key_for("uprising", i, "places") << '=';
+    for (std::size_t k = 0; k < u.places.size(); ++k) {
+      const auto& p = u.places[k];
+      out << (k ? ";" : "") << p.name << '|' << p.lat << '|' << p.lon << '|' << (p.rebels ? 1 : 0);
+    }
+    out << '\n';
+  }
+  out << "uprising_event_count=" << f.uprising_events().size() << '\n';
+  for (std::size_t i = 0; i < f.uprising_events().size(); ++i) {
+    const auto& e = f.uprising_events()[i];
+    out << key_for("uprising_event", i, "what") << '=' << e.day << ',' << static_cast<int>(e.kind)
+        << ',' << static_cast<int>(e.cause) << '\n';
+    out << key_for("uprising_event", i, "country") << '=' << e.country << '\n';
+    out << key_for("uprising_event", i, "region") << '=' << e.region << '\n';
+    out << key_for("uprising_event", i, "place") << '=' << e.place << '\n';
+  }
+}
+
+void read_uprisings(const std::unordered_map<std::string, std::string>& map, ForcesState& f) {
+  const auto count = map.find("uprising_count");
+  if (count == map.end()) {
+    return;
+  }
+  const auto n = parse_u64(count->second, "uprising_count");
+  for (std::size_t i = 0; i < n; ++i) {
+    Uprising u;
+    u.region = require_key(map, key_for("uprising", i, "region"));
+    u.country = require_key(map, key_for("uprising", i, "country"));
+    const auto days = split_list(require_key(map, key_for("uprising", i, "days")), ',');
+    if (days.size() != 3) {
+      throw SaveError("uprising days size mismatch");
+    }
+    u.day_started = parse_u64(days[0], "uprising days");
+    u.regroup_until = parse_u64(days[1], "uprising days");
+    u.next_attack = parse_u64(days[2], "uprising days");
+    u.first_strength =
+        parse_f64(require_key(map, key_for("uprising", i, "first_strength")), "uprising strength");
+    if (u.first_strength < 0.0) {
+      throw SaveError("uprising strength out of range");
+    }
+    for (const auto& entry : split_list(require_key(map, key_for("uprising", i, "places")), ';')) {
+      const auto parts = split_list(entry, '|');
+      if (parts.size() != 4) {
+        throw SaveError("uprising place malformed");
+      }
+      u.places.push_back({parts[0], parse_f64(parts[1], "uprising place"),
+                          parse_f64(parts[2], "uprising place"),
+                          parse_u64(parts[3], "uprising place") != 0});
+    }
+    f.uprisings().push_back(std::move(u));
+  }
+  const auto n_events = parse_u64(require_key(map, "uprising_event_count"), "uprising_event_count");
+  for (std::size_t i = 0; i < n_events; ++i) {
+    const auto what = split_list(require_key(map, key_for("uprising_event", i, "what")), ',');
+    if (what.size() != 3) {
+      throw SaveError("uprising event size mismatch");
+    }
+    UprisingEvent e;
+    e.day = parse_u64(what[0], "uprising event");
+    const auto kind = parse_u64(what[1], "uprising event");
+    const auto cause = parse_u64(what[2], "uprising event");
+    if (kind > static_cast<std::uint64_t>(UprisingEventKind::Seceded) ||
+        cause > k_unrest_cause_count) {
+      throw SaveError("uprising event out of range");
+    }
+    e.kind = static_cast<UprisingEventKind>(kind);
+    e.cause = static_cast<std::uint8_t>(cause);
+    e.country = require_key(map, key_for("uprising_event", i, "country"));
+    e.region = require_key(map, key_for("uprising_event", i, "region"));
+    e.place = require_key(map, key_for("uprising_event", i, "place"));
+    f.uprising_events().push_back(std::move(e));
+  }
+}
+
 void write_forces(std::ostream& out, const ForcesState& f) {
   out << "forces_day=" << f.day() << '\n';
   out << "forces_next_company=" << f.next_company_id() << '\n';
@@ -171,6 +260,9 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("engagement", i, "day") << '=' << e.day_started << '\n';
     out << key_for("engagement", i, "awaiting") << '=' << (e.awaiting_player ? 1 : 0) << '\n';
     out << key_for("engagement", i, "rebels") << '=' << (e.rebels ? 1 : 0) << '\n';
+    if (!e.place.empty()) {
+      out << key_for("engagement", i, "place") << '=' << e.place << '\n';
+    }
   }
   std::vector<std::string> site_keys;
   for (const auto& [k, v] : f.sites()) {
@@ -234,6 +326,7 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     }
     out << '\n';
   }
+  write_uprisings(out, f);
   std::vector<std::string> name_keys;
   for (const auto& [k, v] : f.name_counters()) {
     name_keys.push_back(k);
@@ -337,6 +430,9 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     if (const auto rb = map.find(key_for("engagement", i, "rebels")); rb != map.end()) {
       e.rebels = parse_u64(rb->second, "engagement rebels") != 0;
     }
+    if (const auto pl = map.find(key_for("engagement", i, "place")); pl != map.end()) {
+      e.place = pl->second;
+    }
     f.engagements().push_back(std::move(e));
   }
   // v50: wars AI countries declared (fix log item 8). Older saves have none.
@@ -429,6 +525,7 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     std::sort(depots.begin(), depots.end());
     depots.erase(std::unique(depots.begin(), depots.end()), depots.end());
   }
+  read_uprisings(map, f);
   const auto n_names = static_cast<std::size_t>(u64("name_counter_count"));
   for (std::size_t i = 0; i < n_names; ++i) {
     f.name_counters()[require_key(map, key_for("name_counter", i, "key"))] =
@@ -673,6 +770,16 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
     r.war_damage = f64(key_for("region", i, "war_damage"));
     if (r.war_damage < 0.0 || r.war_damage > 1.0) {
       throw SaveError("region war_damage out of range");
+    }
+    if (const auto it = map.find(key_for("region", i, "grievances")); it != map.end()) {
+      // A save from before a cause was added holds fewer; the rest are 0.
+      const auto parts = split_list(it->second, ',');
+      if (parts.size() > r.grievances.size()) {
+        throw SaveError("region grievances size mismatch");
+      }
+      for (std::size_t k = 0; k < parts.size(); ++k) {
+        r.grievances[k] = parse_f64(parts[k], "region grievances");
+      }
     }
   }
 }
@@ -948,6 +1055,14 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "unemployment_offset") << '=' << r.unemployment_offset << '\n';
     out << key_for("region", i, "chronic_unrest") << '=' << r.chronic_unrest << '\n';
     out << key_for("region", i, "war_damage") << '=' << r.war_damage << '\n';
+    // Why it may revolt (D-056), only for regions with something on the books.
+    if (r.grievances != UnrestCauses{}) {
+      out << key_for("region", i, "grievances") << '=';
+      for (std::size_t k = 0; k < r.grievances.size(); ++k) {
+        out << (k ? "," : "") << r.grievances[k];
+      }
+      out << '\n';
+    }
   }
   write_inertia(out, world);
   write_forces(out, world.forces());

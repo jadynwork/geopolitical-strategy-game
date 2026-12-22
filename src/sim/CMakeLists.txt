@@ -13,6 +13,7 @@ add_library(gsg_sim
   src/world_society.cpp
   src/world_gdp.cpp
   src/world_rebellion.cpp
+  src/civil_war.cpp
   src/world_resources.cpp
   src/world_ai.cpp
   src/world_inertia.cpp
