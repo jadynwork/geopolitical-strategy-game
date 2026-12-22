@@ -104,6 +104,10 @@ public:
   void upload_globe_admin_lines(std::span<const GlobeGpuColorVertex> vertices,
                                 std::span<const std::uint32_t> indices);
   void clear_globe_admin_lines();
+  /// Buildings and trees of the active theater (see GlobeGpu::set_props).
+  void upload_globe_props(std::span<const GlobeGpuPropInstance> props,
+                          std::uint32_t building_count);
+  void clear_globe_props();
   void upload_globe_state_lines(std::span<const GlobeGpuColorVertex> vertices,
                                 std::span<const std::uint32_t> indices);
 

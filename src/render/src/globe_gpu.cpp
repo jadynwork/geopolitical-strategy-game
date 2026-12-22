@@ -3,6 +3,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <vector>
@@ -728,6 +729,140 @@ float4 PSSpaceLine(VSOutColor i) : SV_TARGET {
 float4 PSSpacePoint(VSOutColor i) : SV_TARGET {
   return float4(i.color, 1.0);
 }
+
+// ---- map props: buildings and trees on the sector map ----------------------
+// Unit mesh (x across the width, y across the depth, z up 0..1) placed per
+// instance at a lat/lon on the relief. Heights use the map's vertical
+// exaggeration so props stand in step with the hills; they grow out of the
+// ground as the camera comes down to the closest zoom.
+
+struct VSInProp {
+  float3 pos : POSITION;
+  float3 nrm : NORMAL;
+  float4 place : TEXCOORD4;  // lat, lon, yaw, kind
+  float4 size : TEXCOORD5;   // width, depth, height (m), -
+  float4 tint : TEXCOORD6;   // rgb, -
+};
+
+struct VSOutProp {
+  float4 clip : SV_POSITION;
+  float3 col : TEXCOORD0;
+  float3 nl : TEXCOORD1;  // normal in the local east/north/up frame
+  float up : TEXCOORD2;   // 0 at the foot, 1 at the top
+};
+
+// Sun from the south-west: the tilted camera looks north, so the walls it
+// sees are lit and the shadows fall to the north-east beside each prop
+// (from the hill-shade's north-west, the camera saw only shaded walls and
+// the town read as dark specks).
+static const float3 k_propSun = float3(-0.5179, -0.4661, 0.7173);
+// Props stand at part of the map's vertical exaggeration: at the full 3x a
+// two-storey house was a dark tower.
+static const float k_propStand = 0.55;
+static const float k_earthM = 6371000.0;
+
+float propGrow() {
+  return smoothstep(0.70, 0.86, terrainA.y);
+}
+
+float2 propOffsetLL(float2 ll0, float2 en) {
+  float lat = ll0.x + degrees(en.y / k_earthM);
+  float lon = ll0.y + degrees(en.x / (k_earthM * max(cos(radians(ll0.x)), 0.05)));
+  return float2(lat, lon);
+}
+
+bool propVisible(float2 ll0) {
+  return misc.x > 0.5 && misc.w > 0.5 && theaterWeight(ll0) > 0.5 && propGrow() > 0.001;
+}
+
+VSOutProp propHidden() {
+  VSOutProp o;
+  o.clip = float4(0.0, 0.0, -1.0, 1.0);
+  o.col = float3(0.0, 0.0, 0.0);
+  o.nl = float3(0.0, 0.0, 1.0);
+  o.up = 0.0;
+  return o;
+}
+
+// Lift in globe units for `m` metres of standing height.
+float propLift(float m) {
+  return m * terrainA.x;
+}
+
+VSOutProp VSProp(VSInProp i) {
+  float2 ll0 = i.place.xy;
+  if (!propVisible(ll0)) {
+    return propHidden();
+  }
+  float c = cos(i.place.z);
+  float s = sin(i.place.z);
+  float2 xy = i.pos.xy * i.size.xy;
+  float2 en = float2(c * xy.x - s * xy.y, s * xy.x + c * xy.y);
+  float2 ll = propOffsetLL(ll0, en);
+  float grow = propGrow();
+  float g0 = max(groundHeight(ll0, 0.0), 0.0);
+  float gv = max(groundHeight(ll, 0.0), 0.0);
+  // Roofs are flat at the anchor's ground; feet follow the ground under
+  // each corner and sink a little so no slope shows a gap.
+  float top = g0 + i.pos.z * i.size.z * grow * k_propStand;
+  float h = i.pos.z > 0.001 ? top : gv - 3.0;
+  float3 n = unitOf(ll.x, ll.y);
+  float3 p = center + n * (1.0 + max(h, -50.0) * terrainA.x);
+  VSOutProp o;
+  o.clip = mul(viewProj, float4(p, 1.0));
+  float2 nxy = float2(c * i.nrm.x - s * i.nrm.y, s * i.nrm.x + c * i.nrm.y);
+  o.nl = normalize(float3(nxy, i.nrm.z));
+  o.col = gradeTheater(i.tint.rgb);
+  o.up = i.pos.z;
+  return o;
+}
+
+float4 PSProp(VSOutProp i) : SV_TARGET {
+  float3 nl = normalize(i.nl);
+  float sun = saturate(dot(nl, k_propSun));
+  float3 col = i.col;
+  if (nl.z > 0.6) {
+    // Roofs and crown tops catch the light: brighter than the ground.
+    col *= 1.16;
+  } else {
+    // Walls: a little darker at the foot (ambient occlusion).
+    col *= lerp(0.80, 1.0, saturate(i.up * 2.5));
+  }
+  float lit = 0.70 + 0.40 * sun;
+  return float4(saturate(col * lit), 1.0);
+}
+
+// Shadow: the same mesh squashed onto the ground along the light. Stencil
+// lets each pixel darken once, so overlapping faces and props do not stack.
+VSOutProp VSPropShadow(VSInProp i) {
+  float2 ll0 = i.place.xy;
+  if (!propVisible(ll0)) {
+    return propHidden();
+  }
+  float c = cos(i.place.z);
+  float s = sin(i.place.z);
+  float2 xy = i.pos.xy * i.size.xy;
+  float2 en = float2(c * xy.x - s * xy.y, s * xy.x + c * xy.y);
+  // Standing height as drawn (with the map's exaggeration), cast away from
+  // the sun.
+  float exag = terrainA.x * k_earthM;
+  float hm = i.pos.z * i.size.z * propGrow() * k_propStand * exag;
+  en -= k_propSun.xy / k_propSun.z * hm;
+  float2 ll = propOffsetLL(ll0, en);
+  float gv = max(groundHeight(ll, 0.0), 0.0);
+  float3 n = unitOf(ll.x, ll.y);
+  float3 p = center + n * (1.0 + gv * terrainA.x + 1.5 / k_earthM);
+  VSOutProp o;
+  o.clip = mul(viewProj, float4(p, 1.0));
+  o.col = float3(0.0, 0.0, 0.0);
+  o.nl = float3(0.0, 0.0, 1.0);
+  o.up = 0.0;
+  return o;
+}
+
+float4 PSPropShadow(VSOutProp i) : SV_TARGET {
+  return float4(0.03, 0.035, 0.06, 0.26 * propGrow());
+}
 )HLSL";
 
 using Microsoft::WRL::ComPtr;
@@ -1033,7 +1168,8 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   lines.DepthStencilState.DepthEnable = FALSE;
   lines.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
   lines.DepthStencilState.StencilEnable = TRUE;
-  lines.DepthStencilState.StencilReadMask = 0xff;
+  // Only the Earth bit: prop shadows set bit 2 (see the shadow PSO).
+  lines.DepthStencilState.StencilReadMask = 0x01;
   lines.DepthStencilState.StencilWriteMask = 0;
   lines.DepthStencilState.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_EQUAL;
   lines.DepthStencilState.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP;
@@ -1169,6 +1305,75 @@ bool GlobeGpu::create_psos(ID3D12Device* device) {
   if (FAILED(device->CreateGraphicsPipelineState(
           &space_point, IID_PPV_ARGS(&pso_space_point_)))) {
     return false;
+  }
+
+  // Map props (buildings, trees): a unit mesh in slot 0 and one instance per
+  // prop in slot 1. Optional: without them the map is drawn as before.
+  ComPtr<ID3DBlob> vs_prop;
+  ComPtr<ID3DBlob> ps_prop;
+  ComPtr<ID3DBlob> vs_prop_shadow;
+  ComPtr<ID3DBlob> ps_prop_shadow;
+  if (!compile("VSProp", "vs_5_0", &vs_prop, err) || !compile("PSProp", "ps_5_0", &ps_prop, err) ||
+      !compile("VSPropShadow", "vs_5_0", &vs_prop_shadow, err) ||
+      !compile("PSPropShadow", "ps_5_0", &ps_prop_shadow, err)) {
+    last_error_ = "props: " + err;
+    return true;
+  }
+  D3D12_INPUT_ELEMENT_DESC layout_prop[] = {
+      {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
+       D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12,
+       D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+      {"TEXCOORD", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0,
+       D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+      {"TEXCOORD", 5, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16,
+       D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+      {"TEXCOORD", 6, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32,
+       D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+  };
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC prop{};
+  fill_base(prop);
+  prop.VS = {vs_prop->GetBufferPointer(), vs_prop->GetBufferSize()};
+  prop.PS = {ps_prop->GetBufferPointer(), ps_prop->GetBufferSize()};
+  prop.InputLayout = {layout_prop, 5};
+  prop.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+  prop.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+  if (FAILED(device->CreateGraphicsPipelineState(&prop, IID_PPV_ARGS(&pso_prop_)))) {
+    last_error_ = "prop PSO";
+    pso_prop_.Reset();
+    return true;
+  }
+  // Shadows: blended onto the ground, depth tested but not written, pulled
+  // toward the camera so the relief does not chop them. Stencil bit 2 marks
+  // a pixel as shadowed once (the Earth bit 1 stays for the line passes,
+  // which only read bit 1).
+  D3D12_GRAPHICS_PIPELINE_STATE_DESC shadow = prop;
+  shadow.VS = {vs_prop_shadow->GetBufferPointer(), vs_prop_shadow->GetBufferSize()};
+  shadow.PS = {ps_prop_shadow->GetBufferPointer(), ps_prop_shadow->GetBufferSize()};
+  shadow.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+  shadow.RasterizerState.DepthBias = -2000;
+  shadow.RasterizerState.SlopeScaledDepthBias = -2.f;
+  shadow.RasterizerState.DepthBiasClamp = 0.f;
+  shadow.DepthStencilState.StencilEnable = TRUE;
+  shadow.DepthStencilState.StencilReadMask = 0x02;
+  shadow.DepthStencilState.StencilWriteMask = 0x02;
+  shadow.DepthStencilState.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_EQUAL;
+  shadow.DepthStencilState.FrontFace.StencilPassOp = D3D12_STENCIL_OP_INVERT;
+  shadow.DepthStencilState.FrontFace.StencilFailOp = D3D12_STENCIL_OP_KEEP;
+  shadow.DepthStencilState.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP;
+  shadow.DepthStencilState.BackFace = shadow.DepthStencilState.FrontFace;
+  shadow.BlendState.RenderTarget[0].BlendEnable = TRUE;
+  shadow.BlendState.RenderTarget[0].SrcBlend = D3D12_BLEND_SRC_ALPHA;
+  shadow.BlendState.RenderTarget[0].DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+  shadow.BlendState.RenderTarget[0].BlendOp = D3D12_BLEND_OP_ADD;
+  shadow.BlendState.RenderTarget[0].SrcBlendAlpha = D3D12_BLEND_ZERO;
+  shadow.BlendState.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_ONE;
+  shadow.BlendState.RenderTarget[0].BlendOpAlpha = D3D12_BLEND_OP_ADD;
+  if (FAILED(device->CreateGraphicsPipelineState(&shadow,
+                                                 IID_PPV_ARGS(&pso_prop_shadow_)))) {
+    last_error_ = "prop shadow PSO";
+    pso_prop_.Reset();
+    pso_prop_shadow_.Reset();
   }
   return true;
 }
@@ -1637,6 +1842,127 @@ bool GlobeGpu::has_texture(GlobeTextureSlot slot) const noexcept {
   return index >= 0 && index < k_texture_slots && textures_[index].resource;
 }
 
+namespace {
+
+// Unit box (x, y in -0.5..0.5, z in 0..1), walls and roof, flat normals.
+void add_prop_box(std::vector<GlobeGpuVertex>& v, std::vector<std::uint32_t>& idx) {
+  const auto quad = [&](const float (&p)[4][3], float nx, float ny, float nz) {
+    const auto base = static_cast<std::uint32_t>(v.size());
+    for (const auto& q : p) {
+      v.push_back({q[0], q[1], q[2], nx, ny, nz});
+    }
+    idx.insert(idx.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+  };
+  constexpr float h = 0.5f;
+  quad({{-h, -h, 1}, {h, -h, 1}, {h, h, 1}, {-h, h, 1}}, 0, 0, 1);     // roof
+  quad({{-h, -h, 0}, {h, -h, 0}, {h, -h, 1}, {-h, -h, 1}}, 0, -1, 0);  // south
+  quad({{h, h, 0}, {-h, h, 0}, {-h, h, 1}, {h, h, 1}}, 0, 1, 0);       // north
+  quad({{h, -h, 0}, {h, h, 0}, {h, h, 1}, {h, -h, 1}}, 1, 0, 0);       // east
+  quad({{-h, h, 0}, {-h, -h, 0}, {-h, -h, 1}, {-h, h, 1}}, -1, 0, 0);  // west
+}
+
+// Unit tree crown (diameter 1, height 1): a faceted hexagonal bud on a
+// short trunk line, flat shaded.
+void add_prop_tree(std::vector<GlobeGpuVertex>& v, std::vector<std::uint32_t>& idx) {
+  constexpr int k = 6;
+  constexpr float pi = 3.14159265f;
+  struct P {
+    float x, y, z;
+  };
+  auto ring = [&](int i, float r, float z, float turn) {
+    const float a = (static_cast<float>(i) + turn) / k * 2.f * pi;
+    return P{r * std::cos(a), r * std::sin(a), z};
+  };
+  const auto tri = [&](P a, P b, P c) {
+    const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+    const float vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+    float nx = uy * vz - uz * vy;
+    float ny = uz * vx - ux * vz;
+    float nz = ux * vy - uy * vx;
+    const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+    if (len > 0.f) {
+      nx /= len;
+      ny /= len;
+      nz /= len;
+    }
+    // Face outward (away from the crown's axis, or up).
+    const float cx = (a.x + b.x + c.x) / 3.f;
+    const float cy = (a.y + b.y + c.y) / 3.f;
+    const float cz = (a.z + b.z + c.z) / 3.f;
+    if (nx * cx + ny * cy + nz * (cz - 0.55f) < 0.f) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
+    const auto base = static_cast<std::uint32_t>(v.size());
+    for (const P& p : {a, b, c}) {
+      v.push_back({p.x, p.y, p.z, nx, ny, nz});
+    }
+    idx.insert(idx.end(), {base, base + 1, base + 2});
+  };
+  const P foot{0.f, 0.f, 0.f};
+  const P top{0.f, 0.f, 1.f};
+  for (int i = 0; i < k; ++i) {
+    const P a0 = ring(i, 0.30f, 0.18f, 0.f);
+    const P a1 = ring(i + 1, 0.30f, 0.18f, 0.f);
+    const P b0 = ring(i, 0.50f, 0.45f, 0.5f);
+    const P b1 = ring(i + 1, 0.50f, 0.45f, 0.5f);
+    const P c0 = ring(i, 0.38f, 0.78f, 0.f);
+    const P c1 = ring(i + 1, 0.38f, 0.78f, 0.f);
+    tri(foot, a1, a0);
+    tri(a0, a1, b0);
+    tri(a1, b1, b0);
+    tri(b0, b1, c1);
+    tri(b0, c1, c0);
+    tri(c0, c1, top);
+  }
+}
+
+}  // namespace
+
+void GlobeGpu::set_props(ID3D12Device* device, ID3D12GraphicsCommandList* upload_list,
+                         ID3D12CommandQueue* queue,
+                         std::span<const GlobeGpuPropInstance> props,
+                         std::uint32_t building_count) {
+  if (!pso_prop_ || !pso_prop_shadow_ || props.empty()) {
+    clear_props();
+    return;
+  }
+  if (prop_mesh_.index_count == 0) {
+    std::vector<GlobeGpuVertex> verts;
+    std::vector<std::uint32_t> indices;
+    add_prop_box(verts, indices);
+    prop_box_indices_ = static_cast<UINT>(indices.size());
+    prop_tree_first_vertex_ = static_cast<UINT>(verts.size());
+    std::vector<std::uint32_t> tree_idx;
+    add_prop_tree(verts, tree_idx);
+    for (auto& i : tree_idx) {
+      i -= prop_tree_first_vertex_;  // drawn with a base vertex
+    }
+    prop_tree_indices_ = static_cast<UINT>(tree_idx.size());
+    indices.insert(indices.end(), tree_idx.begin(), tree_idx.end());
+    if (!upload_mesh(device, upload_list, queue, prop_mesh_, verts.data(),
+                     static_cast<UINT>(verts.size() * sizeof(GlobeGpuVertex)), indices.data(),
+                     static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+                     static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex))) {
+      prop_mesh_ = {};
+      return;
+    }
+  }
+  if (!upload_points(device, upload_list, queue, props_, props.data(),
+                     static_cast<UINT>(props.size_bytes()), static_cast<UINT>(props.size()),
+                     sizeof(GlobeGpuPropInstance))) {
+    props_ = {};
+    return;
+  }
+  prop_buildings_ = std::min<UINT>(building_count, static_cast<UINT>(props.size()));
+}
+
+void GlobeGpu::clear_props() {
+  props_.vertex_count = 0;
+  prop_buildings_ = 0;
+}
+
 void GlobeGpu::set_patch_grid(ID3D12Device* device,
                               ID3D12GraphicsCommandList* upload_list,
                               ID3D12CommandQueue* queue, int cells) {
@@ -1984,6 +2310,26 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetVertexBuffers(0, 1, &sphere_.vbv);
     cmd->IASetIndexBuffer(&sphere_.ibv);
     cmd->DrawIndexedInstanced(sphere_.index_count, 1, 0, 0, 0);
+  }
+  // Buildings and trees on the sector map, then their ground shadows.
+  if (theater_on && props_.vertex_count > 0 && prop_mesh_.index_count > 0 && pso_prop_ &&
+      pso_prop_shadow_ && constants.detail > 0.7f) {
+    const UINT trees = props_.vertex_count - prop_buildings_;
+    const D3D12_VERTEX_BUFFER_VIEW views[2] = {prop_mesh_.vbv, props_.vbv};
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 2, views);
+    cmd->IASetIndexBuffer(&prop_mesh_.ibv);
+    for (ID3D12PipelineState* pso : {pso_prop_.Get(), pso_prop_shadow_.Get()}) {
+      cmd->SetPipelineState(pso);
+      cmd->OMSetStencilRef(1);
+      if (prop_buildings_ > 0) {
+        cmd->DrawIndexedInstanced(prop_box_indices_, prop_buildings_, 0, 0, 0);
+      }
+      if (trees > 0) {
+        cmd->DrawIndexedInstanced(prop_tree_indices_, trees, prop_box_indices_,
+                                  static_cast<INT>(prop_tree_first_vertex_), prop_buildings_);
+      }
+    }
   }
 
   // Sun after Earth: billboard is cleared of the limb, and sphere-impostor

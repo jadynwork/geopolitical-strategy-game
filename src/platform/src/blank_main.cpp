@@ -760,6 +760,8 @@ struct StartupData {
                           features_error)) {
       std::cerr << "terrain features: " << features_error << "\n";
     }
+    mark("Placing buildings and trees");
+    gsg::app::scatter_real_theater_props(d->terrain, &d->features);
     gsg::app::build_admin_set(d->dataset, d->admin);
   }
   mark("Loading world");
@@ -2269,6 +2271,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 gsg::app::dxgi_format(theater->height.format),
                 theater->height.width, theater->height.height,
                 gsg::app::texture_mips(theater->height));
+            std::uint32_t buildings = 0;
+            const auto props = gsg::app::prop_instances(*theater, buildings);
+            renderer.upload_globe_props(props, buildings);
             uploaded_theater = theater->id;
           }
           const float map_aspect = static_cast<float>(window.width()) /

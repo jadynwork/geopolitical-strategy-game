@@ -674,6 +674,19 @@ void Renderer::upload_globe_admin_lines(
 
 void Renderer::clear_globe_admin_lines() { globe_gpu_.clear_admin_lines(); }
 
+void Renderer::upload_globe_props(std::span<const GlobeGpuPropInstance> props,
+                                  std::uint32_t building_count) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_props(device_.Get(), command_list_.Get(), command_queue_.Get(), props,
+                       building_count);
+  end_upload_list();
+}
+
+void Renderer::clear_globe_props() { globe_gpu_.clear_props(); }
+
 void Renderer::upload_globe_state_lines(std::span<const GlobeGpuColorVertex> vertices,
                                         std::span<const std::uint32_t> indices) {
   if (!globe_gpu_.ready()) {

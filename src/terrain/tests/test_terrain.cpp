@@ -1,5 +1,7 @@
 #include "gsg/terrain/admin.hpp"
 #include "gsg/terrain/dds.hpp"
+#include "gsg/terrain/features.hpp"
+#include "gsg/terrain/props.hpp"
 #include "gsg/terrain/synth.hpp"
 #include "gsg/terrain/terrain.hpp"
 
@@ -231,7 +233,96 @@ void test_admin_fit() {
   expect(!t.admin_edges.empty(), "province border drawn across the frame");
 }
 
+
+// Map props (fix log item 21): houses only inside towns, crowns on dark
+// green spots, nothing on smooth desert or water.
+void test_props() {
+  using namespace gsg::terrain;
+  constexpr int n = 512;
+  // 6 km square near Gao: ~12 m pixels.
+  const double south = 16.20, north = 16.254, west = -0.08, east = -0.0238;
+  std::vector<std::uint8_t> rgb(static_cast<std::size_t>(n) * n * 3);
+  std::uint32_t h = 12345u;
+  const auto rnd = [&h] {
+    h = h * 1664525u + 1013904223u;
+    return static_cast<int>(h >> 24);
+  };
+  for (int y = 0; y < n; ++y) {
+    for (int x = 0; x < n; ++x) {
+      std::uint8_t* p = &rgb[(static_cast<std::size_t>(y) * n + x) * 3];
+      if (x < n / 2) {
+        // West half: a town, grey-beige roofs and yards with sharp texture.
+        const int v = 150 + rnd() % 90;
+        p[0] = static_cast<std::uint8_t>(v);
+        p[1] = static_cast<std::uint8_t>(v * 0.86);
+        p[2] = static_cast<std::uint8_t>(v * 0.72);
+      } else if (y < n / 2) {
+        // North-east: smooth orange desert.
+        p[0] = 230; p[1] = 160; p[2] = 95;
+      } else {
+        // South-east: a meadow with a dark crown every 8 pixels.
+        const bool crown = (x % 8 == 4) && (y % 8 == 4);
+        p[0] = crown ? 40 : 150;
+        p[1] = crown ? 75 : 172;
+        p[2] = crown ? 35 : 105;
+      }
+    }
+  }
+  FeatureSet features;
+  Feature town;
+  town.kind = FeatureKind::Town;
+  town.klass = 6;
+  town.name = "Testville";
+  town.lon = {west + (east - west) * 0.25};
+  town.lat = {0.5 * (south + north)};
+  town.west = town.east = town.lon[0];
+  town.south = town.north = town.lat[0];
+  features.add(town);
+  features.index();
+  constexpr int mask_w = 128;
+  const auto settled = settlement_mask(features, west, south, east, north, mask_w);
+  expect(settled[64 * mask_w + 32] > 0.9f, "props: town centre is settled");
+  expect(settled[64 * mask_w + 120] < 0.05f, "props: far east is not settled");
+
+  const auto props =
+      scatter_props_rgb(rgb.data(), n, n, west, south, east, north, settled, mask_w, 7u);
+  std::size_t houses = 0, houses_east = 0, trees = 0, trees_desert = 0;
+  bool buildings_first = true;
+  bool seen_tree = false;
+  bool heights_ok = true;
+  const double mid_lon = 0.5 * (west + east);
+  const double mid_lat = 0.5 * (south + north);
+  for (const Prop& p : props) {
+    if (p.kind == PropKind::Building) {
+      ++houses;
+      // (a house may sit on the first desert pixel past the town's edge)
+      houses_east += p.lon > mid_lon + 0.001 ? 1 : 0;
+      buildings_first = buildings_first && !seen_tree;
+      heights_ok = heights_ok && p.height_m > 2.f && p.height_m < 30.f;
+    } else {
+      seen_tree = true;
+      ++trees;
+      trees_desert += (p.lon > mid_lon && p.lat > mid_lat) ? 1 : 0;
+    }
+  }
+  expect(houses > 200, "props: the town gets houses (" + std::to_string(houses) + ")");
+  expect(houses_east == 0, "props: no houses outside the town");
+  expect(trees > 300, "props: crowns become trees (" + std::to_string(trees) + ")");
+  expect(trees_desert == 0, "props: no trees on smooth desert");
+  expect(buildings_first, "props: buildings come before trees");
+  expect(heights_ok, "props: house heights 2-30 m");
+  const auto again =
+      scatter_props_rgb(rgb.data(), n, n, west, south, east, north, settled, mask_w, 7u);
+  expect(again.size() == props.size() && !again.empty() && again[0].lat == props[0].lat,
+         "props: same every run");
+  const auto no_mask = scatter_props_rgb(rgb.data(), n, n, west, south, east, north, {}, 0, 7u);
+  std::size_t no_mask_houses = 0;
+  for (const Prop& p : no_mask) no_mask_houses += p.kind == PropKind::Building ? 1 : 0;
+  expect(no_mask_houses == 0, "props: no town data, no houses");
+}
+
 int main() {
+  test_props();
   test_cells();
   test_admin_fit();
   test_synth();
