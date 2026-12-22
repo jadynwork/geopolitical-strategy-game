@@ -23,11 +23,11 @@ struct InertiaState;
 struct AssessmentParams {
   // --- Gravity --------------------------------------------------------------
   /// G = mass · (w_e · depth + w_l · trust + w_m · doctrine).
-  static constexpr double k_gravity_economy = 1.0 / 3.0;
-  static constexpr double k_gravity_legitimacy = 1.0 / 3.0;
-  static constexpr double k_gravity_military = 1.0 / 3.0;
+  static inline double k_gravity_economy = 1.0 / 3.0;
+  static inline double k_gravity_legitimacy = 1.0 / 3.0;
+  static inline double k_gravity_military = 1.0 / 3.0;
   /// gravity_slow follows G with this time constant (days).
-  static constexpr double k_gravity_slow_days = 365.0;
+  static inline double k_gravity_slow_days = 365.0;
 
   // --- Pair assessment (monthly, salient countries only) --------------------
   /// Besides neighbours and allies, every AI looks at this many of the
@@ -35,41 +35,41 @@ struct AssessmentParams {
   static constexpr std::size_t k_salient_top = 10;
   /// Stance offset = k_dependency · dependency + k_security · security
   ///   + k_trust · trust − k_threat · threat, clamped to ±k_stance_max.
-  static constexpr double k_dependency = 8.0;
-  static constexpr double k_security = 2.5;
-  static constexpr double k_trust = 1.0;
-  static constexpr double k_threat = 2.0;
-  static constexpr double k_stance_max = 0.6;
+  static inline double k_dependency = 8.0;
+  static inline double k_security = 2.5;
+  static inline double k_trust = 1.0;
+  static inline double k_threat = 2.0;
+  static inline double k_stance_max = 0.6;
   /// A trade agreement in force adds this much to the AI's stance toward its
   /// partner (reason: trade), so the warmth it builds is not undone by the
   /// AI's next monthly reassessment.
-  static constexpr double k_trade_pact = 0.2;
+  static inline double k_trade_pact = 0.2;
   /// Offsets smaller than this leave the stance at zero, so a world nobody
   /// pushes keeps its relations exactly as before.
-  static constexpr double k_stance_deadband = 0.02;
+  static inline double k_stance_deadband = 0.02;
   /// Indispensable supplier: a positive dependency counts this much more per
   /// tier.
-  static constexpr double k_indispensable_dependency = 0.5;
+  static inline double k_indispensable_dependency = 0.5;
   /// Threat from a non-neighbour that can project power (Forward Basing or
   /// the Credible deterrent ratchet), against 1 for a neighbour.
-  static constexpr double k_far_projection = 0.3;
+  static inline double k_far_projection = 0.3;
   /// Security pull from a distant power without either: this share.
-  static constexpr double k_security_unprojected = 0.5;
+  static inline double k_security_unprojected = 0.5;
   /// An ally's security pull counts this much more.
-  static constexpr double k_security_allied = 1.5;
+  static inline double k_security_allied = 1.5;
 
   // --- Rising power (defensive reaction) ------------------------------------
   /// A neighbour is rising when its gravity runs this far above its own
   /// one-year average (as a share of that average) while its threat grows.
-  static constexpr double k_rising_gravity = 0.02;
+  static inline double k_rising_gravity = 0.02;
   /// Military target added at k_rising_full or more.
-  static constexpr double k_rising_military = 0.06;
-  static constexpr double k_rising_full = 0.06;
+  static inline double k_rising_military = 0.06;
+  static inline double k_rising_full = 0.06;
 
   // --- War readiness (#90) ---------------------------------------------------
   /// Defence = target army × (1 + doctrine above its start) + this share of
   /// each ally's army.
-  static constexpr double k_allied_projection = 0.5;
+  static inline double k_allied_projection = 0.5;
 };
 
 /// Why an AI's stance toward a country moved.

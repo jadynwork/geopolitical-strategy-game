@@ -46,11 +46,11 @@ RulesLoadResult load_unit_specs_csv(std::string_view text);
 RulesLoadResult load_laws_csv(std::string_view text);
 RulesLoadResult load_sites_csv(std::string_view text);
 
-/// Loads units.csv, laws.csv and sites.csv from `dir`. A missing file keeps
+/// Loads units.csv, laws.csv, sites.csv and tuning.csv (tuning.hpp) from `dir`. A missing file keeps
 /// that table as it is; a bad one is reported and left unchanged.
 RulesLoadResult load_rules(const std::string& dir);
 
-/// Back to the compiled defaults.
+/// Back to the compiled defaults (tuning included).
 void reset_rules() noexcept;
 
 /// CSV text of the rules in force, in the format the loaders read.

@@ -67,41 +67,41 @@ struct LawDef {
 struct LawParams {
   /// Political capital: starting amount, cap, and daily regeneration
   /// k_regen · (0.5 + approval) · (0.5 + trust).
-  static constexpr double k_starting_capital = 3.0;
-  static constexpr double k_capital_cap = 10.0;
-  static constexpr double k_capital_regen = 0.004;
+  static inline double k_starting_capital = 3.0;
+  static inline double k_capital_cap = 10.0;
+  static inline double k_capital_regen = 0.004;
   /// Repeal costs this share of the law's enactment cost.
-  static constexpr double k_repeal_cost_share = 0.5;
+  static inline double k_repeal_cost_share = 0.5;
   /// Legislative cooldown: base · (0.6 + 0.8 · mass) · (1.2 − 0.4 · trust) days.
-  static constexpr double k_cooldown_days = 120.0;
+  static inline double k_cooldown_days = 120.0;
   /// Unrest added to every owned region over the 30 days after an enactment or
   /// repeal, in total: k_change_unrest · (1 − trust).
-  static constexpr double k_change_unrest = 0.03;
+  static inline double k_change_unrest = 0.03;
   static constexpr std::uint32_t k_change_unrest_days = 30;
   /// Trust lost when a law is repealed within k_early_repeal_days of enactment.
-  static constexpr double k_early_repeal_trust = 0.03;
+  static inline double k_early_repeal_trust = 0.03;
   static constexpr std::uint32_t k_early_repeal_days = 365;
   /// Law effects from P2e. Fiscal Rule: risk premium cut (yearly rate), and
   /// its holder skips the automatic debt brake (D-014). Strategic Reserves:
   /// extra share of blocked trade re-routed at once. Professional Army: army
   /// upkeep multiplier. Conscription: mobilisation ceiling multiplier.
   /// Forward Basing: power projection multiplier.
-  static constexpr double k_fiscal_rule_premium = 0.01;
-  static constexpr double k_reserves_diversion = 0.15;
-  static constexpr double k_professional_upkeep = 1.10;
-  static constexpr double k_conscription_ceiling = 1.5;
-  static constexpr double k_forward_basing_projection = 1.3;
+  static inline double k_fiscal_rule_premium = 0.01;
+  static inline double k_reserves_diversion = 0.15;
+  static inline double k_professional_upkeep = 1.10;
+  static inline double k_conscription_ceiling = 1.5;
+  static inline double k_forward_basing_projection = 1.3;
   /// AI law choice: political capital kept back for emergencies, the trade
   /// shock that calls for Strategic Reserves and the one that ends the need,
   /// the risk premium above which it takes on no new cost and the one at
   /// which it gives a costly law up, and the least approval for an unpopular
   /// or optional law.
-  static constexpr double k_ai_law_reserve = 2.0;
-  static constexpr double k_ai_law_shock = 0.05;
-  static constexpr double k_ai_law_shock_over = 0.01;
-  static constexpr double k_ai_law_premium_ok = 0.01;
-  static constexpr double k_ai_law_premium_bad = 0.05;
-  static constexpr double k_ai_law_min_approval = 0.40;
+  static inline double k_ai_law_reserve = 2.0;
+  static inline double k_ai_law_shock = 0.05;
+  static inline double k_ai_law_shock_over = 0.01;
+  static inline double k_ai_law_premium_ok = 0.01;
+  static inline double k_ai_law_premium_bad = 0.05;
+  static inline double k_ai_law_min_approval = 0.40;
 };
 
 /// A country's government state for laws (saved on CountryState from v51;

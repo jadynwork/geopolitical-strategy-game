@@ -18,16 +18,16 @@ namespace gsg {
 class WorldState;
 
 struct WarSupportParams {
-  static constexpr double k_base = 0.6;
-  static constexpr double k_trust = 0.2;
+  static inline double k_base = 0.6;
+  static inline double k_trust = 0.2;
   /// Extra support while defending against a declared war.
-  static constexpr double k_rally = 0.25;
-  static constexpr double k_exhaustion = 1.5;
-  static constexpr double k_low = 0.35;
+  static inline double k_rally = 0.25;
+  static inline double k_exhaustion = 1.5;
+  static inline double k_low = 0.35;
   /// Unrest a day in each held region at zero support (scaled linearly up
   /// to k_low).
-  static constexpr double k_unrest_per_day = 0.002;
-  static constexpr double k_peace = 0.2;
+  static inline double k_unrest_per_day = 0.002;
+  static inline double k_peace = 0.2;
 };
 
 /// True while `country` fights a war someone declared on it.
