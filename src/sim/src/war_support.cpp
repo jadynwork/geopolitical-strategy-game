@@ -1,5 +1,7 @@
 #include "gsg/sim/war_support.hpp"
 
+#include "world_state_detail.hpp"
+
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/world_state.hpp"
 
@@ -43,7 +45,8 @@ void apply_war_support_day(WorldState& world) {
     if (!at_war_any(world, c.id)) continue;
     const double s = war_support(world, c.id);
     if (s >= WarSupportParams::k_low) continue;
-    pressure.emplace_back(c.id, WarSupportParams::k_unrest_per_day * (1.0 - s / WarSupportParams::k_low));
+    pressure.emplace_back(c.id, WarSupportParams::k_unrest_per_day *
+                                    (1.0 - s / WarSupportParams::k_low) * detail::wartime_strain(c));
   }
   if (pressure.empty()) return;
   for (auto& r : world.regions()) {

@@ -26,6 +26,7 @@ constexpr int k_card_gap = 8;
 constexpr int k_body_gap = 8;
 constexpr int k_icon_gap = 6;  ///< between an icon and the text after it
 constexpr int k_line = 17;     ///< row pitch in the country menu
+constexpr int k_why_line = 23;   ///< the reasons under a strength on the Policy page
 constexpr int k_text_line = 19;  ///< row pitch for lines of text on a card
 constexpr int k_step_w = 28;
 constexpr int k_step_h = 22;
@@ -337,10 +338,22 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
   for (std::size_t k = 0; k < hud.policy_sections.size(); ++k) {
     const PlayCard& card = hud.policy_sections[k];
     const Column col = page_column(x, w, static_cast<int>(k), k_page_cols, k_card_gap);
-    const int h = card_height(hud, card, static_cast<int>(k_per_col) * k_policy_row_h);
+    const int h = card_height(hud, card, static_cast<int>(k_per_col) * k_policy_row_h +
+                                             k_why_line);
     place_panel(ui, card.panel, {col.x, y, col.w, h}, heading_band());
     place_heading(ui, card.icon, card.title, col.x, y);
     int ry = place_body(hud, card, col.x, y + heading_band() + k_body_gap, col.w);
+    const auto& why = hud.policy_why[k];
+    const int why_r = col.x + col.w - k_pad;
+    int why_x = col.x + k_pad;
+    (void)ui.set_bounds(why.lead, {why_x, ry, 0, 0});
+    why_x += text_width(ui, why.lead) + 10;
+    for (const WidgetId id : why.causes) {
+      fit_label(ui, id, std::max(0, why_r - why_x));
+      (void)ui.set_bounds(id, {why_x, ry, 0, 0});
+      why_x += text_width(ui, id) + 14;
+    }
+    ry += k_why_line;
     // Name, bar, value, then the two steppers at the column's right.
     const int plus_x = col.x + col.w - k_pad - k_step_w;
     const int minus_x = plus_x - 4 - k_step_w;
@@ -972,6 +985,12 @@ PlayHud build_play_hud(int width, int height) {
   hud.policy_sections.push_back(
       card("Revenue and security", Icon::Coins, 1, {}, {"Doctrine"}));
   hud.policy_sections.push_back(card("Society", Icon::Users, 1, {}, {"Trust"}));
+  for (auto& why : hud.policy_why) {
+    why.lead = label("", TextStyle::Muted);
+    for (auto& id : why.causes) {
+      id = label("");
+    }
+  }
   static constexpr const char* k_names[] = {
       "Agriculture",     "Energy",          "Materials",      "Research",
       "Infrastructure",  "Tax rate",        "Public spending", "Debt repayment",
