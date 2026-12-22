@@ -19,6 +19,7 @@ add_library(gsg_sim
   src/world_assessment.cpp
   src/world_laws.cpp
   src/supply.cpp
+  src/rules.cpp
   src/war_support.cpp
   src/explain.cpp
   src/macro.cpp

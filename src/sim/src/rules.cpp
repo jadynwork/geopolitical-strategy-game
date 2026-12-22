@@ -1,0 +1,391 @@
+#include "gsg/sim/rules.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <deque>
+#include <fstream>
+#include <sstream>
+#include <system_error>
+#include <vector>
+
+namespace gsg {
+
+namespace {
+
+using L = PolicyLever;
+
+// PLACEHOLDER values. Shipped as data/world/rules/units.csv.
+constexpr std::array<UnitSpec, k_unit_kind_count> k_default_specs{{
+    {"Rifle platoon", "Rifle", 30, 0, 6.0, 3.0, 1.0, 1.2, 60.0, 14},
+    {"Mechanized platoon", "Mech", 30, 4, 40.0, 8.0, 2.2, 2.0, 90.0, 30},
+    {"Tank platoon", "Tank", 16, 4, 50.0, 10.0, 3.5, 2.5, 70.0, 45},
+    {"Recon section", "Recon", 12, 2, 10.0, 3.0, 0.8, 0.6, 120.0, 14},
+    {"Artillery battery", "Arty", 40, 4, 35.0, 7.0, 3.0, 0.8, 60.0, 40},
+    {"Anti-tank team", "AT", 10, 0, 4.0, 1.5, 1.2, 1.5, 60.0, 10},
+}};
+
+// PLACEHOLDER values. Shipped as data/world/rules/sites.csv.
+constexpr std::array<SiteEconomy, k_resource_kind_count> k_default_sites{{
+    {800.0, 600.0}, // oil
+    {600.0, 420.0}, // gas
+    {400.0, 260.0}, // minerals
+    {150.0, 90.0},  // farmland
+    {120.0, 70.0},  // timber
+}};
+
+// PLACEHOLDER values (docs/INERTIA_ARCHITECTURE.md 2.6). Shipped as
+// data/world/rules/laws.csv.
+constexpr std::array<LawDef, 9> k_default_laws{{
+    {"industrial_policy_act", "Industrial Policy Act", 0, 3.0,
+     {{{L::Energy, 0.40, 1.0}, {L::Materials, 0.40, 1.0}}}, 1.25, 1.0, -0.0003, ""},
+    {"strategic_reserves_act", "Strategic Reserves Act", 0, 2.0,
+     {{{L::Energy, 0.30, 1.0}, {L::Materials, 0.30, 1.0}}}, 1.10, 1.0, 0.0,
+     "more blocked trade re-routed"},
+    {"export_promotion", "Export Promotion", 0, 2.0, {{{L::TaxRate, 0.0, 0.55}, {}}}, 1.10, 1.0,
+     0.0, ""},
+    {"fiscal_rule", "Fiscal Rule", 1, 3.0, {{{L::DebtRepayment, 0.10, 1.0}, {}}}, 1.15, 1.0, 0.0,
+     "cheaper credit, no debt brake"},
+    {"civil_service_reform", "Civil Service Reform", 1, 4.0, {{{L::AntiCorruption, 0.20, 1.0}, {}}},
+     1.30, 0.85, 0.0, ""},
+    {"universal_healthcare", "Universal Healthcare", 1, 3.0, {{{L::Healthcare, 0.40, 1.0}, {}}},
+     1.10, 1.0, 0.0002, "wounded heal faster"},
+    {"professional_army", "Professional Army", 2, 3.0, {{{L::Military, 0.30, 1.0}, {}}}, 1.40, 1.0,
+     0.0, "army upkeep +10%"},
+    {"conscription", "Conscription", 2, 2.0, {{{}, {}}}, 1.10, 1.0, -0.0005,
+     "bigger army possible"},
+    {"forward_basing", "Forward Basing", 2, 3.0, {{{L::Military, 0.35, 1.0}, {}}}, 1.15, 1.0, 0.0,
+     "power projection +30%"},
+}};
+
+constexpr std::array<std::string_view, k_unit_kind_count> k_unit_ids{
+    "rifle", "mechanized", "tank", "recon", "artillery", "anti_tank"};
+constexpr std::array<std::string_view, k_resource_kind_count> k_resource_ids{
+    "oil", "gas", "minerals", "farmland", "timber"};
+constexpr std::array<std::string_view, 8> k_lever_ids{
+    "none", "tax_rate", "military", "anti_corruption", "healthcare", "energy", "materials",
+    "debt_repayment"};
+
+struct Store {
+  std::array<UnitSpec, k_unit_kind_count> units{k_default_specs};
+  std::array<SiteEconomy, k_resource_kind_count> sites{k_default_sites};
+  std::vector<LawDef> laws{k_default_laws.begin(), k_default_laws.end()};
+  /// Text the loaded tables point into; kept for the life of the program so
+  /// a view taken before a reload stays valid.
+  std::deque<std::string> text;
+};
+
+Store& store() {
+  static Store s;
+  return s;
+}
+
+std::string_view keep(std::string_view s) { return store().text.emplace_back(s); }
+
+std::string_view trim(std::string_view s) {
+  while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
+  while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
+  return s;
+}
+
+/// Data rows of a CSV: comments (#) and blank lines skipped, the first row
+/// (header) checked against `header`.
+bool rows_of(std::string_view text, std::string_view header, std::vector<std::vector<std::string>>& out,
+             std::string& error, std::vector<std::string>* lines = nullptr) {
+  bool seen_header = false;
+  std::size_t pos = 0;
+  while (pos < text.size()) {
+    auto end = text.find('\n', pos);
+    if (end == std::string_view::npos) end = text.size();
+    const auto line = trim(text.substr(pos, end - pos));
+    pos = end + 1;
+    if (line.empty() || line.front() == '#') continue;
+    if (!seen_header) {
+      seen_header = true;
+      if (line != header) {
+        error = "header should be: " + std::string(header);
+        return false;
+      }
+      continue;
+    }
+    std::vector<std::string> cols;
+    std::size_t start = 0;
+    while (true) {
+      const auto comma = line.find(',', start);
+      cols.emplace_back(trim(line.substr(start, comma == std::string_view::npos ? std::string_view::npos
+                                                                               : comma - start)));
+      if (comma == std::string_view::npos) break;
+      start = comma + 1;
+    }
+    out.push_back(std::move(cols));
+    if (lines) lines->emplace_back(line);
+  }
+  if (!seen_header) {
+    error = "empty file";
+    return false;
+  }
+  return true;
+}
+
+bool number(const std::string& s, double& out) {
+  const auto r = std::from_chars(s.data(), s.data() + s.size(), out);
+  return r.ec == std::errc{} && r.ptr == s.data() + s.size() && std::isfinite(out);
+}
+
+bool whole(const std::string& s, int& out) {
+  const auto r = std::from_chars(s.data(), s.data() + s.size(), out);
+  return r.ec == std::errc{} && r.ptr == s.data() + s.size();
+}
+
+std::string num(double v) {
+  char buf[64];
+  const auto r = std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::fixed);
+  return std::string(buf, r.ptr);
+}
+
+template <std::size_t N>
+int index_in(const std::array<std::string_view, N>& ids, std::string_view id) {
+  for (std::size_t i = 0; i < N; ++i) {
+    if (ids[i] == id) return static_cast<int>(i);
+  }
+  return -1;
+}
+
+constexpr std::string_view k_units_header =
+    "unit,name,short_name,troops,vehicles,cost_musd,upkeep_musd_year,attack,defense,"
+    "speed_km_day,build_days";
+constexpr std::string_view k_sites_header = "resource,cost_musd,revenue_musd_year";
+constexpr std::string_view k_laws_header =
+    "id,name,engine,political_capital_cost,lever_1,min_1,max_1,lever_2,min_2,max_2,"
+    "gain_multiplier,lag_multiplier,approval_daily_delta,effect";
+
+RulesLoadResult fail(std::string_view file, std::size_t row, const std::string& what) {
+  RulesLoadResult r;
+  r.ok = false;
+  r.error = std::string(file) + (row > 0 ? " row " + std::to_string(row) : std::string()) + ": " + what;
+  return r;
+}
+
+} // namespace
+
+std::span<const UnitSpec, k_unit_kind_count> default_unit_specs() noexcept { return k_default_specs; }
+std::span<const LawDef> default_law_catalogue() noexcept { return k_default_laws; }
+std::span<const SiteEconomy, k_resource_kind_count> default_site_economy() noexcept {
+  return k_default_sites;
+}
+
+std::span<const UnitSpec, k_unit_kind_count> unit_specs() noexcept { return store().units; }
+
+const SiteEconomy& site_economy(ResourceKind kind) noexcept {
+  const auto i = static_cast<std::size_t>(kind);
+  return store().sites[i < k_resource_kind_count ? i : 0];
+}
+
+std::span<const LawDef> law_catalogue() noexcept { return store().laws; }
+
+std::string_view unit_kind_id(UnitKind kind) noexcept {
+  const auto i = static_cast<std::size_t>(kind);
+  return i < k_unit_kind_count ? k_unit_ids[i] : std::string_view{};
+}
+
+std::string_view policy_lever_id(PolicyLever lever) noexcept {
+  const auto i = static_cast<std::size_t>(lever);
+  return i < k_lever_ids.size() ? k_lever_ids[i] : std::string_view{};
+}
+
+RulesLoadResult load_unit_specs_csv(std::string_view text) {
+  constexpr std::string_view file = "units.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::string err;
+  if (!rows_of(text, k_units_header, rows, err)) return fail(file, 0, err);
+  std::array<UnitSpec, k_unit_kind_count> units{};
+  std::array<bool, k_unit_kind_count> seen{};
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const auto& c = rows[r];
+    if (c.size() != 11) return fail(file, r + 1, "needs 11 columns");
+    const int k = index_in(k_unit_ids, c[0]);
+    if (k < 0) return fail(file, r + 1, "unknown unit " + c[0]);
+    if (seen[static_cast<std::size_t>(k)]) return fail(file, r + 1, "unit listed twice");
+    UnitSpec u{};
+    if (c[1].empty() || c[2].empty()) return fail(file, r + 1, "name missing");
+    if (!whole(c[3], u.troops) || !whole(c[4], u.vehicles) || !number(c[5], u.cost_musd) ||
+        !number(c[6], u.upkeep_musd_year) || !number(c[7], u.attack) || !number(c[8], u.defense) ||
+        !number(c[9], u.speed_km_day) || !whole(c[10], u.build_days)) {
+      return fail(file, r + 1, "bad number");
+    }
+    if (u.troops <= 0 || u.vehicles < 0 || u.cost_musd <= 0.0 || u.upkeep_musd_year < 0.0 ||
+        u.attack < 0.0 || u.defense < 0.0 || u.speed_km_day <= 0.0 || u.build_days < 0) {
+      return fail(file, r + 1, "value out of range");
+    }
+    u.name = c[1];
+    u.short_name = c[2];
+    units[static_cast<std::size_t>(k)] = u;
+    seen[static_cast<std::size_t>(k)] = true;
+  }
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    if (!seen[k]) return fail(file, 0, "missing unit " + std::string(k_unit_ids[k]));
+  }
+  for (auto& u : units) {
+    u.name = keep(u.name);
+    u.short_name = keep(u.short_name);
+  }
+  store().units = units;
+  return {};
+}
+
+RulesLoadResult load_sites_csv(std::string_view text) {
+  constexpr std::string_view file = "sites.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::string err;
+  if (!rows_of(text, k_sites_header, rows, err)) return fail(file, 0, err);
+  std::array<SiteEconomy, k_resource_kind_count> sites{};
+  std::array<bool, k_resource_kind_count> seen{};
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const auto& c = rows[r];
+    if (c.size() != 3) return fail(file, r + 1, "needs 3 columns");
+    const int k = index_in(k_resource_ids, c[0]);
+    if (k < 0) return fail(file, r + 1, "unknown resource " + c[0]);
+    if (seen[static_cast<std::size_t>(k)]) return fail(file, r + 1, "resource listed twice");
+    SiteEconomy s;
+    if (!number(c[1], s.cost_musd) || !number(c[2], s.revenue_musd_year)) {
+      return fail(file, r + 1, "bad number");
+    }
+    if (s.cost_musd <= 0.0 || s.revenue_musd_year < 0.0) return fail(file, r + 1, "value out of range");
+    sites[static_cast<std::size_t>(k)] = s;
+    seen[static_cast<std::size_t>(k)] = true;
+  }
+  for (std::size_t k = 0; k < k_resource_kind_count; ++k) {
+    if (!seen[k]) return fail(file, 0, "missing resource " + std::string(k_resource_ids[k]));
+  }
+  store().sites = sites;
+  return {};
+}
+
+RulesLoadResult load_laws_csv(std::string_view text) {
+  constexpr std::string_view file = "laws.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::vector<std::string> lines;
+  std::string err;
+  if (!rows_of(text, k_laws_header, rows, err, &lines)) return fail(file, 0, err);
+  std::vector<LawDef> laws;
+  std::vector<std::string> names; // id, name, effect per law
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    auto c = rows[r];
+    // The effect is the last column and may itself hold commas.
+    if (c.size() < 14) return fail(file, r + 1, "needs 14 columns");
+    {
+      std::size_t at = 0;
+      for (int commas = 0; commas < 13; ++commas) at = lines[r].find(',', at) + 1;
+      c[13] = std::string(trim(std::string_view(lines[r]).substr(at)));
+    }
+    LawDef d{};
+    int engine = 0;
+    if (c[0].empty() || c[1].empty()) return fail(file, r + 1, "id or name missing");
+    for (std::size_t i = 0; i < names.size(); i += 3) {
+      if (names[i] == c[0]) return fail(file, r + 1, "law listed twice");
+    }
+    if (!whole(c[2], engine) || engine < 0 || engine > 2) return fail(file, r + 1, "engine must be 0, 1 or 2");
+    d.engine = static_cast<std::uint8_t>(engine);
+    if (!number(c[3], d.political_capital_cost) || d.political_capital_cost < 0.0) {
+      return fail(file, r + 1, "bad political_capital_cost");
+    }
+    for (std::size_t b = 0; b < 2; ++b) {
+      const auto& lever = c[4 + 3 * b];
+      const int li = index_in(k_lever_ids, lever.empty() ? std::string("none") : lever);
+      if (li < 0) return fail(file, r + 1, "unknown lever " + lever);
+      d.bands[b].lever = static_cast<PolicyLever>(li);
+      if (!number(c[5 + 3 * b], d.bands[b].min) || !number(c[6 + 3 * b], d.bands[b].max) ||
+          d.bands[b].min < 0.0 || d.bands[b].max > 1.0 || d.bands[b].min > d.bands[b].max) {
+        return fail(file, r + 1, "bad band");
+      }
+    }
+    if (!number(c[10], d.gain_multiplier) || !number(c[11], d.lag_multiplier) ||
+        !number(c[12], d.approval_daily_delta) || d.gain_multiplier <= 0.0 || d.lag_multiplier <= 0.0) {
+      return fail(file, r + 1, "bad multiplier");
+    }
+    names.push_back(c[0]);
+    names.push_back(c[1]);
+    names.push_back(c[13]);
+    laws.push_back(d);
+  }
+  if (laws.empty()) return fail(file, 0, "no laws");
+  for (std::size_t i = 0; i < laws.size(); ++i) {
+    laws[i].id = keep(names[3 * i]);
+    laws[i].name = keep(names[3 * i + 1]);
+    laws[i].effect = keep(names[3 * i + 2]);
+  }
+  store().laws = std::move(laws);
+  return {};
+}
+
+RulesLoadResult load_rules(const std::string& dir) {
+  const auto read = [&](const char* name, std::string& out) {
+    std::ifstream in(dir + "/" + name, std::ios::binary);
+    if (!in) return false;
+    std::stringstream ss;
+    ss << in.rdbuf();
+    out = ss.str();
+    return true;
+  };
+  RulesLoadResult first;
+  const auto note = [&](const RulesLoadResult& r) {
+    if (!r.ok && first.ok) first = r;
+  };
+  std::string text;
+  if (read("units.csv", text)) note(load_unit_specs_csv(text));
+  if (read("laws.csv", text)) note(load_laws_csv(text));
+  if (read("sites.csv", text)) note(load_sites_csv(text));
+  return first;
+}
+
+void reset_rules() noexcept {
+  auto& s = store();
+  s.units = k_default_specs;
+  s.sites = k_default_sites;
+  s.laws.assign(k_default_laws.begin(), k_default_laws.end());
+}
+
+std::string unit_specs_csv() {
+  std::string out = "# Unit specs (fix log item 28). One row per unit type; all six are needed.\n"
+                    "# cost and upkeep in $M; attack and defense per unit at full strength.\n";
+  out += std::string(k_units_header) + "\n";
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    const auto& u = store().units[k];
+    out += std::string(k_unit_ids[k]) + "," + std::string(u.name) + "," + std::string(u.short_name) + "," +
+           std::to_string(u.troops) + "," + std::to_string(u.vehicles) + "," + num(u.cost_musd) + "," +
+           num(u.upkeep_musd_year) + "," + num(u.attack) + "," + num(u.defense) + "," +
+           num(u.speed_km_day) + "," + std::to_string(u.build_days) + "\n";
+  }
+  return out;
+}
+
+std::string sites_csv() {
+  std::string out = "# Resource site economics at level 1, $M (fix log item 28).\n";
+  out += std::string(k_sites_header) + "\n";
+  for (std::size_t k = 0; k < k_resource_kind_count; ++k) {
+    const auto& s = store().sites[k];
+    out += std::string(k_resource_ids[k]) + "," + num(s.cost_musd) + "," + num(s.revenue_musd_year) + "\n";
+  }
+  return out;
+}
+
+std::string laws_csv() {
+  std::string out =
+      "# Law catalogue (fix log item 28; docs/INERTIA_ARCHITECTURE.md 2.6).\n"
+      "# engine: 0 economy, 1 legitimacy, 2 military. Each band keeps one slider in\n"
+      "# [min, max] while the law is in force (lever none = no band). The effect text\n"
+      "# is shown to the player; the effect itself lives in the code, keyed by id.\n";
+  out += std::string(k_laws_header) + "\n";
+  for (const auto& d : store().laws) {
+    out += std::string(d.id) + "," + std::string(d.name) + "," + std::to_string(d.engine) + "," +
+           num(d.political_capital_cost);
+    for (const auto& b : d.bands) {
+      out += "," + std::string(policy_lever_id(b.lever)) + "," + num(b.min) + "," + num(b.max);
+    }
+    out += "," + num(d.gain_multiplier) + "," + num(d.lag_multiplier) + "," +
+           num(d.approval_daily_delta) + "," + std::string(d.effect) + "\n";
+  }
+  return out;
+}
+
+} // namespace gsg

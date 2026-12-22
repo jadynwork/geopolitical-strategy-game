@@ -1,0 +1,7 @@
+# Resource site economics at level 1, $M (fix log item 28).
+resource,cost_musd,revenue_musd_year
+oil,800,600
+gas,600,420
+minerals,400,260
+farmland,150,90
+timber,120,70
