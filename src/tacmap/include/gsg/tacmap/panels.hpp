@@ -57,9 +57,11 @@ inline constexpr int k_button_fight = 1;
 inline constexpr int k_button_auto = 2;
 
 [[nodiscard]] float battle_panel_height(const BattlePanelView& view);
+/// `scale` in this and the calls below is image pixels per layout pixel: areas
+/// and the returned hit boxes are in layout pixels.
 /// Returns the Fight and Auto-resolve buttons, in that order.
 std::vector<ButtonHit> paint_battle_panel(draw::Image& image, RectF area,
-                                          const BattlePanelView& view);
+                                          const BattlePanelView& view, float scale = 1.f);
 
 // ------------------------------------------------------------- build card
 
@@ -117,7 +119,7 @@ struct BuildPanelView {
 
 [[nodiscard]] float build_panel_height(const BuildPanelView& view);
 std::vector<ButtonHit> paint_build_panel(draw::Image& image, RectF area,
-                                         const BuildPanelView& view);
+                                         const BuildPanelView& view, float scale = 1.f);
 
 // --------------------------------------------------------------- unit bar
 
@@ -147,7 +149,7 @@ struct UnitBarView {
 /// Size of the bar for `view`.
 [[nodiscard]] RectF unit_bar_rect(const UnitBarView& view, float screen_w, float screen_h);
 /// Draws the bar centred along the bottom of the image.
-std::vector<ButtonHit> paint_unit_bar(draw::Image& image, const UnitBarView& view);
+std::vector<ButtonHit> paint_unit_bar(draw::Image& image, const UnitBarView& view, float scale = 1.f);
 
 // -------------------------------------------------------------- news list
 
@@ -157,9 +159,10 @@ struct NewsRow {
   std::string value;           // "16 lost"
 };
 [[nodiscard]] float news_height(std::size_t rows);
-void paint_news(draw::Image& image, RectF area, const std::vector<NewsRow>& rows);
+void paint_news(draw::Image& image, RectF area, const std::vector<NewsRow>& rows, float scale = 1.f);
 
 /// Short message centred at `center_x` on its own plate, above `bottom`.
-void paint_toast(draw::Image& image, float center_x, float bottom, std::string_view text);
+void paint_toast(draw::Image& image, float center_x, float bottom, std::string_view text,
+                 float scale = 1.f);
 
 } // namespace gsg::tacmap

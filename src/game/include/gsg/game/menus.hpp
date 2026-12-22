@@ -14,7 +14,7 @@
 
 namespace gsg::game {
 
-constexpr int k_country_page_size = 12;
+constexpr int k_country_page_size = 24;
 
 struct CountryChoice {
   std::string id;

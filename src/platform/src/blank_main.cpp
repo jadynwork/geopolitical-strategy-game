@@ -29,6 +29,7 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/politics.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/rules.hpp"
 #include "gsg/sim/save.hpp"
@@ -1401,8 +1402,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     };
 
     // Right-click country menu: every diplomatic and trade action the player
-    // has toward a country they do not control, with what each does or why
-    // it is closed (gsg/sim/diplomacy.hpp holds the rules).
+    // has toward a country they do not control, with what each does in a few
+    // words (country_menu_entries; gsg/sim/diplomacy.hpp holds the rules).
     auto show_country_menu = [&](const std::string& target_id, int mx, int my) {
       const auto& player_id = sim.world().player_country();
       const auto* target = sim.world().find_country(target_id);
@@ -1410,29 +1411,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         gsg::ui::close_country_menu(hud);
         return;
       }
-      const auto options = gsg::diplomacy_options(sim.world(), player_id, target_id);
-      std::vector<gsg::ui::CountryMenuEntry> entries;
-      entries.reserve(options.size() + 4);
-      std::optional<gsg::DiploGroup> group;
-      for (const auto& o : options) {
-        if (!group || *group != o.group) {
-          group = o.group;
-          gsg::ui::CountryMenuEntry header;
-          header.label = std::string(gsg::diplo_group_name(o.group));
-          header.header = true;
-          entries.push_back(std::move(header));
-        }
-        gsg::ui::CountryMenuEntry e;
-        e.label = o.label;
-        e.detail = o.detail;
-        e.enabled = o.available;
-        e.action = static_cast<int>(o.action);
-        entries.push_back(std::move(e));
-      }
       gsg::ui::open_country_menu(hud, mx, my, window.width(), window.height(), target_id,
                                  display_or_id(target->name, target->id),
-                                 gsg::relation_summary(sim.world(), player_id, target_id),
-                                 entries);
+                                 country_menu_summary(sim.world(), target_id),
+                                 country_menu_entries(sim.world(), target_id));
       dirty = true;
     };
     // Same place, fresh numbers (after an action or a new day).
@@ -1967,10 +1949,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           } else if (const auto action =
                          hit ? gsg::ui::country_menu_action(hud, *hit) : std::nullopt) {
             const std::string target = hud.country_menu.target;
+            const auto act = static_cast<gsg::DiploAction>(*action);
             const auto res = gsg::perform_diplomacy(
-                sim.world(), sim.world().player_country(), target,
-                static_cast<gsg::DiploAction>(*action));
-            gsg::ui::set_country_menu_result(hud, res.message, res.done);
+                sim.world(), sim.world().player_country(), target, act);
+            gsg::ui::set_country_menu_result(
+                hud, country_action_text(sim.world(), target, act, res), res.done);
             refresh_country_menu();
             refresh_diplomacy(hud, sim.world(), selection);
             gsg::ui::layout_play_hud(hud, window.width(), window.height());
@@ -2061,6 +2044,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 refresh_policy_rows(hud, sim.world());
                 dirty = true;
                 break;
+              }
+              if (hit == hud.laws.crackdown_btn && !player_id.empty()) {
+                if (gsg::order_crackdown(sim.world(), player_id) == gsg::CrackdownError::None) {
+                  (void)hud.ui.set_label_text(
+                      hud.message_label,
+                      "Crackdown ordered: the army falls in line, workers turn against you");
+                }
+                refresh_policy_rows(hud, sim.world());
+                dirty = true;
               }
               // Laws card (P3a): enact or repeal, on the same rules as the AI.
               const auto catalogue = gsg::law_catalogue();
@@ -2344,7 +2336,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
           draw_player_graphs(framebuffer, hud.ui, player_graphs);
-          if (war_layer) {
+          // The country menu takes the war room cards' place while it is open.
+          if (war_layer && !hud.country_menu.open) {
             warroom.paint_panels(framebuffer, sim.world());
           }
 
@@ -2374,7 +2367,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
           draw_player_graphs(framebuffer, hud.ui, player_graphs);
-          if (war_layer) {
+          // The country menu takes the war room cards' place while it is open.
+          if (war_layer && !hud.country_menu.open) {
             warroom.paint_panels(framebuffer, sim.world());
           }
           if (update_borders) {

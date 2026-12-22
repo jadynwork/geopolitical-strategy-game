@@ -66,9 +66,10 @@ struct PlayCard {
   std::vector<Meter> meters;
 };
 
-/// One figure in the top bar: icon, value, arrow.
+/// One figure in the top bar: icon, value, arrow, and its name underneath.
 struct TopStat {
   WidgetId icon = k_invalid_id;
+  WidgetId name = k_invalid_id;
   WidgetId value = k_invalid_id;
   WidgetId trend = k_invalid_id;
 };
@@ -91,6 +92,7 @@ struct PlayPolicyRow {
 /// button, which the caller hides when the law can't change.
 struct PlayLawRow {
   WidgetId name = k_invalid_id;
+  WidgetId effect = k_invalid_id;  ///< what it is for, dropped when short of room
   WidgetId status = k_invalid_id;
   WidgetId action = k_invalid_id;
 };
@@ -106,6 +108,9 @@ struct PlayLawsCard {
   gsg::text::Icon glyph = gsg::text::Icon::Scale;
   WidgetId summary = k_invalid_id;  ///< capital, and what blocks a new law
   std::array<PlayLawRow, k_play_law_rows> rows{};
+  /// Ends the risk of a coup, at a price. Hidden unless the player's
+  /// government may use it.
+  WidgetId crackdown_btn = k_invalid_id;
 };
 
 /// Pages under the top bar. The globe stays visible behind every page.
@@ -195,6 +200,8 @@ struct PlayHud {
   WidgetId country_swatch = k_invalid_id;
   /// Government and leader on one line. Empty without that data.
   WidgetId country_note = k_invalid_id;
+  /// Next election, or the risk of a coup. Empty when neither applies.
+  WidgetId country_politics = k_invalid_id;
   /// The selected state or province, under the country card. Hidden without
   /// one.
   PlayCard region;
@@ -267,6 +274,9 @@ void set_tile(PlayHud& hud, const Tile& tile, std::string_view value,
 /// Fill one meter.
 void set_meter(PlayHud& hud, const Meter& meter, const MeterView& view);
 
+/// Show or hide a whole tile because of its data. The others close the gap.
+void set_tile_visible(PlayHud& hud, const Tile& tile, bool on);
+
 /// Show or hide a whole meter because of its data.
 void set_meter_visible(PlayHud& hud, const Meter& meter, bool on);
 
@@ -295,7 +305,7 @@ void set_diplo_lines(PlayHud& hud,
 [[nodiscard]] std::string elide(std::string_view text, int max_width, int px = 0);
 
 /// Show the country menu with its top-left corner near (x, y), kept inside a
-/// `screen_w` x `screen_h` window. Rows past k_country_menu_rows are dropped.
+/// `screen_w` x `screen_h` window (all in window pixels). Rows past k_country_menu_rows are dropped.
 /// The result line keeps its text when the same target is reopened.
 void open_country_menu(PlayHud& hud, int x, int y, int screen_w, int screen_h,
                        std::string_view target, std::string_view title,

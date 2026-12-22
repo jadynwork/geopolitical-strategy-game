@@ -3,6 +3,9 @@
 
 #include "common.hpp"
 
+#include "gsg/sim/politics.hpp"
+#include "gsg/ui/ui.hpp"
+
 #include <array>
 #include <vector>
 
@@ -18,11 +21,26 @@ using draw::Rgba;
 constexpr float k_card_top = 104.f;
 constexpr float k_card_margin = 16.f;
 
-[[nodiscard]] RectF card_area(const draw::Image& image) {
-  const float W = static_cast<float>(image.width());
-  const float w = std::clamp(W * 0.25f, 380.f, 460.f);
-  return {W - w - k_card_margin, k_card_top, w, 0.f};
-}
+/// The window in layout pixels. The cards grow with it by the same steps as
+/// the play pages (gsg::ui::scale_for_window), so both read at one size.
+struct Screen {
+  float scale = 1.f;
+  float w = 0.f;
+  float h = 0.f;
+
+  explicit Screen(const draw::Image& image)
+      : scale(static_cast<float>(ui::scale_for_window(image.width(), image.height()))),
+        w(static_cast<float>(image.width()) / scale), h(static_cast<float>(image.height()) / scale) {}
+
+  /// A layout rectangle in window pixels, for the pointer.
+  [[nodiscard]] RectF to_window(const RectF& r) const {
+    return {r.x * scale, r.y * scale, r.w * scale, r.h * scale};
+  }
+  [[nodiscard]] RectF card_area() const {
+    const float cw = std::clamp(w * 0.25f, 380.f, 460.f);
+    return {w - cw - k_card_margin, k_card_top, cw, 0.f};
+  }
+};
 
 [[nodiscard]] Glyph glyph_for(ResourceKind k) {
   switch (k) {
@@ -74,6 +92,22 @@ constexpr std::array<const char*, k_unit_kind_count> k_unit_names{"Rifles", "Mec
   const double base = attacking ? (s.attack > 0.0 ? s.attack : s.troops / 30.0)
                                 : (s.defense > 0.0 ? s.defense : s.troops / 25.0) * terrain_defense_factor(terrain);
   return base * (0.4 + 0.6 * s.quality01) * (0.5 + 0.5 * s.morale01);
+}
+
+/// A line of the news list for one of the player's political events.
+[[nodiscard]] tacmap::NewsRow politics_row(const PoliticsEvent& e) {
+  tacmap::NewsRow row;
+  const std::string share = std::to_string(static_cast<int>(std::lround(e.vote_share * 100.0))) + "% of votes";
+  switch (e.kind) {
+  case PoliticsEventKind::ElectionAhead: row = {tacmap::k_tone_warn, "Election coming", "in 60 days"}; break;
+  case PoliticsEventKind::SnapElection: row = {tacmap::k_tone_warn, "Early election called", ""}; break;
+  case PoliticsEventKind::ElectionWon: row = {tacmap::k_tone_good, "You won the election", share}; break;
+  case PoliticsEventKind::ElectionLost: row = {tacmap::k_tone_bad, "You lost the election", share}; break;
+  case PoliticsEventKind::CoupRisk: row = {tacmap::k_tone_bad, "The army may seize power", ""}; break;
+  case PoliticsEventKind::Coup: row = {tacmap::k_tone_bad, "The army seized power", ""}; break;
+  case PoliticsEventKind::Crackdown: row = {tacmap::k_tone_warn, "Crackdown ordered", ""}; break;
+  }
+  return row;
 }
 
 } // namespace
@@ -151,13 +185,14 @@ void WarRoom::paint_battle(draw::Image& image, const WorldState& world, const En
   v.hovered_button = hovered_id_ == k_fight  ? tacmap::k_button_fight
                      : hovered_id_ == k_auto ? tacmap::k_button_auto
                                              : 0;
-  RectF area = card_area(image);
+  const Screen screen(image);
+  RectF area = screen.card_area();
   area.h = tacmap::battle_panel_height(v);
-  for (const auto& h : tacmap::paint_battle_panel(image, area, v)) {
-    button_hits_.push_back({h.id == tacmap::k_button_fight ? k_fight : k_auto, h.rect});
+  for (const auto& h : tacmap::paint_battle_panel(image, area, v, screen.scale)) {
+    button_hits_.push_back({h.id == tacmap::k_button_fight ? k_fight : k_auto, screen.to_window(h.rect)});
   }
-  engagement_rect_ = area;
-  panel_rects_.push_back(area);
+  engagement_rect_ = screen.to_window(area);
+  panel_rects_.push_back(engagement_rect_);
 }
 
 void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
@@ -202,9 +237,12 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
   add(Command::Raise, Glyph::Recruit, "Recruit", "C", raise_open_ && !reinforce_mode_);
   add(Command::Resources, Glyph::Oil, "Build", "G", resources_open_);
   v.hovered = hovered_id_;
-  for (const auto& h : tacmap::paint_unit_bar(image, v)) button_hits_.push_back({h.id, h.rect});
-  const RectF bar = tacmap::unit_bar_rect(v, static_cast<float>(image.width()), static_cast<float>(image.height()));
-  panel_rects_.push_back(bar);
+  const Screen screen(image);
+  for (const auto& h : tacmap::paint_unit_bar(image, v, screen.scale)) {
+    button_hits_.push_back({h.id, screen.to_window(h.rect)});
+  }
+  const RectF bar = tacmap::unit_bar_rect(v, screen.w, screen.h);
+  panel_rects_.push_back(screen.to_window(bar));
 
   // What the last order did, for a few seconds.
   constexpr float k_status_seconds = 6.f;
@@ -214,7 +252,7 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
   }
   const float age = last_time_s_ - shown_since_s_;
   if (armed_ || (age >= 0.f && age < k_status_seconds)) {
-    tacmap::paint_toast(image, static_cast<float>(image.width()) * 0.5f, bar.y - 10.f, status_);
+    tacmap::paint_toast(image, screen.w * 0.5f, bar.y - 10.f, status_, screen.scale);
   }
 }
 
@@ -312,13 +350,16 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
     v.action_note = "Then " + price_text(upkeep) + " a year to keep";
   }
   v.hovered = hovered_id_;
-  v.pointer = {static_cast<float>(pointer_x_), static_cast<float>(pointer_y_)};
+  const Screen screen(image);
+  v.pointer = {static_cast<float>(pointer_x_) / screen.scale, static_cast<float>(pointer_y_) / screen.scale};
   // Short windows: tighter rows keep the card clear of the unit bar.
-  if (image.height() < 800) v.row_h = 43.f;
-  RectF area = card_area(image);
+  if (screen.h < 800.f) v.row_h = 43.f;
+  RectF area = screen.card_area();
   area.h = tacmap::build_panel_height(v);
-  for (const auto& h : tacmap::paint_build_panel(image, area, v)) button_hits_.push_back({h.id, h.rect});
-  panel_rects_.push_back(area);
+  for (const auto& h : tacmap::paint_build_panel(image, area, v, screen.scale)) {
+    button_hits_.push_back({h.id, screen.to_window(h.rect)});
+  }
+  panel_rects_.push_back(screen.to_window(area));
 }
 
 void WarRoom::paint_resources(draw::Image& image, const WorldState& world) {
@@ -333,8 +374,8 @@ void WarRoom::paint_resources(draw::Image& image, const WorldState& world) {
   const auto* reg = find_region(world, where);
 
   tacmap::BuildPanelView v;
-  v.title = "Build in " + region_name(world, where);
-  v.subtitle = "Click another of your regions to switch";
+  v.title = region_name(world, where);
+  v.subtitle = "Build here, or click another region";
   v.money = price_text(treasury);
   SiteLevels levels{};
   if (const auto it = world.forces().sites().find(where); it != world.forces().sites().end()) levels = it->second;
@@ -400,13 +441,16 @@ void WarRoom::paint_resources(draw::Image& image, const WorldState& world) {
              {signed_money(-sum.upkeep_musd_year), "army a year", tacmap::k_tone_plain},
              {signed_money(net), "net a year", net >= 0.0 ? tacmap::k_tone_good : tacmap::k_tone_bad}};
   v.hovered = hovered_id_;
-  v.pointer = {static_cast<float>(pointer_x_), static_cast<float>(pointer_y_)};
+  const Screen screen(image);
+  v.pointer = {static_cast<float>(pointer_x_) / screen.scale, static_cast<float>(pointer_y_) / screen.scale};
   // Short windows: tighter rows keep the card clear of the unit bar.
-  if (image.height() < 800) v.row_h = 43.f;
-  RectF area = card_area(image);
+  if (screen.h < 800.f) v.row_h = 43.f;
+  RectF area = screen.card_area();
   area.h = tacmap::build_panel_height(v);
-  for (const auto& h : tacmap::paint_build_panel(image, area, v)) button_hits_.push_back({h.id, h.rect});
-  panel_rects_.push_back(area);
+  for (const auto& h : tacmap::paint_build_panel(image, area, v, screen.scale)) {
+    button_hits_.push_back({h.id, screen.to_window(h.rect)});
+  }
+  panel_rects_.push_back(screen.to_window(area));
 }
 
 void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
@@ -431,6 +475,14 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
     case WarReason::Opportunism: row.value = "turmoil"; break;
     }
     rows.push_back(std::move(row));
+  }
+  // The player's own elections, coups and crackdowns, newest first.
+  const auto& politics = world.politics_events();
+  int shown_politics = 0;
+  for (auto it = politics.rbegin(); it != politics.rend() && shown_politics < 2; ++it) {
+    if (it->country != player || world.forces().day() > it->day + 60) continue;
+    ++shown_politics;
+    rows.push_back(politics_row(*it));
   }
   int battles = 0;
   const auto& reports = world.forces().recent_reports();
@@ -457,15 +509,16 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
     rows.push_back(std::move(row));
   }
   if (rows.empty()) return;
-  const float w = card_area(image).w * 0.82f;
+  const Screen screen(image);
+  const float w = screen.card_area().w * 0.82f;
   const float h = tacmap::news_height(rows.size());
-  const RectF area{static_cast<float>(image.width()) - w - k_card_margin, static_cast<float>(image.height()) - h - 108.f,
-                   w, h};
+  const RectF area{screen.w - w - k_card_margin, screen.h - h - 108.f, w, h};
+  const RectF on_window = screen.to_window(area);
   for (const auto& r : panel_rects_) {
-    if (area.overlaps(r)) return;
+    if (on_window.overlaps(r)) return;
   }
-  tacmap::paint_news(image, area, rows);
-  panel_rects_.push_back(area);
+  tacmap::paint_news(image, area, rows, screen.scale);
+  panel_rects_.push_back(on_window);
 }
 
 } // namespace gsg::warroom

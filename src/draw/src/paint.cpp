@@ -108,6 +108,26 @@ Rgba bar_color(const gsg::ui::Widget& w, const UiTheme& theme) noexcept {
   }
 }
 
+[[nodiscard]] int scaled(int v, double scale) noexcept {
+  return static_cast<int>(std::lround(v * scale));
+}
+
+/// Window rectangle of a layout rectangle. Edges are rounded, not sizes, so
+/// neighbours keep touching.
+[[nodiscard]] gsg::ui::Rect scaled(const gsg::ui::Rect& r, double scale) noexcept {
+  const int x = scaled(r.x, scale);
+  const int y = scaled(r.y, scale);
+  return {x, y, scaled(r.x + r.width, scale) - x, scaled(r.y + r.height, scale) - y};
+}
+
+/// Pixel height for text of layout size `px` (0 = the default size).
+[[nodiscard]] int scaled_text(int px, double scale) noexcept {
+  if (scale == 1.0) {
+    return px;
+  }
+  return scaled(px > 0 ? px : gsg::text::default_pixel_size(), scale);
+}
+
 /// `color` at `share` (0 to 1) over `under`.
 Rgba mix(Rgba color, Rgba under, double share) noexcept {
   const auto one = [share](std::uint8_t a, std::uint8_t b) {
@@ -116,8 +136,10 @@ Rgba mix(Rgba color, Rgba under, double share) noexcept {
   return {one(color.r, under.r), one(color.g, under.g), one(color.b, under.b), 255};
 }
 
-void paint_bar(Image& image, const gsg::ui::Widget& w, const UiTheme& theme) {
-  const auto& b = w.bounds;
+void paint_bar(Image& image, const gsg::ui::Widget& w, const UiTheme& theme,
+               double scale) {
+  const auto b = scaled(w.bounds, scale);
+  const int tick = scaled(2, scale);
   if (b.width <= 0 || b.height <= 0) {
     return;
   }
@@ -128,7 +150,8 @@ void paint_bar(Image& image, const gsg::ui::Widget& w, const UiTheme& theme) {
     const int mid = b.x + b.width / 2;
     const int len = static_cast<int>(std::lround(std::abs(level) * (b.width / 2)));
     image.fill_rect(level < 0.0 ? mid - len : mid, b.y, len, b.height, fill);
-    image.fill_rect(mid - 1, b.y - 2, 2, b.height + 4, theme.label_muted);
+    image.fill_rect(mid - tick / 2, b.y - tick, tick, b.height + 2 * tick,
+                    theme.label_muted);
     return;
   }
   const auto to_px = [&](double v) {
@@ -142,84 +165,90 @@ void paint_bar(Image& image, const gsg::ui::Widget& w, const UiTheme& theme) {
   }
   image.fill_rect(b.x, b.y, filled, b.height, fill);
   if (w.mark >= 0.0) {
-    image.fill_rect(b.x + std::min(to_px(w.mark), b.width - 2), b.y - 2, 2,
-                    b.height + 4, theme.label_heading);
+    image.fill_rect(b.x + std::min(to_px(w.mark), b.width - tick), b.y - tick, tick,
+                    b.height + 2 * tick, theme.label_heading);
   }
 }
 
 void paint_widget(Image& image, const gsg::ui::Widget& w,
-                  const UiTheme& theme) {
+                  const UiTheme& theme, double scale) {
   using gsg::ui::WidgetKind;
+  const auto b = scaled(w.bounds, scale);
   switch (w.kind) {
     case WidgetKind::Panel: {
       const Rgba face = w.fill_a != 0
                             ? Rgba{w.fill_r, w.fill_g, w.fill_b, w.fill_a}
                             : theme.panel;
-      if (theme.panel_edge.a != 0 && w.bounds.width > 2 &&
-          w.bounds.height > 2) {
-        image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width,
-                        w.bounds.height, theme.panel_edge);
-        image.fill_rect(w.bounds.x + 1, w.bounds.y + 1, w.bounds.width - 2,
-                        w.bounds.height - 2, face);
+      if (theme.panel_edge.a != 0 && b.width > 2 &&
+          b.height > 2) {
+        image.fill_rect(b.x, b.y, b.width,
+                        b.height, theme.panel_edge);
+        image.fill_rect(b.x + 1, b.y + 1, b.width - 2,
+                        b.height - 2, face);
       } else {
-        image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width,
-                        w.bounds.height, face);
+        image.fill_rect(b.x, b.y, b.width,
+                        b.height, face);
       }
-      if (theme.separator.a != 0 && w.divider > 1 &&
-          w.divider < w.bounds.height - 1 && w.bounds.width > 2) {
-        image.fill_rect(w.bounds.x + 1, w.bounds.y + w.divider,
-                        w.bounds.width - 2, 1, theme.separator);
+      const int divider = scaled(w.divider, scale);
+      if (theme.separator.a != 0 && divider > 1 &&
+          divider < b.height - 1 && b.width > 2) {
+        image.fill_rect(b.x + 1, b.y + divider,
+                        b.width - 2, 1, theme.separator);
       }
       break;
     }
     case WidgetKind::Label: {
       const Rgba ink = label_color(w, theme);
-      const int px = gsg::ui::text_pixel_size(w);
-      draw_text(image, w.bounds.x, w.bounds.y, w.text, ink, px);
+      const int px = scaled_text(gsg::ui::text_pixel_size(w), scale);
+      draw_text(image, b.x, b.y, w.text, ink, px);
       // Same glyphs, one extra pixel of weight, so a heading reads heavier
       // without a second font size in the column.
       // Big figures (Widget::px) are heavy in every colour.
       if (w.style == gsg::ui::TextStyle::Heading || w.px > 0) {
-        draw_text(image, w.bounds.x + 1, w.bounds.y, w.text, ink, px);
+        const int weight = std::max(1, static_cast<int>(std::lround(scale * 0.6)));
+        for (int dx = 1; dx <= weight; ++dx) {
+          draw_text(image, b.x + dx, b.y, w.text, ink, px);
+        }
       }
       break;
     }
     case WidgetKind::Icon: {
-      if (w.bounds.height > 0) {
-        draw_icon(image, w.bounds.x, w.bounds.y, w.icon, w.bounds.height,
+      if (b.height > 0) {
+        draw_icon(image, b.x, b.y, w.icon, b.height,
                   label_color(w, theme));
       }
       break;
     }
     case WidgetKind::Bar:
-      paint_bar(image, w, theme);
+      paint_bar(image, w, theme, scale);
       break;
     case WidgetKind::Button: {
       const Rgba edge = button_edge(w, theme);
-      if (edge.a != 0 && w.bounds.width > 2 && w.bounds.height > 2) {
-        image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width, w.bounds.height,
+      if (edge.a != 0 && b.width > 2 && b.height > 2) {
+        image.fill_rect(b.x, b.y, b.width, b.height,
                         edge);
-        image.fill_rect(w.bounds.x + 1, w.bounds.y + 1, w.bounds.width - 2,
-                        w.bounds.height - 2, button_face(w, theme));
+        image.fill_rect(b.x + 1, b.y + 1, b.width - 2,
+                        b.height - 2, button_face(w, theme));
       } else {
-        image.fill_rect(w.bounds.x, w.bounds.y, w.bounds.width, w.bounds.height,
+        image.fill_rect(b.x, b.y, b.width, b.height,
                         button_face(w, theme));
       }
-      const auto metrics = gsg::text::measure(w.text);
+      const int px = scaled_text(0, scale);
+      const auto metrics = gsg::text::measure(w.text, px);
       const int icon_px = metrics.height;
       const bool icon = w.has_icon && gsg::text::icon_font_enabled();
       const int icon_w =
-          icon ? gsg::text::measure_icon(w.icon, icon_px).width + 6 : 0;
+          icon ? gsg::text::measure_icon(w.icon, icon_px).width + scaled(6, scale) : 0;
       const int tx =
-          w.bounds.x + icon_w +
-          std::max(0, (w.bounds.width - metrics.width - icon_w) / 2);
+          b.x + icon_w +
+          std::max(0, (b.width - metrics.width - icon_w) / 2);
       const int ty =
-          w.bounds.y +
-          std::max(0, (w.bounds.height - metrics.height) / 2);
+          b.y +
+          std::max(0, (b.height - metrics.height) / 2);
       if (icon) {
         draw_icon(image, tx - icon_w, ty, w.icon, icon_px, theme.button_text);
       }
-      draw_text(image, tx, ty, w.text, theme.button_text);
+      draw_text(image, tx, ty, w.text, theme.button_text, px);
       break;
     }
   }
@@ -244,7 +273,7 @@ void paint_ui(Image& image, const gsg::ui::Ui& ui,
                      return a->id < b->id;
                    });
   for (const auto* w : order) {
-    paint_widget(image, *w, theme);
+    paint_widget(image, *w, theme, ui.scale());
   }
 }
 

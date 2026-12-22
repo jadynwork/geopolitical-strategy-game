@@ -683,7 +683,7 @@ void test_military_and_trade_pages() {
   for (const auto tab : {gsg::ui::PlayTab::Military, gsg::ui::PlayTab::Trade}) {
     layout_at_720(hud, tab);
     const auto& cards = tab == gsg::ui::PlayTab::Military ? hud.military : hud.trade;
-    expect(cards.size() == 3, "page has three cards");
+    expect(cards.size() == (tab == gsg::ui::PlayTab::Military ? 2u : 3u), "page has its cards");
     for (std::size_t i = 0; i < cards.size(); ++i) {
       expect_card(hud, cards[i], tab == gsg::ui::PlayTab::Military ? "military" : "trade");
       if (i > 0) {
@@ -694,6 +694,42 @@ void test_military_and_trade_pages() {
     expect(!shown_widget(hud, hud.policy_sections[0].panel) && !shown_widget(hud, hud.country.panel),
            "page hides the other pages' cards");
   }
+}
+
+void test_window_scale() {
+  using gsg::ui::scale_for_window;
+  expect(scale_for_window(1024, 640) == 1.0 && scale_for_window(1280, 720) == 1.0,
+         "small windows draw at full size");
+  expect(scale_for_window(1600, 900) == 1.25 && scale_for_window(1920, 1080) == 1.5 &&
+             scale_for_window(3840, 2160) == 3.0,
+         "the page grows with the window");
+  expect(scale_for_window(3840, 720) == 1.0, "the shorter side decides");
+
+  // At 1080p the page is laid out as at 720p, and clicks land where the
+  // larger button is drawn.
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  const auto small = widget_of(hud, hud.save_btn)->bounds;
+  gsg::ui::layout_play_hud(hud, 1920, 1080);
+  const auto large = widget_of(hud, hud.save_btn)->bounds;
+  expect(large.x == small.x && large.y == small.y, "layout is the same at both sizes");
+  const auto hit = hud.ui.hit_test(static_cast<int>((small.x + small.width / 2) * 1.5),
+                                   static_cast<int>((small.y + small.height / 2) * 1.5));
+  expect(hit && *hit == hud.save_btn, "a click on the drawn button hits it");
+}
+
+void test_hidden_parts_close_up() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  const auto& card = hud.country;
+  const int tall = widget_of(hud, card.panel)->bounds.height;
+  const auto third = widget_of(hud, card.tiles[2].value)->bounds;
+  gsg::ui::set_tile_visible(hud, card.tiles[2], false);
+  gsg::ui::set_tile_visible(hud, card.tiles[4], false);
+  gsg::ui::set_meter_visible(hud, card.meters[0], false);
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect(!shown_widget(hud, card.tiles[2].value), "a hidden tile is not drawn");
+  const auto moved = widget_of(hud, card.tiles[3].value)->bounds;
+  expect(moved.x == third.x && moved.y == third.y, "the next tile takes its place");
+  expect(widget_of(hud, card.panel)->bounds.height < tall, "the card shrinks with it");
 }
 
 void test_legend_clear_of_cards() {
@@ -749,6 +785,8 @@ void test_play_hud_layout() {
   test_diplomacy_page();
   test_country_menu();
   test_military_and_trade_pages();
+  test_window_scale();
+  test_hidden_parts_close_up();
   test_legend_clear_of_cards();
 }
 

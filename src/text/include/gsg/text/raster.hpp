@@ -44,6 +44,9 @@ private:
 /// True when a TrueType face is active (see load_font_file).
 [[nodiscard]] bool truetype_enabled() noexcept;
 
+/// Pixel height of text drawn at the default size.
+[[nodiscard]] int default_pixel_size() noexcept;
+
 /// Line box height for layout: ascent plus descent of the active face. Text
 /// starts at the top of this box. Bitmap face: glyph height.
 [[nodiscard]] int cell_height() noexcept;

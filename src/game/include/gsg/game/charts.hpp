@@ -26,7 +26,7 @@ namespace gsg::game {
 constexpr std::size_t k_graph_history_days = 365;
 
 constexpr std::size_t k_graph_treasury = 0;
-constexpr std::size_t k_graph_doctrine = 1;
+constexpr std::size_t k_graph_army = 1;
 constexpr std::size_t k_graph_unrest = 2;
 constexpr std::size_t k_graph_approval = 3;
 constexpr std::size_t k_graph_count = 4;

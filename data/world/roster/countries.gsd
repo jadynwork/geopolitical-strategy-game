@@ -28,6 +28,7 @@
 # the Economist Intelligence Unit Democracy Index categories (approximate, game
 # data).
 # leader is display-only and not saved.
+# name is the everyday short name (Iran, South Korea), not the UN's formal one.
 
 [country]
 id = AFG
@@ -348,7 +349,7 @@ military_gdp_share = 0.0100
 
 [country]
 id = BOL
-name = Bolivia (Plurinational State of)
+name = Bolivia
 iso2 = BO
 capital_region = BOL_la_paz
 corruption = 0.7200
@@ -391,7 +392,7 @@ military_gdp_share = 0.0172
 
 [country]
 id = BRN
-name = Brunei Darussalam
+name = Brunei
 iso2 = BN
 capital_region = BRN_brunei_muara
 corruption = 0.3700
@@ -534,7 +535,7 @@ military_gdp_share = 0.0106
 
 [country]
 id = COD
-name = Democratic Republic of the Congo
+name = DR Congo
 iso2 = CD
 capital_region = COD_kinshasa
 corruption = 0.8000
@@ -876,7 +877,7 @@ military_gdp_share = 0.0203
 
 [country]
 id = FSM
-name = Micronesia (Federated States of)
+name = Micronesia
 iso2 = FM
 capital_region = FSM_pohnpei
 debt = 23.6745
@@ -904,7 +905,7 @@ military_gdp_share = 0.0166
 
 [country]
 id = GBR
-name = United Kingdom of Great Britain and Northern Ireland
+name = United Kingdom
 iso2 = GB
 capital_region = GBR_england
 corruption = 0.3000
@@ -1163,7 +1164,7 @@ military_gdp_share = 0.0022
 
 [country]
 id = IRN
-name = Iran (Islamic Republic of)
+name = Iran
 iso2 = IR
 capital_region = IRN_tehran
 corruption = 0.7700
@@ -1364,7 +1365,7 @@ military_gdp_share = 0.0172
 
 [country]
 id = KOR
-name = Republic of Korea
+name = South Korea
 iso2 = KR
 capital_region = KOR_seoul
 corruption = 0.3700
@@ -1393,7 +1394,7 @@ military_gdp_share = 0.0469
 
 [country]
 id = LAO
-name = Lao People's Democratic Republic
+name = Laos
 iso2 = LA
 capital_region = LAO_vientiane_capital
 corruption = 0.6600
@@ -1576,7 +1577,7 @@ military_gdp_share = 0.0172
 
 [country]
 id = MDA
-name = Republic of Moldova
+name = Moldova
 iso2 = MD
 capital_region = MDA_chisinau
 corruption = 0.5800
@@ -2047,7 +2048,7 @@ military_gdp_share = 0.0450
 
 [country]
 id = PRK
-name = Democratic People's Republic of Korea
+name = North Korea
 iso2 = KP
 capital_region = PRK_pyongyang
 corruption = 0.8500
@@ -2089,7 +2090,7 @@ military_gdp_share = 0.0088
 
 [country]
 id = PSE
-name = State of Palestine
+name = Palestine
 iso2 = PS
 capital_region = PSE_ramallah_al_bireh
 debt = 123.4754
@@ -2132,7 +2133,7 @@ military_gdp_share = 0.0228
 
 [country]
 id = RUS
-name = Russian Federation
+name = Russia
 iso2 = RU
 capital_region = RUS_moscow
 corruption = 0.7800
@@ -2418,7 +2419,7 @@ military_gdp_share = 0.0124
 
 [country]
 id = SYR
-name = Syrian Arab Republic
+name = Syria
 iso2 = SY
 capital_region = SYR_damascus
 corruption = 0.8500
@@ -2592,7 +2593,7 @@ military_gdp_share = 0.0000
 
 [country]
 id = TZA
-name = United Republic of Tanzania
+name = Tanzania
 iso2 = TZ
 capital_region = TZA_dar_es_salaam
 corruption = 0.6000
@@ -2650,7 +2651,7 @@ military_gdp_share = 0.0228
 
 [country]
 id = USA
-name = United States of America
+name = United States
 iso2 = US
 capital_region = USA_district_of_columbia
 corruption = 0.3600
@@ -2706,7 +2707,7 @@ military_gdp_share = 0.0000
 
 [country]
 id = VEN
-name = Venezuela (Bolivarian Republic of)
+name = Venezuela
 iso2 = VE
 capital_region = VEN_distrito_capital
 corruption = 0.9000
@@ -2721,7 +2722,7 @@ military_gdp_share = 0.0050
 
 [country]
 id = VNM
-name = Viet Nam
+name = Vietnam
 iso2 = VN
 capital_region = VNM_ha_noi
 corruption = 0.5900

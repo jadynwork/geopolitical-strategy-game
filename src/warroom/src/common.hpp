@@ -52,7 +52,9 @@ constexpr int k_auto = 501;
 [[nodiscard]] inline std::string money_text(double musd) {
   char buf[48];
   const double a = std::fabs(musd);
-  if (a >= 1000.0) {
+  if (a >= 999950.0) {
+    std::snprintf(buf, sizeof(buf), "$%.1fT", musd / 1e6);
+  } else if (a >= 999.5) {
     std::snprintf(buf, sizeof(buf), "$%.1fB", musd / 1000.0);
   } else if (a >= 10.0) {
     std::snprintf(buf, sizeof(buf), "$%.0fM", musd);

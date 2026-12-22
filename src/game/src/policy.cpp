@@ -6,6 +6,7 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/politics.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/text/utf8.hpp"
 #include "gsg/ui/cause_list.hpp"
@@ -157,12 +158,19 @@ void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   (void)hud.ui.set_label_text(hud.laws.summary, summary);
   (void)hud.ui.set_label_style(hud.laws.summary, stretched ? TextStyle::Warning : TextStyle::Muted);
 
+  // Offered while it solves something: the army has begun to turn.
+  gsg::ui::set_content_visible(hud, hud.laws.crackdown_btn,
+                               player.politics.seeded && player.politics.coup_risk_days > 0 &&
+                                   player.politics.regime != gsg::Regime::Democracy &&
+                                   player.politics.crackdown_cooldown == 0);
+
   const auto catalogue = gsg::law_catalogue();
   for (std::size_t i = 0; i < hud.laws.rows.size(); ++i) {
     const auto& row = hud.laws.rows[i];
     if (i >= catalogue.size()) {
       (void)hud.ui.set_label_text(row.name, "");
       (void)hud.ui.set_label_text(row.status, "");
+      (void)hud.ui.set_label_text(row.effect, "");
       gsg::ui::set_content_visible(hud, row.action, false);
       continue;
     }
@@ -172,6 +180,12 @@ void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     const auto error = adopted ? gsg::can_repeal(gov, law) : gsg::can_enact(gov, law);
     (void)hud.ui.set_label_text(row.name, std::string(law.name));
     (void)hud.ui.set_label_style(row.name, adopted ? TextStyle::Heading : TextStyle::Body);
+    static constexpr const char* k_speeds[] = {"Industry", "Trust", "Doctrine"};
+    const auto faster = std::lround((law.gain_multiplier - 1.0) * 100.0);
+    (void)hud.ui.set_label_text(
+        row.effect, law.engine < std::size(k_speeds) && faster > 0
+                        ? std::string(k_speeds[law.engine]) + " grows " + std::to_string(faster) + "% faster"
+                        : std::string());
     std::string status;
     if (adopted) {
       status = "In force";
@@ -211,6 +225,7 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   for (const auto& law : hud.laws.rows) {
     (void)hud.ui.set_label_text(law.name, "");
     (void)hud.ui.set_label_text(law.status, "");
+    (void)hud.ui.set_label_text(law.effect, "");
     gsg::ui::set_content_visible(hud, law.action, false);
   }
 }
@@ -220,6 +235,8 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   if (hud.tab != gsg::ui::PlayTab::Policy) {
     return -1;
   }
+  x = hud.ui.to_layout(x);
+  y = hud.ui.to_layout(y);
   const auto catalogue = gsg::law_catalogue();
   for (std::size_t i = 0; i < hud.laws.rows.size() && i < catalogue.size(); ++i) {
     const auto* name = hud.ui.find(hud.laws.rows[i].name);

@@ -103,8 +103,9 @@ float battle_panel_height(const BattlePanelView& v) {
   return h + k_pad - 6.f;
 }
 
-std::vector<ButtonHit> paint_battle_panel(draw::Image& image, RectF a, const BattlePanelView& v) {
-  Canvas cv(image);
+std::vector<ButtonHit> paint_battle_panel(draw::Image& image, RectF a, const BattlePanelView& v,
+                                          float scale) {
+  Canvas cv(image, scale);
   std::vector<ButtonHit> hits;
   a.h = battle_panel_height(v);
   cv.panel(a, k_card, k_edge, 3.f);
@@ -192,8 +193,9 @@ float build_panel_height(const BuildPanelView& v) {
   return h + 10.f;
 }
 
-std::vector<ButtonHit> paint_build_panel(draw::Image& image, RectF a, const BuildPanelView& v) {
-  Canvas cv(image);
+std::vector<ButtonHit> paint_build_panel(draw::Image& image, RectF a, const BuildPanelView& v,
+                                         float scale) {
+  Canvas cv(image, scale);
   std::vector<ButtonHit> hits;
   a.h = build_panel_height(v);
   cv.panel(a, k_card, k_edge, 3.f);
@@ -207,7 +209,7 @@ std::vector<ButtonHit> paint_build_panel(draw::Image& image, RectF a, const Buil
   put_bold(cv, fit(v.title, w - money_w - 16.f, k_px_title), x, y, k_px_title, k_bright);
   put_bold(cv, v.money, right - money_w - 1.f, y, k_px_title, k_gold);
   y += line(k_px_title);
-  put(cv, fit(v.subtitle, w * 0.6f, k_px_small), x, y, k_px_small, k_quiet);
+  put(cv, fit(v.subtitle, w - width_of("to spend", k_px_small) - 16.f, k_px_small), x, y, k_px_small, k_quiet);
   put_right(cv, "to spend", right, y, k_px_small, k_quiet);
   y += line(k_px_small) + 12.f;
 
@@ -324,10 +326,10 @@ RectF unit_bar_rect(const UnitBarView& v, float screen_w, float screen_h) {
   return {std::max(8.f, (screen_w - w) * 0.5f), screen_h - h - 12.f, w, h};
 }
 
-std::vector<ButtonHit> paint_unit_bar(draw::Image& image, const UnitBarView& v) {
-  Canvas cv(image);
+std::vector<ButtonHit> paint_unit_bar(draw::Image& image, const UnitBarView& v, float scale) {
+  Canvas cv(image, scale);
   std::vector<ButtonHit> hits;
-  const RectF r = unit_bar_rect(v, static_cast<float>(image.width()), static_cast<float>(image.height()));
+  const RectF r = unit_bar_rect(v, cv.width(), cv.height());
   cv.panel(r, k_card, k_edge);
   float x = r.x + k_bar_pad;
   const float y = r.y + k_bar_pad;
@@ -373,8 +375,8 @@ constexpr float k_news_row = 32.f;
 
 float news_height(std::size_t rows) { return static_cast<float>(rows) * (k_news_row + 4.f); }
 
-void paint_news(draw::Image& image, RectF a, const std::vector<NewsRow>& rows) {
-  Canvas cv(image);
+void paint_news(draw::Image& image, RectF a, const std::vector<NewsRow>& rows, float scale) {
+  Canvas cv(image, scale);
   float y = a.y;
   for (const auto& row : rows) {
     cv.rect({a.x, y, a.w, k_news_row}, Rgba{12, 22, 30, 226});
@@ -387,10 +389,10 @@ void paint_news(draw::Image& image, RectF a, const std::vector<NewsRow>& rows) {
   }
 }
 
-void paint_toast(draw::Image& image, float cx, float bottom, std::string_view message) {
+void paint_toast(draw::Image& image, float cx, float bottom, std::string_view message, float scale) {
   if (message.empty()) return;
-  Canvas cv(image);
-  const std::string s = fit(message, static_cast<float>(image.width()) - 60.f, k_px_body);
+  Canvas cv(image, scale);
+  const std::string s = fit(message, cv.width() - 60.f, k_px_body);
   const float w = width_of(s, k_px_body) + 28.f;
   const float h = line(k_px_body) + 12.f;
   cv.rect({cx - w * 0.5f, bottom - h, w, h}, Rgba{12, 22, 30, 226});

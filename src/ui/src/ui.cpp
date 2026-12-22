@@ -2,6 +2,9 @@
 
 #include "gsg/text/raster.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace gsg::ui {
 namespace {
 
@@ -169,7 +172,18 @@ Widget* Ui::find(WidgetId id) noexcept {
   return const_cast<Widget*>(static_cast<const Ui*>(this)->find(id));
 }
 
+int Ui::to_layout(int window_px) const noexcept {
+  return static_cast<int>(std::floor(window_px / scale_));
+}
+
+double scale_for_window(int width, int height) noexcept {
+  const double fit = std::min(width / 1280.0, height / 720.0);
+  return std::clamp(std::floor(fit * 4.0) / 4.0, 1.0, 4.0);
+}
+
 std::optional<WidgetId> Ui::hit_test(int x, int y) const noexcept {
+  x = to_layout(x);
+  y = to_layout(y);
   const Widget* best = nullptr;
   for (const auto& w : widgets_) {
     if (!w.visible || !w.bounds.contains(x, y)) {

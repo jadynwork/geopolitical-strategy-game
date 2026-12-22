@@ -256,4 +256,142 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   show_target(hud, world, *target);
 }
 
+namespace {
+
+/// The good a resource deal moves, and whether the player sells it.
+struct Deal {
+  gsg::DealGood good;
+  bool sell;
+  const char* name;
+};
+
+[[nodiscard]] std::optional<Deal> deal_of(gsg::DiploAction action) {
+  using A = gsg::DiploAction;
+  using G = gsg::DealGood;
+  switch (action) {
+    case A::SellFood: return Deal{G::Food, true, "food"};
+    case A::SellEnergy: return Deal{G::Energy, true, "energy"};
+    case A::SellMaterials: return Deal{G::Materials, true, "materials"};
+    case A::BuyFood: return Deal{G::Food, false, "food"};
+    case A::BuyEnergy: return Deal{G::Energy, false, "energy"};
+    case A::BuyMaterials: return Deal{G::Materials, false, "materials"};
+    default: return std::nullopt;
+  }
+}
+
+/// What an open action does, in a few words.
+[[nodiscard]] std::string effect_text(const gsg::WorldState& world, const gsg::CountryState& me,
+                                      const std::string& target, const gsg::DiploOption& option) {
+  using A = gsg::DiploAction;
+  const bool allied = world.allied(me.id, target);
+  const auto money = [&](double units) { return format_money(treasury_musd(world, me, units)); };
+  if (const auto deal = deal_of(option.action)) {
+    const auto plan = deal->sell ? gsg::plan_resource_deal(world, me.id, target, deal->good)
+                                 : gsg::plan_resource_deal(world, target, me.id, deal->good);
+    return deal->sell ? "Earns " + money(plan.proceeds) : "Costs " + money(plan.price);
+  }
+  switch (option.action) {
+    case A::ImproveRelations: return "They slowly warm to you";
+    case A::StopImproving: return allied ? "Ends the alliance" : "Back to neutral";
+    case A::Denounce: return allied ? "Ends the alliance, relations sour" : "Relations slowly sour";
+    case A::ProposeTradePact:
+      return "Earns " + money(world.trade_pact_yearly_income(me.id, target)) + " a year";
+    case A::CancelTradePact:
+      return "Loses " + money(world.trade_pact_yearly_income(me.id, target)) + " a year";
+    case A::SendAid: {
+      const double aid =
+          std::min(std::max(0.0, me.treasury),
+                   std::max(gsg::DiplomacyParams::k_aid_min,
+                            gsg::DiplomacyParams::k_aid_gdp_share * world.national_gdp(me.id)));
+      return "Costs " + money(aid) + ", wins goodwill";
+    }
+    case A::ProposeAlliance: return "They will accept";
+    case A::LeaveAlliance: return "Ends the alliance";
+    case A::ImposeSanctions: return "Trade stops, relations sour";
+    case A::LiftSanctions: return "Trade can start again";
+    case A::DeclareWar: return "Ends trade and any alliance";
+    case A::MakePeace: return "They will accept";
+    default: return option.detail;
+  }
+}
+
+/// Why a closed action is closed, or empty when the player need not hear it.
+[[nodiscard]] std::string refusal_text(const gsg::WorldState& world, const std::string& me,
+                                       const std::string& target, const gsg::DiploOption& option) {
+  using A = gsg::DiploAction;
+  if (option.action == A::MakePeace) {
+    const auto at = option.detail.find(": ");
+    return at == std::string::npos ? option.detail : "No, " + option.detail.substr(at + 2);
+  }
+  if ((option.action != A::ProposeAlliance && option.action != A::ProposeTradePact) ||
+      world.at_war(me, target)) {
+    return {};
+  }
+  if (world.sanctioning(me, target)) return "Lift your sanctions first";
+  if (world.sanctioning(target, me)) return "They have sanctions on you";
+  return option.detail.starts_with("They distrust") ? "They do not trust you"
+                                                    : "Relations are not good enough";
+}
+
+}  // namespace
+
+std::vector<gsg::ui::CountryMenuEntry> country_menu_entries(const gsg::WorldState& world,
+                                                            const std::string& target) {
+  std::vector<gsg::ui::CountryMenuEntry> out;
+  const auto* me = world.find_country(world.player_country());
+  if (!me) {
+    return out;
+  }
+  const bool wartime = world.at_war(me->id, target);
+  for (const auto& option : gsg::diplomacy_options(world, me->id, target)) {
+    // Goodwill and harsh words mean nothing to a country you are fighting.
+    if (wartime && (option.action == gsg::DiploAction::SendAid ||
+                    option.action == gsg::DiploAction::Denounce ||
+                    option.action == gsg::DiploAction::StopImproving)) {
+      continue;
+    }
+    gsg::ui::CountryMenuEntry entry;
+    entry.label = option.label;
+    entry.enabled = option.available;
+    entry.action = static_cast<int>(option.action);
+    entry.detail = option.available ? effect_text(world, *me, target, option)
+                                    : refusal_text(world, me->id, target, option);
+    if (!entry.detail.empty()) {
+      out.push_back(std::move(entry));
+    }
+  }
+  return out;
+}
+
+std::string country_menu_summary(const gsg::WorldState& world, const std::string& target) {
+  const auto& me = world.player_country();
+  if (world.at_war(me, target)) {
+    return "At war with you";
+  }
+  const double r = world.relation_between(me, target);
+  std::string text = r >= gsg::EconomyParams::k_relation_friendly_threshold  ? "Friendly"
+                     : r <= gsg::EconomyParams::k_relation_hostile_threshold ? "Hostile"
+                     : r >= 0.05                                             ? "Warm"
+                     : r <= -0.05                                            ? "Cool"
+                                                                             : "Neutral";
+  if (world.allied(me, target)) text += ", allied";
+  if (world.trade_pact(me, target)) text += ", trade agreement";
+  if (world.sanctioning(me, target)) text += ", under your sanctions";
+  if (world.sanctioning(target, me)) text += ", sanctions you";
+  return text;
+}
+
+std::string country_action_text(const gsg::WorldState& world, const std::string& target,
+                                gsg::DiploAction action, const gsg::DiploResult& result) {
+  if (!result.done) {
+    return result.message;
+  }
+  const std::string them = name_of(world, target);
+  if (const auto deal = deal_of(action)) {
+    return std::string(deal->sell ? "Sold " : "Bought ") + deal->name +
+           (deal->sell ? " to " : " from ") + them;
+  }
+  return action == gsg::DiploAction::SendAid ? "Aid sent to " + them : result.message;
+}
+
 } // namespace gsg::game

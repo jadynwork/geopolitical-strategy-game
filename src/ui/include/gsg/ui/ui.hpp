@@ -45,11 +45,19 @@ public:
   [[nodiscard]] const Widget* find(WidgetId id) const noexcept;
   [[nodiscard]] Widget* find(WidgetId id) noexcept;
 
+  /// Window pixels per layout pixel. Widgets are placed in layout pixels; the
+  /// painter and the pointer calls below convert, so a page laid out for a
+  /// small window fills a large one instead of leaving it empty.
+  void set_scale(double scale) noexcept { scale_ = scale > 0.0 ? scale : 1.0; }
+  [[nodiscard]] double scale() const noexcept { return scale_; }
+  /// A window pixel in layout pixels.
+  [[nodiscard]] int to_layout(int window_px) const noexcept;
+
   [[nodiscard]] const std::vector<Widget>& widgets() const noexcept {
     return widgets_;
   }
 
-  /// Topmost visible widget whose bounds contain (x, y). Ties broken by
+  /// Topmost visible widget under the window pixel (x, y). Ties broken by
   /// higher `z`, then by later insertion order (deterministic).
   [[nodiscard]] std::optional<WidgetId> hit_test(int x, int y) const noexcept;
 
@@ -62,6 +70,11 @@ private:
 
   std::vector<Widget> widgets_;
   WidgetId next_id_ = 1;
+  double scale_ = 1.0;
 };
+
+/// Scale for a window: 1 up to 1280 x 720, then growing with the window in
+/// quarter steps, so text keeps its size relative to the screen.
+[[nodiscard]] double scale_for_window(int width, int height) noexcept;
 
 }  // namespace gsg::ui

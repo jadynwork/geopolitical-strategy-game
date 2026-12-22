@@ -7,7 +7,9 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/politics.hpp"
 #include "gsg/sim/report.hpp"
+#include "gsg/sim/war_support.hpp"
 #include "gsg/text/utf8.hpp"
 #include "gsg/ui/cause_list.hpp"
 #include "gsg/ui/stat_label.hpp"
@@ -138,6 +140,23 @@ void refresh_country_card(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
       hud.country.title, country  ? display_or_id(country->name, country->id)
                          : picked ? country_status_text(selection->place)
                                   : "No country");
+  // "You would lose" speaks to the player, so other countries get the date only.
+  PoliticsLine politics = country ? politics_line(world, *country) : PoliticsLine{};
+  if (country != player) {
+    if (const auto at = politics.text.find(", you"); at != std::string::npos) {
+      politics.text.resize(at);
+      politics.tone = TextStyle::Body;
+    }
+  }
+  (void)hud.ui.set_label_text(hud.country_politics, politics.text);
+  (void)hud.ui.set_label_style(hud.country_politics, politics.tone);
+  // The top bar already has the player's own treasury, army, approval and
+  // unrest, so the card leaves them out.
+  const bool own = country && country == player;
+  gsg::ui::set_tile_visible(hud, hud.country.tiles[2], !own);
+  gsg::ui::set_tile_visible(hud, hud.country.tiles[4], !own);
+  gsg::ui::set_meter_visible(hud, hud.country.meters[0], !own);
+  gsg::ui::set_meter_visible(hud, hud.country.meters[1], !own);
   const auto report = country ? gsg::make_country_report(world, sim_time.clock().current_date(),
                                                          country->id)
                               : std::nullopt;
@@ -176,7 +195,6 @@ void refresh_country_card(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                     strong(tone_low_bad(report->readiness, 0.50, 0.25)));
 
   const auto& meters = hud.country.meters;
-  const bool own = country == player;
   MeterView approval = share_meter(report->approval, tone_low_bad(report->approval, 0.40, 0.25));
   MeterView unrest = share_meter(report->unrest, tone_high_bad(report->unrest, 0.30, 0.50));
   if (own) {
@@ -214,9 +232,8 @@ namespace {
 void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                            const gsg::CountryState& c) {
   const auto& n = c.inertia;
-  const auto& strength = hud.military[0].tiles;
+  const auto& forces = hud.military[0].tiles;
   const auto& condition = hud.military[1].meters;
-  const auto& upkeep = hud.military[2].tiles;
 
   // Credible defence: what an AI weighs before it attacks (assessment.hpp):
   // the army, raised by doctrine gained since the start, plus half of each
@@ -238,14 +255,15 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
       tired += gsg::needs_rotation(co) ? 1 : 0;
     }
   }
-  gsg::ui::set_tile(hud, strength[0], format_fixed(c.army_strength, 0));
-  gsg::ui::set_tile(hud, strength[1], std::to_string(companies));
+  gsg::ui::set_tile(hud, forces[0], std::to_string(companies));
   const bool deters = gsg::ratchet_tier(c, gsg::Ratchet::CredibleDeterrent) > 0;
-  gsg::ui::set_tile(hud, strength[2], format_fixed(defence, 0),
+  // Figures that only matter at times stay away until they do.
+  gsg::ui::set_tile_visible(hud, forces[3], deters || defence >= c.army_strength + 0.5);
+  gsg::ui::set_tile_visible(hud, forces[5], c.last_army_tied_down >= 0.5);
+  gsg::ui::set_tile(hud, forces[3], format_fixed(defence, 0),
                     deters ? TextStyle::Good : TextStyle::Heading,
                     deters ? "Defence, deters attack" : "Defence with allies");
-  gsg::ui::set_tile(hud, strength[3], format_fixed(c.last_army_tied_down, 0),
-                    c.last_army_tied_down >= 0.5 ? TextStyle::Warning : TextStyle::Heading);
+  gsg::ui::set_tile(hud, forces[5], format_fixed(c.last_army_tied_down, 0), TextStyle::Warning);
 
   gsg::ui::set_meter(hud, condition[0],
                      share_meter(c.readiness, tone_low_bad(c.readiness, 0.50, 0.25)));
@@ -264,10 +282,32 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   }
   gsg::ui::set_meter(hud, condition[2], tiredness);
 
-  gsg::ui::set_tile(hud, upkeep[0], format_percent(c.military_spending));
-  gsg::ui::set_tile(hud, upkeep[1], format_percent(gsg::veteran_experience_floor(c)));
-  gsg::ui::set_tile(hud, upkeep[2], std::to_string(tired),
-                    tired > 0 ? TextStyle::Warning : TextStyle::Heading);
+  // Public support matters while there is a war to support.
+  const bool wartime = std::any_of(world.countries().begin(), world.countries().end(),
+                                   [&](const auto& o) { return world.at_war(c.id, o.id); });
+  gsg::ui::set_meter_visible(hud, condition[3], wartime);
+  if (wartime) {
+    using W = gsg::WarSupportParams;
+    const double support = gsg::war_support(world, c.id);
+    MeterView view = share_meter(support, tone_low_bad(support, W::k_low, W::k_peace));
+    view.mark = W::k_low;
+    if (support < W::k_low) {
+      view.note = "So low that unrest grows";
+      view.note_tone = strong(view.tone);
+    } else if (gsg::defending_war(world, c.id)) {
+      view.note = "Higher because you were attacked";
+    }
+    gsg::ui::set_meter(hud, condition[3], view);
+  }
+
+  const double experience = gsg::veteran_experience_floor(c);
+  gsg::ui::set_tile(hud, forces[2], format_percent(c.military_spending));
+  gsg::ui::set_tile(hud, forces[1],
+                    format_money(world.forces().summary_of(c.id).upkeep_musd_year));
+  gsg::ui::set_tile_visible(hud, forces[4], experience >= 0.005);
+  gsg::ui::set_tile(hud, forces[4], format_percent(experience));
+  gsg::ui::set_tile_visible(hud, forces[6], tired > 0);
+  gsg::ui::set_tile(hud, forces[6], std::to_string(tired), TextStyle::Warning);
 }
 
 void refresh_trade_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
@@ -277,7 +317,7 @@ void refresh_trade_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   const auto flow = [&](double amount) {
     MeterView v;
     v.level = most > 0.0 ? amount / most : 0.0;
-    v.value = format_fixed(amount, 0);
+    v.value = format_fixed(amount, 0) + " units";
     return v;
   };
   gsg::ui::set_meter(hud, hud.trade[0].meters[0], flow(c.goods_exports));

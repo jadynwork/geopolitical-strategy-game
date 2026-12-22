@@ -57,6 +57,10 @@ if(_gsg_game_standalone)
   add_executable(gsg_pages_shot src/pages_shot_main.cpp)
   target_link_libraries(gsg_pages_shot PRIVATE gsg_game)
   target_compile_definitions(gsg_pages_shot PRIVATE GSG_DATA_ROOT_DIR="${_gsg_data_root}")
+  add_executable(gsg_game_tests tests/test_game_pages.cpp)
+  target_link_libraries(gsg_game_tests PRIVATE gsg_game)
+  target_compile_definitions(gsg_game_tests PRIVATE GSG_DATA_ROOT_DIR="${_gsg_data_root}")
+  add_test(NAME gsg_game_pages COMMAND gsg_game_tests)
   # Smoke test: a new game's pages fill and draw without error.
   add_test(NAME gsg_pages_shot_smoke
            COMMAND gsg_pages_shot ${CMAKE_CURRENT_BINARY_DIR}/pages_smoke USA 5 1280 720)
