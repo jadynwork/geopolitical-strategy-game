@@ -7,8 +7,10 @@
 // the cursor, and a projection from latitude/longitude to the screen.
 
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/supply.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "gsg/tacmap/overlay.hpp"
+#include "gsg/tacmap/panels.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -40,8 +42,23 @@ struct MapProjector {
   /// Optional: a site inside `region` for `key` (a company or engagement id).
   /// Return false to use the region centre.
   std::function<bool(const std::string& region, std::uint32_t key, MapSite& out)> site;
+  /// Optional (region view): the sector containing a point, with its label
+  /// point as the site. False outside every sector.
+  std::function<bool(double lat, double lon, MapSite& out)> site_at;
+  /// Optional: a screen pixel back to latitude / longitude (false off the
+  /// map). With site_at it lets clicks move companies between sectors.
+  std::function<bool(int x, int y, double& lat, double& lon)> unproject;
+  /// Optional (region view): where a state's companies and fights gather
+  /// when its centre (`lat`, `lon`, in and out) is out of view but the
+  /// camera is over that state, so they stay on screen up close. Return
+  /// false to keep the centre.
+  std::function<bool(const std::string& region, double& lat, double& lon)> anchor;
   /// 0 = whole globe, 1 = closest zoom.
   float detail = 1.f;
+  /// The region view is open (a country and its states fill the screen),
+  /// even without sectors: companies get full flag badges at their state
+  /// and contested states are drawn as a front.
+  bool region_view = false;
 };
 
 enum class Command : std::uint8_t {
@@ -74,8 +91,10 @@ public:
   void on_pointer_move(int x, int y, const std::string& region);
   /// Left click. `region` = sim region under the cursor ("" if none).
   ClickResult on_click(WorldState& world, int x, int y, const std::string& region);
-  /// Right click on the map: move the selected company there.
-  ClickResult on_right_click(WorldState& world, const std::string& region);
+  /// Right click on the map: move the selected company there. In the region
+  /// view, a click inside the company's own region moves it to that sector
+  /// (pass the click's pixel).
+  ClickResult on_right_click(WorldState& world, const std::string& region, int x = -1, int y = -1);
   /// Keys: M move, F defend, T retreat, E reinforce, W waypoint, C raise
   /// company, G resources, Escape (27) cancels. Returns true if used.
   bool on_key(WorldState& world, char key);
@@ -101,6 +120,12 @@ public:
   void set_manual_available(bool on) noexcept { manual_available_ = on; }
 
   [[nodiscard]] std::uint32_t selected_company() const noexcept { return selected_; }
+  /// Region view, after a paint: the sector an engagement's contact was
+  /// drawn on. False if it was not drawn.
+  [[nodiscard]] bool engagement_site(std::uint32_t engagement, MapSite& out) const;
+  /// Sector move of a company to (lat, lon) inside its region, starting
+  /// where the last paint drew it.
+  ForcesError move_to_site(WorldState& world, std::uint32_t company, double lat, double lon);
   void select_company(std::uint32_t id) noexcept { selected_ = id; }
   /// Region the player picked for buying / building (their own region).
   void set_focus_region(const std::string& region) { focus_region_ = region; }
@@ -109,6 +134,8 @@ public:
 
   /// Card visibility (the buy and resource panels).
   [[nodiscard]] bool raise_open() const noexcept { return raise_open_; }
+  /// Units in the raise card's basket (previews and tests).
+  void set_basket(const UnitCounts& units) noexcept { basket_ = units; }
   [[nodiscard]] bool resources_open() const noexcept { return resources_open_; }
 
   /// Fraction of the screen the right-hand engagement card uses (so the
@@ -122,9 +149,14 @@ private:
   };
   void run_command(WorldState& world, Command c);
   [[nodiscard]] std::string buy_region(const WorldState& world) const;
+  void paint_battle(draw::Image& image, const WorldState& world, const Engagement& e);
+  void paint_commands(draw::Image& image, const WorldState& world);
   void paint_raise(draw::Image& image, const WorldState& world);
   void paint_resources(draw::Image& image, const WorldState& world);
   void paint_reports(draw::Image& image, const WorldState& world);
+  // Region view: move the selected company to the sector under (x, y) when
+  // it lies in the company's own region. False when not a sector move.
+  bool sector_move(WorldState& world, int x, int y, const std::string& region);
 
   std::uint32_t selected_ = 0;
   int pointer_x_ = 0;
@@ -145,19 +177,31 @@ private:
   std::uint64_t estimate_seed_ = 0;  // with the id, survives a loaded save
   EngagementOutcome estimate_{};
   std::string status_;
+  // The status line fades after a few seconds.
+  std::string shown_status_;
+  float shown_since_s_ = 0.f;
+  float last_time_s_ = 0.f;
 
   // Hit areas from the last paint.
   std::vector<tacmap::MarkerHit> marker_hits_;
   std::vector<Hit> button_hits_;   // ids: see warroom.cpp
+  /// The player's supply trace (fix log item 17), cached per day.
+  SupplyMap supply_;
+  std::uint64_t supply_day_{~std::uint64_t{0}};
+  std::size_t supply_depots_{0};
   int hovered_id_ = 0;
   bool panels_ready_ = false;
   tacmap::RectF engagement_rect_{};
-  std::string engagement_site_;
-  std::string engagement_site_detail_;
   bool region_view_ = false;      // last paint_map was in the region view
   // Region view: the sector key each engagement was placed at (chosen once,
   // on screen and clear of the panels).
   std::unordered_map<std::uint32_t, std::uint32_t> engagement_keys_;
+  // Last frame's projector hooks for clicks (sector moves), and where each
+  // company was drawn (lat, lon) so a first sector move starts from there.
+  std::function<bool(double, double, MapSite&)> last_site_at_;
+  std::function<bool(int, int, double&, double&)> last_unproject_;
+  std::unordered_map<std::uint32_t, std::pair<double, double>> shown_at_;
+  std::unordered_map<std::uint32_t, MapSite> engagement_sites_;
   std::vector<tacmap::RectF> panel_rects_;
 };
 

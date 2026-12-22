@@ -28,6 +28,7 @@ struct RawCountry {
   std::optional<double> interest_rate;
   std::optional<double> tax_revenue_share;
   std::optional<GovernmentType> government;
+  std::optional<RegimeType> regime;
   std::optional<std::string> leader;
   std::optional<double> active_personnel;
   std::optional<double> military_gdp_share;
@@ -49,6 +50,19 @@ struct RawCountry {
   }
   if (value == "one_party_state") {
     return GovernmentType::one_party_state;
+  }
+  return std::nullopt;
+}
+
+[[nodiscard]] std::optional<RegimeType> parse_regime(std::string_view value) {
+  if (value == "democracy") {
+    return RegimeType::democracy;
+  }
+  if (value == "hybrid") {
+    return RegimeType::hybrid;
+  }
+  if (value == "autocracy") {
+    return RegimeType::autocracy;
   }
   return std::nullopt;
 }
@@ -291,6 +305,14 @@ bool parse_file_into_raw(const std::string& path,
                          value + "'");
         } else {
           country->government = parsed;
+        }
+      } else if (key == "regime") {
+        const auto parsed = parse_regime(value);
+        if (!parsed) {
+          push_error(errors, path, line_no,
+                     "regime must be democracy, hybrid, or autocracy, got '" + value + "'");
+        } else {
+          country->regime = parsed;
         }
       } else if (key == "leader") {
         if (value.empty()) {
@@ -545,6 +567,9 @@ LoadResult load_world(std::string_view countries_path,
     }
     if (raw.government.has_value()) {
       country.government = *raw.government;
+    }
+    if (raw.regime.has_value()) {
+      country.regime = *raw.regime;
     }
     if (raw.leader.has_value()) {
       country.leader = *raw.leader;

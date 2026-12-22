@@ -279,7 +279,7 @@ region0_unemployment=0x1.999999999999ap-5
   GSG_EXPECT(nearly_equal(restored.world().regions()[0].materials, 100.0));
 
   const auto text = gsg::serialize_simulation(restored);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=54") != std::string::npos);
   GSG_EXPECT(text.find("food") != std::string::npos);
   GSG_EXPECT(text.find("energy") != std::string::npos);
   GSG_EXPECT(text.find("materials") != std::string::npos);
@@ -291,7 +291,7 @@ GSG_TEST(resources_save_load_preserves_stocks) {
   original.world() = world;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=54") != std::string::npos);
 
   gsg::Simulation restored{};
   gsg::deserialize_simulation(restored, text);

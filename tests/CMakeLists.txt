@@ -40,7 +40,13 @@ add_executable(gsg_tests
   test_aid.cpp
   test_sanctions.cpp
   test_war.cpp
+  test_diplomacy.cpp
   test_forces.cpp
+  test_supply.cpp
+  test_rules.cpp
+  test_war_support.cpp
+  test_politics.cpp
+  test_explain.cpp
   test_player_summary.cpp
   test_secession.cpp
   test_education.cpp
@@ -60,6 +66,8 @@ add_executable(gsg_tests
   test_industry.cpp
   test_report.cpp
   test_laws.cpp
+  test_inertia.cpp
+  test_assessment.cpp
   test_ai_government.cpp
   data/test_statistics.cpp
 )

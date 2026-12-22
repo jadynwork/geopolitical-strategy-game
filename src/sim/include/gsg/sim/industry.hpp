@@ -83,15 +83,15 @@ struct IndustryParams {
   /// Share of trade with newly blocked partners that is re-routed at once
   /// (through third countries, re-exports, other buyers and sellers of the
   /// same goods). The rest is lost until firms adapt.
-  static constexpr double k_immediate_diversion = 0.5;
+  static inline double k_immediate_diversion = 0.5;
   /// Yearly share of a lost-supplier gap that firms replace (half-life about
   /// 1.4 years).
-  static constexpr double k_adaptation_rate = 0.5;
+  static inline double k_adaptation_rate = 0.5;
   /// Rounds of downstream propagation through domestic suppliers.
   static constexpr int k_propagation_rounds = 4;
   /// Yearly inflation points per point of output lost to missing inputs.
-  static constexpr double k_scarcity_inflation = 1.0;
-  static constexpr double k_days_per_year = 365.0;
+  static inline double k_scarcity_inflation = 1.0;
+  static inline double k_days_per_year = 365.0;
 };
 
 /// Saved per-country sector and supply-chain state.

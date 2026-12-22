@@ -92,7 +92,7 @@ struct ForceDesc {
 struct EngagementSetup {
   std::string engagement_id;
   std::string region_id;
-  std::string sector_name;   ///< shown in the title bar, e.g. "Gao // Sector B-4"
+  std::string sector_name;   ///< shown in the title bar: the state or province, e.g. "KHARKIV OBLAST"
   Terrain terrain = Terrain::Urban;
   std::uint64_t seed = 1;
   ForceDesc attacker;
@@ -121,6 +121,17 @@ struct EngagementResult {
   float territory_secured01 = 0.f;
   bool played_manually = false;
   int turns = 0;
+  /// Experience each side's company gains from the fight (fix log item 7).
+  float attacker_experience_gain = 0.f;
+  float defender_experience_gain = 0.f;
+  /// Share of the battlefield's cover and buildings destroyed, 0..1.
+  float damage01 = 0.f;
+  /// The commanded side's lead squad afterwards: survivors only, with their
+  /// wounds (health01) and experience. Feed it back as that force's
+  /// lead_squad next time.
+  std::vector<SquadMember> lead_squad;
+  /// The squad above belongs to the attacker (else the defender).
+  bool lead_squad_is_attacker = true;
 };
 
 /// Fight the engagement headless with AI on every side. Deterministic for a

@@ -13,7 +13,7 @@ namespace gsg {
 namespace {
 
 constexpr std::string_view k_magic = "GSGSAVE";
-constexpr int k_format_version = 48;
+constexpr int k_format_version = 54;
 constexpr int k_min_supported_version = 2;
 
 [[nodiscard]] std::unordered_map<std::string, std::string> parse_kv(std::string_view text) {
@@ -143,6 +143,19 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("company", i, "progress") << '=' << c.progress_km << '\n';
     out << key_for("company", i, "training") << '=' << c.training_days << '\n';
     out << key_for("company", i, "engagement") << '=' << c.engagement << '\n';
+    out << key_for("company", i, "wounded") << '=' << c.wounded << '\n';
+    // name|role|health|experience, members separated by ';'.
+    out << key_for("company", i, "squad") << '=';
+    for (std::size_t k = 0; k < c.lead_squad.size(); ++k) {
+      const auto& m = c.lead_squad[k];
+      out << (k ? ";" : "") << m.name << '|' << static_cast<int>(m.role) << '|' << m.health01
+          << '|' << m.experience01;
+    }
+    out << '\n';
+    out << key_for("company", i, "site_region") << '=' << c.site_region << '\n';
+    out << key_for("company", i, "site") << '=' << c.site_lat << ',' << c.site_lon << '\n';
+    out << key_for("company", i, "site_move") << '=' << (c.site_moving ? 1 : 0) << ',' << c.site_to_lat
+        << ',' << c.site_to_lon << ',' << c.site_progress_km << '\n';
   }
   out << "engagement_count=" << f.engagements().size() << '\n';
   for (std::size_t i = 0; i < f.engagements().size(); ++i) {
@@ -171,6 +184,53 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("site", i, "levels") << '=';
     for (std::size_t k = 0; k < lv.size(); ++k) {
       out << (k ? "," : "") << static_cast<int>(lv[k]);
+    }
+    out << '\n';
+  }
+  // Supply depots (fix log item 17). Optional keys: saves without them load
+  // with no depots, so they need no version bump.
+  out << "depot_count=" << f.depots().size() << '\n';
+  for (std::size_t i = 0; i < f.depots().size(); ++i) {
+    out << key_for("depot", i, "region") << '=' << f.depots()[i] << '\n';
+  }
+  out << "war_declaration_count=" << f.war_declarations().size() << '\n';
+  for (std::size_t i = 0; i < f.war_declarations().size(); ++i) {
+    const auto& d = f.war_declarations()[i];
+    out << key_for("war_declaration", i, "day") << '=' << d.day << '\n';
+    out << key_for("war_declaration", i, "aggressor") << '=' << d.aggressor << '\n';
+    out << key_for("war_declaration", i, "target") << '=' << d.target << '\n';
+    out << key_for("war_declaration", i, "reason") << '=' << static_cast<int>(d.reason) << '\n';
+  }
+  // v51: grievances, crises and war goals (docs/INERTIA_ARCHITECTURE.md 2.8).
+  out << "grievance_count=" << f.grievances().size() << '\n';
+  for (std::size_t i = 0; i < f.grievances().size(); ++i) {
+    const auto& g = f.grievances()[i];
+    out << key_for("grievance", i, "aggressor") << '=' << g.aggressor << '\n';
+    out << key_for("grievance", i, "target") << '=' << g.target << '\n';
+    out << key_for("grievance", i, "reason") << '=' << static_cast<int>(g.reason) << '\n';
+    out << key_for("grievance", i, "value") << '=' << g.value << '\n';
+  }
+  out << "crisis_count=" << f.crises().size() << '\n';
+  for (std::size_t i = 0; i < f.crises().size(); ++i) {
+    const auto& c = f.crises()[i];
+    out << key_for("crisis", i, "id") << '=' << c.id << '\n';
+    out << key_for("crisis", i, "aggressor") << '=' << c.aggressor << '\n';
+    out << key_for("crisis", i, "target") << '=' << c.target << '\n';
+    out << key_for("crisis", i, "reason") << '=' << static_cast<int>(c.reason) << '\n';
+    out << key_for("crisis", i, "day_started") << '=' << c.day_started << '\n';
+    out << key_for("crisis", i, "day_ends") << '=' << c.day_ends << '\n';
+    out << key_for("crisis", i, "grievance") << '=' << c.grievance << '\n';
+  }
+  out << "war_goal_count=" << f.war_goals().size() << '\n';
+  for (std::size_t i = 0; i < f.war_goals().size(); ++i) {
+    const auto& g = f.war_goals()[i];
+    out << key_for("war_goal", i, "aggressor") << '=' << g.aggressor << '\n';
+    out << key_for("war_goal", i, "target") << '=' << g.target << '\n';
+    out << key_for("war_goal", i, "reason") << '=' << static_cast<int>(g.reason) << '\n';
+    out << key_for("war_goal", i, "day") << '=' << g.day << '\n';
+    out << key_for("war_goal", i, "regions") << '=';
+    for (std::size_t k = 0; k < g.regions.size(); ++k) {
+      out << (k ? ";" : "") << g.regions[k];
     }
     out << '\n';
   }
@@ -219,6 +279,45 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     c.progress_km = f64(key_for("company", i, "progress"));
     c.training_days = static_cast<std::uint32_t>(u64(key_for("company", i, "training")));
     c.engagement = static_cast<std::uint32_t>(u64(key_for("company", i, "engagement")));
+    // v49: wounded men and the lead squad (fix log item 7). Older saves have
+    // neither: nobody wounded, squad named at the next battle.
+    if (const auto w = map.find(key_for("company", i, "wounded")); w != map.end()) {
+      c.wounded = static_cast<int>(parse_i64(w->second, "company wounded"));
+      if (c.wounded < 0) {
+        throw SaveError("company wounded out of range");
+      }
+    }
+    if (const auto sq = map.find(key_for("company", i, "squad")); sq != map.end()) {
+      for (const auto& entry : split_list(sq->second, ';')) {
+        const auto parts = split_list(entry, '|');
+        if (parts.size() != 4) {
+          throw SaveError("company squad member malformed");
+        }
+        SquadMember m;
+        m.name = parts[0];
+        const auto role = parse_u64(parts[1], "squad role");
+        if (role > 255) {
+          throw SaveError("squad role out of range");
+        }
+        m.role = static_cast<std::uint8_t>(role);
+        m.health01 = parse_f64(parts[2], "squad health");
+        m.experience01 = parse_f64(parts[3], "squad experience");
+        c.lead_squad.push_back(std::move(m));
+      }
+    }
+    // Spot inside the region and sector moves (absent in older saves).
+    if (const auto it = map.find(key_for("company", i, "site_region")); it != map.end()) {
+      c.site_region = it->second;
+      const auto site = split_list(require_key(map, key_for("company", i, "site")), ',');
+      const auto move = split_list(require_key(map, key_for("company", i, "site_move")), ',');
+      if (site.size() != 2 || move.size() != 4) throw SaveError("company site size mismatch");
+      c.site_lat = parse_f64(site[0], "company site");
+      c.site_lon = parse_f64(site[1], "company site");
+      c.site_moving = parse_u64(move[0], "company site move") != 0;
+      c.site_to_lat = parse_f64(move[1], "company site move");
+      c.site_to_lon = parse_f64(move[2], "company site move");
+      c.site_progress_km = parse_f64(move[3], "company site move");
+    }
     f.companies().push_back(std::move(c));
   }
   const auto n_eng = static_cast<std::size_t>(u64("engagement_count"));
@@ -240,6 +339,70 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     }
     f.engagements().push_back(std::move(e));
   }
+  // v50: wars AI countries declared (fix log item 8). Older saves have none.
+  if (const auto wd = map.find("war_declaration_count"); wd != map.end()) {
+    const auto n_decl = static_cast<std::size_t>(parse_u64(wd->second, "war_declaration_count"));
+    for (std::size_t i = 0; i < n_decl; ++i) {
+      WarDeclaration d;
+      d.day = u64(key_for("war_declaration", i, "day"));
+      d.aggressor = require_key(map, key_for("war_declaration", i, "aggressor"));
+      d.target = require_key(map, key_for("war_declaration", i, "target"));
+      const auto reason = u64(key_for("war_declaration", i, "reason"));
+      if (reason > static_cast<std::uint64_t>(WarReason::Opportunism)) {
+        throw SaveError("war declaration reason out of range");
+      }
+      d.reason = static_cast<WarReason>(reason);
+      f.war_declarations().push_back(std::move(d));
+    }
+  }
+  // v51: grievances, crises and war goals. Older saves have none.
+  const auto war_reason = [&](const std::string& key) {
+    const auto reason = u64(key);
+    if (reason > static_cast<std::uint64_t>(WarReason::Opportunism)) {
+      throw SaveError("war reason out of range");
+    }
+    return static_cast<WarReason>(reason);
+  };
+  if (const auto gc = map.find("grievance_count"); gc != map.end()) {
+    const auto n = static_cast<std::size_t>(parse_u64(gc->second, "grievance_count"));
+    for (std::size_t i = 0; i < n; ++i) {
+      Grievance g;
+      g.aggressor = require_key(map, key_for("grievance", i, "aggressor"));
+      g.target = require_key(map, key_for("grievance", i, "target"));
+      g.reason = war_reason(key_for("grievance", i, "reason"));
+      g.value = f64(key_for("grievance", i, "value"));
+      f.grievances().push_back(std::move(g));
+    }
+  }
+  if (const auto cc = map.find("crisis_count"); cc != map.end()) {
+    const auto n = static_cast<std::size_t>(parse_u64(cc->second, "crisis_count"));
+    for (std::size_t i = 0; i < n; ++i) {
+      Crisis c;
+      c.id = static_cast<std::uint32_t>(u64(key_for("crisis", i, "id")));
+      c.aggressor = require_key(map, key_for("crisis", i, "aggressor"));
+      c.target = require_key(map, key_for("crisis", i, "target"));
+      c.reason = war_reason(key_for("crisis", i, "reason"));
+      c.day_started = u64(key_for("crisis", i, "day_started"));
+      c.day_ends = u64(key_for("crisis", i, "day_ends"));
+      c.grievance = f64(key_for("crisis", i, "grievance"));
+      f.crises().push_back(std::move(c));
+    }
+  }
+  if (const auto wg = map.find("war_goal_count"); wg != map.end()) {
+    const auto n = static_cast<std::size_t>(parse_u64(wg->second, "war_goal_count"));
+    for (std::size_t i = 0; i < n; ++i) {
+      WarGoal g;
+      g.aggressor = require_key(map, key_for("war_goal", i, "aggressor"));
+      g.target = require_key(map, key_for("war_goal", i, "target"));
+      g.reason = war_reason(key_for("war_goal", i, "reason"));
+      g.day = u64(key_for("war_goal", i, "day"));
+      const std::string list = require_key(map, key_for("war_goal", i, "regions"));
+      if (!list.empty()) {
+        g.regions = split_list(list, ';');
+      }
+      f.war_goals().push_back(std::move(g));
+    }
+  }
   const auto n_site = static_cast<std::size_t>(u64("site_count"));
   for (std::size_t i = 0; i < n_site; ++i) {
     const auto region = require_key(map, key_for("site", i, "region"));
@@ -257,6 +420,15 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     }
     f.sites()[region] = lv;
   }
+  if (const auto dc = map.find("depot_count"); dc != map.end()) {
+    const auto n_depot = static_cast<std::size_t>(parse_u64(dc->second, "depot_count"));
+    auto& depots = f.depots();
+    for (std::size_t i = 0; i < n_depot; ++i) {
+      depots.push_back(require_key(map, key_for("depot", i, "region")));
+    }
+    std::sort(depots.begin(), depots.end());
+    depots.erase(std::unique(depots.begin(), depots.end()), depots.end());
+  }
   const auto n_names = static_cast<std::size_t>(u64("name_counter_count"));
   for (std::size_t i = 0; i < n_names; ++i) {
     f.name_counters()[require_key(map, key_for("name_counter", i, "key"))] =
@@ -264,6 +436,233 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
   }
   f.set_counters(static_cast<std::uint32_t>(u64("forces_next_company")),
                  static_cast<std::uint32_t>(u64("forces_next_engagement")), u64("forces_day"));
+}
+
+} // namespace
+
+namespace {
+
+// v51: per-country inertia state and government (docs/INERTIA_ARCHITECTURE.md),
+// and per-region war damage.
+void write_inertia(std::ostream& out, const WorldState& world) {
+  const auto list = [&](const auto& values) {
+    std::string text;
+    for (std::size_t k = 0; k < values.size(); ++k) {
+      std::ostringstream one;
+      one << std::hexfloat << std::setprecision(13) << values[k];
+      text += (k ? "," : "") + one.str();
+    }
+    return text;
+  };
+  for (std::size_t i = 0; i < world.countries().size(); ++i) {
+    const auto& c = world.countries()[i];
+    const auto& n = c.inertia;
+    out << key_for("inertia", i, "seeded") << '=' << (n.seeded ? 1 : 0) << '\n';
+    out << key_for("inertia", i, "mass") << '=' << n.mass << '\n';
+    out << key_for("inertia", i, "effort") << '=' << list(n.effort) << '\n';
+    out << key_for("inertia", i, "input_start") << '=' << list(n.input_start) << '\n';
+    out << key_for("inertia", i, "stocks") << '=' << n.industrial_depth << ','
+        << n.institutional_trust << ',' << n.doctrine << ',' << n.war_exhaustion << '\n';
+    out << key_for("inertia", i, "ratchet_tier") << '=';
+    for (std::size_t k = 0; k < n.ratchet_tier.size(); ++k) {
+      out << (k ? "," : "") << static_cast<int>(n.ratchet_tier[k]);
+    }
+    out << '\n';
+    out << key_for("inertia", i, "ratchet_day") << '=';
+    for (std::size_t k = 0; k < n.ratchet_day.size(); ++k) {
+      out << (k ? "," : "") << n.ratchet_day[k];
+    }
+    out << '\n';
+    out << key_for("inertia", i, "gravity") << '=' << n.gravity_slow << ',' << n.gravity_start
+        << '\n';
+    out << key_for("inertia", i, "anchor") << '=' << list(n.anchor) << '\n';
+    out << key_for("inertia", i, "start_sliders") << '=' << list(n.start_sliders) << '\n';
+    out << key_for("government", i, "capital") << '=' << c.government.political_capital << '\n';
+    out << key_for("government", i, "cooldown") << '=' << c.government.cooldown_days << '\n';
+    out << key_for("government", i, "laws") << '=';
+    for (std::size_t k = 0; k < c.government.adopted.size(); ++k) {
+      out << (k ? ";" : "") << c.government.adopted[k];
+    }
+    out << '\n';
+    // v53: law day counters and an early repeal's pending trust hit.
+    out << key_for("government", i, "law_days") << '=';
+    for (std::size_t k = 0; k < c.government.adopted.size(); ++k) {
+      out << (k ? "," : "")
+          << (k < c.government.days_in_force.size() ? c.government.days_in_force[k] : 0u);
+    }
+    out << '\n';
+    out << key_for("government", i, "since_change") << '=' << c.government.days_since_change
+        << '\n';
+    out << key_for("government", i, "trust_hit") << '=' << c.government.pending_trust_hit
+        << '\n';
+    // Fix log item 20 (optional keys): regime and faction support.
+    if (c.politics.seeded) {
+      out << key_for("politics", i, "regime") << '=' << static_cast<unsigned>(c.politics.regime)
+          << '\n';
+      out << key_for("politics", i, "support") << '=';
+      for (std::size_t k = 0; k < c.politics.support.size(); ++k) {
+        out << (k ? "," : "") << c.politics.support[k];
+      }
+      out << '\n';
+      const auto& p = c.politics;
+      out << key_for("politics", i, "clock") << '=' << p.next_election_day << ','
+          << p.low_approval_days << ',' << p.opposition_days << ',' << p.coup_risk_days << ','
+          << p.crackdown_cooldown << ',' << static_cast<unsigned>(p.personality) << '\n';
+    }
+  }
+}
+
+void read_inertia(const std::unordered_map<std::string, std::string>& map, WorldState& world) {
+  const auto f64 = [&](const std::string& key) { return parse_f64(require_key(map, key), key.c_str()); };
+  const auto doubles = [&](const std::string& key, std::size_t count) {
+    const auto parts = split_list(require_key(map, key), ',');
+    if (parts.size() != count) {
+      throw SaveError(std::string{"wrong number of values for "} + key);
+    }
+    std::vector<double> values;
+    for (const auto& p : parts) {
+      values.push_back(parse_f64(p, key.c_str()));
+    }
+    return values;
+  };
+  for (std::size_t i = 0; i < world.countries().size(); ++i) {
+    auto& c = world.countries()[i];
+    auto& n = c.inertia;
+    n.seeded = parse_u64(require_key(map, key_for("inertia", i, "seeded")), "inertia seeded") != 0;
+    n.mass = f64(key_for("inertia", i, "mass"));
+    const auto effort = doubles(key_for("inertia", i, "effort"), k_engine_count);
+    const auto start = doubles(key_for("inertia", i, "input_start"), k_engine_count);
+    for (std::size_t k = 0; k < k_engine_count; ++k) {
+      n.effort[k] = effort[k];
+      n.input_start[k] = start[k];
+    }
+    const auto stocks = doubles(key_for("inertia", i, "stocks"), 4);
+    n.industrial_depth = stocks[0];
+    n.institutional_trust = stocks[1];
+    n.doctrine = stocks[2];
+    n.war_exhaustion = stocks[3];
+    for (const double v : {n.mass, n.industrial_depth, n.institutional_trust, n.doctrine,
+                           n.war_exhaustion}) {
+      if (v < 0.0 || v > 1.0) {
+        throw SaveError("inertia value out of range");
+      }
+    }
+    const auto tiers = split_list(require_key(map, key_for("inertia", i, "ratchet_tier")), ',');
+    const auto days = split_list(require_key(map, key_for("inertia", i, "ratchet_day")), ',');
+    if (tiers.size() != k_ratchet_count || days.size() != k_ratchet_count) {
+      throw SaveError("inertia ratchet size mismatch");
+    }
+    for (std::size_t k = 0; k < k_ratchet_count; ++k) {
+      const auto tier = parse_u64(tiers[k], "ratchet tier");
+      if (tier > 2) {
+        throw SaveError("ratchet tier out of range");
+      }
+      n.ratchet_tier[k] = static_cast<std::uint8_t>(tier);
+      n.ratchet_day[k] = parse_u64(days[k], "ratchet day");
+    }
+    const auto gravity = doubles(key_for("inertia", i, "gravity"), 2);
+    n.gravity_slow = gravity[0];
+    n.gravity_start = gravity[1];
+    // v52: the stocks' calibration anchors. A v51 save has seeded no country
+    // (the stocks only started moving in v52), so the anchors are the stocks.
+    if (const auto it = map.find(key_for("inertia", i, "anchor")); it != map.end()) {
+      const auto anchor = doubles(key_for("inertia", i, "anchor"), 3);
+      for (std::size_t k = 0; k < 3; ++k) {
+        if (anchor[k] < 0.0 || anchor[k] > 1.0) {
+          throw SaveError("inertia anchor out of range");
+        }
+        n.anchor[k] = anchor[k];
+      }
+    } else {
+      n.anchor = {n.industrial_depth, n.institutional_trust, n.doctrine};
+    }
+    // v54: the program sliders at calibration. Older saves take today's.
+    if (const auto it = map.find(key_for("inertia", i, "start_sliders")); it != map.end()) {
+      const auto start_sliders = doubles(key_for("inertia", i, "start_sliders"), 7);
+      for (std::size_t k = 0; k < 7; ++k) {
+        if (start_sliders[k] < 0.0 || start_sliders[k] > 1.0) {
+          throw SaveError("inertia start_sliders out of range");
+        }
+        n.start_sliders[k] = start_sliders[k];
+      }
+    } else {
+      n.start_sliders = inertia_start_sliders(c);
+    }
+    c.government.political_capital = f64(key_for("government", i, "capital"));
+    if (c.government.political_capital < 0.0) {
+      throw SaveError("political capital out of range");
+    }
+    c.government.cooldown_days = static_cast<std::uint32_t>(
+        parse_u64(require_key(map, key_for("government", i, "cooldown")), "government cooldown"));
+    c.government.adopted.clear();
+    const std::string laws = require_key(map, key_for("government", i, "laws"));
+    if (!laws.empty()) {
+      c.government.adopted = split_list(laws, ';');
+    }
+    c.government.days_in_force.assign(c.government.adopted.size(), 0);
+    c.government.days_since_change = GovernmentState::k_no_change;
+    c.government.pending_trust_hit = 0.0;
+    if (const auto it = map.find(key_for("government", i, "law_days")); it != map.end()) {
+      const auto parts = it->second.empty() ? std::vector<std::string>{}
+                                            : split_list(it->second, ',');
+      if (parts.size() != c.government.adopted.size()) {
+        throw SaveError("government law_days size mismatch");
+      }
+      for (std::size_t k = 0; k < parts.size(); ++k) {
+        c.government.days_in_force[k] =
+            static_cast<std::uint32_t>(parse_u64(parts[k], "government law_days"));
+      }
+      c.government.days_since_change = static_cast<std::uint32_t>(parse_u64(
+          require_key(map, key_for("government", i, "since_change")), "government since_change"));
+      c.government.pending_trust_hit = f64(key_for("government", i, "trust_hit"));
+      if (c.government.pending_trust_hit < 0.0) {
+        throw SaveError("government trust_hit out of range");
+      }
+    }
+    // Fix log item 20: saves without politics keep Hybrid and even support,
+    // unseeded, so they play on as before.
+    c.politics = PoliticsState{};
+    if (const auto it = map.find(key_for("politics", i, "regime")); it != map.end()) {
+      const auto regime = parse_u64(it->second, "politics regime");
+      if (regime >= k_regime_count) {
+        throw SaveError("politics regime out of range");
+      }
+      c.politics.regime = static_cast<Regime>(regime);
+      const auto support = doubles(key_for("politics", i, "support"), k_faction_count);
+      for (std::size_t k = 0; k < k_faction_count; ++k) {
+        if (support[k] < 0.0 || support[k] > 1.0) {
+          throw SaveError("politics support out of range");
+        }
+        c.politics.support[k] = support[k];
+      }
+      c.politics.seeded = true;
+      // Step 2 clocks (optional within politics: absent on step-1 saves).
+      if (const auto ck = map.find(key_for("politics", i, "clock")); ck != map.end()) {
+        const auto parts = split_list(ck->second, ',');
+        if (parts.size() != 6) {
+          throw SaveError("politics clock size mismatch");
+        }
+        auto& p = c.politics;
+        p.next_election_day = parse_u64(parts[0], "politics clock");
+        p.low_approval_days = static_cast<std::uint32_t>(parse_u64(parts[1], "politics clock"));
+        p.opposition_days = static_cast<std::uint32_t>(parse_u64(parts[2], "politics clock"));
+        p.coup_risk_days = static_cast<std::uint32_t>(parse_u64(parts[3], "politics clock"));
+        p.crackdown_cooldown = static_cast<std::uint32_t>(parse_u64(parts[4], "politics clock"));
+        const auto personality = parse_u64(parts[5], "politics clock");
+        if (personality > 0xFF) {
+          throw SaveError("politics personality out of range");
+        }
+        p.personality = static_cast<std::uint8_t>(personality);
+      }
+    }
+  }
+  for (std::size_t i = 0; i < world.regions().size(); ++i) {
+    auto& r = world.regions()[i];
+    r.war_damage = f64(key_for("region", i, "war_damage"));
+    if (r.war_damage < 0.0 || r.war_damage > 1.0) {
+      throw SaveError("region war_damage out of range");
+    }
+  }
 }
 
 } // namespace
@@ -387,6 +786,8 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "inflation") << '=' << c.inflation << '\n';
     out << key_for("country", i, "interest_rate") << '=' << c.interest_rate << '\n';
     out << key_for("country", i, "seceded_from") << '=' << c.seceded_from << '\n';
+    // Optional inside v48 (absent in older saves; see the fallback on load).
+    out << key_for("country", i, "usd_per_unit") << '=' << c.usd_per_unit << '\n';
   }
 
   // Bilateral relations (unordered pairs) and directed stances. Deterministic
@@ -481,6 +882,25 @@ std::string serialize_simulation(const Simulation& sim) {
     }
     out << "war_count=" << war_i << '\n' << war_block.str();
   }
+  // Active trade agreements (unordered; i < j). Optional keys inside v48:
+  // older readers ignore them and older saves simply have none.
+  {
+    std::size_t pact_i = 0;
+    std::ostringstream pact_block;
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = i + 1; j < n; ++j) {
+        if (!world.trade_pact(world.countries()[i].id, world.countries()[j].id)) {
+          continue;
+        }
+        pact_block << key_for("trade_pact", pact_i, "a") << '='
+                   << world.countries()[i].id << '\n';
+        pact_block << key_for("trade_pact", pact_i, "b") << '='
+                   << world.countries()[j].id << '\n';
+        ++pact_i;
+      }
+    }
+    out << "trade_pact_count=" << pact_i << '\n' << pact_block.str();
+  }
 
   out << "region_count=" << world.region_count() << '\n';
   for (std::size_t i = 0; i < world.regions().size(); ++i) {
@@ -515,7 +935,9 @@ std::string serialize_simulation(const Simulation& sim) {
         << (r.unemployment_offset_set ? 1 : 0) << '\n';
     out << key_for("region", i, "unemployment_offset") << '=' << r.unemployment_offset << '\n';
     out << key_for("region", i, "chronic_unrest") << '=' << r.chronic_unrest << '\n';
+    out << key_for("region", i, "war_damage") << '=' << r.war_damage << '\n';
   }
+  write_inertia(out, world);
   write_forces(out, world.forces());
   return out.str();
 }
@@ -875,6 +1297,12 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     } else {
       c.seceded_from.clear();
     }
+    if (const auto it = map.find(key_for("country", idx, "usd_per_unit")); it != map.end()) {
+      c.usd_per_unit = parse_f64(it->second, "usd_per_unit");
+      if (!(c.usd_per_unit >= 0.0)) {
+        throw SaveError("country usd_per_unit out of range");
+      }
+    }
     countries.push_back(std::move(c));
   }
 
@@ -1055,6 +1483,33 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   WorldState world;
   world.set_countries(std::move(countries));
   world.set_regions(std::move(regions));
+  // Saves from before usd_per_unit: rebuild it from the sourced dollar GDP
+  // and today's GDP (the best figure left).
+  // Same rule as seed_external_sector: sourced countries first, then the
+  // world average for the rest (only when some country has a rate).
+  {
+    double usd_sum = 0.0;
+    double gdp_sum = 0.0;
+    bool missing = false;
+    for (auto& c : world.countries()) {
+      const double gdp = world.national_gdp(c.id);
+      if (!(c.usd_per_unit > 0.0) && c.external.world_weight > 0.0 && gdp > 0.0) {
+        c.usd_per_unit = c.external.world_weight / gdp;
+      }
+      if (c.external.world_weight > 0.0 && gdp > 0.0) {
+        usd_sum += c.external.world_weight;
+        gdp_sum += gdp;
+      }
+      missing = missing || !(c.usd_per_unit > 0.0);
+    }
+    if (missing && gdp_sum > 0.0) {
+      for (auto& c : world.countries()) {
+        if (!(c.usd_per_unit > 0.0)) {
+          c.usd_per_unit = usd_sum / gdp_sum;
+        }
+      }
+    }
+  }
 
   if (version >= 35) {
     const auto pair_count =
@@ -1137,6 +1592,20 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   }
   // else: v2–v38 leave at peace
 
+  // Trade agreements: optional keys (absent in saves made before they existed).
+  // Read after relations, sanctions and wars, which decide whether a pact can hold.
+  if (const auto it = map.find("trade_pact_count"); it != map.end()) {
+    const auto pact_count =
+        static_cast<std::size_t>(parse_u64(it->second, "trade_pact_count"));
+    for (std::size_t i = 0; i < pact_count; ++i) {
+      const auto a = require_key(map, key_for("trade_pact", i, "a"));
+      const auto b = require_key(map, key_for("trade_pact", i, "b"));
+      if (!world.set_trade_pact(a, b, true)) {
+        throw SaveError("invalid trade agreement");
+      }
+    }
+  }
+
   if (version >= 40) {
     const auto player = require_key(map, "player_country");
     if (!player.empty()) {
@@ -1147,6 +1616,11 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     }
   }
   // else: v2–v39 leave no player country
+
+  if (version >= 51) {
+    read_inertia(map, world);
+  }
+  // else: v2–v50 load with no inertia state, laws or war damage
 
   if (version >= 47) {
     read_forces(map, world.forces());

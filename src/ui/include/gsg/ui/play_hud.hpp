@@ -7,14 +7,73 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 namespace gsg::ui {
 
-/// In-game panels: top bar with the player badge, a tab bar, and one page of
-/// cards at a time. Built from the retained UI (no third-party widgets).
+/// In-game panels: a top bar with the player's key figures, a tab bar, and one
+/// page of cards at a time. Built from the retained UI (no third-party widgets).
+///
+/// Every page speaks the same visual language, so a player learns it once:
+///   - a tile is one big number with an icon and a two-word caption;
+///   - a meter is a bar for anything that runs from 0 to 100%, with an arrow
+///     for where it is going;
+///   - amber and red mean a problem, green means good, everything else is plain.
+
+/// One big number with its icon and caption.
+struct Tile {
+  WidgetId icon = k_invalid_id;
+  WidgetId value = k_invalid_id;
+  WidgetId label = k_invalid_id;
+};
+
+/// One 0 to 100% level: name, an optional note, arrow, value, and a bar under
+/// them.
+struct Meter {
+  WidgetId label = k_invalid_id;
+  WidgetId note = k_invalid_id;
+  WidgetId trend = k_invalid_id;
+  WidgetId value = k_invalid_id;
+  WidgetId bar = k_invalid_id;
+};
+
+/// Direction arrow beside a figure. `None` draws nothing.
+enum class Trend : std::uint8_t { None, UpGood, UpBad, DownGood, DownBad };
+
+/// What a meter shows. See Widget for `ghost` and `mark`.
+struct MeterView {
+  std::string value;
+  double level = 0.0;
+  double ghost = -1.0;
+  double mark = -1.0;
+  TextStyle tone = TextStyle::Body;
+  Trend trend = Trend::None;
+  std::string note;
+  TextStyle note_tone = TextStyle::Muted;
+};
+
+/// A titled card: a row of tiles, then meters.
+struct PlayCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId icon = k_invalid_id;  ///< shown before the title when icons load
+  gsg::text::Icon glyph = gsg::text::Icon::Target;
+  std::vector<Tile> tiles;
+  int tile_cols = 2;
+  std::vector<Meter> meters;
+};
+
+/// One figure in the top bar: icon, value, arrow, and its name underneath.
+struct TopStat {
+  WidgetId icon = k_invalid_id;
+  WidgetId name = k_invalid_id;
+  WidgetId value = k_invalid_id;
+  WidgetId trend = k_invalid_id;
+};
+
 /// Policy row order matches the player's policy levers, five per column:
 /// economy (agriculture, energy, materials, research, infrastructure),
 /// revenue and security (tax, public spending, debt repayment, military,
@@ -22,13 +81,36 @@ namespace gsg::ui {
 /// anti-corruption).
 struct PlayPolicyRow {
   WidgetId name = k_invalid_id;
+  WidgetId bar = k_invalid_id;
   WidgetId value = k_invalid_id;
   WidgetId minus = k_invalid_id;
   WidgetId plus = k_invalid_id;
-  WidgetId track = k_invalid_id;  ///< bar behind the level
-  WidgetId fill = k_invalid_id;   ///< filled part of the bar
-  /// Level from 0 to 1, set by the caller. The bar width follows it.
-  double level = 0.0;
+};
+
+/// One law on the Policy page's Laws card: its name, a short status only when
+/// there is something to say ("In force", "Needs 4") and an Enact or Repeal
+/// button, which the caller hides when the law can't change.
+struct PlayLawRow {
+  WidgetId name = k_invalid_id;
+  WidgetId effect = k_invalid_id;  ///< what it is for, dropped when short of room
+  WidgetId status = k_invalid_id;
+  WidgetId action = k_invalid_id;
+};
+
+inline constexpr std::size_t k_play_law_rows = 9;
+
+/// The Laws card under the three policy columns: political capital in the
+/// heading band, then three columns of laws.
+struct PlayLawsCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  gsg::text::Icon glyph = gsg::text::Icon::Scale;
+  WidgetId summary = k_invalid_id;  ///< capital, and what blocks a new law
+  std::array<PlayLawRow, k_play_law_rows> rows{};
+  /// Ends the risk of a coup, at a price. Hidden unless the player's
+  /// government may use it.
+  WidgetId crackdown_btn = k_invalid_id;
 };
 
 /// Pages under the top bar. The globe stays visible behind every page.
@@ -42,33 +124,59 @@ enum class PlayTab : std::uint8_t {
 
 inline constexpr std::size_t k_play_tab_count = 5;
 
-/// One section card on a page: its own panel and heading, showing a run of
-/// the page's rows.
-struct PlayCardSection {
-  WidgetId panel = k_invalid_id;
-  WidgetId title = k_invalid_id;
-  WidgetId icon = k_invalid_id;  ///< shown before the title when icons load
-  gsg::text::Icon glyph = gsg::text::Icon::Target;
-  std::size_t first = 0;  ///< index of the first row it shows
-  std::size_t count = 0;  ///< number of rows it shows
+/// One row of the right-click country menu. A header is a group title; an
+/// item is an action button when `enabled`, otherwise a greyed line. `detail`
+/// sits beside it (what it does, or why it is closed).
+struct CountryMenuEntry {
+  std::string label;
+  std::string detail;
+  bool header = false;
+  bool enabled = false;
+  int action = -1;  ///< caller's action code, returned on click
+  bool danger = false;  ///< drawn red: hard to take back
 };
 
-/// Label / value rows (military and trade pages), grouped into sections.
-struct PlayInfoCard {
-  std::vector<PlayCardSection> sections;            ///< one column each
-  std::vector<std::pair<WidgetId, WidgetId>> rows;  ///< label, value
+inline constexpr std::size_t k_country_menu_rows = 24;
+
+/// Pop-up menu over the globe for a country the player does not control.
+/// Widgets are made once and hidden; `open_country_menu` fills them.
+struct CountryMenu {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId summary = k_invalid_id;
+  WidgetId result = k_invalid_id;
+  WidgetId close_btn = k_invalid_id;
+  struct Row {
+    WidgetId button = k_invalid_id;  ///< enabled item
+    WidgetId label = k_invalid_id;   ///< header or disabled item
+    WidgetId detail = k_invalid_id;
+    int action = -1;
+  };
+  std::array<Row, k_country_menu_rows> rows{};
+  bool open = false;
+  int anchor_x = 0;
+  int anchor_y = 0;
+  /// Target the menu is about (caller's id, e.g. a country id).
+  std::string target;
 };
 
 struct PlayHud {
   Ui ui;
   PlayTab tab = PlayTab::Globe;
   /// Y of the first free row under the current page's cards. Set by
-  /// `layout_play_hud`; the page's charts start here.
+  /// `layout_play_hud`; the page's charts start here and may run down to
+  /// `page_end`.
   int page_bottom = 0;
+  int page_end = 0;
 
   WidgetId top_panel = k_invalid_id;
+  /// The player's country at the left of the top bar.
+  WidgetId player_swatch = k_invalid_id;
+  WidgetId player_label = k_invalid_id;
+  /// Treasury, approval, unrest and army, always on screen.
+  std::array<TopStat, 4> top_stats{};
   WidgetId date_label = k_invalid_id;
-  /// Pause state, separate from the date so the two never share a string.
+  /// "Paused", empty while time runs.
   WidgetId state_label = k_invalid_id;
   WidgetId pause_btn = k_invalid_id;
   WidgetId speed_day_btn = k_invalid_id;
@@ -76,76 +184,47 @@ struct PlayHud {
   WidgetId speed_month_btn = k_invalid_id;
   WidgetId save_btn = k_invalid_id;
   WidgetId menu_btn = k_invalid_id;
-  WidgetId frame_label = k_invalid_id;
-  WidgetId adm1_label = k_invalid_id;
-
-  /// Player country badge at the right of the top bar: colour swatch and name.
-  WidgetId player_swatch = k_invalid_id;
-  WidgetId player_label = k_invalid_id;
 
   /// One button per page, in `PlayTab` order.
   std::array<WidgetId, k_play_tab_count> tab_buttons{};
+  /// Short result of the last command ("Saved"), right of the tabs.
+  WidgetId message_label = k_invalid_id;
+  /// The newest milestone ("United Kingdom became a trusted borrower"), a
+  /// bright tag at the right of the tab bar on every page (P3b). Hidden while
+  /// there is none.
+  WidgetId notice_panel = k_invalid_id;
+  WidgetId notice_icon = k_invalid_id;
+  WidgetId notice_label = k_invalid_id;
 
-  WidgetId inspector_panel = k_invalid_id;
-  WidgetId insp_title = k_invalid_id;
-  WidgetId insp_name = k_invalid_id;
-  WidgetId insp_iso = k_invalid_id;
-  WidgetId insp_region = k_invalid_id;
-  WidgetId insp_coords = k_invalid_id;
-  // Values sit in a column to the right of their keys (insp_name etc.).
-  WidgetId insp_name_val = k_invalid_id;
-  WidgetId insp_iso_val = k_invalid_id;
-  WidgetId insp_region_val = k_invalid_id;
-  WidgetId insp_coords_val = k_invalid_id;
-
-  /// Selected-country block. Government and leader stay hidden unless the
-  /// caller shows them: world state has no government or leader fields.
-  WidgetId overview_panel = k_invalid_id;
-  WidgetId overview_swatch = k_invalid_id;
-  WidgetId overview_name = k_invalid_id;
-  WidgetId overview_gov_label = k_invalid_id;
-  WidgetId overview_gov_value = k_invalid_id;
-  WidgetId overview_leader_label = k_invalid_id;
-  WidgetId overview_leader_value = k_invalid_id;
-  WidgetId overview_pop_label = k_invalid_id;
-  WidgetId overview_pop_value = k_invalid_id;
-  WidgetId overview_gdp_label = k_invalid_id;
-  WidgetId overview_gdp_value = k_invalid_id;
-  WidgetId overview_per_label = k_invalid_id;
-  WidgetId overview_per_value = k_invalid_id;
-  WidgetId overview_treasury_label = k_invalid_id;
-  WidgetId overview_treasury_value = k_invalid_id;
-  WidgetId overview_approval_label = k_invalid_id;
-  WidgetId overview_approval_value = k_invalid_id;
-  WidgetId overview_stability_label = k_invalid_id;
-  WidgetId overview_stability_value = k_invalid_id;
-  WidgetId overview_debt_label = k_invalid_id;
-  WidgetId overview_debt_value = k_invalid_id;
-  WidgetId overview_army_label = k_invalid_id;
-  WidgetId overview_army_value = k_invalid_id;
-  WidgetId overview_upkeep_label = k_invalid_id;
-  WidgetId overview_upkeep_value = k_invalid_id;
-  WidgetId overview_unrest_label = k_invalid_id;
-  WidgetId overview_unrest_value = k_invalid_id;
-  WidgetId overview_resources_label = k_invalid_id;
-  WidgetId overview_resources_value = k_invalid_id;
-  /// Banner over the country card when it shows a country that is not the
-  /// player's, with a button back to the player's country.
-  WidgetId overview_banner = k_invalid_id;
-  WidgetId overview_banner_label = k_invalid_id;
+  /// The country on view: the selected one, or the player's own.
+  PlayCard country;
+  WidgetId country_swatch = k_invalid_id;
+  /// Government and leader on one line. Empty without that data.
+  WidgetId country_note = k_invalid_id;
+  /// Next election, or the risk of a coup. Empty when neither applies.
+  WidgetId country_politics = k_invalid_id;
+  /// The selected state or province, under the country card. Hidden without
+  /// one.
+  PlayCard region;
+  bool region_on = false;
+  /// Way back to the player's country while another one is on view.
   WidgetId back_to_player_btn = k_invalid_id;
-  bool overview_banner_on = false;
 
-  WidgetId policy_title = k_invalid_id;
-  WidgetId policy_treasury = k_invalid_id;
-  /// Sectors, revenue and security, and society: one column each.
-  std::vector<PlayCardSection> policy_sections;
+  /// Economy, revenue and security, and society: one column each. Each card
+  /// has one meter, the national strength its sliders build.
+  std::vector<PlayCard> policy_sections;
   std::array<PlayPolicyRow, 15> rows{};
+  PlayLawsCard laws;
 
+  /// The country the player is dealing with, or an overview of the player's
+  /// wars, allies and threats while none is selected.
   WidgetId diplo_panel = k_invalid_id;
+  WidgetId diplo_swatch = k_invalid_id;
   WidgetId diplo_title = k_invalid_id;
-  WidgetId diplo_target = k_invalid_id;
   WidgetId diplo_status = k_invalid_id;
+  Meter diplo_stance;                 ///< how they see the player, -1 to 1
+  std::array<WidgetId, 6> diplo_lines{};
+  std::array<Meter, 2> diplo_exhaustion{};  ///< the player's, then theirs
   WidgetId sanction_btn = k_invalid_id;
   WidgetId lift_btn = k_invalid_id;
   WidgetId aid_btn = k_invalid_id;
@@ -153,8 +232,11 @@ struct PlayHud {
   WidgetId peace_btn = k_invalid_id;
   WidgetId alliance_btn = k_invalid_id;
 
-  PlayInfoCard military;
-  PlayInfoCard trade;
+  CountryMenu country_menu;
+
+  /// One column each.
+  std::vector<PlayCard> military;
+  std::vector<PlayCard> trade;
 
   /// Widgets that belong to one page: visible only while `tab` is that page
   /// and they are not in `content_hidden`.
@@ -186,9 +268,60 @@ void set_content_visible(PlayHud& hud, WidgetId id, bool visible);
 void set_player_badge(PlayHud& hud, std::string_view text, std::uint8_t r,
                       std::uint8_t g, std::uint8_t b);
 
-/// Show or hide the banner over the country card. `banner_text` names the
-/// country on view, `button_text` is the label of the way back to the player.
-void set_overview_banner(PlayHud& hud, bool on, std::string_view banner_text,
-                         std::string_view button_text);
+/// Fill one tile. `caption` keeps the old one when empty.
+void set_tile(PlayHud& hud, const Tile& tile, std::string_view value,
+              TextStyle tone = TextStyle::Heading, std::string_view caption = {});
+
+/// Fill one meter.
+void set_meter(PlayHud& hud, const Meter& meter, const MeterView& view);
+
+/// Show or hide a whole tile because of its data. The others close the gap.
+void set_tile_visible(PlayHud& hud, const Tile& tile, bool on);
+
+/// Show or hide a whole meter because of its data.
+void set_meter_visible(PlayHud& hud, const Meter& meter, bool on);
+
+/// Fill one figure of the top bar.
+void set_top_stat(PlayHud& hud, std::size_t index, std::string_view value,
+                  TextStyle tone, Trend trend);
+
+/// Show the arrow for `trend` on an icon widget, or hide it.
+void set_trend(PlayHud& hud, WidgetId icon, Trend trend);
+
+/// Show or hide the way back to the player's country. `text` names it.
+void set_back_to_player(PlayHud& hud, bool on, std::string_view text);
+
+/// Show or hide the selected region's card.
+void set_region_card(PlayHud& hud, bool on);
+
+/// Milestone tag at the right of the tab bar. Empty text hides it.
+void set_notice(PlayHud& hud, std::string_view text);
+
+/// The text lines of the Diplomacy card, top to bottom. Extra lines are
+/// dropped and unused ones cleared.
+void set_diplo_lines(PlayHud& hud,
+                     const std::vector<std::pair<std::string, TextStyle>>& lines);
+
+/// `text` cut with "..." so it is at most `max_width` pixels wide.
+[[nodiscard]] std::string elide(std::string_view text, int max_width, int px = 0);
+
+/// Show the country menu with its top-left corner near (x, y), kept inside a
+/// `screen_w` x `screen_h` window (all in window pixels). Rows past k_country_menu_rows are dropped.
+/// The result line keeps its text when the same target is reopened.
+void open_country_menu(PlayHud& hud, int x, int y, int screen_w, int screen_h,
+                       std::string_view target, std::string_view title,
+                       std::string_view summary,
+                       const std::vector<CountryMenuEntry>& entries);
+
+void close_country_menu(PlayHud& hud);
+
+/// Action code of a menu button, or nullopt for any other widget.
+[[nodiscard]] std::optional<int> country_menu_action(const PlayHud& hud, WidgetId id);
+
+/// True when (x, y) is over the open menu.
+[[nodiscard]] bool country_menu_contains(const PlayHud& hud, int x, int y);
+
+/// Outcome line at the bottom of the menu (good = green, else red).
+void set_country_menu_result(PlayHud& hud, std::string_view text, bool good);
 
 }  // namespace gsg::ui

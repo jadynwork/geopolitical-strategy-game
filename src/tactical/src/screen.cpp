@@ -236,6 +236,10 @@ struct BattleScreen::Impl {
 
   // Hit rectangles from the last render.
   RectI btn_auto, btn_squad, btn_menu;
+  // This frame's HUD panels and the unit labels placed so far: labels keep
+  // clear of both (draw_unit_labels).
+  std::vector<RectI> hud_rects;
+  std::vector<RectI> placed_labels;
   RectI action_btn[static_cast<int>(Action::Count)];
   std::vector<std::pair<RectI, int>> roster_btns;
   RectI menu_resume, menu_retreat, menu_auto, result_btn;
@@ -1105,15 +1109,18 @@ struct BattleScreen::Impl {
       }
       build_unit_mesh(units, u, d);
     }
-    renderer.draw_shadow(units, 0.4f);
+    renderer.draw_shadow(units, 0.58f);
     renderer.draw_lit_outlined(units);
     renderer.resolve(out);
 
     draw_effects(out);
     draw_cover_markers(out);
-    draw_unit_labels(out);
     draw_floaters(out);
+    // Panels first, then the unit labels placed around them, then anything
+    // that pops up over both (tooltips, lists, menus).
     draw_hud(out);
+    draw_unit_labels(out);
+    draw_hud_overlays(out);
     frame_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   }
 
@@ -1346,6 +1353,38 @@ struct BattleScreen::Impl {
     const int w = iw + pad + tw + pad + 2;
     x = std::clamp(x, 4, std::max(4, out.width() - w - 4));
     y = std::clamp(y, static_cast<int>(40.f * s), std::max(0, out.height() - h - 4));
+    // Keep clear of the HUD panels and of labels already placed: try the
+    // spot, then a step below and above; a label with nowhere to go is left
+    // out unless it is the selected or targeted unit (fix log audit: labels
+    // were drawn under the panels and on top of each other).
+    {
+      const auto hits = [&](int ty) {
+        const RectI r{x, ty, w, h};
+        const auto overlap = [&](const RectI& o) {
+          return r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h;
+        };
+        return std::any_of(hud_rects.begin(), hud_rects.end(), overlap) ||
+               std::any_of(placed_labels.begin(), placed_labels.end(), overlap);
+      };
+      const int step = h + static_cast<int>(3.f * s);
+      const int tries[] = {0, step, -step, 2 * step, -2 * step};
+      bool found = false;
+      for (const int dy : tries) {
+        const int ty = y + dy;
+        if (ty < 0 || ty + h > out.height()) {
+          continue;
+        }
+        if (!hits(ty)) {
+          y = ty;
+          found = true;
+          break;
+        }
+      }
+      if (!found && !strong) {
+        return;
+      }
+      placed_labels.push_back({x, y, w, h});
+    }
     hud::fill(out, {x, y, w, h}, plate_bg);
     hud::frame(out, {x, y, w, h}, with_alpha(accent, strong ? 255 : 150));
     if (icon_block) {
@@ -1395,6 +1434,7 @@ struct BattleScreen::Impl {
   }
 
   void draw_unit_labels(Image& out) {
+    placed_labels.clear();
     std::vector<std::string> groups_done;
     const float zoom = renderer.frame_camera().zoom;
     for (const auto& u : battle.units()) {
@@ -1478,6 +1518,8 @@ struct BattleScreen::Impl {
 
     // Top bar.
     const int top_h = static_cast<int>(34.f * s);
+    hud_rects.clear();
+    hud_rects.push_back({0, 0, W, top_h});
     hud::fill(out, {0, 0, W, top_h}, Rgba{8, 16, 24, 240});
     hud::fill(out, {0, top_h - 1, W, 1}, hc::edge);
     const int ty = (top_h - text.height(px)) / 2;
@@ -1503,6 +1545,7 @@ struct BattleScreen::Impl {
       const float cut = 18.f * s;
       const float pts[] = {bx, by, bx + static_cast<float>(bw), by, bx + static_cast<float>(bw) - cut, by + static_cast<float>(bh), bx + cut, by + static_cast<float>(bh)};
       const bool enemy = banner.rfind("ENEMY", 0) == 0;
+      hud_rects.push_back({static_cast<int>(bx), static_cast<int>(by), bw, bh});
       hud::polygon(out, pts, 4, Rgba{10, 26, 38, 235});
       const Rgba edge = enemy ? hc::red : hc::edge_bright;
       hud::line(out, bx + cut, by + static_cast<float>(bh), bx + static_cast<float>(bw) - cut, by + static_cast<float>(bh), edge, 2.f);
@@ -1535,6 +1578,7 @@ struct BattleScreen::Impl {
       }
       button(out, btn_squad, "SQUAD LIST", show_squad, btn_squad.contains(mouse_x, mouse_y), px);
       button(out, btn_menu, "ESC MENU", show_menu, btn_menu.contains(mouse_x, mouse_y), px);
+      hud_rects.push_back({x, y, W - x, bh});
     }
 
     // Company strength (top-left).
@@ -1551,6 +1595,7 @@ struct BattleScreen::Impl {
       const int w = std::max(text.width(title, px_big), text.width(l2, px)) + static_cast<int>(30 * s);
       const int lh = text.height(px) + static_cast<int>(4 * s);
       const int h = static_cast<int>(16 * s) + text.height(px_big) + static_cast<int>(14 * s) + lh * 2;
+      hud_rects.push_back({x, y, w, h});
       hud::panel(out, {x, y, w, h});
       int cy = y + static_cast<int>(10 * s);
       text.draw(out, x + static_cast<int>(14 * s), cy, title, px_big, hc::text, true);
@@ -1569,6 +1614,7 @@ struct BattleScreen::Impl {
       const int y = top_h + static_cast<int>(70 * s);
       const int lh = text.height(px) + static_cast<int>(5 * s);
       const int h = static_cast<int>(22 * s) + text.height(px_big) + lh * 4 + static_cast<int>(10 * s);
+      hud_rects.push_back({x, y, w, h});
       hud::panel(out, {x, y, w, h});
       int cy = y + static_cast<int>(10 * s);
       const int lx = x + static_cast<int>(14 * s);
@@ -1597,16 +1643,28 @@ struct BattleScreen::Impl {
       text.draw(out, lx, cy, eq, px, hc::text);
       cy += lh;
       char terr[96];
-      std::string sector = setup.sector_name;
-      const auto pos = sector.rfind("SECTOR ");
-      sector = pos == std::string::npos ? "Sector" : "Sector " + sector.substr(pos + 7);
-      std::snprintf(terr, sizeof(terr), "Territory Secured: %d%% (%s)", static_cast<int>(std::lround(territory * 100.f)), sector.c_str());
+      std::snprintf(terr, sizeof(terr), "Ground Secured: %d%%", static_cast<int>(std::lround(territory * 100.f)));
       text.draw(out, lx, cy, terr, px, hc::text);
     }
 
     draw_roster(out);
     draw_action_bar(out);
     draw_detail(out);
+    // The bottom band (squad cards, actions, unit detail) keeps labels out.
+    {
+      const int band_y = H - static_cast<int>(52 * s) - static_cast<int>(96 * s) - static_cast<int>(10 * s);
+      hud_rects.push_back({0, band_y, W, H - band_y});
+    }
+    (void)H;
+  }
+
+  // Pop-ups drawn over the panels and the unit labels.
+  void draw_hud_overlays(Image& out) {
+    const float s = ui_scale();
+    const int W = out.width();
+    const int px = static_cast<int>(15.f * s);
+    const int top_h = static_cast<int>(34.f * s);
+    const auto result = battle.result(!auto_resolved);
     draw_tooltip(out);
 
     if (show_squad) {
@@ -1625,7 +1683,6 @@ struct BattleScreen::Impl {
     if (battle.finished() && queue.empty()) {
       draw_result(out, result);
     }
-    (void)H;
   }
 
   void draw_roster(Image& out) {
@@ -1743,7 +1800,7 @@ struct BattleScreen::Impl {
     }
     if (mode == Mode::Move && hover.x >= 0 && hover_unit < 0 && player_input_open()) {
       const Cover c = battle.best_cover_at(hover);
-      std::string what = c == Cover::Full ? "SECTOR WALL (FULL COVER)" : c == Cover::Half ? "LOW COVER (HALF COVER)" : "OPEN GROUND (NO COVER)";
+      std::string what = c == Cover::Full ? "WALL (FULL COVER)" : c == Cover::Half ? "LOW COVER (HALF COVER)" : "OPEN GROUND (NO COVER)";
       return "MOVING TO " + what;
     }
     if ((mode == Mode::Fire || mode == Mode::Suppress) && target >= 0) {
@@ -1951,7 +2008,7 @@ struct BattleScreen::Impl {
     }
     cy += bh + static_cast<int>(10 * s);
     menu_retreat = {x + static_cast<int>(18 * s), cy, w - static_cast<int>(36 * s), bh};
-    button(out, menu_retreat, setup.patrol ? "RETURN TO MAP" : "RETREAT (CONCEDE SECTOR)", false,
+    button(out, menu_retreat, setup.patrol ? "RETURN TO MAP" : "RETREAT (CONCEDE GROUND)", false,
            menu_retreat.contains(mouse_x, mouse_y), px);
   }
 
@@ -1971,7 +2028,7 @@ struct BattleScreen::Impl {
     int cy = y + static_cast<int>(18 * s);
     text.draw(out, lx, cy, "ENGAGEMENT RESULT // " + upper(setup.sector_name), static_cast<int>(16 * s), hc::muted, true);
     cy += static_cast<int>(30 * s);
-    const std::string head = won ? "SECTOR SECURED" : draw ? "STALEMATE" : "SECTOR LOST";
+    const std::string head = won ? "GROUND SECURED" : draw ? "STALEMATE" : "GROUND LOST";
     text.draw(out, lx, cy, head, static_cast<int>(34 * s), won ? hc::green : draw ? hc::amber : hc::red, true);
     cy += static_cast<int>(56 * s);
     const bool att = setup.player_is_attacker;

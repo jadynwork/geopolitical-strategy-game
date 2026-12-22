@@ -10,6 +10,7 @@
 // exactly as the game window composites them.
 
 #include "map_render.hpp"
+#include "state_overlays.hpp"
 #include "region_view.hpp"
 
 #include "gsg/borders/borders.hpp"
@@ -36,6 +37,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -58,8 +60,9 @@ struct View {
   double lat;
   double lon;
   float altitude;
-  bool region = false;  ///< Open the region view (bird's-eye sector map)
+  bool region = false;  ///< Open the region view (states and provinces)
   bool companies = false;  // stage the war room over this view
+  bool damage = false;     // sample war damage and tired companies (overlay check)
 };
 
 // Globe views, then the region view across biomes.
@@ -70,6 +73,18 @@ constexpr View k_views[] = {
     {"04_himalaya_relief", 29.5, 85.0, 0.08f},
     {"05_country_mali", 16.0, -1.5, 0.12f},
     {"06_globe_zoom_limit", 16.2, -0.04, 0.03f},
+    // Region view at state scale: every state or province is a region.
+    {"07_region_usa_states", 38.5, -96.0, 0.2f, true},
+    {"08_region_texas_states", 31.5, -98.5, 0.07f, true},
+    {"09_region_ukraine_oblasts", 49.0, 33.0, 0.12f, true},
+    // The same with companies: badges per state, routes state to state.
+    {"08c_region_texas_companies", 31.5, -98.5, 0.07f, true, true},
+    {"09c_region_ukraine_companies", 49.0, 33.0, 0.12f, true, true},
+    {"29_region_ukraine_war_damage", 49.0, 33.0, 0.12f, true, false, true},
+    // Small islands and coasts at mid zoom, outside any theater.
+    {"30_coast_greek_islands", 37.2, 25.2, 0.05f, true},
+    {"31_coast_caribbean", 18.3, -64.8, 0.03f, true},
+    {"32_coast_denmark", 55.5, 11.0, 0.04f, true},
     {"10_region_gao", 16.27, -0.04, 0.f, true},
     {"11_region_gao_close", 16.27, -0.04, 0.0018f, true},
     {"12_region_kupyansk", 49.71, 37.62, 0.f, true},
@@ -285,17 +300,15 @@ int main(int argc, char** argv) {
     if (!features.load(std::string(GSG_TERRAIN_DIR) + "/world/features.bin", err)) {
       std::cerr << "features: " << err << "\n";
     }
-    // Border data once: admin areas for the sector maps, outlines, war room.
+    // Border data once: admin areas for coasts, outlines, war room.
     const auto border_data = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
     gsg::terrain::AdminSet admin;
     gsg::app::build_admin_set(border_data, admin);
     log("admin areas: " + std::to_string(admin.size()));
-    for (auto& t : terrain.mutable_theaters()) {
-      gsg::terrain::fit_sectors_to_admin(t, admin);
-      gsg::terrain::describe_sectors(t, terrain, &features);
-    }
     gsg::app::TheaterStream stream(terrain, &features);
     stream.set_admin(&admin);
+    gsg::app::LandPatchStream land(terrain);
+    land.set_admin(&admin);
 
     Gpu g = make_gpu(hardware);
     gsg::render::GlobeGpu globe;
@@ -430,6 +443,16 @@ int main(int argc, char** argv) {
       if (const auto it = to_sim.find(place.region_id); it != to_sim.end()) return it->second;
       return place.region_id;
     };
+    // State names and state lines for the region view.
+    std::vector<gsg::app::StateLabel> state_labels;
+    if (loaded_world.ok() && region_map) {
+      for (const auto& r : loaded_world.world->regions) {
+        if (const auto* geo = region_map->find(r.id)) {
+          state_labels.push_back({r.id, r.name, geo->lat, geo->lon, geo->area_km2});
+        }
+      }
+    }
+    log(std::to_string(state_labels.size()) + " state labels");
     auto stage = [&](double lat, double lon, std::unique_ptr<gsg::Simulation>& sim,
                      std::string& war_reg, gsg::warroom::DemoScene& demo) {
       sim.reset();
@@ -473,15 +496,36 @@ int main(int argc, char** argv) {
       camera.yaw_radians = std::atan2(dir.x, dir.z);
       camera.distance = 1.f + view.altitude;
       gsg::app::RegionView region;
-      if (view.region) {
-        region.enter(camera, view.lat, view.lon, terrain);
-        if (view.altitude > 0.f) {
-          camera.distance = camera.surface_radius + view.altitude;
+      if (view.region && view.altitude <= 0.f) {
+        // Close view of the theater under the point, framed like the
+        // old fixed region view: a little south of the plate centre so the
+        // tilted camera sees the whole plate.
+        double clat = view.lat;
+        double clon = view.lon;
+        double span = 0.288;
+        bool placed = false;
+        for (const auto& t : terrain.theaters()) {
+          if (t.contains(view.lat, view.lon)) {
+            clat = t.center.lat;
+            clon = t.center.lon;
+            span = (t.north - t.south) * 2.0 / 3.0;
+            placed = true;
+            break;
+          }
         }
+        if (!placed) {
+          const auto cell = gsg::terrain::theater_cell(view.lat, view.lon);
+          clat = cell.center.lat;
+          clon = cell.center.lon;
+          span = (cell.north - cell.south) * 2.0 / 3.0;
+        }
+        gsg::app::focus_camera(camera, clat - span * 0.1, clon);
+        camera.distance = camera.surface_radius + 0.0045f;
       }
       gsg::app::prepare_map_camera(camera, &terrain);
+      region.update(camera);
 
-      const auto* theater = view.region ? stream.update(camera, true) : nullptr;
+      const auto* theater = region.active() ? stream.update(camera, true) : nullptr;
       region.set_theater(theater);
       if (theater && theater->id != uploaded) {
         g.open();
@@ -495,12 +539,6 @@ int main(int argc, char** argv) {
                                 gsg::render::GlobeTextureSlot::TheaterHeight,
                                 gsg::app::dxgi_format(theater->height.format),
                                 theater->height.width, theater->height.height, hm);
-        std::vector<gsg::render::GlobeGpuColorVertex> sv;
-        std::vector<std::uint32_t> si;
-        gsg::app::build_sector_lines(*theater, sv, si);
-        globe.set_sector_lines(g.device.Get(), g.list.Get(), g.queue.Get(), sv, si);
-        gsg::app::build_admin_lines(*theater, sv, si);
-        globe.set_admin_lines(g.device.Get(), g.list.Get(), g.queue.Get(), sv, si);
         g.submit_and_wait();
         globe.release_staging();
         uploaded = theater->id;
@@ -521,7 +559,23 @@ int main(int argc, char** argv) {
       c.light_dir[1] = light.y;
       c.light_dir[2] = light.z;
       gsg::app::apply_map_constants(c, camera, &terrain, theater);
-      c.region_mode = view.region;
+      if (const auto* lp = land.update(camera, true)) {
+        g.open();
+        (void)globe.set_texture(g.device.Get(), g.list.Get(),
+                                gsg::render::GlobeTextureSlot::LandPatch,
+                                DXGI_FORMAT_R8G8B8A8_UNORM, lp->size, lp->size,
+                                gsg::app::land_patch_mips(*lp));
+        std::vector<gsg::render::GlobeGpuColorVertex> sv;
+        std::vector<std::uint32_t> si;
+        gsg::app::build_state_lines(*lp, sv, si);
+        globe.set_state_lines(g.device.Get(), g.list.Get(), g.queue.Get(), sv, si);
+        g.submit_and_wait();
+        globe.release_staging();
+        log("land patch uploaded");
+      }
+      land.apply(c, camera);
+      c.state_lines_alpha = region.active() && c.land_on ? 1.f : 0.f;
+      c.region_mode = region.active();
 
       g.open();
       g.list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
@@ -548,7 +602,7 @@ int main(int argc, char** argv) {
 
       std::uint8_t* mapped = nullptr;
       check(readback->Map(0, nullptr, reinterpret_cast<void**>(&mapped)), "map readback");
-      // Composite the HUD sector labels like the game does.
+      // Composite the HUD (state names, title) like the game does.
       gsg::draw::Image hud(k_width, k_height);
       for (int y = 0; y < k_height; ++y) {
         std::memcpy(hud.bytes().data() + static_cast<std::size_t>(y) * k_width * 4,
@@ -556,23 +610,39 @@ int main(int argc, char** argv) {
                     static_cast<std::size_t>(k_width) * 4);
       }
       readback->Unmap(0, nullptr);
-      if (theater) {
-        gsg::app::draw_sector_labels(hud, camera, terrain, *theater, c.sector_alpha,
-                                     view.region);
+      if (view.damage) {
+        // Made-up damage on every state in sight, worse toward the east.
+        std::unordered_map<std::string, std::vector<gsg::globe::LatLonRing>> outlines;
+        for (const auto& country : border_data.countries) {
+          for (const auto& r : country.regions) {
+            const auto it = to_sim.find(r.id);
+            auto& dest = outlines[it == to_sim.end() ? r.id : it->second];
+            for (const auto& ring : r.rings) dest.push_back(ring_to_latlon(ring));
+          }
+        }
+        std::vector<gsg::app::StateOverlay> marks;
+        for (const auto& s : state_labels) {
+          if (std::abs(s.lat - view.lat) > 5.0 || std::abs(s.lon - view.lon) > 8.0) continue;
+          const double damage = std::clamp((s.lon - 31.0) / 9.0, 0.0, 0.9);
+          const auto it = outlines.find(s.id);
+          marks.push_back({s.lat, s.lon, s.area_km2, damage, marks.size() % 4 == 0 ? 2 : 0,
+                           it == outlines.end() ? nullptr : &it->second});
+        }
+        gsg::app::draw_state_overlays(hud, camera, marks, c.sector_alpha);
+      }
+      if (region.active()) {
+        gsg::app::draw_state_labels(hud, camera, terrain, state_labels, {}, c.sector_alpha);
+        const auto place = war_index.query(region.center_lat(), region.center_lon());
+        if (place.found) {
+          region.set_place(place.region_name.empty() ? place.country_name
+                                                     : place.region_name + ", " + place.country_name);
+        }
       }
       region.draw_overlay(hud);
       if (view.companies) {
         stage(view.lat, view.lon, sim, war_region, demo);
       }
       if (view.companies && sim && demo.ok) {
-        // Sectors of this region view that lie in the company's sim region.
-        std::unordered_map<std::string, std::vector<std::size_t>> sectors_of;
-        if (theater) {
-          for (std::size_t i = 0; i < theater->sectors.size(); ++i) {
-            const auto& lb = theater->sectors[i].label;
-            sectors_of[region_at(lb.lat, lb.lon)].push_back(i);
-          }
-        }
         const gsg::globe::SurfaceHeightFn height_fn = [&terrain](double la, double lo, float ex) {
           return terrain.displacement_units(la, lo, ex);
         };
@@ -581,12 +651,59 @@ int main(int argc, char** argv) {
           return gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y, height_fn);
         };
         mp.detail = gsg::globe::map_detail(camera);
-        mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
-          if (!theater) return false;
-          const auto it = sectors_of.find(id);
-          return it != sectors_of.end() &&
-                 gsg::warroom::sector_site(theater->sectors, it->second, key, out);
+        // Companies stand on their states, as in the game's region view.
+        mp.region_view = region.active();
+        // Contested state outline (a front), from the border data.
+        mp.region_outline = [&](const std::string& id) {
+          std::vector<std::vector<gsg::tacmap::Pt>> rings;
+          for (const auto& country : war_dataset.countries) {
+            for (const auto& r : country.regions) {
+              const auto it = to_sim.find(r.id);
+              if ((it == to_sim.end() ? r.id : it->second) != id) continue;
+              for (const auto& ring : r.rings) {
+                const std::size_t n = ring.points.size();
+                const std::size_t step = std::max<std::size_t>(1, n / 240);
+                std::vector<gsg::tacmap::Pt> pts;
+                bool ok = n >= 3;
+                for (std::size_t i = 0; i < n && ok; i += step) {
+                  // Off-screen points still count (a big state runs past
+                  // the edges); only points past the horizon drop the ring.
+                  float x = std::numeric_limits<float>::quiet_NaN();
+                  float y = x;
+                  (void)gsg::globe::project_lat_lon(camera, k_width, k_height, ring.points[i].lat,
+                                                    ring.points[i].lon, x, y, height_fn);
+                  ok = std::isfinite(x) && std::isfinite(y) && std::fabs(x) < 4.f * k_width &&
+                       std::fabs(y) < 4.f * k_height;
+                  pts.push_back({x, y});
+                }
+                if (ok && pts.size() >= 3) rings.push_back(std::move(pts));
+              }
+            }
+          }
+          return rings;
         };
+        // As in the game: up close, a state's companies gather near the
+        // middle of the view when its centre is off screen.
+        if (region.active()) {
+          const double flat = region.center_lat();
+          const double flon = region.center_lon();
+          const std::string fregion = region_at(flat, flon);
+          const double cell =
+              std::max(0.02, static_cast<double>(gsg::globe::map_altitude(camera)) * 57.2958 * 0.5);
+          mp.anchor = [&, flat, flon, fregion, cell](const std::string& id, double& la, double& lo) {
+            float x = 0.f;
+            float y = 0.f;
+            if (gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y, height_fn) &&
+                x > 0.1f * k_width && x < 0.9f * k_width && y > 0.15f * k_height &&
+                y < 0.9f * k_height) {
+              return false;
+            }
+            if (id.empty() || id != fregion) return false;
+            la = (std::floor(flat / cell) + 0.5) * cell;
+            lo = (std::floor(flon / cell) + 0.5) * cell;
+            return true;
+          };
+        }
         gsg::warroom::WarRoom room;
         room.set_manual_available(true);
         room.select_company(demo.selected);

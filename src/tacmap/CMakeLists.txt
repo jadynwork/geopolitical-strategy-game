@@ -23,6 +23,7 @@ add_library(gsg_tacmap
   src/canvas.cpp
   src/icons.cpp
   src/overlay.cpp
+  src/panels.cpp
 )
 add_library(gsg::tacmap ALIAS gsg_tacmap)
 

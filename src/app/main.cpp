@@ -3,6 +3,8 @@
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "proof.hpp"
+#include "gsg/sim/rules.hpp"
 
 #include <cstdint>
 #include <cstdlib>
@@ -13,6 +15,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -33,11 +36,13 @@ void print_usage(const char* argv0) {
       << "       [--research COUNTRY LEVEL] [--stability COUNTRY LEVEL]\n"
       << "       [--agriculture COUNTRY LEVEL] [--energy COUNTRY LEVEL]\n"
       << "       [--materials COUNTRY LEVEL] [--repay COUNTRY LEVEL]\n"
+      << "       [--law COUNTRY LAW_ID]...\n"
       << "       [--stance FROM TO LEVEL] [--aid FROM TO AMOUNT]\n"
       << "       [--sanction FROM TO] [--unsanction FROM TO]\n"
       << "       [--war FROM TO] [--peace FROM TO]\n"
       << "       [--player COUNTRY] [--summary [ISO]] [--report ISO]\n"
       << "       [--save PATH] [--load PATH] [--pause] [--skip-world] [--forces]\n"
+      << "       [--proof tanker|divergence|small|lockin|all]\n"
       << "  Headless runner: load placeholder world, optional player decisions, advance days.\n"
       << "  --spend ID L     Set public spending_level in [0,1] (default 0.5)\n"
       << "  --tax ID R       Set tax_rate in [0,1] (default 0.5)\n"
@@ -54,6 +59,8 @@ void print_usage(const char* argv0) {
       << "  --energy ID L    Set energy_spending in [0,1] (default 0)\n"
       << "  --materials ID L Set materials_spending in [0,1] (default 0)\n"
       << "  --repay ID L     Set debt_repayment in [0,1] (default 0)\n"
+      << "  --law ID LAW     Enact a law at the start (repeatable, e.g. civil_service_reform;\n"
+      << "                   the headless runner skips the cooldown between them)\n"
       << "  --stance A B L   Set A's stance toward B in [-1,1] (default 0)\n"
       << "  --aid A B N      Send treasury aid from A to B (N >= 0; capped by A's treasury)\n"
       << "  --sanction A B   A imposes sanctions on B\n"
@@ -65,7 +72,9 @@ void print_usage(const char* argv0) {
       << "  --report ISO     After days, print full country report (id or iso2)\n"
       << "  --world DIR      Directory with countries.gsd and regions.gsd\n"
       << "  --forces         Load region_geo.csv, give every country its starting\n"
-      << "                   companies, and print a forces summary at the end\n";
+      << "                   companies, and print a forces summary at the end\n"
+      << "  --proof NAME     Run an inertia proof scenario (docs/INERTIA_ARCHITECTURE.md\n"
+      << "                   section 6) with its controls and exit 1 if a check fails\n";
 }
 
 [[nodiscard]] bool parse_u64_arg(std::string_view text, std::uint64_t& out) {
@@ -142,6 +151,7 @@ int main(int argc, char** argv) {
   std::optional<std::pair<std::string, double>> energy_decision;
   std::optional<std::pair<std::string, double>> materials_decision;
   std::optional<std::pair<std::string, double>> repay_decision;
+  std::vector<std::pair<std::string, std::string>> law_decisions;
   std::optional<std::tuple<std::string, std::string, double>> stance_decision;
   std::optional<std::tuple<std::string, std::string, double>> aid_decision;
   std::optional<std::pair<std::string, std::string>> sanction_decision;
@@ -153,6 +163,7 @@ int main(int argc, char** argv) {
   std::optional<std::string> summary_iso;
   std::optional<std::string> report_iso;
   bool forces = false;
+  std::optional<std::string> proof_name;
 
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
@@ -356,6 +367,12 @@ int main(int argc, char** argv) {
       repay_decision = std::make_pair(country, level);
       continue;
     }
+    if (arg == "--law") {
+      const auto country = std::string{need_value("--law")};
+      const auto law = std::string{need_value("--law id")};
+      law_decisions.emplace_back(country, law);
+      continue;
+    }
     if (arg == "--stance") {
       const auto from = std::string{need_value("--stance")};
       const auto toward = std::string{need_value("--stance toward")};
@@ -441,6 +458,10 @@ int main(int argc, char** argv) {
       load_path = std::string{need_value("--load")};
       continue;
     }
+    if (arg == "--proof") {
+      proof_name = std::string{need_value("--proof")};
+      continue;
+    }
     if (arg == "--pause") {
       start_paused = true;
       continue;
@@ -448,6 +469,17 @@ int main(int argc, char** argv) {
     std::cerr << "Unknown argument: " << arg << '\n';
     print_usage(argv[0]);
     return 2;
+  }
+
+  // Unit specs, laws and site economics (fix log item 28) sit beside the
+  // world pack in rules/; without them the compiled defaults stay.
+  if (const auto rules = gsg::load_rules((world_dir.parent_path() / "rules").string()); !rules.ok) {
+    std::cerr << "Bad rules file: " << rules.error << '\n';
+    return 1;
+  }
+
+  if (proof_name) {
+    return gsg::proof::run(*proof_name, seed, world_dir);
   }
 
   gsg::SimulationConfig config{};
@@ -651,6 +683,19 @@ int main(int argc, char** argv) {
     }
     std::cout << "Decision: debt_repayment " << repay_decision->first << "="
               << repay_decision->second << '\n';
+  }
+  for (const auto& [country, law] : law_decisions) {
+    // One law per call; the cooldown would refuse a second one, so the
+    // headless runner clears it between them.
+    if (auto* c = sim.world().find_country(country)) {
+      c->government.cooldown_days = 0;
+    }
+    const auto why = sim.world().enact_law(country, law);
+    if (why != gsg::LawError::None) {
+      std::cerr << "--law " << country << ' ' << law << ": " << gsg::law_error_text(why) << '\n';
+      return 1;
+    }
+    std::cout << "Decision: law " << country << "=" << law << '\n';
   }
   if (stance_decision) {
     const auto& from = std::get<0>(*stance_decision);

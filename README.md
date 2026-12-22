@@ -37,6 +37,11 @@ rasterizer are written in this repo.
   spending cuts lead to protests and then revolt. Rebels take their share of
   the army and can be fought, and a region can secede.
 - **Diplomacy.** Stances, relations, alliances, sanctions, aid, war and peace.
+  Right-click any country you do not control for every option toward it, each
+  with what it will do or why it is closed right now.
+- **Trade between countries.** Trade agreements pay both treasuries and warm
+  relations every day; one-off government deals sell or buy food, energy and
+  materials and add goodwill. Money that crosses a border keeps its dollar value.
 - **War room.** Companies of rifle, mechanized, tank, recon, artillery and
   anti-tank platoons. Raise and buy them, order them to march along the region
   graph, and capture regions and resource sites (oil, gas, minerals, farmland,
@@ -87,7 +92,7 @@ On the map:
 | Key | Action |
 |---|---|
 | Drag / wheel / click | Rotate, zoom, select |
-| Right-click | Send the selected company to a region |
+| Right-click | Send the selected company to a region; with no company selected, open the menu of a country you do not control |
 | `R` or `1` | Show or hide region borders |
 | `Space` | Pause or resume |
 | `2` / `3` / `4` | 1, 7 or 30 days a second |

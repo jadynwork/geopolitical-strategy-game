@@ -5,7 +5,7 @@ output, supply chains, a Phillips curve, a Taylor rule, Okun's law, the debt law
 `d' = d(1+r)/(1+g) − pb`, gravity trade with exchange rates, and a cause chain the
 player can always see.
 
-The current daily economy in `src/sim/src/world_state.cpp` has many step-limited
+The current daily economy in `src/sim/src/world_*.cpp` has many step-limited
 drifts with PLACEHOLDER constants. We build on that code and do not replace it in
 one go. Each stage swaps one group of drifts for a real model relationship. It
 keeps the daily loop and the saves, and it adds deterministic simulation tests.

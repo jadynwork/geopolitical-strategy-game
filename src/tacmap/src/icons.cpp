@@ -198,6 +198,42 @@ void draw_glyph(Canvas& cv, Glyph g, Pt c, float size, Rgba col) {
     cv.stroke(t.line({{0.f, 0.30f}, {0.f, 0.46f}}), lw * 1.3f, col);
     break;
   }
+  case Glyph::Move: {
+    cv.stroke(t.line({{-0.40f, 0.f}, {0.10f, 0.f}}), lw * 2.f, col);
+    cv.fill(t.poly({{0.06f, -0.30f}, {0.44f, 0.f}, {0.06f, 0.30f}}), col);
+    break;
+  }
+  case Glyph::Defend: {
+    cv.fill(shield_shape(c.x - size * 0.34f, c.y - size * 0.42f, size * 0.68f, size * 0.84f), col);
+    break;
+  }
+  case Glyph::Retreat: {
+    std::vector<Pt> bend{t(-0.10f, -0.20f)};
+    for (int i = 0; i <= 12; ++i) {
+      const float a = -k_pi * 0.5f + k_pi * i / 12.f;
+      bend.push_back(t(0.14f + 0.26f * std::cos(a), 0.06f + 0.26f * std::sin(a)));
+    }
+    bend.push_back(t(-0.22f, 0.32f));
+    cv.stroke(bend, lw * 1.7f, col);
+    cv.fill(t.poly({{-0.08f, -0.44f}, {-0.44f, -0.20f}, {-0.08f, 0.04f}}), col);
+    break;
+  }
+  case Glyph::Reinforce: {
+    cv.stroke(t.line({{-0.34f, 0.f}, {0.34f, 0.f}}), lw * 2.f, col);
+    cv.stroke(t.line({{0.f, -0.34f}, {0.f, 0.34f}}), lw * 2.f, col);
+    break;
+  }
+  case Glyph::Waypoint: {
+    cv.fill(t.poly({{-0.26f, -0.06f}, {0.26f, -0.06f}, {0.f, 0.46f}}), col);
+    cv.circle(t(0.f, -0.16f), size * 0.28f, col);
+    cv.circle(t(0.f, -0.16f), size * 0.11f, shade(col, 0.25f));
+    break;
+  }
+  case Glyph::Recruit: {
+    cv.stroke(t.line({{-0.30f, -0.44f}, {-0.30f, 0.46f}}), lw * 1.2f, col);
+    cv.fill(t.poly({{-0.26f, -0.42f}, {0.42f, -0.22f}, {-0.26f, 0.04f}}), col);
+    break;
+  }
   }
 }
 

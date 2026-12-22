@@ -1,0 +1,130 @@
+// Page contents that need a live world: the country menu, the start screens and
+// the politics line.
+#include "gsg/data/loader.hpp"
+#include "gsg/game/menus.hpp"
+#include "gsg/game/play_pages.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "gsg/text/raster.hpp"
+
+#include <algorithm>
+#include <iostream>
+#include <string>
+#include <string_view>
+
+using namespace gsg::game;
+
+namespace {
+
+int g_failed = 0;
+
+void expect(bool ok, std::string_view what) {
+  if (!ok) {
+    std::cerr << "FAIL: " << what << '\n';
+    ++g_failed;
+  }
+}
+
+const gsg::ui::CountryMenuEntry* entry(const std::vector<gsg::ui::CountryMenuEntry>& all,
+                                       gsg::DiploAction action) {
+  const auto it = std::find_if(all.begin(), all.end(), [&](const auto& e) {
+    return e.action == static_cast<int>(action);
+  });
+  return it == all.end() ? nullptr : &*it;
+}
+
+void test_country_menu(gsg::WorldState& world) {
+  using A = gsg::DiploAction;
+  auto menu = country_menu_entries(world, "FRA");
+  expect(entry(menu, A::DeclareWar) && entry(menu, A::DeclareWar)->enabled, "war can be declared");
+  expect(entry(menu, A::SendAid) != nullptr, "aid can be sent in peace");
+  expect(!entry(menu, A::MakePeace), "no peace offer without a war");
+  for (const auto& e : menu) {
+    expect(!e.detail.empty() && e.detail.size() <= 40, "each line says what it does, briefly");
+    expect(!e.header, "the menu is one short list");
+  }
+
+  expect(world.set_war("USA", "FRA", true), "war starts");
+  menu = country_menu_entries(world, "FRA");
+  expect(country_menu_summary(world, "FRA") == "At war with you", "the menu says so");
+  expect(entry(menu, A::MakePeace) != nullptr, "peace is offered in war");
+  expect(!entry(menu, A::SendAid) && !entry(menu, A::SellFood) && !entry(menu, A::ProposeAlliance),
+         "closed and pointless actions are left out");
+  (void)world.set_war("USA", "FRA", false);
+}
+
+void test_politics_line(gsg::WorldState& world) {
+  auto* country = world.find_country("USA");
+  expect(country != nullptr, "player exists");
+  if (!country) return;
+  country->politics.seeded = true;
+  country->politics.regime = gsg::Regime::Democracy;
+  country->politics.next_election_day = world.forces().day() + 150;
+  country->approval = 0.8;
+  expect(politics_line(world, *country).text == "Election in 5 months, you would win",
+         "an election ahead shows the forecast");
+  country->approval = 0.1;
+  const auto losing = politics_line(world, *country);
+  expect(losing.text.ends_with("you would lose") && losing.tone == gsg::ui::TextStyle::Warning,
+         "a losing forecast is a warning");
+  country->politics.regime = gsg::Regime::Autocracy;
+  country->politics.coup_risk_days = 0;
+  expect(politics_line(world, *country).text.empty(), "nothing to say while the army is content");
+  country->politics.coup_risk_days = 1;
+  expect(!politics_line(world, *country).text.empty(), "an unhappy army is a warning");
+}
+
+void test_start_screens() {
+  for (const auto& [w, h] : {std::pair{1024, 640}, std::pair{1280, 720}, std::pair{1920, 1080}}) {
+    auto pick = build_country_select(w, h);
+    const double scale = pick.ui.scale();
+    const auto inside = [&](gsg::ui::WidgetId id) {
+      const auto* b = pick.ui.find(id);
+      return b && b->bounds.x >= 0 && b->bounds.y >= 0 &&
+             (b->bounds.x + b->bounds.width) * scale <= w &&
+             (b->bounds.y + b->bounds.height) * scale <= h;
+    };
+    for (const auto id : pick.country_buttons) expect(inside(id), "country button is on screen");
+    expect(inside(pick.back) && inside(pick.next), "page buttons are on screen");
+
+    const auto menu = build_main_menu(w, h);
+    const auto* quit = menu.ui.find(menu.quit);
+    expect(quit && (quit->bounds.y + quit->bounds.height) * scale <= h, "start menu fits");
+  }
+  auto pick = build_country_select(1280, 720);
+  std::vector<CountryChoice> choices;
+  for (int i = 0; i < k_country_page_size + 1; ++i) {
+    choices.push_back({"C" + std::to_string(i), "", "Country " + std::to_string(i)});
+  }
+  const auto matches = match_countries(choices, "");
+  refresh_country_page(pick, choices, matches, "", 0);
+  expect(!pick.ui.find(pick.prev)->visible && pick.ui.find(pick.next)->visible,
+         "the first page only goes forward");
+  refresh_country_page(pick, choices, matches, "", 1);
+  expect(pick.ui.find(pick.prev)->visible && !pick.ui.find(pick.next)->visible,
+         "the last page only goes back");
+}
+
+}  // namespace
+
+int main() {
+  const std::string data = GSG_DATA_ROOT_DIR;
+  (void)gsg::text::load_font_file((data + "/fonts/Inter-Variable.ttf").c_str());
+  test_start_screens();
+  const auto loaded = gsg::data::load_world(data + "/world/roster/countries.gsd",
+                                            data + "/world/roster/regions.gsd");
+  if (!loaded.ok() || !loaded.world) {
+    std::cerr << "could not load the world roster\n";
+    return 1;
+  }
+  gsg::Simulation sim{};
+  sim.load_world_data(*loaded.world);
+  expect(sim.world().set_player_country("USA"), "player country is set");
+  test_country_menu(sim.world());
+  test_politics_line(sim.world());
+  if (g_failed != 0) {
+    std::cerr << g_failed << " assertion(s) failed\n";
+    return 1;
+  }
+  std::cout << "all game page tests passed\n";
+  return 0;
+}

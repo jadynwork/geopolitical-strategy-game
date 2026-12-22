@@ -975,7 +975,7 @@ void resolve(const RenderTarget& rt, gsg::draw::Image& out, int dst_x, int dst_y
       auto tone = [](float v) {
         v = std::max(0.f, v);
         v = v * (1.f + v / 2.6f) / (1.f + v);
-        v = v * v * (3.f - 2.f * v) * 0.35f + v * 0.65f;
+        v = v * v * (3.f - 2.f * v) * 0.5f + v * 0.5f;
         return std::min(1.f, v * 1.12f);
       };
       float r = tone(c.r * 1.02f);
@@ -984,7 +984,7 @@ void resolve(const RenderTarget& rt, gsg::draw::Image& out, int dst_x, int dst_y
       // Grade toward the reference's dusty, muted palette: pull saturation
       // down and give the shadows a slightly cool lift.
       const float luma = 0.299f * r + 0.587f * g + 0.114f * b;
-      const float sat = 0.8f;
+      const float sat = 0.86f;
       r = luma + (r - luma) * sat;
       g = luma + (g - luma) * sat;
       b = luma + (b - luma) * sat + 0.025f * (1.f - luma);

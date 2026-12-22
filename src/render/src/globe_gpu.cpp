@@ -3,6 +3,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <vector>
 #include <string>
@@ -36,12 +37,14 @@ cbuffer GlobeCB : register(b0) {
   // x: theater on, y: patch on, z: thick line width (px), w: terrain on
   float4 misc;
   float4 screen;       // width, height, 1/width, 1/height
+  float4 landRect;     // west, south, east, north of the land patch (zero: off)
 };
 
 Texture2D<float4> worldColor : register(t0);
 Texture2D<float4> worldTerrain : register(t1);  // r: elevation code, g: water
 Texture2D<float4> theaterColor : register(t2);
 Texture2D<float4> theaterHeight : register(t3); // r16: (m + 32768) / 65535
+Texture2D<float4> landPatch : register(t4);     // r: coast distance, gba: land colour
 SamplerState sampWrap : register(s0);            // wrap U, clamp V
 SamplerState sampClamp : register(s1);
 
@@ -110,7 +113,51 @@ float theaterWeight(float2 ll) {
   }
   float2 uv = theaterUV(ll);
   float2 e = min(uv, 1.0 - uv);
-  return smoothstep(0.0, 0.12, min(e.x, e.y));
+  // Fades in as the camera comes down, so a far-off 30 km pack never shows
+  // as a square on the map.
+  return smoothstep(0.0, 0.12, min(e.x, e.y)) * smoothstep(0.5, 0.6, terrainA.y);
+}
+
+// Land patch from the border outlines: 0 outside, 1 a little inside.
+float landWeight(float2 ll) {
+  if (landRect.z <= landRect.x || ll.x < landRect.y || ll.x > landRect.w ||
+      ll.y < landRect.x || ll.y > landRect.z) {
+    return 0.0;
+  }
+  float2 uv = float2((ll.y - landRect.x) / (landRect.z - landRect.x),
+                     (landRect.w - ll.x) / (landRect.w - landRect.y));
+  float2 e = min(uv, 1.0 - uv);
+  return smoothstep(0.0, 0.06, min(e.x, e.y));
+}
+
+// Smooth B-spline magnification (four bilinear taps): up close the ~10 km
+// world imagery shows soft blends instead of square texels.
+float3 sampleSmooth(Texture2D<float4> t, float2 uv) {
+  float w, hgt;
+  t.GetDimensions(w, hgt);
+  float2 size = float2(w, hgt);
+  float2 st = uv * size - 0.5;
+  float2 i0 = floor(st);
+  float2 f = st - i0;
+  float2 f2 = f * f;
+  float2 f3 = f2 * f;
+  float2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+  float2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+  float2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+  float2 w3 = f3 / 6.0;
+  float2 g0 = w0 + w1;
+  float2 g1 = w2 + w3;
+  float2 h0 = (i0 - 0.5 + w1 / g0) / size;
+  float2 h1 = (i0 + 1.5 + w3 / g1) / size;
+  return g0.y * (g0.x * t.SampleLevel(sampWrap, float2(h0.x, h0.y), 0.0).rgb +
+                 g1.x * t.SampleLevel(sampWrap, float2(h1.x, h0.y), 0.0).rgb) +
+         g1.y * (g0.x * t.SampleLevel(sampWrap, float2(h0.x, h1.y), 0.0).rgb +
+                 g1.x * t.SampleLevel(sampWrap, float2(h1.x, h1.y), 0.0).rgb);
+}
+
+float2 landUV(float2 ll) {
+  return float2((ll.y - landRect.x) / (landRect.z - landRect.x),
+                (landRect.w - ll.x) / (landRect.w - landRect.y));
 }
 
 float worldHeightLod(float2 ll, float lod) {
@@ -272,7 +319,7 @@ float groundDetail(float2 ll) {
   float v = 0.0;
   float amp = 0.5;
   float total = 0.0;
-  [unroll] for (int k = 0; k < 4; ++k) {
+  [unroll] for (int k = 0; k < 7; ++k) {
     float fw = length(fwidth(p));
     float keep = 1.0 - smoothstep(0.25, 0.6, fw);
     v += (vnoise(p) - 0.5) * amp * keep;
@@ -328,9 +375,32 @@ float4 shadeGround(VSOut i) {
     dy = dya;
   }
   float3 land = worldColor.SampleGrad(sampWrap, uv, dx, dy).rgb;
+  {
+    // Magnified (a texel wider than a pixel): blend to the smooth filter.
+    float cw, ch;
+    worldColor.GetDimensions(cw, ch);
+    float px = max(length(dx * float2(cw, ch)), length(dy * float2(cw, ch)));
+    land = lerp(land, sampleSmooth(worldColor, uv), smoothstep(0.7, 0.3, px));
+  }
   float4 terr = worldTerrain.SampleGrad(sampWrap, uv, dx * 0.5, dy * 0.5);
   float water = smoothstep(0.30, 0.70, terr.g);
   float h = decodeElevation(terr.r);
+  // Coastlines from the border outlines: the world imagery is ~10 km per
+  // texel and a few km off in places, so small islands vanish and coasts
+  // wander. Land the imagery paints as sea borrows nearby land colour;
+  // lakes well inland stay.
+  float lw = landWeight(ll) * smoothstep(0.06, 0.16, detail);
+  {
+    // Sampled outside any branch so the screen derivative stays defined.
+    float4 lp = landPatch.SampleLevel(sampClamp, landUV(ll), 0.0);
+    float sd = (lp.r * 255.0 - 128.0) / 8.0;  // patch pixels, + inland
+    float aa = max(fwidth(sd), 0.05);
+    float cov = saturate(0.5 + sd / aa);
+    float lakes = water * smoothstep(3.0, 6.0, sd);
+    land = lerp(land, lp.gba, saturate(water * 1.6) * cov * lw);
+    water = lerp(water, lerp(1.0, lakes, cov), lw);
+    h = lerp(h, max(h, 2.0), cov * lw);
+  }
 
   // Relief at the resolution being viewed.
   float texels = max(length(dx * float2(4096.0, 2048.0)), length(dy * float2(4096.0, 2048.0)));
@@ -342,7 +412,10 @@ float4 shadeGround(VSOut i) {
   land = lerp(land, tc, tw);
   float tstep = (theaterRect.w - theaterRect.y) / 1024.0;
   stepDeg = lerp(stepDeg, max(tstep, stepDeg * 0.25), tw);
-  water *= 1.0 - tw;  // imagery shows the real river
+  // Rivers and lakes come from the imagery; open sea in a synthesized pack
+  // (ground below sea level) is drawn as the same sea as around it.
+  float tsea = 1.0 - smoothstep(-3.0, 1.0, theaterHeightLod(ll, 0.0));
+  water = lerp(water, tsea, tw);
   // Fine ground variation where only coarse world data exists.
   land *= lerp(1.0, groundDetail(ll), smoothstep(0.2, 0.6, detail) * (1.0 - tw));
   // Same palette as the theater imagery up close, so the plate and the
@@ -459,6 +532,10 @@ float4 PSLine(VSOutLineD i) : SV_TARGET {
   float tFront = tca - thc;
   float tFrag = length(i.world - eye);
   clip(0.05 * min(1.0, sqrt(lenE2) - 1.0 + 0.02) - (tFrag - tFront));
+  // Where the region view's land patch draws its own sharper state and
+  // coast lines, the coarse country outline stands down (its slot carries
+  // the patch rect only then), so small islands are not ringed twice.
+  clip(0.5 - landWeight(latLonOf(pc)));
   return lineColor;
 }
 
@@ -1621,12 +1698,28 @@ void GlobeGpu::set_admin_lines(ID3D12Device* device,
 
 void GlobeGpu::clear_admin_lines() { admin_lines_.index_count = 0; }
 
+void GlobeGpu::set_state_lines(ID3D12Device* device,
+                               ID3D12GraphicsCommandList* upload_list,
+                               ID3D12CommandQueue* queue,
+                               std::span<const GlobeGpuColorVertex> vertices,
+                               std::span<const std::uint32_t> indices) {
+  if (vertices.empty() || indices.empty()) {
+    state_lines_.index_count = 0;
+    return;
+  }
+  upload_mesh(device, upload_list, queue, state_lines_, vertices.data(),
+              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuColorVertex)),
+              indices.data(),
+              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
+}
+
 void GlobeGpu::release_staging() {
   for (GpuMesh* mesh :
        {&sphere_, &borders_, &adm1_, &country_hl_, &region_hl_, &country_fill_,
         &region_fill_, &player_hl_, &player_fill_, &space_stars_, &space_orbits_, &space_sun_,
         &space_sun_glow_, &space_bodies_, &space_rings_, &patch_, &sector_lines_,
-        &admin_lines_}) {
+        &admin_lines_, &state_lines_}) {
     mesh->upload.Reset();
   }
   for (Texture& tex : textures_) {
@@ -1708,6 +1801,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     float patch_rect[4];
     float misc[4];
     float screen[4];
+    float land_rect[4];
   } packed{};
   static_assert(sizeof(Packed) == 256, "globe constants must fit one CB slot");
   std::memcpy(packed.view_proj, constants.view_proj, sizeof(packed.view_proj));
@@ -1743,6 +1837,9 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   packed.screen[1] = static_cast<float>(height);
   packed.screen[2] = 1.f / static_cast<float>(width);
   packed.screen[3] = 1.f / static_cast<float>(height);
+  if (terrain_on && constants.land_on && has_texture(GlobeTextureSlot::LandPatch)) {
+    std::memcpy(packed.land_rect, constants.land_rect, sizeof(packed.land_rect));
+  }
   std::memcpy(cb_mapped_, &packed, sizeof(packed));
 
   D3D12_CPU_DESCRIPTOR_HANDLE dsv =
@@ -1817,8 +1914,13 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     std::memcpy(slots + static_cast<std::size_t>(slot) * 256u, &local,
                 sizeof(Packed));
   };
+  // In the region view the state lines are the region borders: brighter.
+  const float adm1_region[4] = {205.f / 255.f, 214.f / 255.f, 222.f / 255.f, 1.f};
   write_slot(0, adm0);
-  write_slot(1, adm1c);
+  write_slot(1, constants.region_mode ? adm1_region : adm1c);
+  // ADM1 lines (PSLine) never clip against the land patch; they only draw
+  // while its state lines are off.
+  std::memset(slots + 256u + offsetof(Packed, land_rect), 0, sizeof(float) * 4);
   // Selection outlines are thin screen-width lines (VSThick), so they never
   // swamp a country when zoomed in.
   write_slot(2, country, 2.2f);
@@ -1853,6 +1955,19 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // than the sector lines, so each area reads as one block of sectors.
   const float admin_line[4] = {1.f, 0.80f, 0.45f, 0.95f * sector_alpha};
   write_slot(9, admin_line, constants.sector_line_px * 1.25f);
+  // Region view: state / province lines, pale and thin.
+  const float state_line[4] = {0.93f, 0.93f, 0.88f, 0.8f * constants.state_lines_alpha};
+  write_slot(10, state_line, 1.4f);
+  // Country borders (PSLine): clipped inside the land patch only while its
+  // state lines are showing, since those already trace every border there.
+  {
+    Packed local = packed;
+    std::memcpy(local.line_color, adm0, sizeof(float) * 4);
+    if (constants.state_lines_alpha < 0.5f) {
+      std::memset(local.land_rect, 0, sizeof(local.land_rect));
+    }
+    std::memcpy(slots + 11u * 256u, &local, sizeof(Packed));
+  }
 
   cmd->SetGraphicsRootConstantBufferView(0, cb_upload_->GetGPUVirtualAddress());
   cmd->OMSetStencilRef(1);
@@ -1921,12 +2036,24 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   // Pale borders stay on PSLine (unit sphere). Selection is a shell drawn
   // after them: warm fill, then the thicker outline on top. Region follows
   // country so a selected first-level region still reads inside the tint.
-  const bool overlays = !constants.region_mode;
-  if (overlays) {
-    draw_slot(borders_, 0);
-    if (draw_adm1) {
+  // Country borders show in the region view too, until the sector map's
+  // own state and coast lines take over up close.
+  const bool far_lines = constants.sector_alpha < 0.5f;
+  if (far_lines) {
+    draw_slot(borders_, 11);
+    if (draw_adm1 && constants.state_lines_alpha <= 0.f) {
       draw_slot(adm1_, 1);
     }
+  }
+  if (state_lines_.index_count > 0 && pso_thick_ && constants.state_lines_alpha > 0.f) {
+    cmd->SetGraphicsRootConstantBufferView(
+        0, cb_upload_->GetGPUVirtualAddress() + 10ull * 256ull);
+    cmd->SetPipelineState(pso_thick_.Get());
+    cmd->OMSetStencilRef(1);
+    cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cmd->IASetVertexBuffers(0, 1, &state_lines_.vbv);
+    cmd->IASetIndexBuffer(&state_lines_.ibv);
+    cmd->DrawIndexedInstanced(state_lines_.index_count, 1, 0, 0, 0);
   }
   if (theater_on && sector_lines_.index_count > 0 && pso_thick_ &&
       constants.sector_alpha > 0.f) {
@@ -1950,11 +2077,9 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->IASetIndexBuffer(&admin_lines_.ibv);
     cmd->DrawIndexedInstanced(admin_lines_.index_count, 1, 0, 0, 0);
   }
-  if (overlays) {
-    draw_hl_tris(player_fill_, 6);
-    draw_hl_tris(country_fill_, 4);
-    draw_hl_tris(region_fill_, 5);
-  }
+  draw_hl_tris(player_fill_, 6);
+  draw_hl_tris(country_fill_, 4);
+  draw_hl_tris(region_fill_, 5);
   auto draw_hl_lines = [&](GpuMesh& mesh, int slot) {
     if (mesh.index_count == 0 || !pso_thick_) {
       return;

@@ -127,4 +127,31 @@ DemoScene stage_demo_scene(Simulation& sim, const std::string& player, const std
   return out;
 }
 
+std::uint32_t stage_sector_attack(WorldState& world, WarRoom& room, const DemoScene& scene,
+                                  const std::string& region) {
+  MapSite contact;
+  if (scene.engagement == 0 || !room.engagement_site(scene.engagement, contact)) return 0;
+  auto& f = world.forces();
+  // Prefer a line company standing idle (armour, mechanised, infantry);
+  // the one already marching off keeps its route.
+  auto score = [](const Company& c) {
+    const auto role = company_role(c.units);
+    const int line = role == CompanyRole::Recon || role == CompanyRole::Artillery ? 0 : 2;
+    return line + (c.order == CompanyOrder::Move ? 0 : 1);
+  };
+  Company* pick = nullptr;
+  for (auto& c : f.companies()) {
+    if (c.owner != world.player_country() || c.region != region || c.engagement != 0 || c.training_days > 0) {
+      continue;
+    }
+    if (!pick || score(c) > score(*pick)) pick = &c;
+  }
+  if (!pick) return 0;
+  const auto id = pick->id;
+  if (room.move_to_site(world, id, contact.lat, contact.lon) != ForcesError::None) return 0;
+  if (auto* c = f.find_company(id); c && c->site_moving) c->site_progress_km = 0.4 * c->site_leg_km();
+  room.select_company(id);
+  return id;
+}
+
 } // namespace gsg::warroom

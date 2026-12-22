@@ -1,5 +1,6 @@
 add_executable(gsg_headless
   main.cpp
+  proof.cpp
 )
 
 target_link_libraries(gsg_headless PRIVATE gsg::sim gsg::data)
@@ -19,4 +20,14 @@ if(MSVC)
   target_compile_options(gsg_headless PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()
   target_compile_options(gsg_headless PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# Inertia proof scenarios (docs/INERTIA_ARCHITECTURE.md section 6). Each runs
+# four in-game years several times, so they carry the "proof" label and CI
+# runs them in their own step (ctest -L proof), apart from the quick tests.
+if(BUILD_TESTING)
+  foreach(scenario tanker divergence small lockin)
+    add_test(NAME proof_${scenario} COMMAND gsg_headless --proof ${scenario} --seed 1)
+    set_tests_properties(proof_${scenario} PROPERTIES LABELS proof TIMEOUT 1800)
+  endforeach()
 endif()

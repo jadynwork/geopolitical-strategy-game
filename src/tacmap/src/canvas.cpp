@@ -93,8 +93,8 @@ void Canvas::fill(const std::vector<Polygon>& contours, Rgba color) {
     const std::size_t n = poly.size();
     if (n < 3) continue;
     for (std::size_t i = 0; i < n; ++i) {
-      const Pt a = poly[i];
-      const Pt b = poly[(i + 1) % n];
+      const Pt a = poly[i] * scale_;
+      const Pt b = poly[(i + 1) % n] * scale_;
       minx = std::min(minx, a.x);
       maxx = std::max(maxx, a.x);
       miny = std::min(miny, a.y);
@@ -326,18 +326,19 @@ int Canvas::text(std::string_view s, float x, float y, int px, Rgba color, text:
                  bool shadow) {
   if (s.empty()) return 0;
   text::ScopedFace scope(face);
+  px = static_cast<int>(std::lround(static_cast<float>(px) * scale_));
   const auto m = text::measure(s, px);
   const int lh = text::cell_height(px);
   const int pad = 2;
   text::CoverageBuffer cov(m.width + pad * 2 + 2, lh + pad * 2);
   text::rasterize(s, cov, pad, pad, 255, px);
-  const int ix = static_cast<int>(std::lround(x)) - pad;
-  const int iy = static_cast<int>(std::lround(y)) - pad;
+  const int ix = static_cast<int>(std::lround(x * scale_)) - pad;
+  const int iy = static_cast<int>(std::lround(y * scale_)) - pad;
   if (shadow) {
     blit(cov, ix + 1, iy + 1, Rgba{0, 0, 0, static_cast<std::uint8_t>(std::min(255, color.a * 3 / 4))});
   }
   blit(cov, ix, iy, color);
-  return m.width;
+  return static_cast<int>(std::lround(static_cast<float>(m.width) / scale_));
 }
 
 int Canvas::text_width(std::string_view s, int px, text::Face face) {

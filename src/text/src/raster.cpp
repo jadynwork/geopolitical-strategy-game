@@ -117,6 +117,10 @@ bool truetype_enabled() noexcept { return detail::tt_loaded(detail::active_text_
 
 int cell_height() noexcept { return cell_height(0); }
 
+int default_pixel_size() noexcept {
+  return static_cast<int>(std::lround(detail::k_tt_pixel_size));
+}
+
 int cell_height(int pixel_size) noexcept {
   if (!detail::tt_loaded(detail::active_text_slot())) {
     return k_glyph_height;

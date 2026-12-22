@@ -4,6 +4,8 @@
 #include "gsg/sim/world_state.hpp"
 #include "test_harness.hpp"
 
+#include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 
@@ -136,7 +138,7 @@ GSG_TEST(military_save_load_preserves_values) {
   original.world().find_country("mex")->readiness = 0.4;
 
   const auto text = gsg::serialize_simulation(original);
-  GSG_EXPECT(text.find("version=48") != std::string::npos);
+  GSG_EXPECT(text.find("version=54") != std::string::npos);
   GSG_EXPECT(text.find("military_spending") != std::string::npos);
   GSG_EXPECT(text.find("army_strength") != std::string::npos);
   GSG_EXPECT(text.find("readiness") != std::string::npos);
@@ -161,9 +163,9 @@ GSG_TEST(military_v40_save_loads_default_readiness) {
   original.load_world_data(data);
   original.world().find_country("mex")->readiness = 0.8;
   auto text = gsg::serialize_simulation(original);
-  const auto ver = text.find("version=48");
+  const auto ver = text.find("version=54");
   GSG_EXPECT(ver != std::string::npos);
-  text.replace(ver, std::string("version=48").size(), "version=40");
+  text.replace(ver, std::string("version=54").size(), "version=40");
 
   gsg::Simulation old{};
   gsg::deserialize_simulation(old, text);
@@ -172,7 +174,7 @@ GSG_TEST(military_v40_save_loads_default_readiness) {
   GSG_EXPECT(old.world().find_country("mex")->army_strength ==
              gsg::EconomyParams::k_placeholder_initial_army_strength);
   const auto upgraded = gsg::serialize_simulation(old);
-  GSG_EXPECT(upgraded.find("version=48") != std::string::npos);
+  GSG_EXPECT(upgraded.find("version=54") != std::string::npos);
 }
 
 GSG_TEST(military_placeholder_does_not_suppress_unrest) {
@@ -275,4 +277,32 @@ GSG_TEST(military_ai_tracks_spending_player_does_not) {
   GSG_EXPECT(world.find_country("other")->army_strength == 0.5);
   // The player at default spending does not recruit from zero.
   GSG_EXPECT(world.find_country("testland")->army_strength == 0.0);
+}
+
+// A player country whose seeded military slider sits under the default kept
+// losing army every day until none was left (China, 1.7% of GDP, lost all 253
+// points in about 450 days). Cutting spending now shrinks the army only to
+// what the spending supports.
+GSG_TEST(military_player_below_default_keeps_the_army_its_spending_supports) {
+  for (const double start : {10.0, 30.0}) {
+    auto world = make_two_region_country(0.0);
+    for (auto& r : world.regions()) r.population = 1.0e6;
+    world.countries()[0].treasury = 1.0e6;
+    world.countries()[0].army_strength = start;
+    GSG_EXPECT(world.set_player_country("testland"));
+    GSG_EXPECT(world.set_military_spending("testland", 0.2));
+    // Shrinking runs 0.5 x (0.25 - 0.2) x 2 regions = 0.05 a day.
+    for (int i = 0; i < 400; ++i) {
+      world.apply_economy_day();
+      world.countries()[0].treasury = 1.0e6;
+    }
+    // 0.2 spending supports 40 x 0.2 x 2 regions = 16.
+    const double supported = gsg::EconomyParams::k_army_supported_per_region * 0.2 * 2.0;
+    const double army = world.find_country("testland")->army_strength;
+    if (start < supported) {
+      GSG_EXPECT(army == start);
+    } else {
+      GSG_EXPECT(std::abs(army - supported) < 1e-9);
+    }
+  }
 }

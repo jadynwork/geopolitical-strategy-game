@@ -24,7 +24,10 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure -C Release
+        run: ctest --test-dir build --output-on-failure -C Release -LE proof
+
+      - name: Inertia proof scenarios
+        run: ctest --test-dir build --output-on-failure -C Release -L proof -j 3
 
       - name: Smoke headless runner
         run: ./build/src/app/gsg_headless --days 10 --speed 2 --seed 1
@@ -35,10 +38,10 @@ jobs:
           cmake --build build/data-standalone --parallel
           ctest --test-dir build/data-standalone --output-on-failure
 
-      - name: Standalone CPU libraries (text, ui, draw, globe, borders, tactical, terrain, tacmap, warroom)
+      - name: Standalone CPU libraries (text, ui, draw, globe, borders, tactical, terrain, tacmap, warroom, game)
         run: |
           set -e
-          for lib in text ui draw globe borders tactical terrain tacmap warroom; do
+          for lib in text ui draw globe borders tactical terrain tacmap warroom game; do
             echo "::group::src/$lib"
             cmake -S src/$lib -B build/$lib -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
             cmake --build build/$lib --parallel
@@ -61,7 +64,7 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure -C Release
+        run: ctest --test-dir build --output-on-failure -C Release -LE proof
 
       - name: Smoke headless runner
         shell: pwsh

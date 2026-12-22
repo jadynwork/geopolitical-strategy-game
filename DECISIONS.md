@@ -183,3 +183,287 @@ older saves load with no rebel force.
 
 Reopen this when rebels need to raise companies of their own, take
 neighbouring regions, or be supplied by a foreign country.
+
+## D-020: Battles leave wounds, experience and damage behind (2026-12-18)
+
+Fix log item 7.
+
+Battle results used to reach the sim only as dead, wounded (both gone for
+good), lost vehicles and captures. Now:
+
+- Wounded leave the line into `Company::wounded`. Each day 4% of them return
+  (at least one) and 1% are invalided out, so about four in five come back
+  within a few weeks. Reinforcing a company back to full establishment sends
+  the rest home.
+- Each company keeps its named lead squad (`Company::lead_squad`): survivors
+  of its last battle, with their wounds (`health01`) and experience. The next
+  battle fields the same soldiers. Wounds heal 0.03 a day out of combat; the
+  dead are gone from the squad. The tactical layer tracks the commanded
+  side's squad, so a company gets its squad from the first battle it is the
+  commanded side of.
+- Company experience gain comes from the battle: 0.02, plus up to 0.06 for
+  kills per soldier fielded, plus 0.02 for winning (about 0.06 on average,
+  close to the old flat 0.05, which stays the fallback). Each squad survivor
+  gains 0.04 plus 0.04 per kill.
+- The share of the battlefield's cover reduced to rubble (`damage01`, about
+  0.06–0.14 on average by terrain) costs the region
+  `k_battle_infrastructure_damage` (0.05) × damage01 infrastructure. A battle
+  that wrecks a quarter or more of it (`k_battle_site_damage_threshold`, about
+  1 battle in 25) knocks the region's best resource site down a level.
+
+The save format is v49; older saves load with nobody wounded and squads named
+at the next battle.
+
+Reopen this when towns and sites appear on the battlefield as their own
+targets, or when wounded need medical spending to recover.
+
+## D-021: AI countries declare war, rarely and with a reason (2026-12-19)
+
+Fix log item 8. Only the player could declare war. Now an AI country can,
+through the same `set_war` the player uses, and every declaration is kept
+with its reason (`ForcesState::war_declarations`, saved from v50) and reads
+as "<aggressor> declares war on <target> <reason>".
+
+An AI only declares against a country it borders, after the first 180 days of
+a game, at most once every two years, with at least two ready companies, and
+never while already at war. Each AI decision (every 30 days) checks four
+reasons in order, each turning into war on a seeded roll:
+
+- Defend an ally: the neighbour is at war with its ally (30%).
+- Take back a breakaway: the neighbour seceded from it, and it is stronger (10%).
+- Hostile border: relation at or below -0.5 and twice the neighbour's army (5%).
+- Turmoil: a militarist government (`government_personality`) with twice the
+  army of a neighbour whose approval is under 0.45 or which has a region in
+  rebellion (5%).
+
+In a 5-year game from the roster with default play this gives about 6 AI wars
+(all turmoil wars, since relations start neutral). Two AI countries at war
+make peace after a year, or when a capital falls. AI countries keep 3
+companies at peace and raise 4 plus one per 5 points of army strength at war,
+up to 12 (was a flat 6 at most).
+
+Reopen this when relations come from real data, or when wars need goals
+(take a region, then stop) instead of a one-year limit.
+
+## D-022: Vehicles lost in battle cost Materials (2026-12-19)
+
+Fix log item 18. The battle screen said equipment losses consume Materials;
+the sim only removed the vehicles. Now each vehicle a company loses costs its
+owner `k_materials_per_vehicle` (2, against a region's default stock of 100)
+of Materials, drawn from the owner's regions in proportion to their stocks
+and capped at what they hold. The battle report keeps what each side spent.
+Garrisons and rebels have no vehicles and spend nothing.
+
+Reopen this when equipment is produced and stockpiled as its own good.
+
+## D-023 to D-034: Inertia and compounded accomplishment (2026-12-21)
+
+Jadyn approved `docs/INERTIA_ARCHITECTURE.md` on 2026-12-21, and its phases
+landed as PRs #93 to #100 plus the P4 tuning. Each decision keeps its full
+note, with every constant, in `docs/decisions/`; the summary here says what
+changed and what would reopen it. All constants are still PLACEHOLDERS that
+the proof scenarios (`gsg_headless --proof`, ctest label `proof`) hold in
+place.
+
+- **D-023 Save contract (v51)** (`2026-12-21-inertia-save-contract.md`): every
+  saved field the inertia work needs was added at once with neutral defaults,
+  so later slices added dynamics without format bumps. Later bumps: v52
+  anchors, v53 law day counters, v54 starting sliders.
+- **D-024 Stocks and build lag (v52)** (`2026-12-21-inertia-stocks-and-build-lag.md`):
+  effort pipelines with a lag that grows with mass, and industrial depth,
+  trust and doctrine stocks that move toward a target set by effort and set
+  potential output, so a cut no longer erases two years of building within
+  months. Reopen when knowledge gets its own build lag.
+- **D-025 Laws as sticky commitments (v53)** (`2026-12-21-laws-as-sticky-commitments.md`):
+  nine laws that hold slider bands and speed their engine, paid for with
+  political capital, with a cooldown and an unrest cost on change. Reopen
+  when AI governments adopt laws (left out: see D-028).
+- **D-026 War exhaustion, goals and rebuilding** (`2026-12-21-war-exhaustion-goals-and-rebuilding.md`):
+  AI wars end on exhaustion or a held goal, with D-021's one-year timer kept
+  as a three-year safety stop; battle damage costs output until Materials
+  rebuild it; wounded heal only in the rear. This reopens D-020 and D-021 as
+  their own reopen clauses asked.
+- **D-027 Bandwidth, ratchets and mass** (`2026-12-21-bandwidth-ratchets-and-mass.md`):
+  effort shares a bandwidth set by mass and trust; light countries build
+  faster; spending flows give only a quarter of a change's old boost; six
+  ratchets lock in milestones with effects; laws get their special effects.
+  The D-014 debt brake is skipped for a Fiscal Rule holder.
+- **D-028 AI gravity, crises and durable alliances** (`2026-12-21-ai-gravity-crises-and-durable-alliances.md`):
+  AI stances follow other countries' stocks against their start, with a
+  reason; a rising neighbour raises AI military; most war reasons first build
+  a grievance and a 60-day crisis the target can defuse (D-021 reopened
+  again); trusted alliances survive a dip. AI law adoption waits: AI
+  governments trim programs toward zero, so most bands would move the
+  five-year baseline.
+- **D-029 to D-033 The five pages** (`policy-page-inertia`,
+  `overview-engines-and-milestones`, `military-page-doctrine-and-exhaustion`,
+  `diplomacy-page-stances-and-crises`, `trade-page-resilience`): what each
+  page now shows, and the old figures it replaced (D-016's Stability line,
+  the Deterrence row, the placeholder trade pairs, the Military page's
+  population graph).
+- **D-034 Tuning and lock-in proofs** (`2026-12-21-inertia-tuning-and-lock-in.md`):
+  see that note.
+
+Region overlays for war damage and rotation (P3f) wait for the region view
+(#88).
+
+## D-035: AI countries pass laws and judge peace offers (2026-12-21)
+
+AI governments enact and repeal laws by need, then by personality, and a peace
+offer from the player is accepted only for the reasons that end a war between
+two AI countries. Reopens D-028 (AI law adoption was left out) and D-026. Full
+note: `docs/decisions/2026-12-21-ai-laws-and-peace-offers.md`. Reopen when wars
+need negotiated terms, or when AI countries should adopt a second favourite.
+
+## D-036: HQ, supply depots and the supply trace (2026-12-21)
+
+Fix log item 17, and the refit half of `docs/INERTIA_ARCHITECTURE.md` 2.9.
+Each country's capital is its national HQ. It can also build supply depots
+($150M, $15M a year, at most 8) in its own regions; a depot serves whoever
+holds its region, so a captured depot changes sides. Each day the sim traces
+each army owner's supply (`gsg/sim/supply.hpp`):
+
+- **The network** is every region the country or an ally holds, not in
+  rebellion, connected overland to the capital or a depot. It is fully
+  supplied. Held ground with no overland route (an island, an exclave) is
+  supplied by sea unless it touches an enemy's ground, which makes it a
+  pocket cut off at the front. A country that has lost its capital and holds
+  no depot runs the war from its most populous region left.
+- **Past the network**, supply reaches 300 km into enemy ground (800 km from
+  a depot), times (0.5 + infrastructure) of the region it leaves from, and
+  fades over the last 200 km. Battle damage to infrastructure shortens it.
+- **Effects.** Wounded return and vehicles refit only in the rear and at
+  supply 0.75 or better (wound return also scales with supply). Refit
+  rebuilds one vehicle a day per company from the owner's Materials at
+  D-022's rate, and counts as Materials strain while at war. Morale rests
+  lower out of supply, and below 0.5 men fall out sick or hurt (they join the
+  wounded). AI countries at war build a depot by their worst-supplied
+  company, up to 3.
+
+Depots are saved as optional keys (`depot_count`, `depot.N.region`): older
+saves load with none and the save version is unchanged. Supply itself is
+derived each day and not saved. The war room shows depots on the map, a
+depot row on the Resources card, and OUT OF SUPPLY or LOW SUPPLY on the
+player's company labels. Region overlays for supply wait for the region
+view work.
+
+Reopen when supply should carry fuel, ammunition and food as goods (fix log
+item 19), or when sea lanes and naval blockades exist.
+
+## D-037: War support and armies living on Food, Energy and Materials (2026-12-21)
+
+Fix log item 19, the war-support and supply-goods parts. **War support** is
+derived from the inertia war exhaustion, not a second meter (never saved):
+`0.6 + 0.2 · trust + 0.25 while defending a declared war − 1.5 · exhaustion`,
+clamped to [0, 1] (`gsg/sim/war_support.hpp`). At war, under 0.35 every region
+the country holds gains up to 0.002 unrest a day; under 0.2 it accepts a
+peace offer, and two AI countries settle, as they already did on exhaustion.
+
+**Army goods** come from the owner's national stocks, drawn from its regions
+in proportion to what each holds: soldiers eat 0.0003 Food a day (three
+civilians' worth), vehicles burn 0.05 Energy a day on the march and 0.1 in
+combat (on top of Energy slowing armour), and each battle fires 0.004
+Materials per soldier and 0.5 per artillery battery (on top of D-022's lost
+vehicles; the battle report keeps them apart). Under a quarter of the default
+stock, hungry troops count as under-supplied (D-036's morale and attrition),
+and short ammunition weakens a company in battle, to half strength with none.
+
+Not covered yet: espionage, nuclear weapons, international bodies, and a
+scaling test for very large armies. Reopen when equipment and ammunition
+become goods of their own.
+
+## D-038: Rules and tuning read from data files (2026-12-22)
+
+Fix log item 28. Unit specs, the law catalogue and resource site economics
+live in `data/world/rules/units.csv`, `laws.csv` and `sites.csv`, and the
+`double` constants of the `*Params` structs (475 of them) in `tuning.csv` as
+`Struct.k_name,value` rows. The game and the headless runner load the folder
+at startup; a bad file stops startup with the file and row named. The
+compiled values stay as the defaults, so tests and tools run without data,
+and the shipped files hold exactly those values (tests check every field).
+
+The constants became `static inline double`, so the code still reads them by
+name. Fifteen are used in constant expressions (the ratchet band tables, the
+days per year, two resource-stock seeds) and stay `static constexpr` for now;
+integer counts and day thresholds also stay in code. Rules are global and
+not saved: a save loads under the rules in force. Values computed at program
+start from a constant don't see a later file; none do today.
+
+Reopen when a mod or scenario needs its own rules folder, or when a save
+must carry the rules it was played under.
+
+## D-039: Regimes, factions and elite support (2026-12-22)
+
+Fix log item 20, step 1 (docs/POLITICS_PLAN.md). Every country has a
+**regime**: the roster's government type sets it (republics and
+constitutional monarchies Democracy, absolute monarchies and one-party states
+Autocracy, unknown Hybrid), and an optional `regime` key overrides it for
+republics and monarchies that are hybrid or authoritarian in practice (76 roster entries,
+after the EIU Democracy Index categories). Four **factions** (Business,
+Labour, Security, Rural) each hold support in [0, 1] that closes on a target
+at 2 per year; targets come from the sliders, laws and results (tax and
+output gap and inflation; welfare, health, joblessness and food prices;
+military and policing spending and war exhaustion; farm spending, food and
+energy prices and unrest). **Elite support** is their influence-weighted
+mean, with a per-regime influence table. It multiplies political capital
+regeneration by `0.5 + elite support`, and pulls approval toward itself at
+0.25 a year in hybrid regimes and 0.5 in autocracies (not in democracies).
+
+Saved as optional keys `politicsN_regime` and `politicsN_support`. Saves
+without them load unseeded (Hybrid, even support, no faction effects), so
+they play on as before. The scalar constants are in the tuning file (D-038);
+the per-regime influence and approval-pull tables stay compiled.
+
+## D-040: Elections, coups and crackdowns (2026-12-22)
+
+Fix log item 20, steps 2 and 3. **Democracies vote** every 4 years, the first
+vote staggered across the first 4 years so the world does not vote on one
+day; 180 days of approval under 0.25 call a snap vote 60 days out. The vote
+share is approval plus 0.1 per point of Labour and of Rural support over 0.5,
+with a ±3-point swing from a hash of the country and the day (not the world
+RNG, so saves and the proofs stay comparable). 45% wins: +5 political
+capital (the cap is 10) and +0.03 approval. **Losing is a setback** (the
+recommended rule; Jadyn's answer is pending): political capital to 0, the
+newest law repealed, approval reset to 0.5, and two years in which capital
+regenerates at half speed. The new government governs the way its strongest
+faction wants (Business growth, Labour populist, Security militarist, Rural
+austerity), which changes how an AI country sets its sliders, picks laws and
+weighs war.
+
+**Hybrid regimes and autocracies** risk a coup once elite support stays under
+0.30 with Security under 0.35 for 120 days; then a 15% roll each month. A
+coup zeroes political capital, costs 0.1 approval, adds 0.15 unrest
+everywhere ("Change of government"), raises Security support to 0.7, turns a
+hybrid regime into an autocracy and installs a militarist government. The
+player keeps the country. A **crackdown** (`order_crackdown`, outside
+democracies, every 180 days at most) raises policing by 0.2, costs 0.15
+Labour support and 0.03 unrest, and closes the coup risk.
+
+The country a proof scenario scripts (`set_scripted_laws`) faces no
+elections or coups, which would repeal its scripted laws mid-plan; the other
+194 countries vote and plot in the proofs as in the game. Saved in the
+optional `politicsN_clock` key. Events (election ahead, snap
+election, won, lost, coup risk, coup, crackdown) go to a feed for the news,
+not saved; putting them and a Factions card on screen is for the screen
+layout work. The roster override list grows to 76, adding Gulf and other
+monarchies that are not democracies in practice.
+
+## D-042: Battle ground, light and labels (2026-12-22)
+
+Fix log items 22 and 24, made while Jadyn was away; every number is a
+one-line change. **Town battles** are built from walled mud-brick
+compounds, after the Gao reference. Each block between the two roads holds
+one or two yards with 1 to 3 houses against the walls, a gate onto each
+road and a breach or two. The attackers' corner keeps its open deployment
+tiles, and there is one shipping container instead of two, with 14 loose
+props instead of 30. A final pass joins every closed pocket of open ground
+to the rest of the map by felling a tree, clearing a rock or breaching a
+wall, never cutting a house. Woodland, jungle and arctic maps had such
+pockets before this change. A test now walks every biome over 40 seeds.
+**Light**: the sun sits about 40° up instead of 50°, at 1.42 strength
+instead of 1.22, with sky fill at 0.70 instead of 0.84 and bounce at 0.34
+instead of 0.42. Unit contact shadows are at 0.58 instead of 0.4. The tone
+curve gets a stronger S-curve (0.5 instead of 0.35), and saturation is 0.86
+instead of 0.8. **Labels**: unit labels are placed after the HUD panels and
+step around them and around each other. A label with no free spot is left
+out, unless it belongs to the selected or targeted unit.

@@ -5,6 +5,9 @@
 #include "gsg/sim/external.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/industry.hpp"
+#include "gsg/sim/inertia.hpp"
+#include "gsg/sim/laws.hpp"
+#include "gsg/sim/politics.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/rng.hpp"
 
@@ -555,6 +558,7 @@ namespace gsg {
 ///     default new game has no alliances; breakaways start hostile → not allied
 ///   foreign aid (player decision via send_aid / --aid; PLACEHOLDER):
 ///     donor sends treasury to recipient; amount conserved (min(request, donor treasury))
+///       in value: the recipient gets it in its own units (convert_treasury)
 ///     reject self-aid and negative amounts; never creates money or debt for aid
 ///     relation += sent * k_aid_relation_per_treasury_unit (clamp [-1, 1])
 ///     does not form alliances by itself; hostile pairs may still receive aid
@@ -577,7 +581,22 @@ namespace gsg {
 ///       relation to <= k_relation_hostile_threshold (stance drift cannot raise it)
 ///     peace: clears war only; does not restore alliance or make relation friendly
 ///     default new game has no wars
-///   does not change treasury, debt, or resource stocks by itself (except via send_aid)
+///   trade agreements (player decision via propose_trade_pact in diplomacy.hpp;
+///     PLACEHOLDER; unordered; saved as optional keys inside v48):
+///     form only when the pair can trade (no war, no sanctions, not hostile)
+///     each day while active: the relation target (mean of stances) is lifted
+///       by k_pact_relation_lift up to k_pact_relation_target
+///       (pact_relation_target); AI partners also add
+///       AssessmentParams::k_trade_pact to their stance; ends when the pair
+///       can no longer trade (war, sanctions either way, hostile relation)
+///     each partner's treasury += k_pact_income_rate * min(partner GDPs) / 365
+///       a day, the smaller GDP compared in US dollars and paid in each
+///       partner's own units (period.trade; last_pact_income). Unlike the
+///       private resource trade below, this is a budget line (customs and
+///       state business), so it reaches fiscal-calibrated treasuries too
+///     resource-trade prices between partners count relation + k_pact_price_bonus
+///   does not change treasury, debt, or resource stocks by itself (except via
+///     send_aid and trade agreement income)
 ///
 ///   international trade (after domestic sharing):
 ///     a country whose non-rebelling regions are still short may buy from
@@ -643,199 +662,199 @@ namespace gsg {
 ///       bill becomes debt. Both are the "net_exports" contribution
 ///   unrest clamped to [0, 1]
 struct EconomyParams {
-  static constexpr double k_placeholder_initial_treasury = 100.0;
-  static constexpr double k_placeholder_region_production = 10.0;
-  static constexpr double k_placeholder_upkeep_per_region = 2.0;
-  static constexpr double k_placeholder_broke_unrest_raise = 0.01;
-  static constexpr double k_placeholder_stable_unrest_recover = 0.0005;
+  static inline double k_placeholder_initial_treasury = 100.0;
+  static inline double k_placeholder_region_production = 10.0;
+  static inline double k_placeholder_upkeep_per_region = 2.0;
+  static inline double k_placeholder_broke_unrest_raise = 0.01;
+  static inline double k_placeholder_stable_unrest_recover = 0.0005;
   /// Share of the gap to baseline unrest recovered per day, when that is larger
   /// than the flat step (balance D-008).
-  static constexpr double k_unrest_recover_rate = 0.01;
+  static inline double k_unrest_recover_rate = 0.01;
   /// Unrest per unit of debt/GDP, capped so one day cannot skip the rebellion timer.
-  static constexpr double k_debt_unrest_rate = 0.01;
-  static constexpr double k_debt_unrest_cap = 0.02;
-  static constexpr double k_default_spending_level = 0.5;
-  static constexpr double k_placeholder_public_spend_per_region = 3.0;
-  static constexpr double k_placeholder_spend_unrest_relief = 0.004;
-  static constexpr double k_default_tax_rate = 0.5;
-  static constexpr double k_placeholder_tax_unrest_pressure = 0.004;
+  static inline double k_debt_unrest_rate = 0.01;
+  static inline double k_debt_unrest_cap = 0.02;
+  static inline double k_default_spending_level = 0.5;
+  static inline double k_placeholder_public_spend_per_region = 3.0;
+  static inline double k_placeholder_spend_unrest_relief = 0.004;
+  static inline double k_default_tax_rate = 0.5;
+  static inline double k_placeholder_tax_unrest_pressure = 0.004;
   /// Harsh policy (D-018): daily unrest per unit of tax above
   /// k_harsh_tax_rate or spending below k_harsh_spending_level, on top of the
   /// linear terms. With recovery pulling at k_unrest_recover_rate a day, one
   /// harsh lever settles in protests and both together end in revolt. Both
   /// limits sit outside the AI's slider range (k_ai_tax_max 0.80 is reachable
   /// only in theory: the AI targets at most 0.62 tax and 0.35 spending).
-  static constexpr double k_harsh_policy_unrest = 0.015;
-  static constexpr double k_harsh_tax_rate = 0.70;
-  static constexpr double k_harsh_spending_level = 0.30;
+  static inline double k_harsh_policy_unrest = 0.015;
+  static inline double k_harsh_tax_rate = 0.70;
+  static inline double k_harsh_spending_level = 0.30;
   /// Share of statutory tax that is income tax. Exact in binary.
-  static constexpr double k_revenue_income_share = 0.5;
+  static inline double k_revenue_income_share = 0.5;
   /// Share of statutory tax that is consumption tax. Production tax is the rest.
-  static constexpr double k_revenue_consumption_share = 0.25;
+  static inline double k_revenue_consumption_share = 0.25;
   /// Income-tax yield lost per unit of unemployment above the default rate.
-  static constexpr double k_revenue_unemployment_yield = 0.5;
+  static inline double k_revenue_unemployment_yield = 0.5;
   /// Consumption-tax yield lost per unit the domestic price index sits above 1.
-  static constexpr double k_revenue_price_yield = 0.5;
-  static constexpr double k_default_military_spending = 0.25;
-  static constexpr double k_placeholder_military_cost_per_region = 4.0;
-  static constexpr double k_placeholder_army_growth_per_region = 0.5;
-  static constexpr double k_placeholder_initial_army_strength = 10.0;
-  static constexpr double k_army_upkeep_per_strength = 0.1;
+  static inline double k_revenue_price_yield = 0.5;
+  static inline double k_default_military_spending = 0.25;
+  static inline double k_placeholder_military_cost_per_region = 4.0;
+  static inline double k_placeholder_army_growth_per_region = 0.5;
+  static inline double k_placeholder_initial_army_strength = 10.0;
+  static inline double k_army_upkeep_per_strength = 0.1;
   /// Active personnel represented by one army point. Exact in binary.
-  static constexpr double k_personnel_per_strength = 10000.0;
+  static inline double k_personnel_per_strength = 10000.0;
   /// Military spending / GDP that seeds the default slider. 2% of GDP → 0.25.
-  static constexpr double k_military_gdp_share_at_default = 0.02;
+  static inline double k_military_gdp_share_at_default = 0.02;
   /// Strength whose daily upkeep equals military_cost at spending 1, per region.
   /// 0.25 * this is the placeholder army of 10 for one region.
-  static constexpr double k_army_supported_per_region = 40.0;
+  static inline double k_army_supported_per_region = 40.0;
   /// Share of population that can be under arms. Above this, recruitment stops.
-  static constexpr double k_max_mobilization = 0.20;
+  static inline double k_max_mobilization = 0.20;
   /// Neutral readiness. Matches the default military slider. Saved.
-  static constexpr double k_default_readiness = 0.25;
+  static inline double k_default_readiness = 0.25;
   /// Daily step of readiness toward its spending-and-research target.
-  static constexpr double k_readiness_step = 0.01;
+  static inline double k_readiness_step = 0.01;
   /// Readiness target is military_spending * (1 + this * research_level).
-  static constexpr double k_research_readiness_factor = 0.5;
+  static inline double k_research_readiness_factor = 0.5;
   /// Power projection = deterrence * (this + research_level).
-  static constexpr double k_projection_research_base = 0.25;
+  static inline double k_projection_research_base = 0.25;
   /// Unrest removed per point of deterrence above the placeholder score.
-  static constexpr double k_deterrence_unrest = 0.0004;
+  static inline double k_deterrence_unrest = 0.0004;
   /// Unrest removed per point of power projection above the placeholder score.
-  static constexpr double k_projection_unrest = 0.0004;
+  static inline double k_projection_unrest = 0.0004;
   /// Cap on military unrest relief so one day cannot clear a rebellion.
-  static constexpr double k_military_unrest_cap = 0.01;
-  static constexpr double k_rebellion_unrest_threshold = 0.75;
-  static constexpr double k_rebellion_end_unrest = 0.40;
+  static inline double k_military_unrest_cap = 0.01;
+  static inline double k_rebellion_unrest_threshold = 0.75;
+  static inline double k_rebellion_end_unrest = 0.40;
   static constexpr std::uint32_t k_rebellion_days_required = 30;
   /// Further consecutive days spent rebelling before secession (after the
   /// 30-day start threshold has already made the region rebelling).
   static constexpr std::uint32_t k_secession_rebelling_days_required = 60;
   /// Daily unrest added to every sibling region when the whole population
   /// rebels; scaled by the rebelling population share (not region count).
-  static constexpr double k_rebellion_spread_unrest_share = 0.01;
+  static inline double k_rebellion_spread_unrest_share = 0.01;
   /// Daily approval lost when the whole population rebels (population share).
-  static constexpr double k_rebellion_approval_penalty_share = 0.005;
+  static inline double k_rebellion_approval_penalty_share = 0.005;
   /// PLACEHOLDER army tied down per owned rebelling region each day.
   /// Daily army strength tied down when the whole population rebels.
-  static constexpr double k_rebellion_army_tie_down_share = 0.25;
+  static inline double k_rebellion_army_tie_down_share = 0.25;
   /// Share of a rebelling region's population share of the owner's army
   /// that defects to the rebels the day the rebellion starts. PLACEHOLDER.
-  static constexpr double k_rebel_army_share = 1.0;
+  static inline double k_rebel_army_share = 1.0;
   /// Five unrest stages (DESIGN.md "Stability and rebellion"): grumbling ->
   /// protests -> strikes/riots -> insurgency -> civil war, then secession.
   /// Grumbling and protests are read from today's unrest; strikes/riots is
   /// unrest at or above k_rebellion_unrest_threshold before the 30-day timer
   /// makes the region rebel; insurgency is rebelling; civil war is rebelling
   /// for k_civil_war_rebelling_days or more. PLACEHOLDER thresholds.
-  static constexpr double k_grumbling_unrest_threshold = 0.45;
-  static constexpr double k_protest_unrest_threshold = 0.60;
+  static inline double k_grumbling_unrest_threshold = 0.45;
+  static inline double k_protest_unrest_threshold = 0.60;
   static constexpr std::uint32_t k_civil_war_rebelling_days = 30;
   /// Daily approval lost when the whole population protests (population share).
-  static constexpr double k_protest_approval_penalty_share = 0.002;
+  static inline double k_protest_approval_penalty_share = 0.002;
   /// Daily approval lost when the whole population strikes or riots.
-  static constexpr double k_riot_approval_penalty_share = 0.003;
+  static inline double k_riot_approval_penalty_share = 0.003;
   /// Daily fraction of a striking/rioting region's GDP lost to stoppages.
-  static constexpr double k_riot_gdp_loss_rate = 0.001;
+  static inline double k_riot_gdp_loss_rate = 0.001;
   /// Daily unrest added to sibling regions when the whole population riots.
-  static constexpr double k_riot_spread_unrest_share = 0.005;
+  static inline double k_riot_spread_unrest_share = 0.005;
   /// Extra daily army tied down, on top of insurgency, when the whole
   /// population is in civil war (so civil war ties down twice as much).
-  static constexpr double k_civil_war_army_tie_down_share = 0.25;
+  static inline double k_civil_war_army_tie_down_share = 0.25;
   /// Extra daily sibling unrest, on top of insurgency, in civil war.
-  static constexpr double k_civil_war_spread_unrest_share = 0.01;
-  static constexpr double k_default_region_population = 1000000.0;
-  static constexpr double k_population_growth_rate = 0.00005;
-  static constexpr double k_default_infrastructure = 0.5;
-  static constexpr double k_default_infrastructure_investment = 0.0;
-  static constexpr double k_placeholder_infra_invest_cost_per_region = 3.0;
-  static constexpr double k_placeholder_infra_invest_gain = 0.002;
+  static inline double k_civil_war_spread_unrest_share = 0.01;
+  static inline double k_default_region_population = 1000000.0;
+  static inline double k_population_growth_rate = 0.00005;
+  static inline double k_default_infrastructure = 0.5;
+  static inline double k_default_infrastructure_investment = 0.0;
+  static inline double k_placeholder_infra_invest_cost_per_region = 3.0;
+  static inline double k_placeholder_infra_invest_gain = 0.002;
   /// Slow enough that default production (no investment) still covers use for
   /// several years, so the starting stockpile is not exhausted.
-  static constexpr double k_placeholder_infra_decay = 0.00001;
+  static inline double k_placeholder_infra_decay = 0.00001;
   /// Starting level for the program sliders in a new game, set by
   /// WorldState::seed_starting_programs (DECISIONS.md D-017). Where the PR 16
   /// pack has no spending share for a program, this neutral placeholder stands.
   /// The model default below stays 0, so model tests keep their baseline.
-  static constexpr double k_neutral_program_spending = 0.25;
+  static inline double k_neutral_program_spending = 0.25;
   /// Research sourced as R&D spending / GDP maps to the slider with this share
   /// at slider 1 (D-017). Approximate: the calibrated cost scale moves the
   /// realised share by country.
-  static constexpr double k_research_share_at_full = 0.10;
-  static constexpr double k_default_education_investment = 0.0;
-  static constexpr double k_placeholder_edu_invest_cost_per_region = 3.0;
-  static constexpr double k_placeholder_edu_invest_gain = 0.002;
-  static constexpr double k_default_healthcare_investment = 0.0;
-  static constexpr double k_placeholder_health_invest_cost_per_region = 3.0;
-  static constexpr double k_placeholder_health_invest_gain = 0.002;
-  static constexpr double k_default_anti_corruption_spending = 0.0;
-  static constexpr double k_placeholder_anti_corruption_cost_per_region = 3.0;
-  static constexpr double k_placeholder_anti_corruption_reduction = 0.002;
-  static constexpr double k_default_policing_spending = 0.0;
-  static constexpr double k_placeholder_policing_cost_per_region = 3.0;
-  static constexpr double k_placeholder_policing_crime_reduction = 0.002;
-  static constexpr double k_placeholder_policing_unrest_reduction = 0.002;
-  static constexpr double k_default_welfare_spending = 0.0;
-  static constexpr double k_placeholder_welfare_cost_per_region = 3.0;
-  static constexpr double k_placeholder_welfare_unemployment_reduction = 0.002;
-  static constexpr double k_default_research_spending = 0.0;
-  static constexpr double k_placeholder_research_cost_per_region = 3.0;
-  static constexpr double k_placeholder_research_education_gain = 0.001;
-  static constexpr double k_default_research_level = 0.0;
-  static constexpr double k_research_level_gain = 0.002;
-  static constexpr double k_research_level_decay = 0.0001;
-  static constexpr double k_research_production_factor = 0.5;
+  static inline double k_research_share_at_full = 0.10;
+  static inline double k_default_education_investment = 0.0;
+  static inline double k_placeholder_edu_invest_cost_per_region = 3.0;
+  static inline double k_placeholder_edu_invest_gain = 0.002;
+  static inline double k_default_healthcare_investment = 0.0;
+  static inline double k_placeholder_health_invest_cost_per_region = 3.0;
+  static inline double k_placeholder_health_invest_gain = 0.002;
+  static inline double k_default_anti_corruption_spending = 0.0;
+  static inline double k_placeholder_anti_corruption_cost_per_region = 3.0;
+  static inline double k_placeholder_anti_corruption_reduction = 0.002;
+  static inline double k_default_policing_spending = 0.0;
+  static inline double k_placeholder_policing_cost_per_region = 3.0;
+  static inline double k_placeholder_policing_crime_reduction = 0.002;
+  static inline double k_placeholder_policing_unrest_reduction = 0.002;
+  static inline double k_default_welfare_spending = 0.0;
+  static inline double k_placeholder_welfare_cost_per_region = 3.0;
+  static inline double k_placeholder_welfare_unemployment_reduction = 0.002;
+  static inline double k_default_research_spending = 0.0;
+  static inline double k_placeholder_research_cost_per_region = 3.0;
+  static inline double k_placeholder_research_education_gain = 0.001;
+  static inline double k_default_research_level = 0.0;
+  static inline double k_research_level_gain = 0.002;
+  static inline double k_research_level_decay = 0.0001;
+  static inline double k_research_production_factor = 0.5;
   /// Matching national spend boosts that resource's regional output.
-  static constexpr double k_resource_primary_boost = 1.0;
+  static inline double k_resource_primary_boost = 1.0;
   /// Cross-resource spend boost (weaker than primary).
-  static constexpr double k_resource_secondary_boost = 0.1;
-  static constexpr double k_default_stability_spending = 0.0;
-  static constexpr double k_placeholder_stability_cost_per_region = 3.0;
-  static constexpr double k_placeholder_stability_unrest_reduction = 0.002;
-  static constexpr double k_default_agriculture_spending = 0.0;
-  static constexpr double k_placeholder_agriculture_cost_per_region = 3.0;
-  static constexpr double k_placeholder_agriculture_food_gain = 1.0;
-  static constexpr double k_default_energy_spending = 0.0;
-  static constexpr double k_placeholder_energy_cost_per_region = 3.0;
-  static constexpr double k_placeholder_energy_stock_gain = 1.0;
-  static constexpr double k_default_materials_spending = 0.0;
-  static constexpr double k_placeholder_materials_cost_per_region = 3.0;
-  static constexpr double k_placeholder_materials_stock_gain = 1.0;
-  static constexpr double k_default_unemployment = 0.05;
-  static constexpr double k_unemployment_unrest_weight = 0.25;
-  static constexpr double k_unemployment_adjust_step = 0.002;
-  static constexpr double k_unemployment_unrest_pressure = 0.002;
+  static inline double k_resource_secondary_boost = 0.1;
+  static inline double k_default_stability_spending = 0.0;
+  static inline double k_placeholder_stability_cost_per_region = 3.0;
+  static inline double k_placeholder_stability_unrest_reduction = 0.002;
+  static inline double k_default_agriculture_spending = 0.0;
+  static inline double k_placeholder_agriculture_cost_per_region = 3.0;
+  static inline double k_placeholder_agriculture_food_gain = 1.0;
+  static inline double k_default_energy_spending = 0.0;
+  static inline double k_placeholder_energy_cost_per_region = 3.0;
+  static inline double k_placeholder_energy_stock_gain = 1.0;
+  static inline double k_default_materials_spending = 0.0;
+  static inline double k_placeholder_materials_cost_per_region = 3.0;
+  static inline double k_placeholder_materials_stock_gain = 1.0;
+  static inline double k_default_unemployment = 0.05;
+  static inline double k_unemployment_unrest_weight = 0.25;
+  static inline double k_unemployment_adjust_step = 0.002;
+  static inline double k_unemployment_unrest_pressure = 0.002;
   /// Extra unemployment target per unit of the previous day's fractional GDP fall.
-  static constexpr double k_unemployment_gdp_drop_weight = 1.0;
+  static inline double k_unemployment_gdp_drop_weight = 1.0;
   /// Cap on that GDP-fall term so one crash cannot jump the target to 1.
-  static constexpr double k_unemployment_gdp_drop_cap = 0.25;
+  static inline double k_unemployment_gdp_drop_cap = 0.25;
   /// Extra target when food, energy, and materials are all below a one-day reserve.
-  static constexpr double k_unemployment_shortage_weight = 0.15;
+  static inline double k_unemployment_shortage_weight = 0.15;
   /// Extra target while the owner is at war with any country.
-  static constexpr double k_unemployment_war_pressure = 0.05;
+  static inline double k_unemployment_war_pressure = 0.05;
   /// Extra target while the owner has at least one rebelling region.
-  static constexpr double k_unemployment_rebellion_pressure = 0.05;
+  static inline double k_unemployment_rebellion_pressure = 0.05;
   /// Target relief per unit of education above the default level.
-  static constexpr double k_unemployment_education_relief = 0.10;
+  static inline double k_unemployment_education_relief = 0.10;
   /// Target relief at full infrastructure investment.
-  static constexpr double k_unemployment_investment_relief = 0.05;
+  static inline double k_unemployment_investment_relief = 0.05;
   /// Target relief per unit of public spending above the neutral level.
-  static constexpr double k_unemployment_spending_relief = 0.10;
+  static inline double k_unemployment_spending_relief = 0.10;
   /// Share of regional output lost when every input stock is empty.
-  static constexpr double k_shortage_output_cut = 0.5;
+  static inline double k_shortage_output_cut = 0.5;
   /// Approval target drop per unit of unemployment above the default rate.
-  static constexpr double k_approval_unemployment_weight = 0.25;
-  static constexpr double k_approval_unemployment_cap = 0.20;
-  static constexpr double k_default_debt = 0.0;
-  static constexpr double k_default_debt_repayment = 0.0;
-  static constexpr double k_debt_repayment_scale = 10.0;
-  static constexpr double k_default_resource_stock = 100.0;
+  static inline double k_approval_unemployment_weight = 0.25;
+  static inline double k_approval_unemployment_cap = 0.20;
+  static inline double k_default_debt = 0.0;
+  static inline double k_default_debt_repayment = 0.0;
+  static inline double k_debt_repayment_scale = 10.0;
+  static inline double k_default_resource_stock = 100.0;
   static constexpr double k_food_consumption_per_population = 0.0001;
-  static constexpr double k_food_empty_unrest = 0.001;
-  static constexpr double k_food_shortage_unrest = 0.0005;
-  static constexpr double k_energy_consumption_per_population = 0.0001;
-  static constexpr double k_materials_consumption_per_population = 0.0001;
+  static inline double k_food_empty_unrest = 0.001;
+  static inline double k_food_shortage_unrest = 0.0005;
+  static inline double k_energy_consumption_per_population = 0.0001;
+  static inline double k_materials_consumption_per_population = 0.0001;
   /// Shortage band: stock below this many days of local daily use.
-  static constexpr double k_resource_shortage_coverage_days = 1.0;
+  static inline double k_resource_shortage_coverage_days = 1.0;
   /// Days of self-consumption covered by default starting stocks in new games.
   static constexpr double k_starting_resource_days = 90.0;
 
@@ -843,192 +862,210 @@ struct EconomyParams {
   [[nodiscard]] static constexpr double starting_resource_stock(double population) noexcept {
     return population * k_food_consumption_per_population * k_starting_resource_days;
   }
-  static constexpr double k_default_education = 0.4;
-  static constexpr double k_education_gain_rate = 0.0004;
-  static constexpr double k_education_decay = 0.00005;
-  static constexpr double k_education_low_threshold = 0.3;
-  static constexpr double k_education_low_unrest = 0.001;
-  static constexpr double k_default_healthcare = 0.4;
-  static constexpr double k_healthcare_gain_rate = 0.0004;
-  static constexpr double k_healthcare_decay = 0.00005;
-  static constexpr double k_healthcare_low_threshold = 0.3;
-  static constexpr double k_healthcare_low_unrest = 0.001;
-  static constexpr double k_healthcare_low_growth_factor = 0.5;
-  static constexpr double k_default_corruption = 0.3;
-  static constexpr double k_corruption_spend_rate = 0.0003;
-  static constexpr double k_corruption_high_threshold = 0.6;
-  static constexpr double k_corruption_high_unrest = 0.001;
+  static inline double k_default_education = 0.4;
+  static inline double k_education_gain_rate = 0.0004;
+  static inline double k_education_decay = 0.00005;
+  static inline double k_education_low_threshold = 0.3;
+  static inline double k_education_low_unrest = 0.001;
+  static inline double k_default_healthcare = 0.4;
+  static inline double k_healthcare_gain_rate = 0.0004;
+  static inline double k_healthcare_decay = 0.00005;
+  static inline double k_healthcare_low_threshold = 0.3;
+  static inline double k_healthcare_low_unrest = 0.001;
+  static inline double k_healthcare_low_growth_factor = 0.5;
+  static inline double k_default_corruption = 0.3;
+  static inline double k_corruption_spend_rate = 0.0003;
+  static inline double k_corruption_high_threshold = 0.6;
+  static inline double k_corruption_high_unrest = 0.001;
   /// Corruption above the threshold by this much gives the full daily unrest;
   /// less gives a proportional share (D-011). Real countries start at
   /// 0.59-0.60 and drift a little; a hard step at 0.6 tipped Hungary and
   /// Tanzania into secession by year 2.
-  static constexpr double k_corruption_unrest_ramp = 0.1;
-  static constexpr double k_default_approval = 0.5;
-  static constexpr double k_approval_unrest_weight = 0.4;
-  static constexpr double k_approval_spend_weight = 0.1;
-  static constexpr double k_approval_adjust_step = 0.002;
-  static constexpr double k_approval_low_threshold = 0.3;
-  static constexpr double k_approval_low_unrest = 0.001;
-  static constexpr double k_approval_low_income_penalty = 0.10;
+  static inline double k_corruption_unrest_ramp = 0.1;
+  static inline double k_default_approval = 0.5;
+  static inline double k_approval_unrest_weight = 0.4;
+  static inline double k_approval_spend_weight = 0.1;
+  static inline double k_approval_adjust_step = 0.002;
+  static inline double k_approval_low_threshold = 0.3;
+  static inline double k_approval_low_unrest = 0.001;
+  static inline double k_approval_low_income_penalty = 0.10;
   /// Approval-target drop when the treasury is empty (0 when treasury > 0).
-  static constexpr double k_approval_broke_penalty = 0.25;
+  static inline double k_approval_broke_penalty = 0.25;
   /// Approval-target drop per unit of debt/GDP, capped.
   /// Approval lost per point of debt service (debt/GDP × interest rate).
-  static constexpr double k_approval_debt_weight = 1.0;
-  static constexpr double k_approval_debt_penalty_cap = 0.15;
+  static inline double k_approval_debt_weight = 1.0;
+  static inline double k_approval_debt_penalty_cap = 0.15;
   /// Approval-target shift per unit GDP per person sits away from the reference
   /// (default regional GDP / default population). Positive when people are
   /// richer than that reference. Capped; not a saved field.
-  static constexpr double k_approval_living_weight = 0.20;
-  static constexpr double k_approval_living_cap = 0.15;
-  static constexpr double k_default_inflation = 0.02;
-  static constexpr double k_inflation_min = -0.05;
-  static constexpr double k_inflation_max = 1.0;
-  static constexpr double k_inflation_debt_weight = 0.04;
-  static constexpr double k_inflation_debt_scale = 1000.0;
-  static constexpr double k_inflation_spend_weight = 0.02;
-  static constexpr double k_inflation_adjust_step = 0.0002;
+  static inline double k_approval_living_weight = 0.20;
+  static inline double k_approval_living_cap = 0.15;
+  static inline double k_default_inflation = 0.02;
+  static inline double k_inflation_min = -0.05;
+  static inline double k_inflation_max = 1.0;
+  static inline double k_inflation_debt_weight = 0.04;
+  static inline double k_inflation_debt_scale = 1000.0;
+  static inline double k_inflation_spend_weight = 0.02;
+  static inline double k_inflation_adjust_step = 0.0002;
   /// Extra inflation target per unit the domestic price index sits above 1.
-  static constexpr double k_inflation_price_weight = 0.04;
+  static inline double k_inflation_price_weight = 0.04;
   /// Share of tax income lost per unit of inflation above the baseline.
-  static constexpr double k_inflation_purchasing_power = 0.5;
+  static inline double k_inflation_purchasing_power = 0.5;
   /// Approval target drop per unit of inflation above the baseline.
-  static constexpr double k_approval_inflation_weight = 0.5;
-  static constexpr double k_approval_inflation_cap = 0.20;
-  static constexpr double k_inflation_high_threshold = 0.10;
-  static constexpr double k_inflation_high_unrest = 0.001;
-  static constexpr double k_default_interest_rate = 0.04;
-  static constexpr double k_interest_rate_base = 0.02;
-  static constexpr double k_interest_rate_adjust_step = 0.0002;
+  static inline double k_approval_inflation_weight = 0.5;
+  static inline double k_approval_inflation_cap = 0.20;
+  static inline double k_inflation_high_threshold = 0.10;
+  static inline double k_inflation_high_unrest = 0.001;
+  static inline double k_default_interest_rate = 0.04;
+  static inline double k_interest_rate_base = 0.02;
+  static inline double k_interest_rate_adjust_step = 0.0002;
   /// Extra yearly rate per unit of debt / national GDP.
-  static constexpr double k_interest_debt_weight = 0.02;
-  static constexpr double k_interest_rate_days_per_year = 365.0;
-  static constexpr double k_default_crime = 0.3;
-  static constexpr double k_crime_base = 0.2;
-  static constexpr double k_crime_unemployment_weight = 0.5;
-  static constexpr double k_crime_adjust_step = 0.0003;
-  static constexpr double k_crime_high_threshold = 0.6;
-  static constexpr double k_crime_high_unrest = 0.001;
-  static constexpr double k_default_region_gdp = 1000.0;
-  static constexpr double k_gdp_infra_rate = 0.0001;
-  static constexpr double k_gdp_education_rate = 0.00005;
-  static constexpr double k_gdp_unemployment_rate = 0.0002;
-  static constexpr double k_gdp_unrest_rate = 0.0001;
-  static constexpr double k_gdp_inflation_penalty_rate = 0.0005;
-  static constexpr double k_gdp_corruption_penalty_rate = 0.0002;
-  static constexpr double k_gdp_healthcare_threshold = 0.5;
-  static constexpr double k_gdp_healthcare_penalty_rate = 0.0002;
-  static constexpr double k_gdp_education_threshold = 0.5;
-  static constexpr double k_gdp_education_penalty_rate = 0.0002;
-  static constexpr double k_gdp_crime_penalty_rate = 0.0002;
-  static constexpr double k_gdp_unrest_threshold = 0.5;
-  static constexpr double k_gdp_unrest_penalty_rate = 0.0003;
-  static constexpr double k_gdp_energy_empty_penalty_rate = 0.0002;
+  static inline double k_interest_debt_weight = 0.02;
+  static inline double k_interest_rate_days_per_year = 365.0;
+  static inline double k_default_crime = 0.3;
+  static inline double k_crime_base = 0.2;
+  static inline double k_crime_unemployment_weight = 0.5;
+  static inline double k_crime_adjust_step = 0.0003;
+  static inline double k_crime_high_threshold = 0.6;
+  static inline double k_crime_high_unrest = 0.001;
+  static inline double k_default_region_gdp = 1000.0;
+  static inline double k_gdp_infra_rate = 0.0001;
+  static inline double k_gdp_education_rate = 0.00005;
+  static inline double k_gdp_unemployment_rate = 0.0002;
+  static inline double k_gdp_unrest_rate = 0.0001;
+  static inline double k_gdp_inflation_penalty_rate = 0.0005;
+  static inline double k_gdp_corruption_penalty_rate = 0.0002;
+  static inline double k_gdp_healthcare_threshold = 0.5;
+  static inline double k_gdp_healthcare_penalty_rate = 0.0002;
+  static inline double k_gdp_education_threshold = 0.5;
+  static inline double k_gdp_education_penalty_rate = 0.0002;
+  static inline double k_gdp_crime_penalty_rate = 0.0002;
+  static inline double k_gdp_unrest_threshold = 0.5;
+  static inline double k_gdp_unrest_penalty_rate = 0.0003;
+  static inline double k_gdp_energy_empty_penalty_rate = 0.0002;
   /// Domestic price above 1 when a stock is empty (1 + this). Not a market quote.
-  static constexpr double k_domestic_shortage_price = 1.0;
+  static inline double k_domestic_shortage_price = 1.0;
   /// How far a deep surplus can pull the domestic price below 1.
-  static constexpr double k_domestic_surplus_ease = 0.5;
+  static inline double k_domestic_surplus_ease = 0.5;
   /// Real GDP change per unit the domestic price sits away from 1.
   /// Sized so a deep surplus, together with goods trade, stays inside a few
   /// percent of real growth a year at the default sliders.
-  static constexpr double k_gdp_domestic_price_rate = 0.000025;
-  static constexpr double k_gdp_materials_empty_penalty_rate = 0.0002;
-  static constexpr double k_gdp_energy_shortage_penalty_rate = 0.0001;
-  static constexpr double k_gdp_materials_shortage_penalty_rate = 0.0001;
+  static inline double k_gdp_domestic_price_rate = 0.000025;
+  static inline double k_gdp_materials_empty_penalty_rate = 0.0002;
+  static inline double k_gdp_energy_shortage_penalty_rate = 0.0001;
+  static inline double k_gdp_materials_shortage_penalty_rate = 0.0001;
   /// Extra GDP drag per unit of tax above the neutral rate. Neutral tax is unchanged.
-  static constexpr double k_gdp_tax_burden_rate = 0.0004;
+  static inline double k_gdp_tax_burden_rate = 0.0004;
   /// GDP change per unit of public spending_level away from the neutral level.
-  static constexpr double k_gdp_budget_spend_rate = 0.0002;
+  static inline double k_gdp_budget_spend_rate = 0.0002;
   /// GDP drag from debt / national GDP (0 when debt or GDP is 0).
-  static constexpr double k_gdp_debt_ratio_rate = 0.0003;
+  static inline double k_gdp_debt_ratio_rate = 0.0003;
   /// GDP support from the mean of the productive program levels (default 0).
-  static constexpr double k_gdp_program_rate = 0.0002;
+  static inline double k_gdp_program_rate = 0.0002;
   /// Anchor shares of regional GDP. They sum to 1. Not saved.
-  static constexpr double k_sector_agriculture_share = 0.20;
-  static constexpr double k_sector_industry_share = 0.30;
-  static constexpr double k_sector_services_share = 0.50;
+  static inline double k_sector_agriculture_share = 0.20;
+  static inline double k_sector_industry_share = 0.30;
+  static inline double k_sector_services_share = 0.50;
   /// Extra weight on a sector per unit of its spending above the default 0.
-  static constexpr double k_sector_spend_weight = 1.0;
+  static inline double k_sector_spend_weight = 1.0;
   /// Real GDP change per unit the spend-weighted sector index sits away from 1.
-  static constexpr double k_gdp_sector_rate = 0.0002;
+  static inline double k_gdp_sector_rate = 0.0002;
   /// Trend growth per unit of mean(research, education, infrastructure investment).
-  static constexpr double k_gdp_trend_investment = 0.00012;
+  static inline double k_gdp_trend_investment = 0.00012;
   /// Trend growth per unit of fiscal_gap / national GDP. A surplus above the
   /// default-slider balance raises the trend; a deficit lowers it.
-  static constexpr double k_gdp_trend_fiscal = 0.02;
+  static inline double k_gdp_trend_fiscal = 0.02;
   /// Trend drag per unit of debt / national GDP.
-  static constexpr double k_gdp_trend_debt = 0.00005;
+  static inline double k_gdp_trend_debt = 0.00005;
   /// Daily cap on the trend rate (about ±7% a year). Investment, fiscal stance,
   /// and debt load cannot push a single day past this.
-  static constexpr double k_gdp_trend_cap = 0.0002;
+  static inline double k_gdp_trend_cap = 0.0002;
 
   /// Largest move an AI government may make on one slider in a month.
-  static constexpr double k_ai_slider_step = 0.02;
-  static constexpr double k_ai_tax_min = 0.15;
-  static constexpr double k_ai_tax_max = 0.80;
-  static constexpr double k_ai_spend_min = 0.15;
-  static constexpr double k_ai_spend_max = 0.85;
-  static constexpr double k_ai_military_min = 0.05;
-  static constexpr double k_ai_military_max = 0.85;
-  static constexpr double k_ai_program_max = 0.70;
-  static constexpr double k_ai_repay_max = 0.80;
+  static inline double k_ai_slider_step = 0.02;
+  static inline double k_ai_tax_min = 0.15;
+  static inline double k_ai_tax_max = 0.80;
+  static inline double k_ai_spend_min = 0.15;
+  static inline double k_ai_spend_max = 0.85;
+  static inline double k_ai_military_min = 0.05;
+  static inline double k_ai_military_max = 0.85;
+  static inline double k_ai_program_max = 0.70;
+  static inline double k_ai_repay_max = 0.80;
   /// Signals weaker than this do not move sliders.
-  static constexpr double k_ai_pressure_deadband = 0.08;
+  static inline double k_ai_pressure_deadband = 0.08;
   /// |budget_balance| / (gdp * this) saturates deficit pressure at 1.
-  static constexpr double k_ai_deficit_gdp_fraction = 0.002;
-  static constexpr double k_ai_deficit_min_scale = 1.0;
+  static inline double k_ai_deficit_gdp_fraction = 0.002;
+  static inline double k_ai_deficit_min_scale = 1.0;
   /// Debt/GDP at or below this does not count as a debt load.
-  static constexpr double k_ai_debt_ignore_ratio = 0.15;
+  static inline double k_ai_debt_ignore_ratio = 0.15;
   /// Inflation this far above the baseline saturates inflation pressure.
-  static constexpr double k_ai_inflation_full_gap = 0.08;
+  static inline double k_ai_inflation_full_gap = 0.08;
   /// Unemployment this far above the baseline saturates unemployment pressure.
-  static constexpr double k_ai_unemployment_full_gap = 0.15;
+  static inline double k_ai_unemployment_full_gap = 0.15;
   /// Approval this far below the baseline saturates disapproval.
-  static constexpr double k_ai_approval_full_gap = 0.25;
+  static inline double k_ai_approval_full_gap = 0.25;
   /// |growth| inside this band is treated as flat. A drop of k_ai_growth_full
   /// (1% of GDP) saturates weak-growth pressure.
-  static constexpr double k_ai_growth_deadzone = 0.0005;
-  static constexpr double k_ai_growth_full = 0.01;
+  static inline double k_ai_growth_deadzone = 0.0005;
+  static inline double k_ai_growth_full = 0.01;
   /// GDP and treasury change per unit of net goods exports (exports − imports).
   /// The same small rate on both, so a reserve-neutral country does not move.
   /// A deep surplus would otherwise add several percent of real GDP a year.
-  static constexpr double k_net_export_rate = 0.00005;
+  static inline double k_net_export_rate = 0.00005;
   /// Anchor unit prices for international resource trade (treasury per unit).
   /// Not real-world quotes. trade_unit_price scales them per deal.
-  static constexpr double k_trade_food_price = 0.10;
-  static constexpr double k_trade_energy_price = 0.12;
-  static constexpr double k_trade_materials_price = 0.15;
+  static inline double k_trade_food_price = 0.10;
+  static inline double k_trade_energy_price = 0.12;
+  static inline double k_trade_materials_price = 0.15;
   /// Extra price when the buyer is fully short of a one-day reserve.
-  static constexpr double k_trade_shortage_premium = 1.0;
+  static inline double k_trade_shortage_premium = 1.0;
   /// Further premium when the buyer also cannot produce the good.
-  static constexpr double k_trade_import_dependence = 1.0;
+  static inline double k_trade_import_dependence = 1.0;
   /// How far a large surplus pulls the seller's unit revenue down.
-  static constexpr double k_trade_surplus_discount = 1.0;
+  static inline double k_trade_surplus_discount = 1.0;
   /// Extra discount when the seller's production can replace the stock.
-  static constexpr double k_trade_export_ease = 1.0;
+  static inline double k_trade_export_ease = 1.0;
   /// Price change per unit of bilateral relation. Positive relation is cheaper.
-  static constexpr double k_trade_relation_discount = 0.25;
+  static inline double k_trade_relation_discount = 0.25;
   /// Clamp on the combined price factor so a deal stays on the anchor's order.
-  static constexpr double k_trade_price_min_factor = 0.25;
-  static constexpr double k_trade_price_max_factor = 4.0;
-  static constexpr double k_default_relation = 0.0;
-  static constexpr double k_default_stance = 0.0;
-  static constexpr double k_relation_stance_step = 0.002;
-  static constexpr double k_relation_decay_step = 0.0005;
+  static inline double k_trade_price_min_factor = 0.25;
+  static inline double k_trade_price_max_factor = 4.0;
+  static inline double k_default_relation = 0.0;
+  static inline double k_default_stance = 0.0;
+  static inline double k_relation_stance_step = 0.002;
+  static inline double k_relation_decay_step = 0.0005;
   /// Relation at or below this blocks international trade between the pair.
-  static constexpr double k_relation_hostile_threshold = -0.5;
+  static inline double k_relation_hostile_threshold = -0.5;
   /// Report lists partners at or above this as friendly; also the mutual stance
   /// floor required to form/keep an alliance.
-  static constexpr double k_relation_friendly_threshold = 0.5;
+  static inline double k_relation_friendly_threshold = 0.5;
   /// Allied pairs drift relation toward this level (in addition to stance/decay).
-  static constexpr double k_alliance_relation_target =
+  static inline double k_alliance_relation_target =
       k_relation_friendly_threshold;
   /// PLACEHOLDER daily step toward k_alliance_relation_target while allied.
-  static constexpr double k_alliance_relation_step = 0.001;
+  static inline double k_alliance_relation_step = 0.001;
   /// PLACEHOLDER relation gain per treasury unit of foreign aid sent.
-  static constexpr double k_aid_relation_per_treasury_unit = 0.001;
+  static inline double k_aid_relation_per_treasury_unit = 0.001;
   /// PLACEHOLDER daily relation worsening while either side sanctions the other.
-  static constexpr double k_sanction_relation_step = 0.001;
+  static inline double k_sanction_relation_step = 0.001;
+
+  // --- Trade agreements (player diplomacy; PLACEHOLDER values) -----------
+  /// While a trade agreement holds, the pair's relation target (the mean of
+  /// both stances) is lifted by k_pact_relation_lift, up to
+  /// k_pact_relation_target; a warmer target is left alone. The relation
+  /// moves there at the usual k_relation_stance_step.
+  static inline double k_pact_relation_lift = 0.3;
+  static inline double k_pact_relation_target = 0.6;
+  /// Yearly treasury income for each partner, as a share of the smaller
+  /// partner's GDP (customs and business with a bigger market).
+  static inline double k_pact_income_rate = 0.005;
+  /// Extra relation counted in resource-trade prices between partners
+  /// (partners buy cheaper from each other).
+  static inline double k_pact_price_bonus = 0.2;
+  /// The other side accepts a trade agreement only above this relation.
+  static inline double k_pact_accept_relation = -0.2;
+  /// Relation lost when one side cancels an agreement.
+  static inline double k_pact_cancel_penalty = 0.05;
 };
 
 /// Signed flows for the current simulation period. Ephemeral (not saved, not
@@ -1110,6 +1147,8 @@ struct EconomyPeriod {
   double gdp_external{0.0};
   /// Stage 6a: GDP moved by the change in the supply-chain factor (industry.hpp).
   double gdp_supply_chain{0.0};
+  /// Output level from the national stocks (inertia.hpp).
+  double gdp_inertia{0.0};
 };
 
 /// Live country entity.
@@ -1146,6 +1185,10 @@ struct CountryState {
   /// Army strength reduced by rebelling regions on the most recent rebellion day.
   /// Ephemeral for `--report` (not saved; omitted from equality).
   double last_army_tied_down{0.0};
+  /// Treasury income from trade agreements on the latest trade day, and the
+  /// number of agreements in force. Ephemeral; not saved.
+  double last_pact_income{0.0};
+  int trade_pact_count{0};
   /// Treasury aid sent/received since the last advance_day clear (ephemeral).
   double last_aid_sent{0.0};
   double last_aid_received{0.0};
@@ -1175,6 +1218,11 @@ struct CountryState {
   double tax_revenue_share{MacroParams::k_default_tax_revenue_share};
   /// Parent country id if this country was created by secession; else empty.
   std::string seceded_from;
+  /// US dollars per unit of this country's GDP and treasury, fixed when the
+  /// statistics pack seeds the country (sourced dollar GDP over game GDP, or
+  /// the world average without a sourced figure) and inherited by a
+  /// breakaway. 0 = no rate (placeholder worlds). Saved as an optional key.
+  double usd_per_unit{0.0};
   /// Why treasury, debt, and GDP moved in the current period. Not saved.
   EconomyPeriod period{};
   /// National macro core state (saved from v42; see macro.hpp).
@@ -1189,6 +1237,16 @@ struct CountryState {
   IndustryState industry{};
   /// Cause chain of the last supply-chain day (ephemeral; not saved).
   IndustryExplain industry_explain{};
+  /// Effort pipelines, national stocks, ratchets and mass (saved from v51;
+  /// see inertia.hpp). Not yet read by the daily simulation.
+  InertiaState inertia{};
+  /// Why the stocks moved on the latest day (ephemeral; not saved).
+  InertiaExplain inertia_explain{};
+  /// Political capital, laws in force and the legislative cooldown (saved
+  /// from v51; see laws.hpp).
+  GovernmentState government{};
+  /// Regime, faction support (fix log item 20; politics.hpp).
+  PoliticsState politics{};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -1211,10 +1269,36 @@ struct CountryState {
            a.corruption == b.corruption && a.approval == b.approval &&
            a.inflation == b.inflation && a.interest_rate == b.interest_rate &&
            a.tax_revenue_share == b.tax_revenue_share &&
-           a.seceded_from == b.seceded_from && a.macro == b.macro &&
-           a.external == b.external && a.industry == b.industry;
+           a.seceded_from == b.seceded_from && a.usd_per_unit == b.usd_per_unit &&
+           a.macro == b.macro &&
+           a.external == b.external && a.industry == b.industry &&
+           a.inertia == b.inertia && a.government == b.government && a.politics == b.politics;
   }
 };
+
+/// Effort each engine's sliders ask for today (docs/INERTIA_ARCHITECTURE.md
+/// 2.3): economy is the mean of energy, materials, agriculture,
+/// infrastructure investment and research; legitimacy the mean of stability,
+/// education, healthcare, anti-corruption and welfare; military the military
+/// slider.
+[[nodiscard]] EngineArray inertia_engine_inputs(const CountryState& country) noexcept;
+/// Today's program sliders in StartSlider order (inertia.hpp).
+[[nodiscard]] std::array<double, 7> inertia_start_sliders(const CountryState& country) noexcept;
+/// A country's tier on a ratchet (0 when unseeded).
+[[nodiscard]] std::uint8_t ratchet_tier(const CountryState& country, Ratchet ratchet) noexcept;
+/// Experience a newly raised company starts with under veteran doctrine.
+[[nodiscard]] double veteran_experience_floor(const CountryState& country) noexcept;
+/// Share of newly blocked trade a country re-routes at once (stage 6a, raised
+/// by Sanction-resistant and the Strategic Reserves Act; P2e).
+[[nodiscard]] double immediate_diversion(const CountryState& country) noexcept;
+class WorldState;
+/// News line for a ratchet crossing: "United Kingdom became a trusted
+/// borrower", "Estonia lost its credible deterrent" (P3b).
+[[nodiscard]] std::string milestone_text(const WorldState& world, const MilestoneEvent& event);
+
+/// Relation target of a pair with a trade agreement, from the mean of the
+/// two stances (see k_pact_relation_lift).
+[[nodiscard]] double pact_relation_target(double stance_target) noexcept;
 
 /// Taylor-rule policy rate for the country today (see macro.hpp).
 [[nodiscard]] double macro_policy_rate(const CountryState& country) noexcept;
@@ -1262,6 +1346,7 @@ enum class UnrestCause : std::uint8_t {
   FoodShortage,       // food running short or out
   Spread,             // riots, rebels or civil war in sibling regions
   GovernmentChange,   // a change of government capped unrest
+  LawChange,          // a law enacted or repealed in the last 30 days (laws.hpp)
   Count
 };
 
@@ -1326,6 +1411,9 @@ struct RegionState {
   /// inflation; low education, healthcare or approval). Those conditions
   /// are its normal; only new or extra ones add unrest.
   double chronic_unrest{0.0};
+  /// Battle damage still standing in the region, in [0, 1] (saved from v51;
+  /// docs/INERTIA_ARCHITECTURE.md 2.8). Not yet read by the simulation.
+  double war_damage{0.0};
   /// Unrest change on the latest day, by cause. Sums to the day's change.
   /// Ephemeral; not saved; omitted from equality. Reset each advance_day.
   UnrestCauses unrest_causes{};
@@ -1343,7 +1431,7 @@ struct RegionState {
            a.structure == b.structure && a.structure_set == b.structure_set &&
            a.unemployment_offset == b.unemployment_offset &&
            a.unemployment_offset_set == b.unemployment_offset_set &&
-           a.chronic_unrest == b.chronic_unrest;
+           a.chronic_unrest == b.chronic_unrest && a.war_damage == b.war_damage;
   }
 };
 
@@ -1385,6 +1473,9 @@ enum class GovernmentPersonality : std::uint8_t {
 /// Personality for an ISO code or country id. ASCII case is ignored.
 /// The same text always returns the same personality.
 [[nodiscard]] GovernmentPersonality government_personality(std::string_view iso_or_id) noexcept;
+/// The country's personality: the one a new government brought in (an
+/// election or a coup, politics.hpp), else government_personality of its ISO.
+[[nodiscard]] GovernmentPersonality country_personality(const CountryState& country) noexcept;
 
 class WorldState {
 public:
@@ -1443,6 +1534,11 @@ public:
   bool set_energy_spending(std::string_view country_id, double level) noexcept;
   bool set_materials_spending(std::string_view country_id, double level) noexcept;
   bool set_debt_repayment(std::string_view country_id, double level) noexcept;
+  /// Enacts or repeals a law for a country (laws.hpp): spends political
+  /// capital, starts the legislative cooldown and 30 days of unrest. Returns
+  /// why it was refused, or LawError::None.
+  LawError enact_law(std::string_view country_id, std::string_view law_id);
+  LawError repeal_law(std::string_view country_id, std::string_view law_id);
   /// Directed stance from one country toward another in [-1, 1].
   bool set_stance(std::string_view from_id, std::string_view toward_id,
                   double stance) noexcept;
@@ -1450,7 +1546,8 @@ public:
   bool set_relation(std::string_view a_id, std::string_view b_id, double score) noexcept;
   /// Unordered mutual alliance flag (tests / load helpers).
   bool set_alliance(std::string_view a_id, std::string_view b_id, bool allied) noexcept;
-  /// Send treasury aid from donor to recipient. Conserved; capped by donor treasury.
+  /// Send treasury aid from donor to recipient. Conserved in value (converted
+  /// to the recipient's units); capped by donor treasury.
   /// Rejects self-aid and negative amounts. Improves bilateral relation when sent > 0.
   bool send_aid(std::string_view from_id, std::string_view to_id, double amount) noexcept;
   /// Directed sanctions: impose (`active=true`) or lift (`active=false`).
@@ -1469,6 +1566,29 @@ public:
   [[nodiscard]] bool sanctioning(std::string_view from_id,
                                  std::string_view toward_id) const noexcept;
   [[nodiscard]] bool at_war(std::string_view a_id, std::string_view b_id) const noexcept;
+  /// Unordered trade agreement flag. Turning one on fails while the pair
+  /// cannot trade (war, sanctions either way, or a hostile relation).
+  /// Declaring war or imposing sanctions ends it.
+  bool set_trade_pact(std::string_view a_id, std::string_view b_id, bool active) noexcept;
+  [[nodiscard]] bool trade_pact(std::string_view a_id, std::string_view b_id) const noexcept;
+  /// True when the pair can trade at all (no war, no sanctions either way,
+  /// relation above the hostile threshold).
+  [[nodiscard]] bool can_trade(std::string_view a_id, std::string_view b_id) const noexcept;
+  /// Sum of the country's owned, non-rebelling regional GDP.
+  [[nodiscard]] double national_gdp(std::string_view country_id) const noexcept;
+  /// Yearly treasury income one trade agreement pays `a_id`, in its own
+  /// treasury units: k_pact_income_rate of the smaller partner's GDP,
+  /// compared in US dollars when both have sourced GDP.
+  [[nodiscard]] double trade_pact_yearly_income(std::string_view a_id,
+                                                std::string_view b_id) const noexcept;
+  /// US dollars per unit of the country's GDP and treasury
+  /// (CountryState::usd_per_unit). 0 when it has none. Game GDP units differ
+  /// between countries, so money that crosses a border goes through this rate.
+  [[nodiscard]] double usd_per_gdp_unit(std::string_view country_id) const noexcept;
+  /// `amount` of `from_id`'s treasury units in `to_id`'s units. Unchanged
+  /// when either side has no dollar rate (placeholder worlds).
+  [[nodiscard]] double convert_treasury(std::string_view from_id, std::string_view to_id,
+                                        double amount) const noexcept;
 
   /// Flat unordered pair scores, index order i<j over country vector indices.
   [[nodiscard]] const std::vector<double>& relations() const noexcept { return relations_; }
@@ -1482,11 +1602,23 @@ public:
   /// Directed sanctions, index from * n + toward (diagonal unused; 0/1).
   [[nodiscard]] const std::vector<char>& sanctions() const noexcept { return sanctions_; }
   [[nodiscard]] std::vector<char>& sanctions() noexcept { return sanctions_; }
+  /// Unordered trade agreement flags, same pair index order as relations_.
+  [[nodiscard]] const std::vector<char>& trade_pacts() const noexcept { return trade_pacts_; }
   /// Mutual war flags, same pair index order as relations_.
   [[nodiscard]] const std::vector<char>& wars() const noexcept { return wars_; }
   [[nodiscard]] std::vector<char>& wars() noexcept { return wars_; }
 
   /// Companies, engagements and resource sites (forces.hpp).
+  /// Ratchet crossings, newest last (not saved; kept to k_milestone_keep).
+  [[nodiscard]] const std::vector<MilestoneEvent>& milestones() const noexcept {
+    return milestones_;
+  }
+  static constexpr std::size_t k_milestone_keep = 32;
+  /// Elections, coups and crackdowns, newest last (not saved; politics.hpp).
+  [[nodiscard]] const std::vector<PoliticsEvent>& politics_events() const noexcept {
+    return politics_events_;
+  }
+  void push_politics_event(PoliticsEvent event);
   [[nodiscard]] const ForcesState& forces() const noexcept { return forces_; }
   [[nodiscard]] ForcesState& forces() noexcept { return forces_; }
 
@@ -1499,6 +1631,7 @@ public:
     alliances_.clear();
     sanctions_.clear();
     wars_.clear();
+    trade_pacts_.clear();
     player_country_id_.clear();
   }
 
@@ -1521,6 +1654,16 @@ public:
   void apply_interest_rate_day() noexcept;
   void apply_crime_day() noexcept;
   void apply_gdp_day() noexcept;
+  /// Effort pipelines and national stocks (docs/INERTIA_ARCHITECTURE.md 2.2,
+  /// 2.3). Runs before apply_gdp_day so GDP sees the day's level change.
+  void apply_inertia_day() noexcept;
+  /// Seeds every country's inertia state for a new game (called by
+  /// seed_starting_programs, after the sliders are set).
+  void seed_inertia(const std::vector<data::StatRow>& rows);
+  /// Laws in force (laws.hpp): cooldown and counters, capital regeneration,
+  /// slider bands, approval, and the unrest of a recent change. Runs first in
+  /// advance_day so the bands hold whatever set the sliders.
+  void apply_laws_day() noexcept;
   /// Stage 5: trade volumes, real exchange rate, current account, reserves
   /// (external.hpp). Runs before inflation so import prices reach today's
   /// Phillips target.
@@ -1534,6 +1677,9 @@ public:
   void apply_relations_day() noexcept;
   void apply_resources_day() noexcept;
   void apply_international_trade_day() noexcept;
+  /// Trade agreement income for both partners (called at the end of
+  /// apply_international_trade_day, after its period reset).
+  void apply_trade_pacts_day() noexcept;
   void apply_resource_gdp_penalties_day() noexcept;
   void advance_day(DeterministicRng& rng) noexcept;
 
@@ -1548,11 +1694,28 @@ public:
   /// or of id when iso2 is empty, and is not saved.
   void apply_ai_governments() noexcept;
 
+  /// AI governments enact and repeal laws by need and personality (laws.hpp,
+  /// ai_law_to_enact). Run monthly from apply_ai_governments.
+  void apply_ai_laws(const std::vector<std::vector<std::size_t>>& neighbours);
+  /// Keeps one AI country from legislating on its own, so a scripted run
+  /// (gsg_headless --proof) decides its laws. Its government also faces no
+  /// elections or coups (politics.hpp), which would repeal scripted laws and
+  /// change its personality mid-plan. Empty clears. Not saved.
+  void set_scripted_laws(std::string_view country_id) { no_ai_laws_id_ = country_id; }
+  [[nodiscard]] const std::string& scripted_laws_country() const noexcept { return no_ai_laws_id_; }
+
+  /// P2f (assessment.hpp): every AI country reads its salient countries
+  /// (neighbours, allies, the highest-gravity ten) and sets its stance toward
+  /// each to the assessment's offset, zero inside the deadband. Run monthly
+  /// at the end of apply_ai_governments. `neighbours` is land_neighbours().
+  void apply_ai_assessment(const std::vector<std::vector<std::size_t>>& neighbours) noexcept;
+
   [[nodiscard]] friend bool operator==(const WorldState& a, const WorldState& b) noexcept {
     return a.countries_ == b.countries_ && a.regions_ == b.regions_ &&
            a.relations_ == b.relations_ && a.stances_ == b.stances_ &&
            a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
-           a.wars_ == b.wars_ && a.player_country_id_ == b.player_country_id_ &&
+           a.wars_ == b.wars_ && a.trade_pacts_ == b.trade_pacts_ &&
+           a.player_country_id_ == b.player_country_id_ &&
            a.forces_ == b.forces_;
   }
 
@@ -1577,7 +1740,11 @@ private:
   std::vector<char> alliances_; // 0/1; same pair order as relations_
   std::vector<char> sanctions_; // 0/1; from * n + toward
   std::vector<char> wars_;      // 0/1; same pair order as relations_
+  std::vector<MilestoneEvent> milestones_;
+  std::vector<PoliticsEvent> politics_events_;
+  std::vector<char> trade_pacts_; // 0/1; same pair order as relations_
   /// Empty = no player country (default new game / older saves).
+  std::string no_ai_laws_id_;
   std::string player_country_id_;
   ForcesState forces_;
 };

@@ -21,7 +21,21 @@ struct OrbitCamera {
   /// above it, leaned back toward the south by this angle, so close zooms
   /// read as an angled operational map. See gsg/globe/map_view.hpp.
   float tilt_radians = 0.f;
+  /// Compass direction the tilted view faces (0 = north, + = turned east).
+  /// Only applies while tilted; it fades out with the tilt so the untilted
+  /// globe always has north up.
+  float heading_radians = 0.f;
+  /// Extra lean the player added on top of the zoom's automatic tilt
+  /// (see update_map_camera). Radians, may be negative.
+  float tilt_bias_radians = 0.f;
   float surface_radius = 1.f;
+
+  /// Heading actually used for the view: `heading_radians` faded in over the
+  /// first few degrees of tilt.
+  [[nodiscard]] float effective_heading() const noexcept;
+  /// Unit tangent at the focus point the tilted view faces (local north
+  /// turned by the effective heading).
+  [[nodiscard]] Vec3 view_forward() const noexcept;
 
   /// Unit direction from `target` toward the point the camera orbits over.
   [[nodiscard]] Vec3 focus_direction() const noexcept;

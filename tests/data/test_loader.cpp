@@ -328,6 +328,7 @@ name = Alpha
 iso2 = AA
 capital_region = aaa_cap
 government = parliamentary_republic
+regime = hybrid
 leader = Ada Lovelace (Prime Minister)
 active_personnel = 1200
 military_gdp_share = 0.021
@@ -348,6 +349,7 @@ unrest = 0.1
   expect(country.government &&
              *country.government == gsg::data::GovernmentType::parliamentary_republic,
          "parsed parliamentary republic");
+  expect(country.regime && *country.regime == gsg::data::RegimeType::hybrid, "parsed regime");
   expect(country.leader && *country.leader == "Ada Lovelace (Prime Minister)",
          "parsed leader");
   expect(country.active_personnel && *country.active_personnel == 1200.0,
@@ -362,6 +364,7 @@ name = Alpha
 iso2 = AA
 capital_region = aaa_cap
 government = junta
+regime = theocracy
 )");
   const auto bad_result = load_world(bad.string(), regions.string());
   expect(!bad_result.ok(), "unknown government token fails");
@@ -372,6 +375,13 @@ government = junta
     }
   }
   expect(saw, "reports government token");
+  bool saw_regime = false;
+  for (const auto& e : bad_result.errors) {
+    if (e.message.find("regime must be") != std::string::npos) {
+      saw_regime = true;
+    }
+  }
+  expect(saw_regime, "reports regime token");
 }
 
 void test_optional_population(const fs::path& tmp) {

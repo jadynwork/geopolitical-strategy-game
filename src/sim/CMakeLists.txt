@@ -7,10 +7,29 @@ add_library(gsg_sim
   src/save.cpp
   src/simulation.cpp
   src/world_state.cpp
+  src/world_diplomacy.cpp
+  src/world_macro.cpp
+  src/world_economy.cpp
+  src/world_society.cpp
+  src/world_gdp.cpp
+  src/world_rebellion.cpp
+  src/world_resources.cpp
+  src/world_ai.cpp
+  src/world_inertia.cpp
+  src/world_assessment.cpp
+  src/world_laws.cpp
+  src/world_politics.cpp
+  src/supply.cpp
+  src/rules.cpp
+  src/tuning_registry.cpp
+  src/war_support.cpp
+  src/explain.cpp
   src/macro.cpp
   src/external.cpp
   src/industry.cpp
+  src/inertia.cpp
   src/forces.cpp
+  src/diplomacy.cpp
 )
 
 add_library(gsg::sim ALIAS gsg_sim)

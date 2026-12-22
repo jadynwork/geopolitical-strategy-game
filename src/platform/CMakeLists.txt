@@ -46,6 +46,10 @@ endif()
 if(NOT TARGET gsg::warroom)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../warroom" gsg_warroom_build)
 endif()
+# Menus and play pages (portable; split out of blank_main.cpp).
+if(NOT TARGET gsg::game)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../game" gsg_game_build)
+endif()
 
 add_library(gsg_platform
   src/window.cpp
@@ -82,10 +86,12 @@ add_executable(gsg_blank WIN32
   src/blank_main.cpp
   src/map_render.cpp
   src/region_view.cpp
+  src/state_overlays.cpp
 )
 target_link_libraries(gsg_blank PRIVATE gsg::platform gsg::render gsg::globe
                       gsg::borders gsg::sim gsg::data gsg::ui gsg::draw
-                      gsg::text gsg::tacmap gsg::warroom gsg::terrain gsg::tactical)
+                      gsg::text gsg::tacmap gsg::warroom gsg::terrain gsg::tactical
+                      gsg::game)
 target_compile_features(gsg_blank PRIVATE cxx_std_20)
 if(MSVC)
   target_compile_options(gsg_blank PRIVATE /W4 /permissive- /Zc:__cplusplus)
@@ -117,11 +123,14 @@ add_executable(gsg_globe_snapshot
   src/globe_snapshot_main.cpp
   src/map_render.cpp
   src/region_view.cpp
+  src/state_overlays.cpp
 )
 target_link_libraries(gsg_globe_snapshot PRIVATE gsg::render gsg::globe
                       gsg::borders gsg::draw gsg::terrain gsg::text
                       gsg::sim gsg::data gsg::warroom)
 target_compile_features(gsg_globe_snapshot PRIVATE cxx_std_20)
+# region_view.hpp names platform::HeldKeys (camera keys) from window.hpp.
+target_include_directories(gsg_globe_snapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 if(MSVC)
   target_compile_options(gsg_globe_snapshot PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()

@@ -1,10 +1,13 @@
 #pragma once
 
+#include "gsg/draw/image.hpp"
+#include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/controls.hpp"
 #include "gsg/globe/math.hpp"
 
 #include <functional>
+#include <vector>
 
 namespace gsg::globe {
 
@@ -15,6 +18,8 @@ inline constexpr float k_map_max_altitude = 19.f;
 inline constexpr float k_map_globe_altitude = 0.6f;
 /// Largest camera lean at the closest zoom (radians, ~50 degrees).
 inline constexpr float k_map_max_tilt = 0.87f;
+/// Largest lean the player can set (radians, ~70 degrees).
+inline constexpr float k_map_user_max_tilt = 1.22f;
 
 /// Displacement of the ground at (lat, lon) in globe units for the given
 /// exaggeration (e.g. TerrainSet::displacement_units). May be empty.
@@ -46,5 +51,14 @@ void update_map_camera(OrbitCamera& camera, float ground_units = 0.f) noexcept;
                                    int height, double lat_deg, double lon_deg,
                                    float& px, float& py,
                                    const SurfaceHeightFn& height_fn = {}) noexcept;
+
+/// Fills the ground inside the rings with one translucent colour (even-odd,
+/// so holes stay open). Unlike project_lat_lon, points outside the image
+/// count, so an area that runs off the screen is still filled up to the
+/// edge. Rings partly behind the horizon are cut where they leave sight. On
+/// a transparent HUD image, pixels already drawn are left alone.
+void shade_rings(gsg::draw::Image& image, const OrbitCamera& camera,
+                 const std::vector<LatLonRing>& rings, gsg::draw::Rgba color,
+                 const SurfaceHeightFn& height_fn = {});
 
 }  // namespace gsg::globe

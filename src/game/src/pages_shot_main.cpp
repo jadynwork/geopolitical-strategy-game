@@ -1,0 +1,133 @@
+// Draws each play page of a new game to a PPM, the same way the game window
+// does, so page layout can be checked without Windows:
+//   gsg_pages_shot <out_dir> [country_id] [days] [width] [height] [selected_id]
+// `selected_id` is a country picked on the globe (Map and Diplomacy pages).
+#include "gsg/data/loader.hpp"
+#include "gsg/data/statistics.hpp"
+#include "gsg/draw/image.hpp"
+#include "gsg/draw/paint.hpp"
+#include "gsg/draw/ppm.hpp"
+#include "gsg/game/play_pages.hpp"
+#include "gsg/sim/forces.hpp"
+#include "gsg/sim/simulation.hpp"
+#include "gsg/text/icons.hpp"
+#include "gsg/text/raster.hpp"
+#include "gsg/ui/play_hud.hpp"
+#include "gsg/ui/sim_time.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <optional>
+#include <string>
+
+using namespace gsg::game;
+
+int main(int argc, char** argv) {
+  namespace fs = std::filesystem;
+  if (argc < 2) {
+    std::fprintf(stderr, "usage: %s <out_dir> [country_id] [days] [width] [height] [selected_id]\n", argv[0]);
+    return 2;
+  }
+  const fs::path out_dir = argv[1];
+  const std::string country = argc > 2 ? argv[2] : "USA";
+  const int days = argc > 3 ? std::atoi(argv[3]) : 60;
+  const int width = argc > 4 ? std::atoi(argv[4]) : 1600;
+  const int height = argc > 5 ? std::atoi(argv[5]) : 900;
+  const fs::path data = GSG_DATA_ROOT_DIR;
+  const std::string world_dir = (data / "world" / "roster").string();
+  (void)gsg::text::load_font_file((data / "fonts" / "Inter-Variable.ttf").string().c_str());
+  (void)gsg::text::load_icon_font_file((data / "fonts" / "tabler-icons-subset.ttf").string().c_str());
+
+  const auto loaded = gsg::data::load_world(world_dir + "/countries.gsd", world_dir + "/regions.gsd");
+  if (!loaded.ok() || !loaded.world) {
+    std::fprintf(stderr, "could not load the world roster\n");
+    return 1;
+  }
+  const auto& roster = *loaded.world;
+  gsg::SimulationConfig cfg{};
+  cfg.start_paused = true;
+  gsg::Simulation sim{cfg};
+  sim.load_world_data(roster);
+  std::string stats_error;
+  const auto rows = gsg::data::load_statistics_file(
+      (data / "world" / "statistics" / "indicators.csv").string(), stats_error);
+  if (stats_error.empty()) (void)sim.world().seed_external_sector(rows);
+  (void)sim.world().seed_starting_programs(stats_error.empty() ? rows
+                                                               : std::vector<gsg::data::StatRow>{});
+  if (!sim.world().set_player_country(country)) {
+    std::fprintf(stderr, "unknown country %s\n", country.c_str());
+    return 1;
+  }
+  sim.world().forces().set_map(gsg::load_region_map(world_dir + "/region_geo.csv"));
+  gsg::seed_starting_forces(sim.world());
+  gsg::ui::SimTimeController sim_time(cfg.start_date);
+
+  gsg::ui::PlayHud hud = gsg::ui::build_play_hud(width, height);
+  PlayerGraphs graphs = make_player_graphs();
+  for (auto& graph : graphs) {
+    graph.panel = hud.ui.add_panel({0, 0, 0, 0}, 20);
+    graph.label = hud.ui.add_label(0, 0, graph.name, 21, gsg::ui::TextStyle::Muted);
+  }
+  CausePanels causes = make_cause_panels(hud.ui);
+  reset_player_graphs(graphs, sim.world());
+  for (int d = 0; d < days; ++d) {
+    const auto month = sim.clock().current_date().month;
+    sim.world().advance_day(sim.rng());
+    sample_player_graphs(graphs, sim.world(), true);
+    sim.clock().tick_one_day();
+    if (sim.clock().current_date().month != month) sim.world().apply_ai_governments();
+  }
+  sim_time.clock().set_state(sim.clock().current_date(), sim.clock().day_index(),
+                             sim.clock().paused(), sim.clock().speed());
+
+  const auto debt_index = load_stat_index(world_dir, "gov_gross_debt_pct_gdp");
+  const auto gdp_pc_index = load_stat_index(world_dir, "gdp_per_capita_usd");
+  std::optional<PlaceSelection> selection;
+  if (argc > 6) {
+    selection.emplace();
+    selection->place.found = true;
+    selection->place.iso = argv[6];
+    for (const auto& region : sim.world().regions()) {
+      if (region.country == selection->place.iso) {
+        selection->place.has_region = true;
+        selection->place.region_id = region.id;
+        break;
+      }
+    }
+  }
+  fs::create_directories(out_dir);
+  const std::pair<gsg::ui::PlayTab, const char*> pages[] = {
+      {gsg::ui::PlayTab::Policy, "policy"},
+      {gsg::ui::PlayTab::Military, "military"},
+      {gsg::ui::PlayTab::Trade, "trade"},
+      {gsg::ui::PlayTab::Diplomacy, "diplomacy"},
+      {gsg::ui::PlayTab::Globe, "overview"},
+  };
+  int failed = 0;
+  for (const auto& [tab, name] : pages) {
+    gsg::ui::set_play_tab(hud, tab);
+    refresh_top_bar(hud, sim.world(), sim_time);
+    refresh_country_card(hud, sim.world(), sim_time, selection, roster, debt_index, gdp_pc_index);
+    refresh_player_badge(hud, sim.world());
+    refresh_milestone_notice(hud, sim.world());
+    refresh_policy_rows(hud, sim.world());
+    refresh_diplomacy(hud, sim.world(), selection);
+    refresh_info_cards(hud, sim.world());
+    gsg::ui::layout_play_hud(hud, width, height);
+    refresh_cause_panels(causes, hud.ui, sim.world());
+    gsg::draw::Image image(width, height);
+    image.clear(gsg::draw::Rgba{18, 22, 28, 255});
+    show_page_charts(hud, graphs, causes, width);
+    gsg::draw::paint_ui(image, hud.ui, gsg::draw::UiTheme{});
+    draw_player_graphs(image, hud.ui, graphs);
+    const auto path = (out_dir / (std::string(name) + ".ppm")).string();
+    if (!gsg::draw::write_ppm(image, path)) {
+      std::fprintf(stderr, "could not write %s\n", path.c_str());
+      ++failed;
+    } else {
+      std::printf("%s\n", path.c_str());
+    }
+  }
+  return failed == 0 ? 0 : 1;
+}

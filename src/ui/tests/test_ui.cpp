@@ -8,7 +8,10 @@
 
 #include <algorithm>
 #include <iostream>
+#include <iterator>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -216,53 +219,56 @@ const gsg::ui::Widget* widget_of(const gsg::ui::PlayHud& hud,
   return hud.ui.find(id);
 }
 
-// Sample text for every label, as the game sets it after a refresh.
+// The longest text each widget has to hold, as the game sets it after a refresh.
 void fill_sample_labels(gsg::ui::PlayHud& hud) {
-  auto set_line = [&](gsg::ui::WidgetId id, const char* name,
-                      const std::string& value) {
-    std::string line = std::string(name) + "    " + value;
-    if (line.size() > 50) {
-      line.resize(50);
+  using gsg::ui::TextStyle;
+  gsg::ui::MeterView meter;
+  meter.value = "100%";
+  meter.level = 0.5;
+  meter.ghost = 0.7;
+  meter.mark = 0.9;
+  meter.trend = gsg::ui::Trend::UpGood;
+  meter.note = "Next: Indispensable supplier";
+  const auto fill_card = [&](const gsg::ui::PlayCard& card) {
+    for (const auto& tile : card.tiles) {
+      gsg::ui::set_tile(hud, tile, "$123,456");
     }
-    (void)hud.ui.set_label_text(id, std::move(line));
+    for (const auto& m : card.meters) {
+      gsg::ui::set_meter(hud, m, meter);
+    }
   };
-  set_line(hud.insp_name, "Name", "Democratic Republic of the Congo");
-  set_line(hud.insp_iso, "ISO", "COD");
-  set_line(hud.insp_region, "Region", "Cuvette-Ouest");
-  set_line(hud.insp_coords, "Coords", "+1.23, +15.28");
-  (void)hud.ui.set_label_text(hud.overview_name,
-                              "Democratic Republic of the Congo");
-  (void)hud.ui.set_label_text(hud.overview_pop_value, "1000000");
-  (void)hud.ui.set_label_text(hud.overview_gdp_value, "1000.0");
-  (void)hud.ui.set_label_text(hud.overview_per_value, "0.00");
-  (void)hud.ui.set_label_text(hud.overview_treasury_value, "100000.0");
-  (void)hud.ui.set_label_text(hud.overview_approval_value, "0.500");
-  (void)hud.ui.set_label_text(hud.overview_stability_value, "0.00");
-  (void)hud.ui.set_label_text(hud.overview_debt_value, "0.0");
-  (void)hud.ui.set_label_text(hud.overview_army_value, "10.0 rdy 0.25");
-  (void)hud.ui.set_label_text(hud.overview_upkeep_value, "1.0");
-  (void)hud.ui.set_label_text(hud.overview_unrest_value, "0.100");
-  (void)hud.ui.set_label_text(hud.overview_resources_value,
-                              "F 100.0  E 100.0  M 100.0");
-  (void)hud.ui.set_label_text(hud.policy_title, "National policy");
-  set_line(hud.policy_treasury, "Treasury", "100000.0");
+  gsg::ui::set_player_badge(hud, "Democratic Republic of the Congo", 120, 230, 150);
+  for (std::size_t i = 0; i < hud.top_stats.size(); ++i) {
+    gsg::ui::set_top_stat(hud, i, "-$999B", TextStyle::Bad, gsg::ui::Trend::DownBad);
+  }
+  (void)hud.ui.set_label_text(hud.date_label, "30 September 2026");
+  (void)hud.ui.set_label_text(hud.state_label, "Paused");
+  (void)hud.ui.set_label_text(hud.country.title, "Democratic Republic of the Congo");
+  (void)hud.ui.set_label_text(hud.country_note,
+                              "Parliamentary republic, led by A Leader With A Long Name (President)");
+  fill_card(hud.country);
+  (void)hud.ui.set_label_text(hud.region.title, "Newfoundland and Labrador");
+  fill_card(hud.region);
+  for (const auto& card : hud.policy_sections) fill_card(card);
+  for (const auto& card : hud.military) fill_card(card);
+  for (const auto& card : hud.trade) fill_card(card);
   for (const auto& row : hud.rows) {
-    (void)hud.ui.set_label_text(row.value, "0.00");
+    (void)hud.ui.set_label_text(row.value, "100%");
   }
-  set_line(hud.diplo_target, "Target", "Democratic Republic of the Congo");
-  (void)hud.ui.set_label_text(hud.diplo_status, "Sanctions off   War off");
-  for (const auto& [label, value] : hud.military.rows) {
-    (void)label;
-    (void)hud.ui.set_label_text(value, "0.00");
+  (void)hud.ui.set_label_text(hud.laws.summary,
+                              "Political capital 3.4 of 10     Next law in 120 days");
+  for (auto& law : hud.laws.rows) {
+    (void)hud.ui.set_label_text(law.name, "Strategic Reserves Act");
+    (void)hud.ui.set_label_text(law.status, "Costs 3");
   }
-  for (const auto& [label, value] : hud.trade.rows) {
-    (void)label;
-    (void)hud.ui.set_label_text(value, "0.00");
-  }
-  (void)hud.ui.set_label_text(hud.date_label, "2026-01-01");
-  (void)hud.ui.set_label_text(hud.state_label, "PAUSED");
-  (void)hud.ui.set_label_text(hud.adm1_label, "Regions OFF (R)");
-  (void)hud.ui.set_label_text(hud.frame_label, "GPU frame 2.6 ms");
+  (void)hud.ui.set_label_text(hud.diplo_title, "Democratic Republic of the Congo");
+  gsg::ui::set_meter(hud, hud.diplo_stance, meter);
+  for (const auto& m : hud.diplo_exhaustion) gsg::ui::set_meter(hud, m, meter);
+  gsg::ui::set_diplo_lines(
+      hud, {{"Democratic Republic of the Congo threatens Central African Republic over a hostile "
+             "border, 42 days left", TextStyle::Warning},
+            {"They would refuse peace: it is still defending itself", TextStyle::Muted}});
+  (void)hud.ui.set_label_text(hud.diplo_status, "They signed a trade agreement");
 }
 
 void layout_at_720(gsg::ui::PlayHud& hud, gsg::ui::PlayTab tab) {
@@ -270,34 +276,70 @@ void layout_at_720(gsg::ui::PlayHud& hud, gsg::ui::PlayTab tab) {
   gsg::ui::layout_play_hud(hud, 1280, 720);
 }
 
-void test_top_bar_tabs_and_badge() {
+void expect_in_window(const gsg::ui::Widget* w, const std::string& label) {
+  expect(w && w->bounds.x >= 0 && w->bounds.y >= 0 && w->bounds.x + w->bounds.width <= 1280 - 12 &&
+             w->bounds.y + w->bounds.height <= 720 - 12,
+         label);
+}
+
+// Everything on a card stays inside it and nothing on it overlaps.
+void expect_card(const gsg::ui::PlayHud& hud, const gsg::ui::PlayCard& card,
+                 const std::string& name) {
+  const auto* panel = widget_of(hud, card.panel);
+  expect(shown_widget(hud, card.panel), name + " card is shown");
+  expect_in_window(panel, name + " card fits a 1280x720 window");
+  expect_inside(panel, widget_of(hud, card.title), name + " title stays inside its card");
+  for (std::size_t i = 0; i < card.tiles.size(); ++i) {
+    const auto& t = card.tiles[i];
+    expect_inside(panel, widget_of(hud, t.value), name + " number stays inside its card");
+    expect_inside(panel, widget_of(hud, t.label), name + " caption stays inside its card");
+    expect_clear(widget_of(hud, t.value), widget_of(hud, t.label),
+                 name + " caption sits clear of its number");
+    if (i > 0) {
+      expect_clear(widget_of(hud, card.tiles[i - 1].value), widget_of(hud, t.value),
+                   name + " numbers do not overlap");
+      expect_clear(widget_of(hud, card.tiles[i - 1].label), widget_of(hud, t.label),
+                   name + " captions do not overlap");
+    }
+  }
+  for (std::size_t i = 0; i < card.meters.size(); ++i) {
+    const auto& m = card.meters[i];
+    expect_inside(panel, widget_of(hud, m.bar), name + " bar stays inside its card");
+    expect_inside(panel, widget_of(hud, m.value), name + " level stays inside its card");
+    expect_clear(widget_of(hud, m.label), widget_of(hud, m.note), name + " note is clear of the name");
+    expect_clear(widget_of(hud, m.note), widget_of(hud, m.trend), name + " note is clear of the arrow");
+    expect_clear(widget_of(hud, m.trend), widget_of(hud, m.value), name + " arrow is clear of the level");
+    expect_clear(widget_of(hud, m.value), widget_of(hud, m.bar), name + " level is clear of the bar");
+    if (i > 0) {
+      expect_clear(widget_of(hud, card.meters[i - 1].bar), widget_of(hud, m.label),
+                   name + " meters do not overlap");
+    }
+  }
+}
+
+void test_top_bar_and_tabs() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
-  gsg::ui::set_player_badge(hud, "AFGHANISTAN  [AFG]", 176, 48, 48);
   gsg::ui::layout_play_hud(hud, 1280, 720);
-
   const auto* top = widget_of(hud, hud.top_panel);
-  const auto* save = widget_of(hud, hud.save_btn);
-  const auto* menu = widget_of(hud, hud.menu_btn);
-  const auto* badge = widget_of(hud, hud.player_label);
-  const auto* swatch = widget_of(hud, hud.player_swatch);
-  const auto* regions = widget_of(hud, hud.adm1_label);
-  expect(top && save && menu && badge && swatch,
-         "top bar has the player badge, Save and Menu");
-  expect_inside(top, badge, "player badge stays inside the top bar");
-  expect(badge && save && badge->bounds.x + badge->bounds.width <= save->bounds.x,
-         "player badge sits left of Save");
-  expect(badge && swatch && swatch->bounds.x + swatch->bounds.width + 4 <=
-             badge->bounds.x,
-         "colour swatch sits before the player name");
-  expect(badge && regions && (!regions->visible ||
-                              regions->bounds.x + regions->bounds.width <=
-                                  badge->bounds.x),
-         "regions never run under the player badge");
-  expect(menu && save && save->bounds.x + save->bounds.width <= menu->bounds.x,
-         "Save sits left of Menu");
 
-  // Tab bar: one row under the top bar, five labelled tabs that do not overlap.
+  // Left to right: country, key figures, date, state, buttons.
+  std::vector<gsg::ui::WidgetId> order = {hud.player_swatch, hud.player_label};
+  for (const auto& s : hud.top_stats) {
+    order.insert(order.end(), {s.icon, s.value, s.trend});
+  }
+  order.insert(order.end(), {hud.date_label, hud.state_label, hud.pause_btn, hud.speed_day_btn,
+                             hud.speed_week_btn, hud.speed_month_btn, hud.save_btn, hud.menu_btn});
+  for (std::size_t i = 0; i < order.size(); ++i) {
+    const auto* w = widget_of(hud, order[i]);
+    expect_inside(top, w, "top bar item stays inside the bar");
+    if (i > 0) {
+      const auto* before = widget_of(hud, order[i - 1]);
+      expect(before && w && before->bounds.x + before->bounds.width <= w->bounds.x,
+             "top bar items run left to right without overlap");
+    }
+  }
+
   const gsg::ui::Widget* prev = nullptr;
   for (std::size_t i = 0; i < gsg::ui::k_play_tab_count; ++i) {
     const auto* tab = widget_of(hud, hud.tab_buttons[i]);
@@ -310,223 +352,168 @@ void test_top_bar_tabs_and_badge() {
     }
     prev = tab;
   }
-  expect(widget_of(hud, hud.tab_buttons[0]) &&
-             widget_of(hud, hud.tab_buttons[0])->selected &&
-             !widget_of(hud, hud.tab_buttons[1])->selected,
-         "globe tab starts selected");
+  expect(widget_of(hud, hud.tab_buttons[0])->selected && !widget_of(hud, hud.tab_buttons[1])->selected,
+         "map tab starts selected");
   expect(gsg::ui::tab_for_button(hud, hud.tab_buttons[3]) ==
              std::optional<gsg::ui::PlayTab>(gsg::ui::PlayTab::Diplomacy),
          "tab button maps to its page");
-  expect(!gsg::ui::tab_for_button(hud, hud.save_btn).has_value(),
-         "Save is not a tab");
+  expect(!gsg::ui::tab_for_button(hud, hud.save_btn).has_value(), "Save is not a tab");
 
-  // Switching pages keeps the tab bar and the badge on screen.
-  layout_at_720(hud, gsg::ui::PlayTab::Policy);
-  expect(shown_widget(hud, hud.policy_sections[0].panel) &&
-             !shown_widget(hud, hud.inspector_panel),
-         "policy page shows policy, not the inspector");
-  expect(widget_of(hud, hud.tab_buttons[1])->selected &&
-             !widget_of(hud, hud.tab_buttons[0])->selected,
-         "policy tab is selected");
-  bool bar_visible = true;
-  for (const auto id : hud.tab_buttons) {
-    bar_visible = bar_visible && shown_widget(hud, id);
+  // The key figures stay up on every page.
+  for (const auto tab : {gsg::ui::PlayTab::Policy, gsg::ui::PlayTab::Military,
+                         gsg::ui::PlayTab::Diplomacy, gsg::ui::PlayTab::Trade}) {
+    layout_at_720(hud, tab);
+    expect(shown_widget(hud, hud.top_stats[0].value) && shown_widget(hud, hud.tab_buttons[0]) &&
+               shown_widget(hud, hud.player_label),
+           "key figures, tabs and country stay on every page");
+    expect(!shown_widget(hud, hud.country.panel), "other pages hide the country card");
   }
-  expect(bar_visible && shown_widget(hud, hud.player_label),
-         "tab bar and player badge stay on every page");
+
+  // The milestone tag and the last message share the tab row.
+  expect(!shown_widget(hud, hud.notice_panel), "milestone tag hides while empty");
+  gsg::ui::set_notice(hud, "United Kingdom became an indispensable supplier");
+  (void)hud.ui.set_label_text(hud.message_label, "Saved gsg_save.txt");
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* tag = widget_of(hud, hud.notice_panel);
+  expect(shown_widget(hud, hud.notice_panel) && shown_widget(hud, hud.notice_label),
+         "milestone tag shows once set");
+  expect_in_window(tag, "milestone tag ends inside the window");
+  expect_inside(tag, widget_of(hud, hud.notice_label), "milestone text stays inside its tag");
+  expect_clear(widget_of(hud, hud.message_label), tag, "last message is clear of the milestone tag");
+  for (const auto id : hud.tab_buttons) {
+    expect_clear(widget_of(hud, id), tag, "milestone tag does not cover a tab");
+    expect_clear(widget_of(hud, id), widget_of(hud, hud.message_label),
+                 "last message does not cover a tab");
+  }
+  gsg::ui::set_notice(hud, "");
+  expect(!shown_widget(hud, hud.notice_panel), "milestone tag hides again");
 }
 
 void test_globe_page() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
-  gsg::ui::layout_play_hud(hud, 1280, 720);
-
-  const auto* tab_bar = widget_of(hud, hud.tab_buttons[0]);
-  const auto* inspector = widget_of(hud, hud.inspector_panel);
-  const auto* overview = widget_of(hud, hud.overview_panel);
-  expect(inspector && overview && tab_bar, "globe page cards exist");
-  expect(shown_widget(hud, hud.inspector_panel) &&
-             shown_widget(hud, hud.overview_panel),
-         "globe page shows the inspector and the country card");
-  expect(!shown_widget(hud, hud.policy_sections[0].panel) &&
-             !shown_widget(hud, hud.diplo_panel) &&
-             !shown_widget(hud, hud.military.sections[0].panel) &&
-             !shown_widget(hud, hud.trade.sections[0].panel),
-         "globe page hides the other pages' cards");
-  expect(inspector && tab_bar &&
-             inspector->bounds.y >= tab_bar->bounds.y + tab_bar->bounds.height,
-         "inspector sits below the tab bar");
-  expect(overview && inspector &&
-             overview->bounds.y >= inspector->bounds.y + inspector->bounds.height,
-         "country card sits below the inspector");
-  expect(overview && overview->bounds.y + overview->bounds.height <= 720 - 12,
-         "country card ends above the bottom margin at 720p");
-  expect(!shown_widget(hud, hud.overview_gov_label) &&
-             !shown_widget(hud, hud.overview_leader_label),
-         "government and leader stay hidden without that data");
-
-  const auto* swatch = widget_of(hud, hud.overview_swatch);
-  const auto* name = widget_of(hud, hud.overview_name);
-  expect_inside(overview, swatch, "flag swatch stays inside the country card");
-  expect_inside(overview, name, "country name stays inside the country card");
-  expect(swatch && name &&
-             swatch->bounds.x + swatch->bounds.width + 4 <= name->bounds.x,
-         "country name sits right of the swatch");
-  expect(swatch && swatch->fill_a == 255, "flag swatch has its own fill");
-  expect(name && overview && name->bounds.y < overview->bounds.y +
-                                             overview->bounds.height,
-         "country name sits inside the card");
-
-  // Left and right stat columns: each label shares a row with its value.
-  const gsg::ui::WidgetId left_labels[] = {
-      hud.overview_pop_label, hud.overview_per_label,
-      hud.overview_approval_label, hud.overview_debt_label,
-      hud.overview_unrest_label};
-  const gsg::ui::WidgetId left_values[] = {
-      hud.overview_pop_value, hud.overview_per_value,
-      hud.overview_approval_value, hud.overview_debt_value,
-      hud.overview_unrest_value};
-  const gsg::ui::WidgetId right_labels[] = {
-      hud.overview_gdp_label, hud.overview_treasury_label,
-      hud.overview_stability_label, hud.overview_army_label,
-      hud.overview_upkeep_label};
-  const gsg::ui::WidgetId right_values[] = {
-      hud.overview_gdp_value, hud.overview_treasury_value,
-      hud.overview_stability_value, hud.overview_army_value,
-      hud.overview_upkeep_value};
-  for (std::size_t i = 0; i < std::size(left_labels); ++i) {
-    const auto* label = widget_of(hud, left_labels[i]);
-    const auto* value = widget_of(hud, left_values[i]);
-    const auto* right_label = widget_of(hud, right_labels[i]);
-    const auto* right_value = widget_of(hud, right_values[i]);
-    expect_inside(overview, label, "stat label stays inside the card");
-    expect_inside(overview, value, "stat value stays inside the card");
-    expect_inside(overview, right_value, "right stat value stays inside");
-    expect(label && value && label->bounds.y == value->bounds.y,
-           "stat label and value share a row");
-    expect(label && right_label && label->bounds.y == right_label->bounds.y,
-           "left and right stats share a row");
-    expect_clear(label, value, "stat label does not overlap its value");
-    expect_clear(value, right_label, "stat value does not run into the right column");
-    expect_clear(right_label, right_value, "right stat label does not overlap its value");
-    if (i > 0) {
-      const auto* above = widget_of(hud, left_labels[i - 1]);
-      expect(above && label && label->bounds.x == above->bounds.x,
-             "left stat labels share a column");
-      expect_clear(above, label, "stat rows do not overlap");
-    }
-  }
-
-  // Government shows only when its data is there, and only on this page.
-  gsg::ui::set_content_visible(hud, hud.overview_gov_label, true);
-  gsg::ui::set_content_visible(hud, hud.overview_gov_value, true);
-  (void)hud.ui.set_label_text(hud.overview_gov_value, "Republic");
-  gsg::ui::layout_play_hud(hud, 1280, 720);
-  expect(shown_widget(hud, hud.overview_gov_label) &&
-             shown_widget(hud, hud.overview_gov_value),
-         "government row shows once its data is set");
-  expect(widget_of(hud, hud.overview_gov_label)->bounds.y ==
-             widget_of(hud, hud.overview_name)->bounds.y +
-                 widget_of(hud, hud.overview_name)->bounds.height +
-                     (widget_of(hud, hud.overview_gov_label)->bounds.y -
-                      widget_of(hud, hud.overview_name)->bounds.y -
-                      widget_of(hud, hud.overview_name)->bounds.height),
-         "government row is the first row under the country name");
-  layout_at_720(hud, gsg::ui::PlayTab::Policy);
-  expect(!shown_widget(hud, hud.overview_gov_label),
-         "government row hides when another page opens");
   layout_at_720(hud, gsg::ui::PlayTab::Globe);
-  expect(shown_widget(hud, hud.overview_gov_label),
-         "government row returns on the globe page while its data is set");
-  gsg::ui::set_content_visible(hud, hud.overview_gov_label, false);
-  gsg::ui::set_content_visible(hud, hud.overview_gov_value, false);
-  expect(!shown_widget(hud, hud.overview_gov_label),
-         "government row hides when its data is gone");
+  expect_card(hud, hud.country, "country");
+  const auto* country = widget_of(hud, hud.country.panel);
+  expect_inside(country, widget_of(hud, hud.country_swatch), "flag swatch stays inside the card");
+  expect_inside(country, widget_of(hud, hud.country_note), "government line stays inside the card");
+  expect_clear(widget_of(hud, hud.country_swatch), widget_of(hud, hud.country.title),
+               "country name sits clear of the swatch");
+  expect_clear(widget_of(hud, hud.country_note), widget_of(hud, hud.country.tiles[0].value),
+               "government line sits above the numbers");
+  expect(!shown_widget(hud, hud.region.panel) && !shown_widget(hud, hud.region.meters[0].bar),
+         "region card hides until a region is selected");
+  expect(!shown_widget(hud, hud.back_to_player_btn), "no way back while the player's country is up");
+  expect(!shown_widget(hud, hud.policy_sections[0].panel) && !shown_widget(hud, hud.diplo_panel) &&
+             !shown_widget(hud, hud.military[0].panel) && !shown_widget(hud, hud.trade[0].panel),
+         "map page hides the other pages' cards");
+
+  gsg::ui::set_region_card(hud, true);
+  gsg::ui::set_back_to_player(hud, true, "Back to Democratic Republic of the Congo");
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect_card(hud, hud.region, "region");
+  expect_clear(country, widget_of(hud, hud.region.panel), "region card is clear of the country card");
+  const auto* back = widget_of(hud, hud.back_to_player_btn);
+  expect(shown_widget(hud, hud.back_to_player_btn), "way back shows for another country");
+  expect_in_window(back, "way back fits a 1280x720 window");
+  expect_clear(widget_of(hud, hud.region.panel), back, "way back is clear of the region card");
+  expect(back && gsg::text::measure(back->text).width <= back->bounds.width,
+         "way back text fits its button");
+
+  layout_at_720(hud, gsg::ui::PlayTab::Policy);
+  expect(!shown_widget(hud, hud.region.panel) && !shown_widget(hud, hud.back_to_player_btn),
+         "region card hides on other pages");
+  layout_at_720(hud, gsg::ui::PlayTab::Globe);
+  expect(shown_widget(hud, hud.region.panel), "region card returns with the map page");
 }
 
 void test_policy_page() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
   layout_at_720(hud, gsg::ui::PlayTab::Policy);
-
-  const auto* title = widget_of(hud, hud.policy_title);
-  const auto* treasury = widget_of(hud, hud.policy_treasury);
-  expect(title && shown_widget(hud, hud.policy_title),
-         "policy page shows its heading");
-  expect_clear(title, treasury, "policy title does not run into treasury");
-  expect(hud.policy_sections.size() == 3,
-         "policy page has three section cards");
-
-  std::size_t rows_seen = 0;
-  for (const auto& sec : hud.policy_sections) {
-    const auto* panel = widget_of(hud, sec.panel);
-    expect(panel && shown_widget(hud, sec.panel),
-           "policy section card is shown");
-    expect(panel && panel->bounds.y + panel->bounds.height <= 720 - 12,
-           "policy section card ends above the bottom margin at 720p");
-    expect(panel && shown_widget(hud, sec.title) &&
-               inside_widget(panel, widget_of(hud, sec.title)),
-           "policy section heading stays inside its card");
-    const gsg::ui::Widget* previous = nullptr;
-    for (std::size_t r = sec.first; r < sec.first + sec.count; ++r) {
-      ++rows_seen;
+  expect(hud.policy_sections.size() == 3, "policy page has three cards");
+  const gsg::ui::Widget* left = nullptr;
+  for (std::size_t k = 0; k < hud.policy_sections.size(); ++k) {
+    const auto& card = hud.policy_sections[k];
+    expect_card(hud, card, "policy");
+    const auto* panel = widget_of(hud, card.panel);
+    if (left) {
+      expect(panel && left->bounds.x + left->bounds.width <= panel->bounds.x,
+             "policy cards run left to right");
+    }
+    left = panel;
+    const gsg::ui::Widget* above = widget_of(hud, card.meters[0].bar);
+    for (std::size_t r = k * 5; r < k * 5 + 5; ++r) {
       const auto& row = hud.rows[r];
-      const auto* name = widget_of(hud, row.name);
-      const auto* value = widget_of(hud, row.value);
-      const auto* minus = widget_of(hud, row.minus);
-      const auto* plus = widget_of(hud, row.plus);
-      expect_inside(panel, name, "policy name stays inside its card");
-      expect_inside(panel, value, "policy value stays inside its card");
-      expect_inside(panel, minus, "policy minus stays inside its card");
-      expect_inside(panel, plus, "policy plus stays inside its card");
-      expect_clear(name, value, "policy name does not overlap its value");
-      expect_clear(value, minus, "policy value does not overlap minus");
-      expect_clear(minus, plus, "policy minus does not overlap plus");
-      expect(minus && plus &&
-                 gsg::text::measure(minus->text).width <= minus->bounds.width &&
-                 gsg::text::measure(plus->text).width <= plus->bounds.width,
-             "policy button text fits the button");
-      if (previous) {
-        expect_clear(previous, name, "policy rows in a card do not overlap");
+      const gsg::ui::WidgetId items[] = {row.name, row.bar, row.value, row.minus, row.plus};
+      for (std::size_t i = 0; i < std::size(items); ++i) {
+        expect_inside(panel, widget_of(hud, items[i]), "policy row stays inside its card");
+        expect_clear(above, widget_of(hud, items[i]), "policy rows do not overlap");
+        if (i > 0) {
+          expect_clear(widget_of(hud, items[i - 1]), widget_of(hud, items[i]),
+                       "policy row items do not overlap");
+        }
       }
-      previous = name;
+      expect(widget_of(hud, row.bar)->bounds.width >= 60, "policy bar is long enough to read");
+      above = widget_of(hud, row.name);
     }
   }
-  expect(rows_seen == hud.rows.size(), "every policy row sits in a section");
 
-  // Three columns, left to right, with no overlap between cards.
-  const auto* first = widget_of(hud, hud.policy_sections[0].panel);
-  const auto* second = widget_of(hud, hud.policy_sections[1].panel);
-  const auto* third = widget_of(hud, hud.policy_sections[2].panel);
-  expect(first && second && third && first->bounds.x < second->bounds.x &&
-             second->bounds.x < third->bounds.x,
-         "policy cards run left to right in three columns");
-  expect(first && second && third &&
-             first->bounds.x + first->bounds.width <= second->bounds.x &&
-             second->bounds.x + second->bounds.width <= third->bounds.x,
-         "policy cards do not overlap");
-  expect(first && third &&
-             third->bounds.x + third->bounds.width >= 1280 - 12 - 2,
-         "policy cards run the full width of the page");
-  expect(!shown_widget(hud, hud.inspector_panel) &&
-             !shown_widget(hud, hud.diplo_panel),
-         "policy page hides the globe and diplomacy cards");
+  const auto* laws = widget_of(hud, hud.laws.panel);
+  expect(laws && shown_widget(hud, hud.laws.panel), "policy page shows the Laws card");
+  expect_clear(widget_of(hud, hud.policy_sections[0].panel), laws, "Laws card sits under the policy cards");
+  expect(laws && hud.page_bottom >= laws->bounds.y + laws->bounds.height &&
+             hud.page_end - hud.page_bottom >= 220,
+         "the report cards still fit under the Laws card at 720p");
+  expect(inside_widget(laws, widget_of(hud, hud.laws.title)) &&
+             inside_widget(laws, widget_of(hud, hud.laws.summary)),
+         "Laws heading and summary stay inside the card");
+  expect_clear(widget_of(hud, hud.laws.title), widget_of(hud, hud.laws.summary),
+               "Laws summary is clear of its title");
+  for (std::size_t i = 0; i < hud.laws.rows.size(); ++i) {
+    const auto& law = hud.laws.rows[i];
+    const auto* action = widget_of(hud, law.action);
+    expect_inside(laws, widget_of(hud, law.name), "law name stays inside the card");
+    expect_inside(laws, action, "law button stays inside the card");
+    expect(action && gsg::text::measure("Enact (3)").width <= action->bounds.width &&
+               gsg::text::measure("Repeal").width <= action->bounds.width,
+           "law button text fits");
+    expect_clear(widget_of(hud, law.name), widget_of(hud, law.status), "law status is clear of its name");
+    expect_clear(widget_of(hud, law.status), action, "law status is clear of its button");
+    if (i % 3 != 0) {
+      expect_clear(widget_of(hud, hud.laws.rows[i - 1].action), action, "law rows do not overlap");
+    }
+  }
+}
 
-  // A level bar fills its share of the track, and the track stays in its card.
-  hud.rows[0].level = 0.5;
+// Arrows, tones and bar levels follow what the caller sets.
+void test_meters_and_trends() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  const auto& m = hud.country.meters[0];
+  gsg::ui::MeterView view;
+  view.value = "42%";
+  view.level = 0.42;
+  view.tone = gsg::ui::TextStyle::Warning;
+  view.trend = gsg::ui::Trend::DownBad;
+  gsg::ui::set_meter(hud, m, view);
+  const auto* bar = widget_of(hud, m.bar);
+  const auto* arrow = widget_of(hud, m.trend);
+  expect(bar && bar->level == 0.42 && bar->style == gsg::ui::TextStyle::Warning,
+         "a meter's bar takes its level and tone");
+  expect(widget_of(hud, m.value)->text == "42%", "a meter shows its value");
+  expect(arrow && arrow->bounds.height > 0 && arrow->icon == gsg::text::Icon::TrendingDown &&
+             arrow->style == gsg::ui::TextStyle::Bad,
+         "a bad fall is a red arrow down");
+  gsg::ui::set_trend(hud, m.trend, gsg::ui::Trend::DownGood);
+  expect(arrow && arrow->style == gsg::ui::TextStyle::Good, "a good fall is green");
+  gsg::ui::set_trend(hud, m.trend, gsg::ui::Trend::None);
   gsg::ui::layout_play_hud(hud, 1280, 720);
-  const auto* track = widget_of(hud, hud.rows[0].track);
-  const auto* fill = widget_of(hud, hud.rows[0].fill);
-  expect(track && fill && track->bounds.width > 0 &&
-             fill->bounds.width == track->bounds.width / 2,
-         "policy level bar fills half its track at level 0.5");
-  expect(inside_widget(widget_of(hud, hud.policy_sections[0].panel), track),
-         "policy level bar stays inside its card");
-  hud.rows[0].level = 1.5;
-  gsg::ui::layout_play_hud(hud, 1280, 720);
-  fill = widget_of(hud, hud.rows[0].fill);
-  expect(track && fill && fill->bounds.width == track->bounds.width,
-         "policy level bar is clamped to its track");
+  expect(arrow && arrow->bounds.height == 0, "no trend draws no arrow");
+
+  const std::string cut = gsg::ui::elide("Democratic Republic of the Congo", 80);
+  expect(cut.size() < 32 && cut.ends_with("...") && gsg::text::measure(cut).width <= 80,
+         "long text is cut to its width");
+  expect(gsg::ui::elide("Chad", 80) == "Chad", "short text is left alone");
 }
 
 // A Title label is the heading colour at the larger title size, so it is
@@ -552,91 +539,142 @@ void test_title_label_size() {
   expect(t->style == gsg::ui::TextStyle::Title, "title keeps its style");
 }
 
-// Each section heading gets its icon to the left of the title, inside the card,
-// when the icon face loads. The title moves right to make room.
+// Each card heading gets its icon to the left of the title when the icon face
+// loads. The title moves right to make room.
 void test_section_icons() {
   if (!gsg::text::icon_font_enabled()) {
-    std::cout << "skip: section icon layout (icon face not loaded)\n";
+    std::cout << "skip: card icon layout (icon face not loaded)\n";
     return;
   }
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
-
-  auto check_page = [&](gsg::ui::PlayTab tab,
-                        const std::vector<gsg::ui::PlayCardSection>& sections,
-                        const char* name) {
+  const auto check_page = [&](gsg::ui::PlayTab tab, const std::vector<gsg::ui::PlayCard>& cards) {
     layout_at_720(hud, tab);
-    bool shown = true;
-    bool inside = true;
-    bool before_title = true;
-    for (const auto& sec : sections) {
-      const auto* panel = widget_of(hud, sec.panel);
-      const auto* icon = widget_of(hud, sec.icon);
-      const auto* title = widget_of(hud, sec.title);
-      shown = shown && icon && shown_widget(hud, sec.icon);
-      inside = inside && icon && inside_widget(panel, icon);
-      before_title = before_title && icon && title &&
-                     icon->bounds.x + icon->bounds.width < title->bounds.x;
+    for (const auto& card : cards) {
+      const auto* icon = widget_of(hud, card.icon);
+      const auto* title = widget_of(hud, card.title);
+      expect(shown_widget(hud, card.icon), "card icon is shown");
+      expect_inside(widget_of(hud, card.panel), icon, "card icon stays inside its card");
+      expect(icon && title && icon->bounds.width > 0 &&
+                 icon->bounds.x + icon->bounds.width < title->bounds.x,
+             "card title starts after its icon");
     }
-    expect(shown, std::string(name) + " shows every section icon");
-    expect(inside, std::string(name) + " keeps section icons inside their cards");
-    expect(before_title, std::string(name) + " starts each title after its icon");
   };
-  check_page(gsg::ui::PlayTab::Policy, hud.policy_sections, "policy page");
-  check_page(gsg::ui::PlayTab::Military, hud.military.sections, "military page");
-  check_page(gsg::ui::PlayTab::Trade, hud.trade.sections, "trade page");
+  check_page(gsg::ui::PlayTab::Policy, hud.policy_sections);
+  check_page(gsg::ui::PlayTab::Military, hud.military);
+  check_page(gsg::ui::PlayTab::Trade, hud.trade);
 }
 
 void test_diplomacy_page() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
+  for (const auto& m : hud.diplo_exhaustion) gsg::ui::set_meter_visible(hud, m, true);
   layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
-
-  const auto* diplo = widget_of(hud, hud.diplo_panel);
-  expect(diplo && shown_widget(hud, hud.diplo_panel),
-         "diplomacy page shows the diplomacy card");
-  const gsg::ui::WidgetId diplo_ids[] = {
-      hud.diplo_title, hud.diplo_target, hud.diplo_status};
-  for (const auto id : diplo_ids) {
-    expect_inside(diplo, widget_of(hud, id), "diplomacy text stays inside");
-  }
-  expect(diplo && diplo->bounds.y + diplo->bounds.height <= 720 - 12,
-         "diplomacy card ends above the bottom margin at 720p");
+  const auto* card = widget_of(hud, hud.diplo_panel);
+  expect(card && shown_widget(hud, hud.diplo_panel), "diplomacy page shows its card");
+  expect_in_window(card, "diplomacy card fits a 1280x720 window");
+  expect(card && card->bounds.width <= 1280 / 2, "diplomacy card leaves the globe in view");
   expect(!shown_widget(hud, hud.peace_btn) && !shown_widget(hud, hud.lift_btn),
          "offer peace and lift sanctions stay hidden until they apply");
-  expect(shown_widget(hud, hud.war_btn) && shown_widget(hud, hud.sanction_btn) &&
-             shown_widget(hud, hud.aid_btn) && shown_widget(hud, hud.alliance_btn),
-         "declare war, sanctions, aid and alliance show");
-  expect(widget_of(hud, hud.war_btn)->text == "Declare war" &&
-             widget_of(hud, hud.sanction_btn)->text == "Impose sanctions",
-         "diplomacy buttons keep their fixed labels");
 
-  // Applicable actions only, two to a row, nothing overlapping.
-  const gsg::ui::WidgetId actions[] = {hud.sanction_btn, hud.aid_btn,
-                                       hud.war_btn, hud.alliance_btn};
-  for (const auto id : actions) {
-    const auto* button = widget_of(hud, id);
-    expect_inside(diplo, button, "diplomacy button stays inside the card");
+  const gsg::ui::WidgetId stack[] = {hud.diplo_title, hud.diplo_stance.bar,
+                                     hud.diplo_exhaustion[0].bar, hud.diplo_exhaustion[1].bar,
+                                     hud.diplo_lines[0], hud.diplo_lines[1], hud.diplo_status,
+                                     hud.aid_btn, hud.sanction_btn};
+  for (std::size_t i = 0; i < std::size(stack); ++i) {
+    expect_inside(card, widget_of(hud, stack[i]), "diplomacy content stays inside the card");
+    if (i > 0) {
+      const auto* above = widget_of(hud, stack[i - 1]);
+      const auto* here = widget_of(hud, stack[i]);
+      expect(above && here && above->bounds.y + above->bounds.height <= here->bounds.y,
+             "diplomacy content stacks top to bottom");
+    }
+  }
+  const gsg::ui::WidgetId actions[] = {hud.aid_btn, hud.alliance_btn, hud.sanction_btn, hud.war_btn};
+  for (std::size_t i = 0; i < std::size(actions); ++i) {
+    const auto* button = widget_of(hud, actions[i]);
+    expect(shown_widget(hud, actions[i]), "aid, alliance, sanctions and war show");
+    expect_inside(card, button, "diplomacy button stays inside the card");
     expect(button && gsg::text::measure(button->text).width <= button->bounds.width,
            "diplomacy button text fits the button");
+    if (i > 0) {
+      expect_clear(widget_of(hud, actions[i - 1]), button, "diplomacy buttons do not overlap");
+    }
   }
-  for (std::size_t i = 0; i + 1 < std::size(actions); ++i) {
-    expect_clear(widget_of(hud, actions[i]), widget_of(hud, actions[i + 1]),
-                 "diplomacy buttons do not overlap");
-  }
-  expect_clear(widget_of(hud, hud.diplo_status), widget_of(hud, hud.war_btn),
-               "diplomacy status does not overlap the buttons");
+
+  // Lines and meters with nothing to say take no room.
+  const int tall = card ? card->bounds.height : 0;
+  for (const auto& m : hud.diplo_exhaustion) gsg::ui::set_meter_visible(hud, m, false);
+  gsg::ui::set_diplo_lines(hud, {});
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect(card && card->bounds.height < tall, "diplomacy card shrinks when there is less to say");
 
   gsg::ui::set_content_visible(hud, hud.peace_btn, true);
-  expect(shown_widget(hud, hud.peace_btn),
-         "offer peace shows once the country is at war");
+  expect(shown_widget(hud, hud.peace_btn), "offer peace shows once the country is at war");
   layout_at_720(hud, gsg::ui::PlayTab::Globe);
-  expect(!shown_widget(hud, hud.peace_btn),
-         "diplomacy buttons hide on other pages");
+  expect(!shown_widget(hud, hud.peace_btn), "diplomacy buttons hide on other pages");
   layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
-  expect(shown_widget(hud, hud.peace_btn),
-         "offer peace returns on the diplomacy page while it applies");
-  gsg::ui::set_content_visible(hud, hud.peace_btn, false);
+  expect(shown_widget(hud, hud.peace_btn), "offer peace returns while it applies");
+}
+
+void test_country_menu() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  layout_at_720(hud, gsg::ui::PlayTab::Globe);
+  const auto& m = hud.country_menu;
+  expect(!m.open && !shown_widget(hud, m.panel), "country menu starts closed");
+
+  std::vector<gsg::ui::CountryMenuEntry> entries;
+  entries.push_back({"Trade", "", true, false, -1});
+  entries.push_back({"Propose trade agreement", "+7.0/yr each", false, true, 3});
+  entries.push_back({"Sell food", "Their food stores are full", false, false, 5});
+  entries.push_back({"Pressure", "", true, false, -1});
+  entries.push_back({"Declare war", "Ends alliance and trade", false, true, 16});
+  // Near the bottom-right corner: the menu must move to stay on screen.
+  gsg::ui::open_country_menu(hud, 1250, 700, 1280, 720, "fra", "France",
+                             "Relations +0.00 (neutral)", entries);
+  const auto* panel = widget_of(hud, m.panel);
+  expect(m.open && shown_widget(hud, m.panel), "country menu opens");
+  expect(panel && panel->bounds.x >= 0 && panel->bounds.y >= 0 &&
+             panel->bounds.x + panel->bounds.width <= 1280 &&
+             panel->bounds.y + panel->bounds.height <= 720,
+         "country menu stays inside the window");
+  expect(shown_widget(hud, m.rows[1].button) && !shown_widget(hud, m.rows[1].label),
+         "an open action is a button");
+  expect(!shown_widget(hud, m.rows[2].button) && shown_widget(hud, m.rows[2].label) &&
+             shown_widget(hud, m.rows[2].detail),
+         "a closed action is a grey line with its reason");
+  expect(widget_of(hud, m.rows[2].detail)->text == "Their food stores are full",
+         "the reason is shown");
+  expect(shown_widget(hud, m.rows[0].label) && !shown_widget(hud, m.rows[0].button),
+         "a header is a label");
+  for (const int i : {1, 2, 4}) {
+    expect_inside(panel, widget_of(hud, m.rows[static_cast<std::size_t>(i)].detail),
+                  "menu details stay inside the menu");
+  }
+  expect(gsg::ui::country_menu_action(hud, m.rows[1].button) == 3,
+         "clicking an action returns its code");
+  expect(!gsg::ui::country_menu_action(hud, m.rows[2].button).has_value(),
+         "a closed action returns nothing");
+  const auto hit = hud.ui.hit_test(widget_of(hud, m.rows[4].button)->bounds.x + 2,
+                                   widget_of(hud, m.rows[4].button)->bounds.y + 2);
+  expect(hit && *hit == m.rows[4].button, "menu buttons sit above the page");
+  expect(gsg::ui::country_menu_contains(hud, panel->bounds.x + 1, panel->bounds.y + 1),
+         "the menu reports clicks inside it");
+
+  gsg::ui::set_country_menu_result(hud, "France signed a trade agreement", true);
+  gsg::ui::open_country_menu(hud, 100, 100, 1280, 720, "fra", "France", "x", entries);
+  expect(widget_of(hud, m.result)->text == "France signed a trade agreement",
+         "reopening the same country keeps the result line");
+  gsg::ui::open_country_menu(hud, 100, 100, 1280, 720, "deu", "Germany", "x", entries);
+  expect(widget_of(hud, m.result)->text.empty(), "a new country clears the result");
+
+  layout_at_720(hud, gsg::ui::PlayTab::Policy);
+  expect(shown_widget(hud, m.panel), "page layout does not hide the menu");
+  gsg::ui::close_country_menu(hud);
+  expect(!m.open && !shown_widget(hud, m.panel) && !shown_widget(hud, m.rows[1].button),
+         "closing hides every menu widget");
+  expect(!gsg::ui::country_menu_action(hud, m.rows[1].button).has_value(),
+         "a closed menu returns no actions");
 }
 
 void test_military_and_trade_pages() {
@@ -644,37 +682,54 @@ void test_military_and_trade_pages() {
   fill_sample_labels(hud);
   for (const auto tab : {gsg::ui::PlayTab::Military, gsg::ui::PlayTab::Trade}) {
     layout_at_720(hud, tab);
-    const auto& card = tab == gsg::ui::PlayTab::Military ? hud.military : hud.trade;
-    expect(!card.sections.empty(), "info page has section cards");
-    for (const auto& sec : card.sections) {
-      const auto* panel = widget_of(hud, sec.panel);
-      expect(panel && shown_widget(hud, sec.panel),
-             "info section card is shown");
-      expect(panel && panel->bounds.y + panel->bounds.height <= 720 - 12,
-             "info section card ends above the bottom margin at 720p");
-      expect(panel && shown_widget(hud, sec.title) &&
-                 inside_widget(panel, widget_of(hud, sec.title)),
-             "info section heading stays inside its card");
-      const gsg::ui::Widget* previous = nullptr;
-      for (std::size_t r = sec.first; r < sec.first + sec.count; ++r) {
-        const auto& [label, value] = card.rows[r];
-        const auto* l = widget_of(hud, label);
-        const auto* v = widget_of(hud, value);
-        expect_inside(panel, l, "info label stays inside its card");
-        expect_inside(panel, v, "info value stays inside its card");
-        expect_clear(l, v, "info label does not overlap its value");
-        expect(l && v && l->bounds.y == v->bounds.y,
-               "info label and value share a row");
-        if (previous) {
-          expect_clear(previous, l, "info rows in a card do not overlap");
-        }
-        previous = l;
+    const auto& cards = tab == gsg::ui::PlayTab::Military ? hud.military : hud.trade;
+    expect(cards.size() == (tab == gsg::ui::PlayTab::Military ? 2u : 3u), "page has its cards");
+    for (std::size_t i = 0; i < cards.size(); ++i) {
+      expect_card(hud, cards[i], tab == gsg::ui::PlayTab::Military ? "military" : "trade");
+      if (i > 0) {
+        expect_clear(widget_of(hud, cards[i - 1].panel), widget_of(hud, cards[i].panel),
+                     "cards on a page do not overlap");
       }
     }
-    expect(!shown_widget(hud, hud.policy_sections[0].panel) &&
-               !shown_widget(hud, hud.inspector_panel),
-           "info page hides the other pages' cards");
+    expect(!shown_widget(hud, hud.policy_sections[0].panel) && !shown_widget(hud, hud.country.panel),
+           "page hides the other pages' cards");
   }
+}
+
+void test_window_scale() {
+  using gsg::ui::scale_for_window;
+  expect(scale_for_window(1024, 640) == 1.0 && scale_for_window(1280, 720) == 1.0,
+         "small windows draw at full size");
+  expect(scale_for_window(1600, 900) == 1.25 && scale_for_window(1920, 1080) == 1.5 &&
+             scale_for_window(3840, 2160) == 3.0,
+         "the page grows with the window");
+  expect(scale_for_window(3840, 720) == 1.0, "the shorter side decides");
+
+  // At 1080p the page is laid out as at 720p, and clicks land where the
+  // larger button is drawn.
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  const auto small = widget_of(hud, hud.save_btn)->bounds;
+  gsg::ui::layout_play_hud(hud, 1920, 1080);
+  const auto large = widget_of(hud, hud.save_btn)->bounds;
+  expect(large.x == small.x && large.y == small.y, "layout is the same at both sizes");
+  const auto hit = hud.ui.hit_test(static_cast<int>((small.x + small.width / 2) * 1.5),
+                                   static_cast<int>((small.y + small.height / 2) * 1.5));
+  expect(hit && *hit == hud.save_btn, "a click on the drawn button hits it");
+}
+
+void test_hidden_parts_close_up() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  const auto& card = hud.country;
+  const int tall = widget_of(hud, card.panel)->bounds.height;
+  const auto third = widget_of(hud, card.tiles[2].value)->bounds;
+  gsg::ui::set_tile_visible(hud, card.tiles[2], false);
+  gsg::ui::set_tile_visible(hud, card.tiles[4], false);
+  gsg::ui::set_meter_visible(hud, card.meters[0], false);
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect(!shown_widget(hud, card.tiles[2].value), "a hidden tile is not drawn");
+  const auto moved = widget_of(hud, card.tiles[3].value)->bounds;
+  expect(moved.x == third.x && moved.y == third.y, "the next tile takes its place");
+  expect(widget_of(hud, card.panel)->bounds.height < tall, "the card shrinks with it");
 }
 
 void test_legend_clear_of_cards() {
@@ -688,15 +743,14 @@ void test_legend_clear_of_cards() {
       gsg::ui::PlayTab::Globe, gsg::ui::PlayTab::Policy,
       gsg::ui::PlayTab::Military, gsg::ui::PlayTab::Diplomacy,
       gsg::ui::PlayTab::Trade};
-  std::vector<gsg::ui::WidgetId> cards = {hud.inspector_panel,
-                                          hud.overview_panel, hud.diplo_panel};
+  std::vector<gsg::ui::WidgetId> cards = {hud.country.panel, hud.region.panel, hud.diplo_panel};
   for (const auto& sec : hud.policy_sections) {
     cards.push_back(sec.panel);
   }
-  for (const auto& sec : hud.military.sections) {
+  for (const auto& sec : hud.military) {
     cards.push_back(sec.panel);
   }
-  for (const auto& sec : hud.trade.sections) {
+  for (const auto& sec : hud.trade) {
     cards.push_back(sec.panel);
   }
   for (const auto tab : tabs) {
@@ -722,13 +776,17 @@ void test_legend_clear_of_cards() {
 }
 
 void test_play_hud_layout() {
-  test_top_bar_tabs_and_badge();
+  test_top_bar_and_tabs();
   test_globe_page();
   test_policy_page();
+  test_meters_and_trends();
   test_title_label_size();
   test_section_icons();
   test_diplomacy_page();
+  test_country_menu();
   test_military_and_trade_pages();
+  test_window_scale();
+  test_hidden_parts_close_up();
   test_legend_clear_of_cards();
 }
 

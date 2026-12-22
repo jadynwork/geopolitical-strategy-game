@@ -1117,7 +1117,7 @@ void test_highlight_shader_stays_off_the_border_clip() {
          "PSHighlight accepts the outer shell");
   expect(src.find("clip(radiusSq * 1.04 - lenP2)", ps_hl) != std::string::npos,
          "PSHighlight rejects a detached halo");
-  const auto borders = src.find("draw_slot(borders_, 0)");
+  const auto borders = src.find("draw_slot(borders_, 11)");
   const auto fill = src.find("draw_hl_tris(country_fill_, 4)");
   // Outlines are screen-width lines (VSThick), drawn after the fills.
   const auto outline = src.find("draw_hl_lines(country_hl_, 2)");
@@ -2066,6 +2066,56 @@ void test_map_view_tilted_camera() {
          "globe view stays untilted");
 }
 
+void test_shade_rings_fills_ground() {
+  using namespace gsg::globe;
+  OrbitCamera cam;
+  const Vec3 d = lat_lon_to_unit(49.0, 33.0);
+  cam.pitch_radians = std::asin(d.y);
+  cam.yaw_radians = std::atan2(d.x, d.z);
+  cam.distance = 1.f + 0.12f;
+  update_map_camera(cam);
+  auto square = [](float half) {
+    LatLonRing r;
+    r.points = {{49.f - half, 33.f - half}, {49.f - half, 33.f + half},
+                {49.f + half, 33.f + half}, {49.f + half, 33.f - half}};
+    return r;
+  };
+  const int w = 400;
+  const int h = 300;
+  const gsg::draw::Rgba tint{200, 70, 40, 90};
+  auto alpha_at = [&](const gsg::draw::Image& img, double lat, double lon) {
+    float x = 0.f;
+    float y = 0.f;
+    expect(project_lat_lon(cam, w, h, lat, lon, x, y), "probe point is on screen");
+    return static_cast<int>(
+        img.bytes()[(static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)) * 4 + 3]);
+  };
+  gsg::draw::Image img(w, h, {0, 0, 0, 0});
+  shade_rings(img, cam, {square(1.f), square(0.4f)}, tint);
+  expect(alpha_at(img, 49.7, 33.7) == 90, "inside the ring is tinted");
+  expect(alpha_at(img, 49.0, 33.0) == 0, "a hole stays open");
+  expect(alpha_at(img, 50.5, 33.0) == 0, "outside the ring is untouched");
+  // A corner on a sparse stretch survives next to a very detailed one.
+  LatLonRing uneven;
+  for (int i = 0; i <= 20000; ++i) {
+    uneven.points.push_back({48.f, 32.f + 2.f * static_cast<float>(i) / 20000.f});
+  }
+  uneven.points.push_back({50.f, 34.f});
+  uneven.points.push_back({50.f, 32.f});
+  gsg::draw::Image corner(w, h, {0, 0, 0, 0});
+  shade_rings(corner, cam, {uneven}, tint);
+  expect(alpha_at(corner, 49.8, 33.8) == 90, "far corner of an uneven ring is tinted");
+  expect(alpha_at(corner, 49.8, 32.2) == 90, "near corner of an uneven ring is tinted");
+  // A ring that runs off every side of the screen still fills all of it.
+  gsg::draw::Image full(w, h, {0, 0, 0, 0});
+  shade_rings(full, cam, {square(12.f)}, tint);
+  int filled = 0;
+  for (int i = 0; i < w * h; ++i) {
+    filled += full.bytes()[static_cast<std::size_t>(i) * 4 + 3] == 90 ? 1 : 0;
+  }
+  expect(filled == w * h, "an area larger than the screen fills the screen");
+}
+
 void test_map_zoom_is_altitude_based() {
   using namespace gsg::globe;
   OrbitCamera cam;
@@ -2085,7 +2135,34 @@ void test_map_zoom_is_altitude_based() {
   expect(cam.distance <= 1.f + k_map_max_altitude + 1e-3f, "zoom out clamps");
 }
 
+
+void test_camera_heading() {
+  using namespace gsg::globe;
+  OrbitCamera cam;
+  cam.distance = 1.003f;
+  update_map_camera(cam);
+  const Vec3 north_eye = cam.eye_position();
+  cam.heading_radians = 1.5707963f;
+  const Vec3 east_eye = cam.eye_position();
+  expect(length(north_eye - east_eye) > 1e-4f, "heading turns a tilted camera");
+  // Facing east, the eye sits west of the focus point.
+  const Vec3 f = cam.view_forward();
+  const Vec3 back = east_eye - cam.look_target();
+  expect(dot(back, f) < 0.f, "the eye stays behind the way the view faces");
+  OrbitCamera far_cam;
+  far_cam.distance = 3.f;
+  far_cam.heading_radians = 1.f;
+  update_map_camera(far_cam);
+  expect(far_cam.effective_heading() == 0.f, "the untilted globe keeps north up");
+  OrbitCamera lean;
+  lean.distance = 1.003f;
+  lean.tilt_bias_radians = 5.f;
+  update_map_camera(lean);
+  expect(lean.tilt_radians <= k_map_user_max_tilt + 1e-6f, "player lean is capped");
+}
+
 int main() {
+  test_camera_heading();
   test_vertex_index_counts();
   test_indices_in_range();
   test_normals_unit_length();
@@ -2106,6 +2183,7 @@ int main() {
   test_controls_zoom_clamp();
   test_grab_orbit_tracks_cursor();
   test_map_view_tilted_camera();
+  test_shade_rings_fills_ground();
   test_map_zoom_is_altitude_based();
   test_border_overlay_cache_and_draw();
   test_interactive_lod_faster_than_full();

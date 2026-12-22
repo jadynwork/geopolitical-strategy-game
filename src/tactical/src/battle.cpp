@@ -96,6 +96,16 @@ const char* rank_for(UnitRole role, int slot) {
 Battle::Battle(const EngagementSetup& setup)
     : setup_(setup), rng_(setup.seed * 0x2545F4914F6CDD1DULL + 17) {
   map_ = generate_map(setup_.terrain, setup_.seed);
+  for (int y = 0; y < map_.height; ++y) {
+    for (int x = 0; x < map_.width; ++x) {
+      const TileKind k = map_.at(Point{x, y}).kind;
+      if (tile_destructible(k)) {
+        ++start_destructible_;
+      } else if (k == TileKind::Rubble) {
+        ++start_rubble_;
+      }
+    }
+  }
   spawn_forces();
   for (const auto& u : units_) {
     if (friendly(u.side)) {
@@ -362,6 +372,7 @@ void Battle::spawn_forces() {
     Unit u = make_unit(m.role, Side::Player, q_mine, mine_militia,
                        m.experience01, m.health01, tank_member);
     u.name = m.name;
+    u.experience01 = std::clamp(m.experience01, 0.f, 1.f);
     u.number = slot;
     u.pos = place(player_zone, true);
     add_unit(std::move(u));
@@ -1160,8 +1171,8 @@ void Battle::finish(Outcome outcome) {
   outcome_ = outcome;
   BattleEvent ev;
   ev.kind = BattleEvent::Kind::BattleOver;
-  ev.text = outcome == Outcome::AttackerWon   ? "Attacker wins the sector"
-            : outcome == Outcome::DefenderWon ? "Defender holds the sector"
+  ev.text = outcome == Outcome::AttackerWon   ? "Attacker takes the ground"
+            : outcome == Outcome::DefenderWon ? "Defender holds the ground"
                                               : "The fighting dies down";
   events_.push_back(ev);
 }
@@ -1290,6 +1301,55 @@ EngagementResult Battle::result(bool played_manually) const {
   r.defender_killed = def.killed;
   r.defender_wounded = def.wounded;
   r.defender_vehicles_lost = def.vehicles_lost;
+
+  // Experience: every fight teaches something; trading well and winning
+  // teach more (fix log item 7).
+  int friendly_kills = 0;
+  int enemy_kills = 0;
+  for (const auto& u : units_) {
+    (friendly(u.side) ? friendly_kills : enemy_kills) += u.kills;
+  }
+  auto gain = [](int kills, int units, bool won) {
+    const float rate = static_cast<float>(kills) / static_cast<float>(std::max(1, units));
+    return 0.02f + 0.06f * std::min(1.f, rate) + (won ? 0.02f : 0.f);
+  };
+  const bool attacker_won = r.outcome == Outcome::AttackerWon;
+  const bool defender_won = r.outcome == Outcome::DefenderWon;
+  const float g_mine = gain(friendly_kills, start_friendly_,
+                            setup_.player_is_attacker ? attacker_won : defender_won);
+  const float g_theirs = gain(enemy_kills, start_enemy_,
+                              setup_.player_is_attacker ? defender_won : attacker_won);
+  r.attacker_experience_gain = setup_.player_is_attacker ? g_mine : g_theirs;
+  r.defender_experience_gain = setup_.player_is_attacker ? g_theirs : g_mine;
+
+  // Damage: share of the destructible cover reduced to rubble.
+  int rubble = 0;
+  for (int y = 0; y < map_.height; ++y) {
+    for (int x = 0; x < map_.width; ++x) {
+      if (map_.at(Point{x, y}).kind == TileKind::Rubble) {
+        ++rubble;
+      }
+    }
+  }
+  r.damage01 = std::clamp(static_cast<float>(rubble - start_rubble_) /
+                              static_cast<float>(std::max(1, start_destructible_)),
+                          0.f, 1.f);
+
+  // The commanded lead squad as it walks off the field.
+  r.lead_squad_is_attacker = setup_.player_is_attacker;
+  for (const auto& u : units_) {
+    if (u.side != Side::Player || !u.alive) {
+      continue;
+    }
+    SquadMember m;
+    m.name = u.name;
+    m.role = u.role;
+    m.health01 = std::clamp(static_cast<float>(u.hp) /
+                                static_cast<float>(std::max(1, u.max_hp)),
+                            0.1f, 1.f);
+    m.experience01 = std::min(1.f, u.experience01 + 0.04f + 0.04f * static_cast<float>(u.kills));
+    r.lead_squad.push_back(std::move(m));
+  }
   return r;
 }
 

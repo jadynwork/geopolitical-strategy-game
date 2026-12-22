@@ -30,6 +30,7 @@
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -131,7 +132,9 @@ int run_theater(const std::string& out_path, int W, int H) {
   const auto dir = gsg::globe::lat_lon_to_unit(lat0, lon0);
   camera.pitch_radians = std::asin(std::clamp(dir.y, -1.f, 1.f));
   camera.yaw_radians = std::atan2(dir.x, dir.z);
-  camera.distance = 1.f + 0.0058f;
+  // GSG_SAMPLE_STATES: the region view at state scale (no sector grid).
+  const bool states = std::getenv("GSG_SAMPLE_STATES") != nullptr;
+  camera.distance = states ? 1.f + 0.12f : 1.f + 0.0058f;
   gsg::globe::update_map_camera(camera, terrain.displacement_units(lat0, lon0, gsg::globe::map_exaggeration(camera)));
 
   gsg::draw::Image image(W, H, {8, 12, 18, 255});
@@ -149,7 +152,7 @@ int run_theater(const std::string& out_path, int W, int H) {
   auto proj = [&](double la, double lo, float& px, float& py) {
     return gsg::globe::project_lat_lon(camera, W, H, la, lo, px, py);
   };
-  for (const auto& sct : theater.sectors) {
+  for (const auto& sct : states ? std::vector<gsg::terrain::Sector>{} : theater.sectors) {
     std::vector<gsg::tacmap::Pt> pts;
     for (const auto& p : sct.ring) {
       float px = 0, py = 0;
@@ -176,7 +179,43 @@ int run_theater(const std::string& out_path, int W, int H) {
   mp.site = [&](const std::string& id, std::uint32_t key, gsg::warroom::MapSite& out) {
     return id == region && gsg::warroom::sector_site(theater.sectors, all, key, out);
   };
+  mp.site_at = [&](double la, double lo, gsg::warroom::MapSite& out) {
+    const int i = gsg::terrain::sector_at(theater.sectors, la, lo);
+    if (i < 0) return false;
+    gsg::warroom::fill_sector_site(theater.sectors[static_cast<std::size_t>(i)], out);
+    return true;
+  };
+  mp.unproject = [&](int x, int y, double& la, double& lo) {
+    const auto hit = gsg::globe::pick_globe(camera, x, y, W, H, 1.f);
+    if (!hit) return false;
+    la = hit->latitude_deg;
+    lo = hit->longitude_deg;
+    return true;
+  };
 
+  if (states) {
+    mp.site = nullptr;
+    mp.site_at = nullptr;
+    mp.region_view = true;
+  }
+  {
+    gsg::draw::Image scratch = image;
+    room.paint(scratch, world, mp, 0.3f);
+  }
+  // A second company attacks across the sectors into the contact.
+  const auto attacker = gsg::warroom::stage_sector_attack(world, room, scene, region);
+  std::cerr << "sector attack company=" << attacker << "\n";
+  // Optional: show the raise or resources card instead of the engagement.
+  if (const char* card = std::getenv("GSG_SAMPLE_CARD")) {
+    (void)gsg::auto_resolve_pending(world, scene.engagement);
+    room.set_focus_region(region);
+    if (std::string(card) == "raise") {
+      (void)room.on_key(world, 'C');
+      room.set_basket({3, 1, 1, 0, 0, 0});
+    } else {
+      (void)room.on_key(world, 'G');
+    }
+  }
   room.on_pointer_move(W / 2 + 160, H / 2 + 140, "");
   {
     gsg::draw::Image scratch = image;

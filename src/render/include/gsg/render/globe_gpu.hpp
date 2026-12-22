@@ -58,14 +58,22 @@ struct GlobeGpuConstants {
   /// Region view (a separate map state): no country borders, selection or
   /// player highlight, only the ground and the sector map.
   bool region_mode = false;
+  /// Land/sea from the border outlines over this box (west, south, east,
+  /// north), in the LandPatch texture; coastlines and small islands follow
+  /// the borders instead of the coarse world water mask.
+  bool land_on = false;
+  float land_rect[4]{};
+  /// Opacity of the region view's state lines (0 hides them).
+  float state_lines_alpha = 0.f;
 };
 
-/// Texture slots read by the terrain shader (t0..t3).
+/// Texture slots read by the terrain shader (t0..t4).
 enum class GlobeTextureSlot : int {
   WorldColor = 0,     ///< BC1 equirectangular land colour
   WorldTerrain = 1,   ///< BC5: r = elevation code, g = water fraction
   TheaterColor = 2,   ///< BC1 Sentinel-2 imagery of the active theater
   TheaterHeight = 3,  ///< R16: metres + 32768
+  LandPatch = 4,      ///< RGBA8: r = coast distance, gba = land colour
 };
 
 /// One mip level of a texture to upload (rows are block rows for BC).
@@ -246,6 +254,13 @@ public:
                        std::span<const GlobeGpuColorVertex> vertices,
                        std::span<const std::uint32_t> indices);
   void clear_admin_lines();
+  /// State / province lines of the region view around the camera (same
+  /// ribbon format); drawn while `GlobeGpuConstants::state_lines_alpha` > 0.
+  void set_state_lines(ID3D12Device* device,
+                       ID3D12GraphicsCommandList* upload_list,
+                       ID3D12CommandQueue* queue,
+                       std::span<const GlobeGpuColorVertex> vertices,
+                       std::span<const std::uint32_t> indices);
 
   /// Why try_init failed (shader compiler output or the failing step).
   [[nodiscard]] const std::string& last_error() const noexcept { return last_error_; }
@@ -296,7 +311,7 @@ private:
     ComPtr<ID3D12Resource> resource;
     ComPtr<ID3D12Resource> upload;
   };
-  static constexpr int k_texture_slots = 4;
+  static constexpr int k_texture_slots = 5;
   static constexpr int k_cb_slots = 16;
   void write_null_srv(ID3D12Device* device, int slot);
 
@@ -310,6 +325,7 @@ private:
   GpuMesh patch_;
   GpuMesh sector_lines_;
   GpuMesh admin_lines_;
+  GpuMesh state_lines_;
   int depth_w_ = 0;
   int depth_h_ = 0;
 
