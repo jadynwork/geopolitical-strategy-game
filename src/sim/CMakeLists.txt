@@ -34,6 +34,7 @@ add_library(gsg_sim
   src/equipment.cpp
   src/company_quality.cpp
   src/diplomacy.cpp
+  src/arms_market.cpp
   src/market.cpp
   src/offers.cpp
 )

@@ -55,7 +55,7 @@ void test_country_menu(gsg::WorldState& world) {
   (void)world.set_war("USA", "FRA", false);
 }
 
-void test_market(gsg::WorldState& world) {
+void test_market(gsg::WorldState world) {
   using Click = gsg::ui::MarketClick;
   using W = Click::What;
   auto hud = gsg::ui::build_play_hud(1280, 720);
@@ -116,6 +116,41 @@ void test_market(gsg::WorldState& world) {
     expect(false, "somebody sells food");
   }
   expect(click_market(world, focus, {W::More, 0}).empty(), "More only turns the page");
+
+  // Equipment: bought at a markup from the start, and listed until it comes.
+  auto& industry = world.find_country("CHN")->inertia;
+  industry.seeded = true;
+  industry.industrial_depth = industry.mass = 0.7;
+  focus = {};
+  expect(focus.aisle == MarketAisle::Gear, "the page opens on weapons and vehicles");
+  refresh_market(hud, world, focus);
+  expect(!hidden(page.items[5].button) && !hidden(page.rows[0].button), "modern sets are for sale");
+  expect(click_market(world, focus, {W::Row, 0}).starts_with("Ordered 3 sets of modern"),
+         "ordering says what was ordered");
+  expect(world.market().orders.size() == 1, "the order is on its way");
+  refresh_market(hud, world, focus);
+  expect(text(page.deals[0].text).starts_with("3 x Modern"), "and is listed under what is agreed");
+  world.market().orders.clear();
+
+  // Technology: closed to strangers, with the reason.
+  (void)click_market(world, focus, {W::Aisle, static_cast<std::size_t>(MarketAisle::Tech)});
+  refresh_market(hud, world, focus);
+  expect(hidden(page.rows[0].button) && text(page.rows[0].reason) == "Needs an alliance",
+         "licences are for allies");
+
+  // Every aisle, buying and selling, says something for each card.
+  for (std::size_t aisle = 0; aisle < gsg::ui::k_market_aisles; ++aisle) {
+    for (const auto side : {W::Buy, W::Sell}) {
+      (void)click_market(world, focus, {W::Aisle, aisle});
+      (void)click_market(world, focus, {side, 0});
+      refresh_market(hud, world, focus);
+      for (const auto& item : page.items) {
+        expect(hidden(item.button) || (!text(item.have).empty() && !text(item.from).empty()),
+               "a card says what you have and who deals");
+      }
+      expect(!hidden(page.rows[0].who) || !text(page.none).empty(), "an empty counter says why");
+    }
+  }
 
   using B = gsg::MarketBlock;
   for (int b = static_cast<int>(B::War); b <= static_cast<int>(B::TooMany); ++b) {

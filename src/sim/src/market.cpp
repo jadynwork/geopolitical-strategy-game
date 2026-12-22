@@ -1,7 +1,9 @@
 // The market's rules, prices and contracts (market.hpp).
 #include "gsg/sim/market.hpp"
 
+#include "market_detail.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/world_state.hpp"
 
 #include <algorithm>
@@ -11,18 +13,17 @@
 #include <utility>
 
 namespace gsg {
-namespace {
 
-using MP = MarketParams;
+namespace detail {
+
 using EP = EconomyParams;
 
-[[nodiscard]] bool at_war_with_anyone(const WorldState& world, std::string_view country) {
+bool at_war_with_anyone(const WorldState& world, std::string_view country) {
   return std::any_of(world.countries().begin(), world.countries().end(),
                      [&](const auto& o) { return world.at_war(country, o.id); });
 }
 
-/// The buyer is fighting an ally of the seller, or a country it is close to.
-[[nodiscard]] bool fights_friend(const WorldState& world, std::string_view seller,
+bool fights_friend(const WorldState& world, std::string_view seller,
                                  std::string_view buyer) {
   return std::any_of(world.countries().begin(), world.countries().end(), [&](const auto& o) {
     return o.id != seller && world.at_war(buyer, o.id) &&
@@ -30,6 +31,37 @@ using EP = EconomyParams;
             world.relation_between(seller, o.id) >= EP::k_relation_friendly_threshold);
   });
 }
+
+void bump_relation(WorldState& world, std::string_view a, std::string_view b, double delta) {
+  (void)world.set_relation(a, b, world.relation_between(a, b) + delta);
+}
+
+void pay(WorldState& world, CountryState& from, CountryState& to, double musd) {
+  const double cost = musd * money_per_musd(world, from.id);
+  const double income = musd * money_per_musd(world, to.id);
+  from.treasury -= cost;
+  from.period.trade -= cost;
+  to.treasury += income;
+  to.period.trade += income;
+}
+
+void tell(WorldState& world, MarketNews news) {
+  const auto& me = world.player_country();
+  if (news.seller != me && news.buyer != me) return;
+  auto& state = world.market();
+  state.news.push_back(std::move(news));
+  if (state.news.size() > MarketState::k_news_keep) state.news.erase(state.news.begin());
+}
+
+} // namespace detail
+
+namespace {
+
+using MP = MarketParams;
+using detail::at_war_with_anyone;
+using detail::bump_relation;
+using detail::pay;
+using detail::tell;
 
 [[nodiscard]] int companies_of(const WorldState& world, std::string_view country) {
   const auto& cs = world.forces().companies();
@@ -51,7 +83,11 @@ using EP = EconomyParams;
 
 [[nodiscard]] double hire_fee_musd(const Company& c, MarketTerms terms) noexcept {
   const double skill = 1.0 + std::clamp(c.experience, 0.0, 1.0);
-  return units_cost_musd(c.units) * MP::k_hire_fee_share * skill * market_price_factor(terms);
+  double cost = 0.0;
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    if (c.units[k] > 0) cost += c.units[k] * company_equipment(c, static_cast<UnitKind>(k)).cost_musd;
+  }
+  return cost * MP::k_hire_fee_share * skill * market_price_factor(terms);
 }
 
 /// What a seller has to say to a buyer, worked out once for all its companies.
@@ -102,6 +138,7 @@ struct SellerView {
 /// Moves a company to another owner's ground, with its orders cleared.
 void transfer(Company& c, std::string_view owner, std::string region) {
   c.owner = std::string(owner);
+  c.favored = false;  // that was the other owner's choice
   c.region = std::move(region);
   c.path.clear();
   c.progress_km = 0.0;
@@ -111,34 +148,15 @@ void transfer(Company& c, std::string_view owner, std::string region) {
   c.training_days = MP::k_hire_travel_days;
 }
 
-void bump_relation(WorldState& world, std::string_view a, std::string_view b, double delta) {
-  (void)world.set_relation(a, b, world.relation_between(a, b) + delta);
-}
-
-/// Moves money between two treasuries, the same dollars on both sides.
-void pay(WorldState& world, CountryState& from, CountryState& to, double musd) {
-  const double cost = musd * money_per_musd(world, from.id);
-  const double income = musd * money_per_musd(world, to.id);
-  from.treasury -= cost;
-  from.period.trade -= cost;
-  to.treasury += income;
-  to.period.trade += income;
-}
-
-void tell(MarketState& state, HireOutcome news) {
-  state.news.push_back(std::move(news));
-  if (state.news.size() > MarketState::k_news_keep) state.news.erase(state.news.begin());
-}
-
 /// Takes the company home. False while it is fighting, or when its country
 /// holds no ground to go back to (it then stays with the hirer).
-[[nodiscard]] bool go_home(WorldState& world, const HiredCompany& h, HireOutcome::How how) {
+[[nodiscard]] bool go_home(WorldState& world, const HiredCompany& h, MarketNews::How how) {
   auto* c = world.forces().find_company(h.company);
   if (!c || c->engagement != 0) return false;
   if (const auto* home = world.find_country(h.home)) {
     if (auto region = region_in(world, *home, h.home_region); !region.empty()) {
       transfer(*c, h.home, std::move(region));
-      tell(world.market(), {world.forces().day(), c->name, h.home, h.hirer, how});
+      tell(world, {world.forces().day(), c->name, h.home, h.hirer, how});
     }
   }
   return true;
@@ -151,13 +169,13 @@ void end_contracts(WorldState& world) {
     const auto* c = world.forces().find_company(it->company);
     if (!c) {  // wiped out
       bump_relation(world, it->home, it->hirer, -MP::k_hire_loss_relation);
-      tell(world.market(), {day, it->name, it->home, it->hirer, HireOutcome::How::Lost});
+      tell(world, {day, it->name, it->home, it->hirer, MarketNews::How::Lost});
       it = hired.erase(it);
       continue;
     }
     const bool closed = market_terms(world, it->home, it->hirer) == MarketTerms::Closed;
     if ((closed || day >= it->day_ends) &&
-        go_home(world, *it, closed ? HireOutcome::How::CalledHome : HireOutcome::How::Ended)) {
+        go_home(world, *it, closed ? MarketNews::How::CalledHome : MarketNews::How::Ended)) {
       it = hired.erase(it);
       continue;
     }
@@ -257,7 +275,7 @@ MarketTerms market_terms(const WorldState& world, std::string_view seller, std::
       (relation < MP::k_distrust_relation || world.stance_toward(seller, buyer) <= -1.0)) {
     why = MarketBlock::Distrust;
   }
-  if (why == MarketBlock::None && fights_friend(world, seller, buyer)) {
+  if (why == MarketBlock::None && detail::fights_friend(world, seller, buyer)) {
     why = MarketBlock::FoughtFriend;
   }
   if (block) *block = why;
@@ -279,7 +297,8 @@ double market_price_factor(MarketTerms terms) noexcept {
 double company_power(const Company& c) noexcept {
   double power = 0.0;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    const UnitSpec& s = unit_spec(static_cast<UnitKind>(k));
+    if (c.units[k] == 0) continue;
+    const auto& s = company_equipment(c, static_cast<UnitKind>(k));
     power += c.units[k] * (s.attack + s.defense);
   }
   return power * c.strength01() * (0.75 + 0.5 * std::clamp(c.experience, 0.0, 1.0));
@@ -318,6 +337,7 @@ std::vector<HireQuote> hire_quotes(const WorldState& world, std::string_view buy
   struct Ranked {
     HireQuote quote;
     double value;
+    double mass;  ///< the bigger country settles a tie
   };
   std::vector<Ranked> ranked;
   for (const auto& country : world.countries()) {  // the map's order is not stable
@@ -329,14 +349,14 @@ std::vector<HireQuote> hire_quotes(const WorldState& world, std::string_view buy
     const double value = q.block == MarketBlock::None
                              ? q.fee_musd / std::max(1e-9, company_power(*it->second))
                              : -world.relation_between(buyer, q.seller);
-    ranked.push_back({std::move(q), value});
+    ranked.push_back({std::move(q), value, country.inertia.mass});
   }
   std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b) {
     const bool open_a = a.quote.block == MarketBlock::None;
     const bool open_b = b.quote.block == MarketBlock::None;
     if (open_a != open_b) return open_a;
     if (a.quote.terms != b.quote.terms) return a.quote.terms > b.quote.terms;
-    return a.value < b.value;
+    return a.value != b.value ? a.value < b.value : a.mass > b.mass;
   });
   std::vector<HireQuote> out;
   out.reserve(ranked.size());
@@ -368,7 +388,7 @@ bool dismiss_hired(WorldState& world, std::uint32_t company) {
   auto& hired = world.market().hired;
   const auto it = std::find_if(hired.begin(), hired.end(),
                                [&](const HiredCompany& h) { return h.company == company; });
-  if (it == hired.end() || !go_home(world, *it, HireOutcome::How::Ended)) return false;
+  if (it == hired.end() || !go_home(world, *it, MarketNews::How::Ended)) return false;
   hired.erase(it);
   return true;
 }
@@ -380,7 +400,9 @@ bool wants_troops(const WorldState& world, std::string_view country) {
 void apply_market_day(WorldState& world) noexcept {
   try {
     end_contracts(world);
+    detail::deliver_gear(world);
     if (world.forces().day() % MP::k_ai_days == 0) {
+      detail::ai_buy_gear(world);
       ai_buy_goods(world);
       ai_hire(world);
     }

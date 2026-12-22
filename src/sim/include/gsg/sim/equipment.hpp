@@ -98,8 +98,8 @@ bool grant_licence(WorldState& world, std::string_view country, std::string_view
 [[nodiscard]] int modern_built(const WorldState& world, std::string_view country) noexcept;
 
 /// Share [0, 1] of the spare parts the owner gets for a type of equipment. A
-/// company's gear fights at this share of its strength. 1 until the
-/// marketplace says otherwise.
+/// company's gear fights at this share of its strength. 1 unless a country
+/// that sold it has cut the owner off (parts_supply in market.hpp).
 [[nodiscard]] double equipment_parts01(const WorldState& world, std::string_view owner,
                                        std::string_view id) noexcept;
 

@@ -1,5 +1,6 @@
 // The market's rules, prices and contracts (market.hpp).
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/market.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
@@ -173,7 +174,7 @@ GSG_TEST(market_hires_a_partners_company_and_sends_it_home) {
   c = world.forces().find_company(id);
   GSG_EXPECT(c->owner == "bbb" && c->region == "bbb_cap");
   GSG_EXPECT(world.market().hired.empty());
-  GSG_EXPECT(world.market().news.back().how == gsg::HireOutcome::How::Ended);
+  GSG_EXPECT(world.market().news.back().how == gsg::MarketNews::How::Ended);
 }
 
 GSG_TEST(market_calls_a_hired_company_home_when_its_friend_is_attacked) {
@@ -188,7 +189,7 @@ GSG_TEST(market_calls_a_hired_company_home_when_its_friend_is_attacked) {
   (void)world.set_war("aaa", "ccc", true);
   gsg::apply_market_day(world);
   GSG_EXPECT(world.forces().find_company(id)->owner == "bbb");
-  GSG_EXPECT(world.market().news.back().how == gsg::HireOutcome::How::CalledHome);
+  GSG_EXPECT(world.market().news.back().how == gsg::MarketNews::How::CalledHome);
 }
 
 GSG_TEST(market_losing_a_hired_company_costs_goodwill) {
@@ -204,7 +205,7 @@ GSG_TEST(market_losing_a_hired_company_costs_goodwill) {
   GSG_EXPECT(std::fabs(before - world.relation_between("aaa", "bbb") -
                        MarketParams::k_hire_loss_relation) < 1e-9);
   GSG_EXPECT(world.market().hired.empty());
-  GSG_EXPECT(world.market().news.back().how == gsg::HireOutcome::How::Lost);
+  GSG_EXPECT(world.market().news.back().how == gsg::MarketNews::How::Lost);
 }
 
 GSG_TEST(market_limits_what_a_buyer_can_hire) {
@@ -263,4 +264,178 @@ GSG_TEST(market_contracts_survive_a_save) {
   }
   gsg::deserialize_simulation(back, old);
   GSG_EXPECT(back.world().market().hired.empty());
+}
+
+namespace {
+
+/// The same four, with industry enough in bbb to sell equipment abroad.
+gsg::WorldState make_arms_world() {
+  auto world = make_world();
+  for (const char* id : {"aaa", "bbb", "ccc", "ddd"}) {
+    auto& n = world.find_country(id)->inertia;
+    n.seeded = true;
+    n.industrial_depth = 0.6;
+    n.mass = std::string(id) == "bbb" ? 0.6 : 0.1;
+  }
+  return world;
+}
+
+constexpr const char* k_item = "modern_infantry";
+
+/// Runs market days up to and including `day`.
+void run_market_to(gsg::WorldState& world, std::uint64_t day) {
+  while (world.forces().day() < day) {
+    set_day(world, world.forces().day() + 1);
+    gsg::apply_market_day(world);
+  }
+}
+
+} // namespace
+
+GSG_TEST(market_equipment_costs_friends_less) {
+  auto world = make_arms_world();
+  GSG_EXPECT(gsg::export_capacity(world, "bbb") >= MarketParams::k_gear_lot);
+  GSG_EXPECT(gsg::export_capacity(world, "ccc") == 0);
+  const auto stranger = gsg::gear_sellers(world, "aaa", k_item);
+  GSG_EXPECT(stranger.size() == 1 && stranger[0].seller == "bbb");
+  GSG_EXPECT(stranger[0].block == MarketBlock::None);
+  (void)world.set_trade_pact("aaa", "bbb", true);
+  const auto partner = gsg::gear_sellers(world, "aaa", k_item);
+  (void)gsg::form_alliance(world, "aaa", "bbb");
+  const auto ally = gsg::gear_sellers(world, "aaa", k_item);
+  GSG_EXPECT(ally[0].price_musd < partner[0].price_musd);
+  GSG_EXPECT(partner[0].price_musd < stranger[0].price_musd);
+  (void)world.set_war("aaa", "bbb", true);
+  GSG_EXPECT(gsg::gear_sellers(world, "aaa", k_item)[0].block == MarketBlock::War);
+}
+
+GSG_TEST(market_order_is_paid_built_and_delivered) {
+  auto world = make_arms_world();
+  const double before = world.find_country("aaa")->treasury;
+  const auto quote = gsg::gear_sellers(world, "aaa", k_item)[0];
+  GSG_EXPECT(gsg::order_gear(world, "bbb", "aaa", k_item));
+  GSG_EXPECT(world.find_country("aaa")->treasury < before);
+  GSG_EXPECT(world.market().orders.size() == 1);
+  GSG_EXPECT(gsg::arsenal_sets(world, "aaa", k_item) == 0);
+  // The factory is full until those sets leave it.
+  GSG_EXPECT(gsg::sets_for_sale(world, "bbb", k_item) ==
+             gsg::export_capacity(world, "bbb") - quote.sets);
+  run_market_to(world, quote.days);
+  GSG_EXPECT(world.market().orders.empty());
+  GSG_EXPECT(gsg::arsenal_sets(world, "aaa", k_item) == quote.sets);
+  GSG_EXPECT(world.market().news.back().how == gsg::MarketNews::How::Delivered);
+  // Bought abroad, so they take nothing from what its own industry may build.
+  GSG_EXPECT(gsg::modern_built(world, "aaa") == 0);
+}
+
+GSG_TEST(market_order_is_refunded_when_the_two_fall_out) {
+  auto world = make_arms_world();
+  const auto quote = gsg::gear_sellers(world, "aaa", k_item)[0];
+  const double before = world.find_country("aaa")->treasury;
+  GSG_EXPECT(gsg::order_gear(world, "bbb", "aaa", k_item));
+  (void)world.set_sanction("bbb", "aaa", true);
+  run_market_to(world, quote.days);
+  GSG_EXPECT(gsg::arsenal_sets(world, "aaa", k_item) == 0);
+  GSG_EXPECT(std::abs(world.find_country("aaa")->treasury - before) < 1e-6 * before);
+  GSG_EXPECT(world.market().news.back().how == gsg::MarketNews::How::Cancelled);
+}
+
+GSG_TEST(market_cut_off_buyer_runs_out_of_parts) {
+  auto world = make_arms_world();
+  const auto quote = gsg::gear_sellers(world, "aaa", k_item)[0];
+  GSG_EXPECT(gsg::order_gear(world, "bbb", "aaa", k_item));
+  run_market_to(world, quote.days);
+  GSG_EXPECT(gsg::parts_supply(world, "aaa", k_item) == 1.0);
+  (void)world.set_sanction("bbb", "aaa", true);
+  const auto cut = quote.days + 7;
+  run_market_to(world, cut);
+  GSG_EXPECT(world.market().news.back().how == gsg::MarketNews::How::PartsCut);
+  run_market_to(world, cut + 60);
+  const double later = gsg::parts_supply(world, "aaa", k_item);
+  run_market_to(world, cut + 200);
+  const double last = gsg::parts_supply(world, "aaa", k_item);
+  GSG_EXPECT(later < 1.0 && last < later);
+  GSG_EXPECT(std::abs(last - (1.0 - MarketParams::k_parts_loss)) < 1e-9);
+  GSG_EXPECT(gsg::equipment_parts01(world, "aaa", k_item) == last);
+  // A licence means making the parts at home; so does making up.
+  auto licensed = world;
+  GSG_EXPECT(gsg::grant_licence(licensed, "aaa", k_item));
+  GSG_EXPECT(gsg::parts_supply(licensed, "aaa", k_item) == 1.0);
+  (void)world.set_sanction("bbb", "aaa", false);
+  run_market_to(world, cut + 210);
+  GSG_EXPECT(gsg::parts_supply(world, "aaa", k_item) == 1.0);
+}
+
+GSG_TEST(market_licences_are_for_allies) {
+  auto world = make_arms_world();
+  (void)world.set_trade_pact("aaa", "bbb", true);
+  MarketBlock block = MarketBlock::None;
+  GSG_EXPECT(!gsg::buy_licence(world, "bbb", "aaa", k_item, &block));
+  GSG_EXPECT(block == MarketBlock::NeedsAlliance);
+  GSG_EXPECT(!gsg::can_make(world, "aaa", k_item));
+  (void)gsg::form_alliance(world, "aaa", "bbb");
+  GSG_EXPECT(gsg::buy_licence(world, "bbb", "aaa", k_item, &block));
+  GSG_EXPECT(gsg::can_make(world, "aaa", k_item));
+  // Building under licence does not make a country an exporter.
+  GSG_EXPECT(gsg::export_capacity(world, "aaa") == 0);
+  GSG_EXPECT(gsg::licence_sellers(world, "aaa", k_item).empty());
+}
+
+GSG_TEST(market_trainers_bring_green_troops_up) {
+  auto world = make_arms_world();
+  GSG_EXPECT(gsg::trainer_sellers(world, "aaa").empty()); // nobody needs teaching
+  auto& green = world.forces().companies().front();
+  green.experience = 0.05;
+  const auto id = green.id;
+  const auto locked = gsg::trainer_sellers(world, "aaa");
+  GSG_EXPECT(!locked.empty() && locked[0].block == MarketBlock::NeedsPartner);
+  (void)world.set_trade_pact("aaa", "ccc", true);
+  GSG_EXPECT(gsg::hire_trainers(world, "ccc", "aaa"));
+  const auto* taught = world.forces().find_company(id);
+  GSG_EXPECT(std::abs(taught->experience - 0.15) < 1e-9);
+  GSG_EXPECT(taught->training_days == MarketParams::k_trainer_days);
+}
+
+GSG_TEST(market_arming_a_country_angers_its_enemy) {
+  auto world = make_arms_world();
+  (void)world.set_war("ccc", "ddd", true);
+  world.find_country("ccc")->treasury = 1.0e12;
+  const double before = world.relation_between("bbb", "ddd");
+  GSG_EXPECT(gsg::order_gear(world, "bbb", "ccc", k_item));
+  GSG_EXPECT(world.relation_between("bbb", "ddd") < before);
+}
+
+GSG_TEST(market_ai_countries_buy_equipment) {
+  auto world = make_arms_world();
+  world.find_country("ccc")->treasury = 1.0e12;
+  run_market_to(world, 200);
+  GSG_EXPECT(gsg::arsenal_sets(world, "ccc", k_item) > 0);
+  // It has what its best company needs, so it stops there.
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", k_item) == 0);
+  // Nobody orders for the player.
+  GSG_EXPECT(gsg::equipment_held(world, "aaa", k_item) == 0);
+}
+
+GSG_TEST(market_hired_company_keeps_its_own_equipment) {
+  auto world = make_arms_world();
+  (void)world.set_trade_pact("aaa", "bbb", true);
+  const auto quotes = gsg::hire_quotes(world, "aaa", CompanyRole::Infantry);
+  const auto id = quotes[0].company;
+  world.forces().find_company(id)->gear[0] = k_item;
+  const int held = gsg::equipment_held(world, "bbb", k_item);
+  GSG_EXPECT(gsg::hire_company(world, "aaa", id));
+  GSG_EXPECT(gsg::equipment_held(world, "bbb", k_item) == held);
+  GSG_EXPECT(gsg::equipment_held(world, "aaa", k_item) == 0);
+  GSG_EXPECT(gsg::refit_quote(world, id, gsg::UnitKind::Rifle, "rifle").error ==
+             gsg::ForcesError::NotOwner);
+}
+
+GSG_TEST(market_orders_and_sources_survive_a_save) {
+  gsg::Simulation sim{{}};
+  sim.world() = make_arms_world();
+  GSG_EXPECT(gsg::order_gear(sim.world(), "bbb", "aaa", k_item));
+  sim.world().market().sources["aaa"].push_back({"bbb", k_item, 3, true, 12});
+  gsg::Simulation back{{}};
+  gsg::deserialize_simulation(back, gsg::serialize_simulation(sim));
+  GSG_EXPECT(back.world().market() == sim.world().market());
 }

@@ -79,7 +79,6 @@ int place_aisles(PlayHud& hud, int x, int y, int w) {
   const MarketPage& page = hud.market;
   int at = x;
   for (const WidgetId id : page.aisles) {
-    if (!shown(hud, id)) continue;
     const auto* b = ui.find(id);
     const int icon = b && gsg::text::icon_font_enabled()
                          ? gsg::text::measure_icon(b->icon, cell()).width + 6
@@ -279,10 +278,7 @@ void set_market(PlayHud& hud, const MarketView& view) {
   const auto set_icon = [&](WidgetId id, Icon icon) {
     if (auto* w = ui.find(id)) w->icon = icon;
   };
-  for (std::size_t i = 0; i < page.aisles.size(); ++i) {
-    select(page.aisles[i], i == view.aisle);
-    set_content_visible(hud, page.aisles[i], view.stocked[i]);
-  }
+  for (std::size_t i = 0; i < page.aisles.size(); ++i) select(page.aisles[i], i == view.aisle);
   select(page.buy_btn, !view.selling);
   select(page.sell_btn, view.selling);
 

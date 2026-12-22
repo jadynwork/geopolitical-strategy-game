@@ -1,7 +1,9 @@
 #include "gsg/game/market.hpp"
 
 #include "gsg/game/hud.hpp"
+#include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
 
 #include <algorithm>
@@ -43,6 +45,19 @@ struct Listing {
 
 [[nodiscard]] std::string counted(long n, const char* one, const char* many) {
   return std::to_string(n) + " " + (n == 1 ? one : many);
+}
+
+/// "Modern tanks" in the middle of a sentence.
+[[nodiscard]] std::string lower_first(std::string text) {
+  if (text.size() > 1 && text[0] >= 'A' && text[0] <= 'Z' && text[1] >= 'a' && text[1] <= 'z') {
+    text[0] = static_cast<char>(text[0] - 'A' + 'a');
+  }
+  return text;
+}
+
+[[nodiscard]] std::string gear_name(std::string_view id) {
+  const auto* s = gsg::find_equipment(id);
+  return s ? s->name : std::string(id);
 }
 
 [[nodiscard]] std::string days_text(double days) {
@@ -285,15 +300,161 @@ constexpr RoleText k_roles[] = {
   return l;
 }
 
-// ---------------------------------------------------------------- page
+/// Foreign trainers, or the player's own for hire.
+[[nodiscard]] Listing trainer_listing(const gsg::WorldState& world, const std::string& me,
+                                      bool selling) {
+  Listing l;
+  l.note = "Bring green troops up to Regular";
+  l.item.icon = Icon::School;
+  l.item.name = "Trainers";
+  const int green = gsg::green_companies(world, me);
+  l.item.have = green == 0 ? "All your troops are trained"
+                           : counted(green, "green company", "green companies");
+  for (const auto& q : selling ? gsg::trainer_buyers(world, me) : gsg::trainer_sellers(world, me)) {
+    const std::string& other = selling ? q.buyer : q.seller;
+    Offer o = make_offer(world, other, q.block, selling,
+                         with_terms(q.terms, days_text(static_cast<double>(q.days))), q.price_musd);
+    o.row.action = !o.open ? "" : selling ? "Send" : "Hire";
+    o.deal = [q, selling](gsg::WorldState& w) -> std::string {
+      const auto* c = w.forces().find_company(q.company);
+      const std::string name = c ? c->name : std::string();
+      MarketBlock block = MarketBlock::None;
+      if (!gsg::hire_trainers(w, q.seller, q.buyer, &block)) return market_block_text(block, selling);
+      return selling ? "Your trainers leave for " + name_of(w, q.buyer)
+                     : "Trainers from " + name_of(w, q.seller) + " take on " + name;
+    };
+    l.offers.push_back(std::move(o));
+  }
+  if (l.offers.empty()) {
+    l.item.from = selling ? "Nobody needs them" : green == 0 ? "No need for trainers"
+                                                             : "Nobody can teach yours";
+  }
+  return l;
+}
 
-[[nodiscard]] std::size_t item_count(MarketAisle aisle) noexcept {
-  switch (aisle) {
-    case MarketAisle::Goods: return std::size(k_goods);
-    case MarketAisle::Troops: return std::size(k_roles);
-    default: return 0;
+// ------------------------------------------------------- weapons and tech
+
+[[nodiscard]] Icon unit_icon(gsg::UnitKind kind) noexcept {
+  switch (kind) {
+    case gsg::UnitKind::Rifle: return Icon::Squad;
+    case gsg::UnitKind::Mechanized: return Icon::Truck;
+    case gsg::UnitKind::Tank: return Icon::Tank;
+    case gsg::UnitKind::Recon: return Icon::Binoculars;
+    case gsg::UnitKind::Artillery: return Icon::Crosshair;
+    case gsg::UnitKind::AntiTank: return Icon::Rocket;
+    default: return Icon::Package;
   }
 }
+
+/// How much harder it hits and holds than the standard set.
+[[nodiscard]] std::string strength_text(const gsg::EquipmentSpec& s) {
+  const auto& standard = gsg::standard_equipment(s.unit);
+  const auto percent = [](double now, double before) {
+    const long p = before > 0.0 ? std::lround(100.0 * (now / before - 1.0)) : 0;
+    return (p < 0 ? "-" : "+") + std::to_string(std::labs(p)) + "%";
+  };
+  return percent(s.attack, standard.attack) + " attack, " + percent(s.defense, standard.defense) +
+         " defense per platoon";
+}
+
+/// What the aisle deals in: the modern designs, and when selling, whatever
+/// else lies spare in the player's depots.
+[[nodiscard]] std::vector<const gsg::EquipmentSpec*> gear_on_shelf(const gsg::WorldState& world,
+                                                                   const std::string& me,
+                                                                   bool spares) {
+  std::vector<const gsg::EquipmentSpec*> out;
+  for (const auto& s : gsg::equipment_catalogue()) {
+    if (s.generation >= gsg::k_generation_modern) out.push_back(&s);
+  }
+  if (spares) {
+    for (const auto& s : gsg::equipment_catalogue()) {
+      if (s.generation < gsg::k_generation_modern && gsg::arsenal_sets(world, me, s.id) > 0) {
+        out.push_back(&s);
+      }
+    }
+  }
+  if (out.size() > gsg::ui::k_market_items) out.resize(gsg::ui::k_market_items);
+  return out;
+}
+
+[[nodiscard]] Listing gear_listing(const gsg::WorldState& world, const std::string& me,
+                                   const gsg::EquipmentSpec& spec, bool selling) {
+  Listing l;
+  l.note = strength_text(spec);
+  l.item.icon = unit_icon(spec.unit);
+  l.item.name = spec.name;
+  if (selling) {
+    l.item.have = "You can sell " + counted(gsg::sets_for_sale(world, me, spec.id), "set", "sets");
+  } else {
+    const double parts = gsg::parts_supply(world, me, spec.id);
+    l.item.have = "You have " + counted(gsg::equipment_held(world, me, spec.id), "set", "sets");
+    if (parts < 0.995) {
+      l.item.have += ", at " + std::to_string(std::lround(100.0 * parts)) + "%";
+      l.item.have_tone = TextStyle::Warning;
+      l.note = "A seller stopped sending spare parts";
+    }
+  }
+  for (const auto& q : selling ? gsg::gear_buyers(world, me, spec.id)
+                               : gsg::gear_sellers(world, me, spec.id)) {
+    const std::string& other = selling ? q.buyer : q.seller;
+    std::string what = with_terms(q.terms, counted(q.sets, "set", "sets") + ", " +
+                                               days_text(static_cast<double>(q.days)));
+    Offer o = make_offer(world, other, q.block, selling,
+                         q.block == MarketBlock::None ? std::move(what) : "", q.price_musd);
+    o.deal = [q, selling, name = spec.name](gsg::WorldState& w) -> std::string {
+      MarketBlock block = MarketBlock::None;
+      if (!gsg::order_gear(w, q.seller, q.buyer, q.item, &block)) {
+        return market_block_text(block, selling);
+      }
+      const std::string sets = counted(q.sets, "set", "sets") + " of " + lower_first(name);
+      return selling ? "Sold " + sets + " to " + name_of(w, q.buyer)
+                     : "Ordered " + sets + " from " + name_of(w, q.seller);
+    };
+    l.offers.push_back(std::move(o));
+  }
+  if (l.offers.empty() && selling) {
+    l.item.from = gsg::sets_for_sale(world, me, spec.id) > 0 ? "Nobody needs them now"
+                                                             : "You have none to sell";
+  }
+  return l;
+}
+
+[[nodiscard]] Listing licence_listing(const gsg::WorldState& world, const std::string& me,
+                                      const gsg::EquipmentSpec& spec, bool selling) {
+  Listing l;
+  l.note = "Build them, and their parts, at home";
+  l.item.icon = unit_icon(spec.unit);
+  l.item.name = spec.name;
+  const bool licensed = gsg::has_licence(world, me, spec.id);
+  l.item.have = licensed                                ? "You have the licence"
+                : gsg::can_make(world, me, spec) ? "You build a few of these"
+                                                        : "You cannot build these";
+  for (const auto& q : selling ? gsg::licence_buyers(world, me, spec.id)
+                               : gsg::licence_sellers(world, me, spec.id)) {
+    const std::string& other = selling ? q.buyer : q.seller;
+    Offer o = make_offer(world, other, q.block, selling,
+                         q.block == MarketBlock::None ? with_terms(q.terms, "licence") : "",
+                         q.price_musd);
+    o.deal = [q, selling, name = lower_first(spec.name)](gsg::WorldState& w) -> std::string {
+      MarketBlock block = MarketBlock::None;
+      if (!gsg::buy_licence(w, q.seller, q.buyer, q.item, &block)) {
+        return market_block_text(block, selling);
+      }
+      return selling ? name_of(w, q.buyer) + " can now build " + name
+                     : "You can now build " + name;
+    };
+    l.offers.push_back(std::move(o));
+  }
+  if (l.offers.empty()) {
+    l.item.from = selling    ? gsg::export_capacity(world, me) > 0 ? "Nobody is asking"
+                                                                   : "Your industry is too small"
+                  : licensed ? "Yours to build"
+                             : "Nobody is selling";
+  }
+  return l;
+}
+
+// ---------------------------------------------------------------- page
 
 /// Nobody reads 194 rows: the best offers, then a few of the closest locked
 /// ones, to show what a better relationship would bring.
@@ -324,6 +485,13 @@ void shorten(Listing& l, const std::string& keep) {
   } else if (focus.aisle == MarketAisle::Troops) {
     for (const auto& role : k_roles) {
       out.push_back(troops_listing(world, player->id, role, focus.selling));
+    }
+    out.push_back(trainer_listing(world, player->id, focus.selling));
+  } else {
+    const bool gear = focus.aisle == MarketAisle::Gear;
+    for (const auto* spec : gear_on_shelf(world, player->id, gear && focus.selling)) {
+      out.push_back(gear ? gear_listing(world, player->id, *spec, focus.selling)
+                         : licence_listing(world, player->id, *spec, focus.selling));
     }
   }
   for (auto& l : out) {
@@ -367,6 +535,19 @@ struct Deal {
     }
     out.push_back(std::move(d));
   }
+  for (const auto& o : world.market().orders) {
+    if (o.seller != me && o.buyer != me) continue;
+    Deal d;
+    d.day = o.day_arrives;
+    const auto* spec = gsg::find_equipment(o.item);
+    d.view.icon = spec ? unit_icon(spec->unit) : Icon::Package;
+    d.view.tone = TextStyle::Accent;
+    d.view.when = days_text(o.day_arrives > today ? static_cast<double>(o.day_arrives - today) : 0.0);
+    d.view.text = std::to_string(o.sets) + " x " + gear_name(o.item) +
+                  (o.buyer == me ? ", from " + name_of(world, o.seller)
+                                 : ", to " + name_of(world, o.buyer));
+    out.push_back(std::move(d));
+  }
   std::stable_sort(out.begin(), out.end(), [](const Deal& a, const Deal& b) { return a.day < b.day; });
   return out;
 }
@@ -392,6 +573,9 @@ std::string market_block_text(MarketBlock block, bool selling) {
     case MarketBlock::NothingToSell: return selling ? "You have none to spare" : "None to spare";
     case MarketBlock::BuyerFull: return selling ? "They have enough" : "You have no room";
     case MarketBlock::BuyerBroke: return selling ? "They cannot pay" : "Your treasury is short";
+    case MarketBlock::FactoriesBusy:
+      return selling ? "Your factories are busy" : "Their factories are busy";
+    case MarketBlock::Unwanted: return selling ? "They have no use for it" : "You have no use for it";
     case MarketBlock::TooMany:
       return selling ? "They have hired enough"
                      : "You already have " + std::to_string(gsg::MarketParams::k_hire_max) + " hired";
@@ -406,9 +590,6 @@ void refresh_market(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   view.aisle = static_cast<std::size_t>(focus.aisle);
   view.selling = focus.selling;
   view.selected = focus.item;
-  for (std::size_t i = 0; i < view.stocked.size(); ++i) {
-    view.stocked[i] = item_count(static_cast<MarketAisle>(i)) > 0;
-  }
   const auto all = listings(world, focus);
   for (const auto& l : all) view.items.push_back(l.item);
   if (focus.item < all.size()) {
@@ -444,7 +625,7 @@ std::string click_market(gsg::WorldState& world, MarketFocus& focus,
       focus.first = 0;
       break;
     case W::Item:
-      if (click.index < item_count(focus.aisle)) focus.item = click.index;
+      focus.item = click.index;
       focus.first = 0;
       break;
     case W::More: {
@@ -478,19 +659,28 @@ std::string market_news(const gsg::WorldState& world, std::uint64_t since_day) {
   const auto& me = world.player_country();
   const auto& news = world.market().news;
   for (auto it = news.rbegin(); it != news.rend(); ++it) {
-    if (it->day < since_day || (it->home != me && it->hirer != me)) continue;
-    const bool mine = it->home == me;
-    const std::string other = name_of(world, mine ? it->hirer : it->home);
+    if (it->day < since_day || (it->seller != me && it->buyer != me)) continue;
+    const bool sold = it->seller == me;
+    const std::string other = name_of(world, sold ? it->buyer : it->seller);
+    using How = gsg::MarketNews::How;
     switch (it->how) {
-      case gsg::HireOutcome::How::Lost:
-        return mine ? "Your " + it->company + " was wiped out in " + other
-                    : it->company + " was wiped out. " + other + " blames you";
-      case gsg::HireOutcome::How::CalledHome:
-        return mine ? "Your " + it->company + " came home from " + other
-                    : other + " called " + it->company + " home";
-      case gsg::HireOutcome::How::Ended:
-        return mine ? "Your " + it->company + " is back from " + other
-                    : it->company + " has gone home to " + other;
+      case How::Lost:
+        return sold ? "Your " + it->what + " was wiped out in " + other
+                    : it->what + " was wiped out. " + other + " blames you";
+      case How::CalledHome:
+        return sold ? "Your " + it->what + " came home from " + other
+                    : other + " called " + it->what + " home";
+      case How::Ended:
+        return sold ? "Your " + it->what + " is back from " + other
+                    : it->what + " has gone home to " + other;
+      case How::Delivered:
+        return gear_name(it->what) + (sold ? " reached " : " arrived from ") + other;
+      case How::Cancelled:
+        return (sold ? "Your order for " : "Order cancelled by ") + other +
+               (sold ? " was cancelled" : ", money returned");
+      case How::PartsCut:
+        return sold ? "You stopped sending parts to " + other
+                    : other + " cut off parts for your " + lower_first(gear_name(it->what));
     }
   }
   return {};

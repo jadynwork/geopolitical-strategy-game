@@ -998,15 +998,12 @@ void test_market_page() {
   view.more.clear();
   view.deals.clear();
   view.none = "Nobody is selling";
-  view.stocked[0] = false;
   gsg::ui::set_market(hud, view);
   layout_at_720(hud, gsg::ui::PlayTab::Trade);
   expect(!shown_widget(hud, page.rows[0].button) && !shown_widget(hud, page.more_btn) &&
              !shown_widget(hud, page.deals[0].text),
          "an empty counter shows no rows");
   expect(widget_of(hud, page.none)->text == "Nobody is selling", "and says why");
-  expect(!shown_widget(hud, page.aisles[0]) && shown_widget(hud, page.aisles[1]),
-         "an aisle with nothing in it is left out");
   layout_at_720(hud, gsg::ui::PlayTab::Policy);
   expect(!shown_widget(hud, page.counter) && !shown_widget(hud, page.items[0].button),
          "the market stays on its own page");

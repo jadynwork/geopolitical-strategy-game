@@ -21,7 +21,7 @@ inline constexpr int k_open_market_action = 1000;
 
 /// What the player is looking at. Lives with the window, not in the save.
 struct MarketFocus {
-  MarketAisle aisle = MarketAisle::Troops;
+  MarketAisle aisle = MarketAisle::Gear;
   bool selling = false;
   std::size_t item = 0;
   std::size_t first = 0;  ///< first country on view

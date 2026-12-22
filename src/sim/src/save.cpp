@@ -447,6 +447,29 @@ void write_market(std::ostream& out, const MarketState& s) {
     out << key_for("market_hired", i, "home_region") << '=' << h.home_region << '\n';
     out << key_for("market_hired", i, "day_ends") << '=' << h.day_ends << '\n';
   }
+  out << "market_order_count=" << s.orders.size() << '\n';
+  for (std::size_t i = 0; i < s.orders.size(); ++i) {
+    const auto& o = s.orders[i];
+    out << key_for("market_order", i, "seller") << '=' << o.seller << '\n';
+    out << key_for("market_order", i, "buyer") << '=' << o.buyer << '\n';
+    out << key_for("market_order", i, "item") << '=' << o.item << '\n';
+    out << key_for("market_order", i, "sets") << '=' << o.sets << '\n';
+    out << key_for("market_order", i, "price") << '=' << o.price_musd << '\n';
+    out << key_for("market_order", i, "day_arrives") << '=' << o.day_arrives << '\n';
+  }
+  std::size_t n = 0;
+  for (const auto& [buyer, sources] : s.sources) {
+    for (const auto& g : sources) {
+      out << key_for("market_source", n, "buyer") << '=' << buyer << '\n';
+      out << key_for("market_source", n, "seller") << '=' << g.seller << '\n';
+      out << key_for("market_source", n, "item") << '=' << g.item << '\n';
+      out << key_for("market_source", n, "sets") << '=' << g.sets << '\n';
+      out << key_for("market_source", n, "cut") << '=' << (g.cut ? 1 : 0) << '\n';
+      out << key_for("market_source", n, "day_cut") << '=' << g.day_cut << '\n';
+      ++n;
+    }
+  }
+  out << "market_source_count=" << n << '\n';
 }
 
 void read_market(const std::unordered_map<std::string, std::string>& map, MarketState& s) {
@@ -466,6 +489,31 @@ void read_market(const std::unordered_map<std::string, std::string>& map, Market
     h.home_region = require_key(map, key_for("market_hired", i, "home_region"));
     h.day_ends = u64(key_for("market_hired", i, "day_ends"));
     s.hired.push_back(std::move(h));
+  }
+  if (!map.contains("market_order_count")) {
+    return;
+  }
+  const auto text = [&](const char* list, std::size_t i, const char* field) -> const std::string& {
+    return require_key(map, key_for(list, i, field));
+  };
+  for (std::size_t i = 0, orders = u64("market_order_count"); i < orders; ++i) {
+    GearOrder o;
+    o.seller = text("market_order", i, "seller");
+    o.buyer = text("market_order", i, "buyer");
+    o.item = text("market_order", i, "item");
+    o.sets = static_cast<int>(u64(key_for("market_order", i, "sets")));
+    o.price_musd = parse_f64(text("market_order", i, "price"), "market order price");
+    o.day_arrives = u64(key_for("market_order", i, "day_arrives"));
+    s.orders.push_back(std::move(o));
+  }
+  for (std::size_t i = 0, sources = u64("market_source_count"); i < sources; ++i) {
+    GearSource g;
+    g.seller = text("market_source", i, "seller");
+    g.item = text("market_source", i, "item");
+    g.sets = static_cast<int>(u64(key_for("market_source", i, "sets")));
+    g.cut = u64(key_for("market_source", i, "cut")) != 0;
+    g.day_cut = u64(key_for("market_source", i, "day_cut"));
+    s.sources[text("market_source", i, "buyer")].push_back(std::move(g));
   }
 }
 

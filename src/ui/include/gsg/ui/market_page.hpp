@@ -100,7 +100,6 @@ struct MarketDealView {
 
 struct MarketView {
   std::size_t aisle = 0;
-  std::array<bool, k_market_aisles> stocked{true, true, true, true};  ///< false hides an aisle
   bool selling = false;
   std::size_t selected = 0;
   std::vector<MarketItemView> items;
