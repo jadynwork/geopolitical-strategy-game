@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
   if (!gsg::text::load_font_file(GSG_TACTICAL_FONT)) {
     std::fprintf(stderr, "font not loaded (%s); using bitmap face\n", GSG_TACTICAL_FONT);
   }
-  (void)gsg::tactical::load_battle_fonts(GSG_TACTICAL_FONT_DIR "/JetBrainsMono-Medium.ttf",
+  (void)gsg::tactical::load_battle_fonts(GSG_TACTICAL_FONT_DIR "/JetBrainsMono-Regular.ttf",
                                          GSG_TACTICAL_FONT_DIR "/JetBrainsMono-Bold.ttf");
   gsg::tactical::BattleScreenOptions opt;
   opt.player_label = "AFGHANISTAN [AFG]";

@@ -422,8 +422,8 @@ day; 180 days of approval under 0.25 call a snap vote 60 days out. The vote
 share is approval plus 0.1 per point of Labour and of Rural support over 0.5,
 with a ±3-point swing from a hash of the country and the day (not the world
 RNG, so saves and the proofs stay comparable). 45% wins: +5 political
-capital (the cap is 10) and +0.03 approval. **Losing is a setback** (the
-recommended rule; Jadyn's answer is pending): political capital to 0, the
+capital (the cap is 10) and +0.03 approval. **Losing is a setback** (decided
+for Jadyn while they were away, 2026-12-22; easy to change in hold_election): political capital to 0, the
 newest law repealed, approval reset to 0.5, and two years in which capital
 regenerates at half speed. The new government governs the way its strongest
 faction wants (Business growth, Labour populist, Security militarist, Rural
@@ -447,3 +447,18 @@ election, won, lost, coup risk, coup, crackdown) go to a feed for the news,
 not saved; putting them and a Factions card on screen is for the screen
 layout work. The roster override list grows to 76, adding Gulf and other
 monarchies that are not democracies in practice.
+
+## D-041: One text renderer; stb_truetype stays (2026-12-22)
+
+Fix log item 29, decided for Jadyn while they were away (easy to reverse).
+The battle screen no longer loads fonts or calls stb_truetype itself: its HUD
+draws with gsg::text's Mono and MonoBold faces, the same JetBrains Mono the
+war room uses, so the game has one text renderer. JetBrains Mono Medium,
+used only by the battle HUD, is removed; side-by-side 1600x900 battle
+captures show no loss of legibility. stb_truetype (public domain, a single
+header in src/text/third_party, compiled only in src/text/src/truetype.cpp)
+stays as the one piece of outside code, because writing a TrueType
+rasterizer gains nothing a player sees. Replacing it later touches only
+truetype.cpp. Faces: Inter for the interface, JetBrains Mono for numbers,
+map labels and the battle HUD, Tabler icons.
+

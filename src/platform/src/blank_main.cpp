@@ -81,12 +81,6 @@
 #error "GSG_BORDERS_MANIFEST must be set to the border manifest path"
 #endif
 
-#ifndef GSG_BATTLE_FONT_PATH
-#define GSG_BATTLE_FONT_PATH "data/fonts/JetBrainsMono-Medium.ttf"
-#endif
-#ifndef GSG_BATTLE_FONT_BOLD_PATH
-#define GSG_BATTLE_FONT_BOLD_PATH "data/fonts/JetBrainsMono-Bold.ttf"
-#endif
 #ifndef GSG_UI_FONT_PATH
 #define GSG_UI_FONT_PATH "data/fonts/Inter-Variable.ttf"
 #define GSG_ICON_FONT_PATH "data/fonts/tabler-icons-subset.ttf"
@@ -815,11 +809,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                    window.height());
     // TrueType UI face; without it the 5x7 bitmap face stays in use.
     (void)gsg::text::load_font_file(GSG_UI_FONT_PATH);
-    // Tactical battle HUD face; the battle screen falls back to gsg::text.
-    (void)gsg::tactical::load_battle_fonts(GSG_BATTLE_FONT_PATH,
-                                           GSG_BATTLE_FONT_BOLD_PATH);
     (void)gsg::text::load_icon_font_file(GSG_ICON_FONT_PATH);
-    // Monospace faces for the war-room map labels and cards.
+    // Monospace faces for the war-room map labels and cards and the battle
+    // HUD (one text renderer, fix log item 29).
     (void)gsg::text::load_face_file(gsg::text::Face::Mono, GSG_MONO_FONT_PATH);
     (void)gsg::text::load_face_file(gsg::text::Face::MonoBold,
                                     GSG_MONO_BOLD_FONT_PATH);

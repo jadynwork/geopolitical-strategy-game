@@ -113,8 +113,6 @@ target_compile_definitions(gsg_blank
     GSG_ICON_FONT_PATH="${GSG_DATA_ROOT}/fonts/tabler-icons-subset.ttf"
     GSG_MONO_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Regular.ttf"
     GSG_MONO_BOLD_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Bold.ttf"
-    GSG_BATTLE_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Medium.ttf"
-    GSG_BATTLE_FONT_BOLD_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Bold.ttf"
 )
 
 # Offscreen DX12 snapshots of the globe (WARP by default; runs in CI):
