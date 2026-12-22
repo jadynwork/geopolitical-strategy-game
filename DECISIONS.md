@@ -627,3 +627,4 @@ Measured over four years of default play, seed 1: Russia stays between 1.4 and
 1.6 million soldiers, and AI countries declare 19 wars against 22 before. The
 five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
 breakaway countries, keep the old rule.
+Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.

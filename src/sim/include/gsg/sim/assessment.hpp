@@ -126,6 +126,11 @@ struct PairAssessment {
 [[nodiscard]] double rising_power_military(const WorldState& world, std::size_t country_index,
                                            const std::vector<std::vector<std::size_t>>& neighbours);
 
+/// What an attacker weighs a country's defence at: its army, raised by doctrine
+/// gained since the start, plus part of each ally's army (`attacker` left out).
+[[nodiscard]] double credible_defence(const WorldState& world, const CountryState& target,
+                                      std::string_view attacker = {}) noexcept;
+
 /// Whether `aggressor` could attack `target` now: its army against the
 /// target's credible defence and allied projection, with the margin #90 asks
 /// (or the Credible deterrent's).

@@ -194,25 +194,28 @@ double rising_power_military(const WorldState& world, std::size_t country_index,
   return AssessmentParams::k_rising_military * pressure;
 }
 
-WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
-                           const CountryState& target) noexcept {
-  WarReadiness r;
-  r.own = std::max(0.0, aggressor.army_strength);
+double credible_defence(const WorldState& world, const CountryState& target,
+                        std::string_view attacker) noexcept {
   double credibility = 1.0;
   if (target.inertia.seeded) {
     credibility += std::max(0.0, target.inertia.doctrine - target.inertia.anchor[2]);
   }
-  r.defence = std::max(0.0, target.army_strength) * credibility;
+  double defence = std::max(0.0, target.army_strength) * credibility;
   for (const auto& ally : world.countries()) {
-    if (ally.id == target.id || ally.id == aggressor.id) {
-      continue;
-    }
-    if (world.allied(target.id, ally.id)) {
-      r.defence += (projects_power(ally) ? AssessmentParams::k_allied_projection_far
-                                         : AssessmentParams::k_allied_projection) *
-                   std::max(0.0, ally.army_strength);
+    if (ally.id != target.id && ally.id != attacker && world.allied(target.id, ally.id)) {
+      defence += (projects_power(ally) ? AssessmentParams::k_allied_projection_far
+                                       : AssessmentParams::k_allied_projection) *
+                 std::max(0.0, ally.army_strength);
     }
   }
+  return defence;
+}
+
+WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
+                           const CountryState& target) noexcept {
+  WarReadiness r;
+  r.own = std::max(0.0, aggressor.army_strength);
+  r.defence = credible_defence(world, target, aggressor.id);
   r.ratio_needed = ratchet_tier(target, Ratchet::CredibleDeterrent) > 0
                        ? InertiaParams::k_deterrent_ratio
                        : ForcesParams::k_ai_war_strength_ratio;
