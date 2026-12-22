@@ -3,6 +3,7 @@
 #include "gsg/tactical/battle.hpp"
 #include "hud.hpp"
 #include "models.hpp"
+#include "reach_outline.hpp"
 #include "scene.hpp"
 
 #include <algorithm>
@@ -46,7 +47,7 @@ enum class Action : std::uint8_t {
 const char* action_label(Action a, int fire_ap) {
   static char buf[32];
   switch (a) {
-    case Action::Move: return "MOVE (1 AP)";
+    case Action::Move: return "MOVE";
     case Action::Fire:
       std::snprintf(buf, sizeof(buf), "FIRE (%d AP)", std::max(1, fire_ap));
       return buf;
@@ -87,42 +88,8 @@ Rgba with_alpha(Rgba c, int a) {
   return c;
 }
 
-V3 tile_center(Point p) {
-  return {static_cast<float>(p.x) + 0.5f, 0.f, static_cast<float>(p.y) + 0.5f};
-}
-
-// Tile quad with cut corners (reads as a rounded square), slightly inset.
-void tile_quad(Mesh& m, Point p, float inset, float y, Col c) {
-  const float x0 = static_cast<float>(p.x) + inset;
-  const float x1 = static_cast<float>(p.x + 1) - inset;
-  const float z0 = static_cast<float>(p.y) + inset;
-  const float z1 = static_cast<float>(p.y + 1) - inset;
-  const float k = 0.035f;
-  const V3 pts[8] = {{x0 + k, y, z0}, {x1 - k, y, z0}, {x1, y, z0 + k}, {x1, y, z1 - k},
-                     {x1 - k, y, z1}, {x0 + k, y, z1}, {x0, y, z1 - k}, {x0, y, z0 + k}};
-  const V3 cen{(x0 + x1) * 0.5f, y, (z0 + z1) * 0.5f};
-  for (int i = 0; i < 8; ++i) {
-    m.tri(cen, pts[i], pts[(i + 1) % 8], c, gfx::Mat::Flat);
-  }
-}
-
-void tile_edges(Mesh& m, Point p, float inset, float w, float y, Col c) {
-  const float x0 = static_cast<float>(p.x) + inset;
-  const float x1 = static_cast<float>(p.x + 1) - inset;
-  const float z0 = static_cast<float>(p.y) + inset;
-  const float z1 = static_cast<float>(p.y + 1) - inset;
-  const float k = 0.035f;
-  const V3 pts[8] = {{x0 + k, y, z0}, {x1 - k, y, z0}, {x1, y, z0 + k}, {x1, y, z1 - k},
-                     {x1 - k, y, z1}, {x0 + k, y, z1}, {x0, y, z1 - k}, {x0, y, z0 + k}};
-  for (int i = 0; i < 8; ++i) {
-    const V3 a = pts[i];
-    const V3 b = pts[(i + 1) % 8];
-    const V3 d = gfx::normalize(b - a);
-    const V3 n{-d.z * w, 0.f, d.x * w};
-    m.tri(a - n, b - n, b + n, c, gfx::Mat::Flat);
-    m.tri(a - n, b + n, a + n, c, gfx::Mat::Flat);
-  }
-}
+/// Battlefield position on the ground plane of the 3D view.
+V3 world(Pos p, float y = 0.f) { return {p.x, y, p.y}; }
 
 void ground_ring(Mesh& m, V3 c, float r, float w, Col col, int segs = 40) {
   for (int i = 0; i < segs; ++i) {
@@ -137,6 +104,37 @@ void ground_ring(Mesh& m, V3 c, float r, float w, Col col, int segs = 40) {
     m.tri(i0, o0, o1, col, gfx::Mat::Flat);
     m.tri(i0, o1, i1, col, gfx::Mat::Flat);
   }
+}
+
+void ground_disc(Mesh& m, V3 c, float r, Col col, int segs = 40) {
+  for (int i = 0; i < segs; ++i) {
+    const float a0 = 2.f * k_pi * static_cast<float>(i) / static_cast<float>(segs);
+    const float a1 = 2.f * k_pi * static_cast<float>(i + 1) / static_cast<float>(segs);
+    m.tri(c, c + V3{std::cos(a0) * r, 0.f, std::sin(a0) * r},
+          c + V3{std::cos(a1) * r, 0.f, std::sin(a1) * r}, col, gfx::Mat::Flat);
+  }
+}
+
+/// A walked path with its corners rounded off, for drawing.
+std::vector<V3> rounded_path(const std::vector<Pos>& path, float y) {
+  std::vector<V3> out;
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    const V3 p = world(path[i], y);
+    if (i == 0 || i + 1 == path.size()) {
+      out.push_back(p);
+      continue;
+    }
+    const V3 a = world(path[i - 1], y);
+    const V3 b = world(path[i + 1], y);
+    const float cut = std::min({0.45f, gfx::length(p - a) * 0.5f, gfx::length(b - p) * 0.5f});
+    const V3 in = p + gfx::normalize(a - p) * cut;
+    const V3 to = p + gfx::normalize(b - p) * cut;
+    for (int k = 0; k <= 5; ++k) {
+      const float t = static_cast<float>(k) / 5.f;
+      out.push_back(gfx::lerp(gfx::lerp(in, p, t), gfx::lerp(p, to, t), t));
+    }
+  }
+  return out;
 }
 
 void ground_strip(Mesh& m, V3 a, V3 b, float w, Col col) {
@@ -160,7 +158,9 @@ struct BattleScreen::Impl {
 
   struct DUnit {
     float x = 0.f, z = 0.f;
+    float y = 0.f;  ///< lifted while climbing over low cover
     float yaw = 0.f;
+    float yaw_to = 0.f;  ///< heading it is turning to
     int hp = 0;
     bool alive = true;
     bool routed = false;
@@ -204,7 +204,8 @@ struct BattleScreen::Impl {
   Mode mode = Mode::Move;
   int selected = -1;
   int target = -1;
-  Point hover{-1, -1};
+  Pos hover{-1.f, -1.f};   ///< ground under the mouse
+  bool hover_on = false;   ///< the mouse is over the battlefield
   int hover_unit = -1;
   int mouse_x = 0;
   int mouse_y = 0;
@@ -223,10 +224,21 @@ struct BattleScreen::Impl {
   bool follow = false;
   V3 follow_to;
 
-  std::vector<std::uint8_t> reach;
+  // Where the selected unit can walk this turn, the outlines drawn for it
+  // and the cover worth pointing out. Rebuilt when the unit or its actions
+  // change.
+  MoveField field;
+  gfx::ReachOutline reach_near;  ///< and still act afterwards
+  gfx::ReachOutline reach_far;   ///< using every action
+  std::vector<std::pair<Pos, Cover>> cover_marks;
   int reach_unit = -2;
   int reach_ap = -1;
   std::size_t reach_stamp = 0;
+  // The move under the mouse: where the unit would stop, and the way there.
+  PathPlan route;
+  Pos route_hover{-9.f, -9.f};
+  std::size_t route_stamp = 0;
+  int route_unit = -2;
   std::size_t action_stamp = 1;
 
   std::vector<Image> portraits;  // by roster slot
@@ -257,9 +269,9 @@ struct BattleScreen::Impl {
     renderer.camera.zoom = k_zoom_levels[zoom_level];
     for (const auto& u : battle.units()) {
       DUnit d;
-      d.x = static_cast<float>(u.pos.x) + 0.5f;
-      d.z = static_cast<float>(u.pos.y) + 0.5f;
-      d.yaw = friendly(u.side) ? -0.75f : 2.4f;
+      d.x = u.pos.x;
+      d.z = u.pos.y;
+      d.yaw = d.yaw_to = friendly(u.side) ? -0.75f : 2.4f;
       d.hp = u.hp;
       d.crouch = d.crouch_target = battle.best_cover_at(u.pos) != Cover::None ? 1.f : 0.f;
       du.push_back(d);
@@ -297,8 +309,8 @@ struct BattleScreen::Impl {
       int ne = 0;
       for (const auto& u : battle.units()) {
         if (u.side == Side::Enemy && u.active()) {
-          ex += static_cast<float>(u.pos.x) + 0.5f;
-          ez += static_cast<float>(u.pos.y) + 0.5f;
+          ex += u.pos.x;
+          ez += u.pos.y;
           ++ne;
         }
       }
@@ -384,16 +396,88 @@ struct BattleScreen::Impl {
 
   void ensure_reach() {
     if (selected < 0) {
-      reach.clear();
+      field = {};
+      reach_unit = -2;
       return;
     }
     const Unit& u = U(selected);
-    if (reach_unit != selected || reach_ap != u.ap || reach_stamp != action_stamp) {
-      reach = battle.reachable(selected);
-      reach_unit = selected;
-      reach_ap = u.ap;
-      reach_stamp = action_stamp;
+    if (reach_unit == selected && reach_ap == u.ap && reach_stamp == action_stamp) {
+      return;
     }
+    reach_unit = selected;
+    reach_ap = u.ap;
+    reach_stamp = action_stamp;
+    field = battle.move_field(selected);
+    reach_near = gfx::build_reach_outline(battle.ground(), field, field.action_range());
+    reach_far = gfx::build_reach_outline(battle.ground(), field, field.range());
+    // Mark cover the unit can take and still act from, best first, thinned
+    // out so the shields don't pile up along a wall.
+    cover_marks.clear();
+    if (u.is_vehicle()) {
+      return;
+    }
+    const float limit = field.ap > 1 || field.stride > 0.5f ? field.action_range() : field.range();
+    for (const Cover want : {Cover::Full, Cover::Half}) {
+      for (const Pos p : battle.ground().cover_spots()) {
+        if (battle.best_cover_at(p) != want || dist(p, u.pos) < 0.8f ||
+            field.cost.empty() ||
+            field.cost[static_cast<std::size_t>(battle.ground().cell_of(p))] > limit ||
+            !battle.can_stand(selected, p) ||
+            std::any_of(cover_marks.begin(), cover_marks.end(),
+                        [&](const auto& m) { return dist(m.first, p) < 1.3f; })) {
+          continue;
+        }
+        cover_marks.push_back({p, want});
+      }
+    }
+  }
+
+  // Where the selected unit would stop for a click at `p`: pressed up against
+  // cover when there is some right there, else on the spot, else the nearest
+  // place it fits.
+  [[nodiscard]] Pos stop_for(Pos p) const {
+    const Unit& u = U(selected);
+    if (!u.is_vehicle()) {
+      const Pos c = battle.ground().snap_to_cover(p, u.radius(), 0.35f);
+      if (c != p && battle.can_stand(selected, c)) {
+        return c;
+      }
+    }
+    if (battle.can_stand(selected, p)) {
+      return p;
+    }
+    for (int ring = 1; ring <= 5; ++ring) {
+      for (int k = 0; k < 16; ++k) {
+        const float a = 2.f * k_pi * static_cast<float>(k) / 16.f;
+        const float r = 0.16f * static_cast<float>(ring);
+        const Pos q{p.x + std::cos(a) * r, p.y + std::sin(a) * r};
+        if (battle.can_stand(selected, q)) {
+          return q;
+        }
+      }
+    }
+    return p;
+  }
+
+  // The move a click would make now. Not ok() when there is none.
+  const PathPlan& hover_route() {
+    static const PathPlan none;
+    if (!hover_on || hover_unit >= 0 || mode != Mode::Move || selected < 0 ||
+        !player_input_open()) {
+      return none;
+    }
+    ensure_reach();
+    if (route_unit != selected || route_stamp != action_stamp || route_hover != hover) {
+      route = battle.plan_move(field, stop_for(hover));
+      route_unit = selected;
+      route_stamp = action_stamp;
+      route_hover = hover;
+    }
+    return route;
+  }
+
+  [[nodiscard]] static int metres(float units) {
+    return static_cast<int>(std::lround(units * k_metres_per_unit));
   }
 
   void select_next() {
@@ -507,7 +591,7 @@ struct BattleScreen::Impl {
           if (!o.active() || hostile(o.side, U(selected).side) || o.is_vehicle()) {
             continue;
           }
-          if (std::max(std::abs(o.pos.x - U(selected).pos.x), std::abs(o.pos.y - U(selected).pos.y)) > 1) {
+          if (dist(o.pos, U(selected).pos) > battle.treat_range()) {
             continue;
           }
           const float f = static_cast<float>(o.hp) / static_cast<float>(o.max_hp);
@@ -555,8 +639,8 @@ struct BattleScreen::Impl {
       }
     }
     const V3 g = cam.unproject_ground(static_cast<float>(mx), static_cast<float>(my));
-    const Point p{static_cast<int>(std::floor(g.x)), static_cast<int>(std::floor(g.z))};
-    hover = battle.map().in_bounds(p) ? p : Point{-1, -1};
+    hover = {g.x, g.z};
+    hover_on = battle.map().in_bounds(tile_of(hover));
   }
 
   bool click_hud(int mx, int my) {
@@ -629,8 +713,8 @@ struct BattleScreen::Impl {
     // Snap the display to the final state.
     for (const auto& u : battle.units()) {
       DUnit& d = du[static_cast<std::size_t>(u.id)];
-      d.x = static_cast<float>(u.pos.x) + 0.5f;
-      d.z = static_cast<float>(u.pos.y) + 0.5f;
+      d.x = u.pos.x;
+      d.z = u.pos.y;
       d.hp = u.hp;
       d.alive = u.alive;
       d.routed = u.routed;
@@ -675,7 +759,7 @@ struct BattleScreen::Impl {
         return;
       }
     }
-    if (hover.x < 0) {
+    if (!hover_on) {
       return;
     }
     if (mode == Mode::Grenade) {
@@ -683,7 +767,8 @@ struct BattleScreen::Impl {
       return;
     }
     if (mode == Mode::Move) {
-      after_action(battle.move(selected, hover));
+      const PathPlan plan = hover_route();
+      after_action(plan.ok() ? battle.move(selected, plan.path.back()) : ActionError::Unreachable);
     }
   }
 
@@ -762,11 +847,22 @@ struct BattleScreen::Impl {
 
   // --- animation ---------------------------------------------------------------
 
+  static constexpr float k_run_speed = 6.2f;   // units per second
+  static constexpr float k_drive_speed = 5.f;
+
+  static float path_length(const std::vector<Pos>& path) {
+    float len = 0.f;
+    for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+      len += dist(path[i], path[i + 1]);
+    }
+    return len;
+  }
+
   float event_duration(const BattleEvent& e) const {
     switch (e.kind) {
       case BattleEvent::Kind::TurnStart: return 0.75f;
       case BattleEvent::Kind::Move:
-        return 0.13f * static_cast<float>(std::max<std::size_t>(1, e.path.size() - 1));
+        return std::max(0.12f, path_length(e.path) / (U(e.unit).is_vehicle() ? k_drive_speed : k_run_speed));
       case BattleEvent::Kind::Shot:
         if (e.reaction && e.chance == 100) {
           return 0.25f;  // blast damage
@@ -799,7 +895,7 @@ struct BattleScreen::Impl {
     const float dx = to.x - d.x;
     const float dz = to.z - d.z;
     if (std::fabs(dx) + std::fabs(dz) > 1e-3f) {
-      d.yaw = std::atan2(-dz, dx);
+      d.yaw_to = std::atan2(-dz, dx);
     }
   }
 
@@ -836,7 +932,7 @@ struct BattleScreen::Impl {
         }
         break;
       case BattleEvent::Kind::Grenade:
-        face(e.unit, tile_center(e.at));
+        face(e.unit, world(e.at));
         break;
       case BattleEvent::Kind::Suppress:
         face(e.unit, unit_world(e.target, 0.f));
@@ -884,16 +980,23 @@ struct BattleScreen::Impl {
     switch (e.kind) {
       case BattleEvent::Kind::Move: {
         DUnit& d = du[static_cast<std::size_t>(e.unit)];
-        const float segs = static_cast<float>(e.path.size() - 1);
-        const float f = k * segs;
-        const std::size_t i = std::min(e.path.size() - 2, static_cast<std::size_t>(f));
-        const float lt = f - static_cast<float>(i);
-        const V3 a = tile_center(e.path[i]);
-        const V3 b = tile_center(e.path[i + 1]);
-        d.x = a.x + (b.x - a.x) * lt;
-        d.z = a.z + (b.z - a.z) * lt;
-        face(e.unit, b);
-        d.walk += 0.35f;
+        const float total = path_length(e.path);
+        const float before_x = d.x, before_z = d.z;
+        float left = k * total;
+        std::size_t i = 0;
+        while (i + 2 < e.path.size() && left > dist(e.path[i], e.path[i + 1])) {
+          left -= dist(e.path[i], e.path[i + 1]);
+          ++i;
+        }
+        const float seg = std::max(1e-4f, dist(e.path[i], e.path[i + 1]));
+        const Pos at = e.path[i] + (e.path[i + 1] - e.path[i]) * std::min(1.f, left / seg);
+        d.x = at.x;
+        d.z = at.y;
+        face(e.unit, world(e.path[i + 1]));
+        // Steps follow the ground covered, so feet don't slide.
+        const float moved = std::sqrt((d.x - before_x) * (d.x - before_x) + (d.z - before_z) * (d.z - before_z));
+        d.walk += moved * 4.6f;
+        d.y = U(e.unit).is_vehicle() ? 0.f : 0.46f * battle.ground().climb01(at);
         if (follow) {
           follow_to = {d.x, 0.f, d.z};
         }
@@ -904,14 +1007,31 @@ struct BattleScreen::Impl {
     }
   }
 
+  // Stopped: turn to the nearest hostile in sight.
+  void look_at_threat(int id) {
+    const Unit& u = U(id);
+    float best = battle.sight_range();
+    for (const auto& o : battle.units()) {
+      const DUnit& od = du[static_cast<std::size_t>(o.id)];
+      const Pos at{od.x, od.z};
+      const float d = dist(at, u.pos);
+      if (hostile(o.side, u.side) && od.alive && !od.routed && d < best &&
+          battle.line_of_sight(u.pos, at)) {
+        best = d;
+        face(id, world(at));
+      }
+    }
+  }
+
   void finish_event(const BattleEvent& e) {
     switch (e.kind) {
       case BattleEvent::Kind::Move: {
         DUnit& d = du[static_cast<std::size_t>(e.unit)];
-        const V3 end = tile_center(e.path.back());
-        d.x = end.x;
-        d.z = end.z;
+        d.x = e.path.back().x;
+        d.z = e.path.back().y;
+        d.y = 0.f;
         d.walk = 0.f;
+        look_at_threat(e.unit);
         d.crouch_target = battle.best_cover_at(e.path.back()) != Cover::None ? 1.f : 0.f;
         break;
       }
@@ -989,6 +1109,8 @@ struct BattleScreen::Impl {
     // Units ease into crouch/stand; dying units topple.
     for (auto& d : du) {
       d.crouch += (d.crouch_target - d.crouch) * std::min(1.f, dt * 8.f);
+      const float turn = std::remainder(d.yaw_to - d.yaw, 2.f * k_pi);
+      d.yaw += turn * std::min(1.f, dt * 12.f);
       if (!d.alive) {
         d.dead_t = std::min(1.f, d.dead_t + dt * 2.5f);
       }
@@ -1035,7 +1157,7 @@ struct BattleScreen::Impl {
         floaters.push_back({unit_world(e.target, 1.1f), "SUPPRESSED", hc::amber, 0.f});
       }
       if (e.kind == BattleEvent::Kind::Grenade && before < 0.5f && ev_t >= 0.5f) {
-        blasts.push_back({tile_center(e.at), 0.f});
+        blasts.push_back({world(e.at), 0.f});
       }
       if (ev_t < dur) {
         step_event(e, ev_t, dur);
@@ -1075,7 +1197,7 @@ struct BattleScreen::Impl {
       gfx::build_soldier(m, look, pose);
     }
     Xf xf;
-    xf.pos = {d.x, 0.f, d.z};
+    xf.pos = {d.x, d.y, d.z};
     xf.yaw = d.yaw;
     // Infantry reads a touch larger than life, as in the reference art.
     xf.scale = u.is_vehicle() ? 1.f : 1.15f;
@@ -1145,7 +1267,7 @@ struct BattleScreen::Impl {
       const auto state = battle.control_state();
       for (std::size_t i = 0; i < battle.map().control_points.size(); ++i) {
         const Col c = state[i] > 0 ? gfx::rgb(80, 210, 245) : state[i] < 0 ? gfx::rgb(240, 80, 60) : gfx::rgb(220, 220, 220);
-        const V3 cp = tile_center(battle.map().control_points[i].at) + V3{0, 0.02f, 0};
+        const V3 cp = world(center_of(battle.map().control_points[i].at), 0.02f);
         ground_ring(m, cp, 0.55f, 0.03f, c, 32);
         ground_ring(m, cp, 0.38f, 0.02f, c, 32);
       }
@@ -1181,99 +1303,103 @@ struct BattleScreen::Impl {
       return;
     }
     if (mode == Mode::Move) {
-      ensure_reach();
-      Mesh fill1, edge1, edge1glow, fill2, edge2;
-      const auto& map = battle.map();
-      for (std::size_t i = 0; i < reach.size(); ++i) {
-        if (reach[i] == 0) {
+      draw_reach();
+    } else if (mode == Mode::Grenade) {
+      const Unit& me = U(selected);
+      const Col orange = gfx::rgb(255, 130, 60);
+      Mesh range;
+      ground_ring(range, world(me.pos, 0.02f), battle.grenade_range(), 0.02f, orange, 96);
+      renderer.draw_overlay(range, 0.35f, false);
+      if (hover_on) {
+        const bool ok = dist(me.pos, hover) <= battle.grenade_range();
+        const Col c = ok ? orange : gfx::rgb(150, 150, 150);
+        Mesh area, edge;
+        ground_disc(area, world(hover, 0.02f), battle.blast_radius(), c);
+        ground_ring(edge, world(hover, 0.022f), battle.blast_radius(), 0.03f, c, 56);
+        renderer.draw_overlay(area, 0.22f, false);
+        renderer.draw_overlay(edge, 0.9f, false);
+      }
+    }
+  }
+
+  // How far the selected unit can go: a clear edge around the ground it can
+  // reach and still act from, a fainter one around everything it can reach.
+  void draw_reach() {
+    ensure_reach();
+    const Col cyan = gfx::rgb(80, 210, 245);
+    const bool split = !reach_near.edge.tris.empty();
+    renderer.draw_overlay(reach_far.fill, split ? 0.05f : 0.13f, false);
+    renderer.draw_overlay(reach_far.edge, split ? 0.4f : 0.85f, false);
+    if (split) {
+      renderer.draw_overlay(reach_near.fill, 0.13f, false);
+      renderer.draw_overlay(reach_near.glow, 0.3f, true);
+      renderer.draw_overlay(reach_near.edge, 0.95f, false);
+    }
+    const PathPlan& plan = hover_route();
+    if (!plan.ok()) {
+      return;
+    }
+    // The way there: a dashed line with rounded corners and an arrow head.
+    const Unit& me = U(selected);
+    const float ring_r = me.is_vehicle() ? 0.95f : 0.42f;
+    std::vector<V3> pts = rounded_path(plan.path, 0.09f);
+    const Col dash_col = gfx::rgb(225, 250, 255);
+    Mesh path, path_glow;
+    float total = 0.f;
+    for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+      total += gfx::length(pts[i + 1] - pts[i]);
+    }
+    const float from = ring_r + 0.05f;
+    const float to = total - ring_r - 0.22f;
+    const float dash = 0.3f, gap = 0.16f;
+    float walked = 0.f;
+    V3 tip = pts.back();
+    V3 tip_dir = gfx::normalize(pts.back() - pts[pts.size() - 2]);
+    for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+      const V3 a = pts[i];
+      const V3 b = pts[i + 1];
+      const float len = gfx::length(b - a);
+      if (len < 1e-5f) {
+        continue;
+      }
+      // Cut this stretch into the dashes that fall inside it.
+      float t = std::max(0.f, from - walked);
+      const float end = std::min(len, to - walked);
+      while (t < end) {
+        const float phase = std::fmod(walked + t - from, dash + gap);
+        if (phase >= dash) {
+          t += dash + gap - phase + 1e-4f;
           continue;
         }
-        const Point p{static_cast<int>(i) % map.width, static_cast<int>(i) / map.width};
-        if (reach[i] == 1) {
-          tile_quad(fill1, p, 0.07f, 0.015f, gfx::rgb(130, 215, 245));
-          tile_edges(edge1glow, p, 0.07f, 0.045f, 0.016f, gfx::rgb(60, 170, 220));
-          tile_edges(edge1, p, 0.07f, 0.014f, 0.017f, gfx::rgb(185, 240, 255));
-        } else {
-          tile_quad(fill2, p, 0.08f, 0.015f, gfx::rgb(90, 190, 230));
-          tile_edges(edge2, p, 0.08f, 0.014f, 0.016f, gfx::rgb(140, 210, 240));
-        }
+        const float t1 = std::min(end, t + dash - phase);
+        ground_strip(path, gfx::lerp(a, b, t / len), gfx::lerp(a, b, t1 / len), 0.05f, dash_col);
+        ground_strip(path_glow, gfx::lerp(a, b, t / len), gfx::lerp(a, b, t1 / len), 0.11f, cyan);
+        t = t1 + 1e-4f;
       }
-      renderer.draw_overlay(fill2, 0.04f, false);
-      renderer.draw_overlay(edge2, 0.14f, false);
-      renderer.draw_overlay(fill1, 0.22f, false);
-      renderer.draw_overlay(edge1glow, 0.22f, true);
-      renderer.draw_overlay(edge1, 0.9f, false);
-      if (hover.x >= 0 && reach.size() == map.tiles.size() && reach[map.idx(hover)] != 0 && hover_unit < 0) {
-        const PathPlan plan = battle.plan_move(selected, hover);
-        // Dashed route with a glow, ending in an arrow short of the target.
-        Mesh path;
-        Mesh path_glow;
-        const Col dash_col = gfx::rgb(225, 250, 255);
-        std::vector<V3> pts;
-        for (const Point& pp : plan.path) {
-          pts.push_back(tile_center(pp) + V3{0, 0.09f, 0});
-        }
-        if (pts.size() >= 2) {
-          // Stop the line before the destination so the arrow sits inside it.
-          const V3 last_dir = gfx::normalize(pts.back() - pts[pts.size() - 2]);
-          pts.back() = pts.back() - last_dir * 0.32f;
-          float carry = 0.f;
-          const float dash = 0.3f, gap = 0.14f;
-          for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
-            const V3 a = pts[i];
-            const V3 b = pts[i + 1];
-            const float len = gfx::length(b - a);
-            float t = carry;
-            while (t < len) {
-              const float t1 = std::min(len, t + dash);
-              ground_strip(path, gfx::lerp(a, b, t / len), gfx::lerp(a, b, t1 / len), 0.075f, dash_col);
-              ground_strip(path_glow, gfx::lerp(a, b, t / len), gfx::lerp(a, b, t1 / len), 0.14f, cyan);
-              t += dash + gap;
-            }
-            carry = t - len;
-          }
-          // Arrow head (a filled chevron).
-          const V3 tip = pts.back() + last_dir * 0.22f;
-          const V3 side{-last_dir.z, 0.f, last_dir.x};
-          const V3 back = pts.back() - last_dir * 0.08f;
-          path.tri(tip, back + side * 0.2f, back - side * 0.2f, dash_col, gfx::Mat::Flat);
-          path.tri(tip, back - side * 0.2f, back + side * 0.2f, dash_col, gfx::Mat::Flat);
-        }
-        renderer.draw_overlay(path_glow, 0.3f, true);
-        renderer.draw_overlay(path, 0.95f, false);
-        Mesh dest;
-        tile_quad(dest, hover, 0.04f, 0.02f, cyan);
-        Mesh dest_edge;
-        tile_edges(dest_edge, hover, 0.04f, 0.045f, 0.021f, gfx::rgb(220, 250, 255));
-        // Corner brackets just outside the destination tile.
-        Mesh brackets;
-        {
-          const V3 c = tile_center(hover) + V3{0, 0.09f, 0};
-          const float o = 0.6f, l = 0.26f;
-          for (int sx = -1; sx <= 1; sx += 2) {
-            for (int sz = -1; sz <= 1; sz += 2) {
-              const V3 k = c + V3{o * static_cast<float>(sx), 0.f, o * static_cast<float>(sz)};
-              ground_strip(brackets, k, k - V3{l * static_cast<float>(sx), 0.f, 0.f}, 0.045f, dash_col);
-              ground_strip(brackets, k, k - V3{0.f, 0.f, l * static_cast<float>(sz)}, 0.045f, dash_col);
-            }
-          }
-        }
-        renderer.draw_overlay(dest, 0.35f, false);
-        renderer.draw_overlay(dest_edge, 1.f, false);
-        renderer.draw_overlay(brackets, 1.f, false);
+      if (walked <= to && walked + len >= to) {
+        tip = gfx::lerp(a, b, std::clamp((to - walked) / len, 0.f, 1.f));
+        tip_dir = gfx::normalize(b - a);
       }
-    } else if (mode == Mode::Grenade && hover.x >= 0) {
-      Mesh area;
-      for (int dy = -1; dy <= 1; ++dy) {
-        for (int dx = -1; dx <= 1; ++dx) {
-          const Point p{hover.x + dx, hover.y + dy};
-          if (battle.map().in_bounds(p)) {
-            tile_quad(area, p, 0.05f, 0.02f, gfx::rgb(255, 120, 50));
-          }
-        }
-      }
-      renderer.draw_overlay(area, 0.35f, false);
+      walked += len;
     }
+    if (to > from) {
+      const V3 side{-tip_dir.z, 0.f, tip_dir.x};
+      const V3 head = tip + tip_dir * 0.2f;
+      const V3 back = tip - tip_dir * 0.06f;
+      path.tri(head, back + side * 0.17f, back - side * 0.17f, dash_col, gfx::Mat::Flat);
+      path.tri(head, back - side * 0.17f, back + side * 0.17f, dash_col, gfx::Mat::Flat);
+    }
+    renderer.draw_overlay(path_glow, 0.3f, true);
+    renderer.draw_overlay(path, 0.95f, false);
+    // Where the unit stops.
+    const V3 stop = world(plan.path.back(), 0.025f);
+    Mesh spot, ring, ring_glow;
+    ground_disc(spot, stop, ring_r, cyan);
+    ground_ring(ring, stop, ring_r, 0.024f, gfx::rgb(220, 250, 255));
+    ground_ring(ring_glow, stop, ring_r, 0.09f, cyan);
+    renderer.draw_overlay(spot, 0.28f, false);
+    renderer.draw_overlay(ring_glow, 0.4f, true);
+    renderer.draw_overlay(ring, 1.f, false);
   }
 
   bool to_screen(V3 p, float& sx, float& sy) const {
@@ -1412,34 +1538,23 @@ struct BattleScreen::Impl {
     }
   }
 
-  // Shield on every tile the selected unit can reach this action that offers
-  // cover, so good positions read at a glance.
+  // Shields on the cover the selected unit can take this action, so good
+  // positions read at a glance.
   void draw_cover_markers(Image& out) {
     if (mode != Mode::Move || !player_input_open() || selected < 0) {
       return;
     }
     ensure_reach();
-    const auto& map = battle.map();
-    if (reach.size() != map.tiles.size()) {
-      return;
-    }
+    const PathPlan& plan = hover_route();
     const float z = renderer.frame_camera().zoom;
-    for (std::size_t i = 0; i < reach.size(); ++i) {
-      if (reach[i] != 1) {
-        continue;
-      }
-      const Point p{static_cast<int>(i) % map.width, static_cast<int>(i) / map.width};
-      if (battle.unit_at(p) != nullptr) {
-        continue;
-      }
-      const Cover c = battle.best_cover_at(p);
-      if (c == Cover::None) {
-        continue;
+    for (const auto& [p, c] : cover_marks) {
+      if (plan.ok() && dist(plan.path.back(), p) < 0.9f) {
+        continue;  // the destination has its own markers
       }
       float sx, sy;
-      to_screen(tile_center(p) + V3{0, 0.05f, 0}, sx, sy);
-      const int sz = std::max(10, static_cast<int>(z * (c == Cover::Full ? 0.3f : 0.25f)));
-      const Rgba col = c == Cover::Full ? Rgba{150, 230, 255, 235} : Rgba{215, 235, 245, 190};
+      to_screen(world(p, 0.05f), sx, sy);
+      const int sz = std::max(10, static_cast<int>(z * (c == Cover::Full ? 0.27f : 0.22f)));
+      const Rgba col = c == Cover::Full ? Rgba{150, 230, 255, 235} : Rgba{215, 235, 245, 180};
       hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2 + 1, static_cast<int>(sy) - sz / 2 + 1, sz,
                 Rgba{0, 20, 30, 110});
       hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2, static_cast<int>(sy) - sz / 2, sz, col);
@@ -1803,7 +1918,7 @@ struct BattleScreen::Impl {
     }
   }
 
-  std::string status_line() const {
+  std::string status_line() {
     if (selected < 0) {
       return "";
     }
@@ -1811,8 +1926,8 @@ struct BattleScreen::Impl {
     if (!u.alive) {
       return "KILLED IN ACTION";
     }
-    if (mode == Mode::Move && hover.x >= 0 && hover_unit < 0 && player_input_open()) {
-      const Cover c = battle.best_cover_at(hover);
+    if (const PathPlan& plan = hover_route(); plan.ok()) {
+      const Cover c = battle.best_cover_at(plan.path.back());
       std::string what = c == Cover::Full ? "WALL (FULL COVER)" : c == Cover::Half ? "LOW COVER (HALF COVER)" : "OPEN GROUND (NO COVER)";
       return "MOVING TO " + what;
     }
@@ -1850,7 +1965,11 @@ struct BattleScreen::Impl {
     lines.push_back(hp);
     char ap[32];
     std::snprintf(ap, sizeof(ap), "%d AP // AMMO %d/%d", u.ap, u.ammo, u.weapon.magazine);
+    char mv[32];
+    std::snprintf(mv, sizeof(mv), "%d M OF MOVEMENT LEFT",
+                  metres(u.stride + u.mobility * static_cast<float>(u.ap)));
     lines.push_back(ap);
+    lines.push_back(mv);
     lines.push_back(status_line());
     int w = text.width(title, px_big);
     for (const auto& l : lines) {
@@ -1908,35 +2027,45 @@ struct BattleScreen::Impl {
       anchor = {d.x, 1.3f, d.z};
       accent = hc::red;
       ic = hud::Icon::Crosshair;
-    } else if (mode == Mode::Move && hover.x >= 0 && hover_unit < 0) {
-      ensure_reach();
-      if (reach.empty() || reach[battle.map().idx(hover)] == 0) {
-        return;
-      }
-      const int cost = reach[battle.map().idx(hover)];
-      const Cover c = battle.best_cover_at(hover);
+    } else if (const PathPlan& plan = hover_route(); plan.ok()) {
+      const Pos stop = plan.path.back();
+      const Cover c = battle.best_cover_at(stop);
       char b1[64];
-      std::snprintf(b1, sizeof(b1), "%s [%d AP]", c == Cover::None ? "MOVE" : "MOVE TO COVER", cost);
+      if (plan.ap_cost > 0) {
+        std::snprintf(b1, sizeof(b1), "%s [%d AP]", c == Cover::None ? "MOVE" : "MOVE TO COVER", plan.ap_cost);
+      } else {
+        std::snprintf(b1, sizeof(b1), "%s [FREE]", c == Cover::None ? "MOVE" : "MOVE TO COVER");
+      }
       l1 = b1;
-      l2 = c == Cover::Full ? "HEAVY COVER //" : c == Cover::Half ? "LIGHT COVER //" : "NO COVER // EXPOSED";
+      char b2[64];
+      std::snprintf(b2, sizeof(b2), "%d M // %s", std::max(1, metres(plan.length)),
+                    c == Cover::Full ? "HEAVY COVER" : c == Cover::Half ? "LIGHT COVER" : "EXPOSED");
+      l2 = b2;
       char b3[64];
       std::snprintf(b3, sizeof(b3), "%02d %s", me.number, me.name.c_str());
       l3 = b3;
-      anchor = tile_center(hover) + V3{0, 0.1f, 0};
-      // Shield markers on the sides of the destination that give cover.
-      static constexpr Point dirs[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-      for (Point dd : dirs) {
-        if (tooltip_measure_only) break;
-        const Point q{hover.x + dd.x, hover.y + dd.y};
-        if (!battle.map().in_bounds(q)) continue;
-        const Cover qc = tile_cover(battle.map().at(q).kind);
-        if (qc == Cover::None) continue;
-        float sx, sy;
-        to_screen(tile_center(hover) + V3{static_cast<float>(dd.x) * 0.45f, 0.75f, static_cast<float>(dd.y) * 0.45f}, sx, sy);
-        const int sz = static_cast<int>((qc == Cover::Full ? 26.f : 20.f) * s);
-        hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2 + 1, static_cast<int>(sy) - sz / 2 + 2, sz, Rgba{0, 0, 0, 120});
-        hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2, static_cast<int>(sy) - sz / 2, sz,
-                  qc == Cover::Full ? Rgba{120, 220, 255, 255} : Rgba{210, 230, 240, 230});
+      anchor = world(stop, 0.1f);
+      // Shields toward whatever shelters the spot.
+      if (!tooltip_measure_only && !me.is_vehicle()) {
+        std::vector<Pos> shown;
+        for (const Obstacle& o : battle.ground().obstacles()) {
+          const Pos q = o.nearest(stop);
+          const float d = dist(q, stop);
+          if (o.cover == Cover::None || d > k_cover_reach || d < 1e-3f) {
+            continue;
+          }
+          const Pos dir = (q - stop) * (1.f / d);
+          if (std::any_of(shown.begin(), shown.end(), [&](Pos s2) { return s2.x * dir.x + s2.y * dir.y > 0.75f; })) {
+            continue;
+          }
+          shown.push_back(dir);
+          float sx, sy;
+          to_screen(world(stop + dir * 0.5f, 0.75f), sx, sy);
+          const int sz = static_cast<int>((o.cover == Cover::Full ? 26.f : 20.f) * s);
+          hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2 + 1, static_cast<int>(sy) - sz / 2 + 2, sz, Rgba{0, 0, 0, 120});
+          hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2, static_cast<int>(sy) - sz / 2, sz,
+                    o.cover == Cover::Full ? Rgba{120, 220, 255, 255} : Rgba{210, 230, 240, 230});
+        }
       }
     } else {
       return;
@@ -2114,38 +2243,35 @@ void BattleScreen::debug_select(int roster_slot) {
   }
 }
 
-void BattleScreen::debug_hover_tile(int x, int y) {
+void BattleScreen::debug_hover(float x, float y) {
   impl_->hover = {x, y};
+  impl_->hover_on = true;
   impl_->hover_unit = -1;
-  // Place the virtual mouse over that tile.
+  // Place the virtual mouse over that spot.
   const auto& cam = impl_->renderer.frame_camera();
-  const V3 s = cam.project(tile_center({x, y}));
+  const V3 s = cam.project(world({x, y}));
   impl_->mouse_x = static_cast<int>(s.x);
   impl_->mouse_y = static_cast<int>(s.y);
 }
 
 void BattleScreen::debug_center_on_squad() { impl_->center_on_squad(); }
 
-void BattleScreen::debug_hover_cover_tile() {
+void BattleScreen::debug_hover_cover() {
   Impl& m = *impl_;
   m.ensure_reach();
-  const auto& map = m.battle.map();
   float best = -1e9f;
-  Point pick{-1, -1};
-  for (std::size_t i = 0; i < m.reach.size(); ++i) {
-    if (m.reach[i] != 1) continue;
-    const Point p{static_cast<int>(i) % map.width, static_cast<int>(i) / map.width};
-    const float cover = static_cast<float>(static_cast<int>(m.battle.best_cover_at(p)));
-    const Unit& su = m.U(m.selected);
-    const float dist = static_cast<float>(std::abs(p.x - su.pos.x) + std::abs(p.y - su.pos.y));
-    const float score = cover * 4.f + std::min(dist, 6.f) * 1.5f + static_cast<float>(p.x - p.y) * 0.1f;
+  Pos pick{-1.f, -1.f};
+  const Unit& su = m.U(m.selected);
+  for (const auto& [p, c] : m.cover_marks) {
+    const float d = dist(p, su.pos);
+    const float score = static_cast<float>(static_cast<int>(c)) * 4.f + std::min(d, 6.f) * 1.5f + (p.x - p.y) * 0.1f;
     if (score > best) {
       best = score;
       pick = p;
     }
   }
-  if (pick.x >= 0) {
-    debug_hover_tile(pick.x, pick.y);
+  if (pick.x >= 0.f) {
+    debug_hover(pick.x, pick.y);
   }
 }
 

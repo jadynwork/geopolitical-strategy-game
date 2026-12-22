@@ -32,6 +32,7 @@ endif()
 add_library(gsg_tactical_core
   src/engagement.cpp
   src/mapgen.cpp
+  src/ground.cpp
   src/battle.cpp
   src/ai.cpp
 )
@@ -45,6 +46,7 @@ add_library(gsg_tactical
   src/raster.cpp
   src/models.cpp
   src/scene.cpp
+  src/reach_outline.cpp
   src/hud.cpp
   src/screen.cpp
 )

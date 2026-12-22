@@ -50,26 +50,6 @@ float outskirts_height(const BattleMap& map, float x, float z) {
   return std::min(7.f, d * (0.55f + ridge * 0.9f));
 }
 
-int connect_bits(const BattleMap& map, Point p, TileKind kind) {
-  int bits = 0;
-  auto same = [&](int dx, int dy) {
-    const Point q{p.x + dx, p.y + dy};
-    if (!map.in_bounds(q)) {
-      return false;
-    }
-    const auto k = map.at(q).kind;
-    if (kind == TileKind::Wall || kind == TileKind::LowWall) {
-      return k == TileKind::Wall || k == TileKind::LowWall || k == TileKind::Building;
-    }
-    return k == kind;
-  };
-  if (same(1, 0)) bits |= 1;
-  if (same(-1, 0)) bits |= 2;
-  if (same(0, 1)) bits |= 4;
-  if (same(0, -1)) bits |= 8;
-  return bits;
-}
-
 float tile_height(TileKind k, int floors) {
   switch (k) {
     case TileKind::Building: return 1.35f * static_cast<float>(floors) + 0.28f;
