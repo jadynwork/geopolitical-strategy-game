@@ -751,9 +751,14 @@ struct VSOutProp {
   float up : TEXCOORD2;   // 0 at the foot, 1 at the top
 };
 
-// Same light as the map's hill shading (from the north-west), so props and
-// relief agree.
-static const float3 k_propSun = float3(-0.5285, 0.5285, 0.6247);
+// Sun from the south-west: the tilted camera looks north, so the walls it
+// sees are lit and the shadows fall to the north-east beside each prop
+// (from the hill-shade's north-west, the camera saw only shaded walls and
+// the town read as dark specks).
+static const float3 k_propSun = float3(-0.5179, -0.4661, 0.7173);
+// Props stand at part of the map's vertical exaggeration: at the full 3x a
+// two-storey house was a dark tower.
+static const float k_propStand = 0.55;
 static const float k_earthM = 6371000.0;
 
 float propGrow() {
@@ -799,7 +804,7 @@ VSOutProp VSProp(VSInProp i) {
   float gv = max(groundHeight(ll, 0.0), 0.0);
   // Roofs are flat at the anchor's ground; feet follow the ground under
   // each corner and sink a little so no slope shows a gap.
-  float top = g0 + i.pos.z * i.size.z * grow;
+  float top = g0 + i.pos.z * i.size.z * grow * k_propStand;
   float h = i.pos.z > 0.001 ? top : gv - 3.0;
   float3 n = unitOf(ll.x, ll.y);
   float3 p = center + n * (1.0 + max(h, -50.0) * terrainA.x);
@@ -817,13 +822,13 @@ float4 PSProp(VSOutProp i) : SV_TARGET {
   float sun = saturate(dot(nl, k_propSun));
   float3 col = i.col;
   if (nl.z > 0.6) {
-    // Roofs and crown tops: a touch brighter than the ground they sit on.
-    col *= 1.06;
+    // Roofs and crown tops catch the light: brighter than the ground.
+    col *= 1.16;
   } else {
-    // Walls: darker, and darker still at the foot (ambient occlusion).
-    col *= 0.86 * lerp(0.72, 1.0, saturate(i.up * 2.5));
+    // Walls: a little darker at the foot (ambient occlusion).
+    col *= lerp(0.80, 1.0, saturate(i.up * 2.5));
   }
-  float lit = 0.50 + 0.62 * sun;
+  float lit = 0.70 + 0.40 * sun;
   return float4(saturate(col * lit), 1.0);
 }
 
@@ -841,7 +846,7 @@ VSOutProp VSPropShadow(VSInProp i) {
   // Standing height as drawn (with the map's exaggeration), cast away from
   // the sun.
   float exag = terrainA.x * k_earthM;
-  float hm = i.pos.z * i.size.z * propGrow() * exag;
+  float hm = i.pos.z * i.size.z * propGrow() * k_propStand * exag;
   en -= k_propSun.xy / k_propSun.z * hm;
   float2 ll = propOffsetLL(ll0, en);
   float gv = max(groundHeight(ll, 0.0), 0.0);
@@ -856,7 +861,7 @@ VSOutProp VSPropShadow(VSInProp i) {
 }
 
 float4 PSPropShadow(VSOutProp i) : SV_TARGET {
-  return float4(0.03, 0.035, 0.06, 0.42 * propGrow());
+  return float4(0.03, 0.035, 0.06, 0.26 * propGrow());
 }
 )HLSL";
 

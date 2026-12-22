@@ -470,14 +470,17 @@ ones on the stream's worker thread.
 
 **How they look.** Buildings are boxes 12–26 m by 10–22 m, one or two
 storeys (3–7 m) with a few 10–20 m blocks in the densest cores, turned to
-the local street grid. Trees are faceted crowns 6–13 m across. Heights use
-the map's vertical exaggeration (3x up close) so props stand in step with
-the hills, and roof and crown colours come from the imagery under them. They
-grow out of the ground between map detail 0.70 and 0.86 and are not drawn
-further out. Light is the map's fixed north-west hill-shade light, so props,
-relief and shadows agree; shadows are the same mesh squashed onto the
-ground, darkening each pixel once (stencil bit 2; the line passes now read
-only bit 1).
+the local street grid. Trees are faceted crowns 6–13 m across. They stand
+at 0.55 of the map's vertical exaggeration (about 1.6x up close): at the full
+3x a house was a dark tower. Roof and crown colours come from the imagery
+under them, roofs a little brighter than the ground. They grow out of the
+ground between map detail 0.70 and 0.86 and are not drawn further out. The
+props' sun comes from the south-west, not the hill shade's north-west: the
+tilted camera looks north, so with the north-west light it saw only shaded
+walls and the first Windows snapshot showed Gao as dark specks. Shadows
+(26% dark) fall to the north-east beside each prop; they are the same mesh
+squashed onto the ground, darkening each pixel once (stencil bit 2; the line
+passes now read only bit 1).
 
 This was checked on Linux by placement previews and tests
 (`gsg_terrain_props_preview`, `test_props`). The drawing itself can only be
