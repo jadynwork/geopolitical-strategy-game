@@ -5,6 +5,8 @@
 #include "world_state_detail.hpp"
 
 #include <algorithm>
+#include <unordered_map>
+#include <vector>
 #include <cmath>
 #include <cstdio>
 
@@ -347,9 +349,31 @@ void WorldState::push_politics_event(PoliticsEvent event) {
 
 void apply_politics_day(WorldState& world) {
   constexpr double dt = 1.0 / 365.0;
-  for (auto& c : world.countries()) {
+  // Population-weighted means for every country in one pass over the regions.
+  auto& countries = world.countries();
+  std::unordered_map<std::string_view, std::size_t> index;
+  index.reserve(countries.size());
+  for (std::size_t i = 0; i < countries.size(); ++i) index.emplace(countries[i].id, i);
+  std::vector<RegionMeans> means(countries.size());
+  std::vector<double> pop(countries.size(), 0.0);
+  for (const auto& r : world.regions()) {
+    const auto it = index.find(r.country);
+    if (it == index.end()) continue;
+    const double p = r.population > 0.0 ? r.population : 0.0;
+    means[it->second].unemployment += p * r.unemployment;
+    means[it->second].unrest += p * r.unrest;
+    pop[it->second] += p;
+  }
+  for (std::size_t i = 0; i < countries.size(); ++i) {
+    if (pop[i] > 0.0) {
+      means[i].unemployment /= pop[i];
+      means[i].unrest /= pop[i];
+    }
+  }
+  for (std::size_t ci = 0; ci < countries.size(); ++ci) {
+    auto& c = countries[ci];
     if (!c.politics.seeded) continue;
-    const RegionMeans m = region_means(world, c.id);
+    const RegionMeans& m = means[ci];
     for (std::size_t f = 0; f < k_faction_count; ++f) {
       const double t = target_with(world, c, static_cast<Faction>(f), m);
       auto& s = c.politics.support[f];
