@@ -307,13 +307,30 @@ void reset_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world) {
   }
 }
 
+namespace {
+
+/// A pop-up lies over `panel`. Graphs go on after the UI, so one under a
+/// pop-up would show through it.
+[[nodiscard]] bool covered(const gsg::ui::Ui& ui, const gsg::ui::Widget& panel) {
+  constexpr int k_page_layers = 20;  // panel, label, button and card layers of a page
+  const auto& p = panel.bounds;
+  return std::any_of(ui.widgets().begin(), ui.widgets().end(), [&](const gsg::ui::Widget& w) {
+    const auto& b = w.bounds;
+    return w.visible && w.kind == gsg::ui::WidgetKind::Panel && w.z >= panel.z + k_page_layers &&
+           b.x < p.x + p.width && p.x < b.x + b.width && b.y < p.y + p.height &&
+           p.y < b.y + b.height;
+  });
+}
+
+}  // namespace
+
 void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
                         const PlayerGraphs& graphs) {
   constexpr gsg::draw::Rgba k_line{110, 190, 240, 255};
   constexpr gsg::draw::Rgba k_area{28, 48, 68, 255};
   for (const auto& graph : graphs) {
     const auto* panel = ui.find(graph.panel);
-    if (!panel || !panel->visible || graph.history.empty()) {
+    if (!panel || !panel->visible || graph.history.empty() || covered(ui, *panel)) {
       continue;
     }
     // The graph is drawn on the window, past the UI painter, so it applies the

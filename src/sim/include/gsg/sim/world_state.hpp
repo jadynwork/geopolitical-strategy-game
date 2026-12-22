@@ -9,6 +9,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/offers.hpp"
 #include "gsg/sim/rng.hpp"
 
 #include <array>
@@ -1633,9 +1634,13 @@ public:
   void push_politics_event(PoliticsEvent event);
   [[nodiscard]] const ForcesState& forces() const noexcept { return forces_; }
   [[nodiscard]] ForcesState& forces() noexcept { return forces_; }
+  /// What AI countries have offered the player (offers.hpp).
+  [[nodiscard]] const OffersState& offers() const noexcept { return offers_; }
+  [[nodiscard]] OffersState& offers() noexcept { return offers_; }
 
   void clear() noexcept {
     forces_.clear();
+    offers_ = {};
     countries_.clear();
     regions_.clear();
     relations_.clear();
@@ -1728,7 +1733,7 @@ public:
            a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
            a.wars_ == b.wars_ && a.trade_pacts_ == b.trade_pacts_ &&
            a.player_country_id_ == b.player_country_id_ &&
-           a.forces_ == b.forces_;
+           a.forces_ == b.forces_ && a.offers_ == b.offers_;
   }
 
 private:
@@ -1759,6 +1764,7 @@ private:
   std::string no_ai_laws_id_;
   std::string player_country_id_;
   ForcesState forces_;
+  OffersState offers_;
 };
 
 } // namespace gsg

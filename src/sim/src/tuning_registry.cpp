@@ -11,7 +11,9 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/offers.hpp"
 #include "gsg/sim/politics.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/war_support.hpp"
 #include "gsg/sim/world_state.hpp"
 
@@ -96,6 +98,24 @@ std::vector<TuningEntry> build() {
       {"DiplomacyParams.k_materials_gdp_share", &DiplomacyParams::k_materials_gdp_share},
       {"DiplomacyParams.k_deal_pact_discount", &DiplomacyParams::k_deal_pact_discount},
       {"DiplomacyParams.k_deal_relation_bonus", &DiplomacyParams::k_deal_relation_bonus},
+      {"OfferParams.k_regime_gap", &OfferParams::k_regime_gap},
+      {"OfferParams.k_trade_stance", &OfferParams::k_trade_stance},
+      {"OfferParams.k_trade_market", &OfferParams::k_trade_market},
+      {"OfferParams.k_trade_market_far", &OfferParams::k_trade_market_far},
+      {"OfferParams.k_trade_score", &OfferParams::k_trade_score},
+      {"OfferParams.k_alliance_threat", &OfferParams::k_alliance_threat},
+      {"OfferParams.k_alliance_invaded", &OfferParams::k_alliance_invaded},
+      {"OfferParams.k_alliance_neighbour", &OfferParams::k_alliance_neighbour},
+      {"OfferParams.k_alliance_enemy", &OfferParams::k_alliance_enemy},
+      {"OfferParams.k_alliance_score", &OfferParams::k_alliance_score},
+      {"OfferParams.k_alliance_grievance", &OfferParams::k_alliance_grievance},
+      {"OfferParams.k_alliance_worth", &OfferParams::k_alliance_worth},
+      {"OfferParams.k_alliance_min_relation", &OfferParams::k_alliance_min_relation},
+      {"OfferParams.k_short_days", &OfferParams::k_short_days},
+      {"OfferParams.k_goods_score", &OfferParams::k_goods_score},
+      {"OfferParams.k_goods_urgency", &OfferParams::k_goods_urgency},
+      {"OfferParams.k_alliance_priority", &OfferParams::k_alliance_priority},
+      {"OfferParams.k_decline_relation", &OfferParams::k_decline_relation},
       {"ExternalParams.k_export_price_elasticity", &ExternalParams::k_export_price_elasticity},
       {"ExternalParams.k_import_price_elasticity", &ExternalParams::k_import_price_elasticity},
       {"ExternalParams.k_export_income_elasticity", &ExternalParams::k_export_income_elasticity},
@@ -342,6 +362,13 @@ std::vector<TuningEntry> build() {
       {"PoliticsParams.k_crackdown_labour", &PoliticsParams::k_crackdown_labour},
       {"PoliticsParams.k_crackdown_unrest", &PoliticsParams::k_crackdown_unrest},
       {"PoliticsParams.k_crackdown_cooldown", &PoliticsParams::k_crackdown_cooldown},
+      {"SettlementParams.k_yield_base", &SettlementParams::k_yield_base},
+      {"SettlementParams.k_yield_exhausted", &SettlementParams::k_yield_exhausted},
+      {"SettlementParams.k_yield_capital", &SettlementParams::k_yield_capital},
+      {"SettlementParams.k_yield_occupied", &SettlementParams::k_yield_occupied},
+      {"SettlementParams.k_captured_weight", &SettlementParams::k_captured_weight},
+      {"SettlementParams.k_opening_offer", &SettlementParams::k_opening_offer},
+      {"SettlementParams.k_losing_occupied", &SettlementParams::k_losing_occupied},
       {"WarSupportParams.k_base", &WarSupportParams::k_base},
       {"WarSupportParams.k_trust", &WarSupportParams::k_trust},
       {"WarSupportParams.k_rally", &WarSupportParams::k_rally},

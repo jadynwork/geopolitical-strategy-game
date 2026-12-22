@@ -6,6 +6,7 @@
 #include "gsg/game/hud.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/ui/play_hud.hpp"
 
 #include <array>
@@ -27,6 +28,20 @@ namespace gsg::game {
 /// wars, allies and threats while no other country is selected.
 void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const std::optional<PlaceSelection>& selection);
+
+/// The peace the player's card proposes to `target`: the best they would take
+/// that costs the player no land (or their price, after Best deal), with the
+/// player's own choices on top.
+[[nodiscard]] gsg::PeaceTerms peace_card_terms(const gsg::ui::PlayHud& hud,
+                                               const gsg::WorldState& world,
+                                               const std::string& target);
+/// A click on one of the card's choices (not on Offer peace). Returns true
+/// when it was one of them; refresh the page after.
+bool peace_card_click(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                      const std::string& target, gsg::ui::WidgetId hit);
+/// Offers the card's terms and says how it went.
+[[nodiscard]] std::string offer_peace_card(const gsg::ui::PlayHud& hud, gsg::WorldState& world,
+                                           const std::string& target);
 
 /// The right-click menu for `target`: what the player can do now, each with its
 /// effect in a few words. Refusals worth knowing about (an alliance, a trade
