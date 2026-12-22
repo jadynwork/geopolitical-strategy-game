@@ -401,7 +401,8 @@ function after a load, so the Diplomacy page can say why.
   threshold it surfaces as a **crisis** that lasts about 60 days, visible on the
   Diplomacy page and in the news. During it the target, player or AI, can lower
   the grievance: deterrence (2.7), an alliance, aid, lifting sanctions or a
-  better stance. #90's seeded roll then decides only among crises that survived,
+  better stance, or by one of the direct answers of D-045 (talks, a payment,
+  mobilising, calling the bluff). #90's seeded roll then decides only among crises that survived,
   so wars stay rare.
 - **War goals.** Each declaration records a goal: a set of regions (the
   breakaway's regions, one turmoil border region, or the ally's lost regions).
