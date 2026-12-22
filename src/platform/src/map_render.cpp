@@ -400,41 +400,7 @@ void label(draw::Image& image, int x, int y, std::string_view text, int size,
 
 }  // namespace
 
-std::string upper_utf8(std::string_view text) {
-  std::string out;
-  out.reserve(text.size());
-  std::size_t pos = 0;
-  while (pos < text.size()) {
-    const std::size_t start = pos;
-    char32_t cp = text::next_codepoint(text, pos);
-    if (cp == text::k_replacement_char) {
-      out.append(text.substr(start, pos - start));
-      continue;
-    }
-    if (cp < 0x80) {
-      out.push_back(static_cast<char>(std::toupper(static_cast<int>(cp))));
-      continue;
-    }
-    if (cp >= 0xE0 && cp <= 0xFE && cp != 0xF7) {
-      cp -= 0x20;  // à..þ -> À..Þ
-    } else if (cp == 0xFF) {
-      cp = 0x178;  // ÿ -> Ÿ
-    } else if ((cp >= 0x100 && cp <= 0x137) || (cp >= 0x14A && cp <= 0x177)) {
-      cp &= ~char32_t{1};  // pairs: upper even, lower odd
-    } else if ((cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E)) {
-      if ((cp & 1u) == 0) {
-        cp -= 1;  // pairs: upper odd, lower even
-      }
-    }
-    if (cp < 0x800) {
-      out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-      out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else {
-      out.append(text.substr(start, pos - start));
-    }
-  }
-  return out;
-}
+std::string upper_utf8(std::string_view text) { return text::to_upper(text); }
 
 void draw_state_labels(draw::Image& image, const globe::OrbitCamera& camera,
                        const terrain::TerrainSet& terrain,

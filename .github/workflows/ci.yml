@@ -38,10 +38,10 @@ jobs:
           cmake --build build/data-standalone --parallel
           ctest --test-dir build/data-standalone --output-on-failure
 
-      - name: Standalone CPU libraries (text, ui, draw, globe, borders, tactical, terrain, tacmap, warroom)
+      - name: Standalone CPU libraries (text, ui, draw, globe, borders, tactical, terrain, tacmap, warroom, game)
         run: |
           set -e
-          for lib in text ui draw globe borders tactical terrain tacmap warroom; do
+          for lib in text ui draw globe borders tactical terrain tacmap warroom game; do
             echo "::group::src/$lib"
             cmake -S src/$lib -B build/$lib -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
             cmake --build build/$lib --parallel
