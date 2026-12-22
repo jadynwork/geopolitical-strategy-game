@@ -40,7 +40,7 @@ void test_gpu_record() {
   gsg::draw::Image img(640, 360);
   screen.render(img);
   screen.debug_select(2);
-  screen.debug_hover_cover_tile();
+  screen.debug_hover_cover();
   screen.set_gpu_mode(true);
   CHECK(screen.gpu_mode());
   screen.render(img);

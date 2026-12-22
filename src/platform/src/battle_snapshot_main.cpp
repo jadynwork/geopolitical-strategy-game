@@ -145,7 +145,7 @@ Gpu make_gpu(bool hardware) {
 void stage(gsg::tactical::BattleScreen& screen, gsg::draw::Image& img) {
   screen.render(img);
   screen.debug_select(2);
-  screen.debug_hover_cover_tile();
+  screen.debug_hover_cover();
   screen.debug_ambient(8);
 }
 

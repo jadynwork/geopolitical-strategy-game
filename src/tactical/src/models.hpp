@@ -1,8 +1,8 @@
 #pragma once
 
 // Procedural 3D models for the battlefield: soldiers, vehicles and props.
-// Built from boxes, beams, cylinders and ellipsoids at load time; all
-// original, no imported art.
+// Built in code from the shapes in raster.hpp and shape.hpp; all original, no
+// imported art.
 
 #include "gsg/tactical/battle.hpp"
 #include "raster.hpp"
@@ -47,24 +47,43 @@ struct SoldierLook {
   UnitRole role = UnitRole::Rifleman;
   std::uint32_t seed = 0;  ///< skin tone, clothing variety
   Camo camo = Camo::Desert;
+  bool opfor = false;      ///< opposing regulars wear cooler, darker kit
+  bool close_up = true;    ///< full detail; false for battle distance
 };
 
 struct SoldierPose {
   float crouch = 0.f;  ///< 0 standing .. 1 kneeling
-  float walk = 0.f;    ///< walk cycle phase (radians), 0 = still
-  float aim = 1.f;     ///< 1 = rifle shouldered
+  float walk = 0.f;    ///< phase of the running stride (radians)
+  float run = 0.f;     ///< 0 on the spot .. 1 running
+  float aim = 1.f;     ///< 1 = weapon at the shoulder, 0 = held ready
+  float recoil = 0.f;  ///< 1 just after a shot
   float dead = 0.f;    ///< 0 alive .. 1 lying on the ground
+  bool mounted = false;  ///< stands behind a gun on a post, no weapon of their own
 };
 
 /// Soldier facing +x, feet at the origin, about 1 unit tall.
 void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose);
+/// Height of the muzzle above the feet.
+[[nodiscard]] float soldier_muzzle_height(float crouch);
 
-/// Eight-wheeled APC (friendly) facing +x.
-void build_apc(Mesh& out, bool destroyed);
-/// Tracked infantry fighting vehicle (BMP style) facing +x.
-void build_ifv(Mesh& out, bool destroyed);
-/// Pickup with a mounted machine gun. `insurgent` paints it rust red.
-void build_technical(Mesh& out, bool insurgent, bool destroyed);
+enum class VehicleKind : std::uint8_t { Bmp, Btr, Tank, Pickup };
+
+struct VehicleLook {
+  VehicleKind kind = VehicleKind::Bmp;
+  Camo camo = Camo::Woodland;
+  bool opfor = false;
+  bool insurgent = false;  ///< pickup in the colours of irregulars
+  bool destroyed = false;
+  std::uint32_t seed = 0;
+  float turret = 0.f;      ///< turret turned from straight ahead (radians)
+  float recoil = 0.f;      ///< 1 just after a shot
+  bool close_up = true;    ///< full detail; false for battle distance
+};
+
+/// Vehicle facing +x, about 2.6 units long (the pickup 2.1).
+void build_vehicle(Mesh& out, const VehicleLook& look);
+/// Where the main gun ends, in the vehicle's own space.
+[[nodiscard]] V3 vehicle_muzzle(VehicleKind kind, float turret);
 
 /// Static props for one tile, centred at the origin of the tile.
 /// `connect` bits: 1 = +x, 2 = -x, 4 = +z, 8 = -z neighbour of the same kind.
