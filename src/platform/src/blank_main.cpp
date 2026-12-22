@@ -1061,7 +1061,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool dirty = true;
     bool borders_need_refresh = true;
     bool was_primary_down = false;
-    double last_gpu_frame_ms = 0.0;
     std::optional<gsg::globe::Vec3> grab_point;
 
     auto clear_highlights = [&] {
@@ -1136,13 +1135,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::uint64_t day = 0;
     } diplo_reply;
     int law_hint = -1;  // law row under the pointer; its effects show instead
-    auto refresh_playing_labels = [&](const char* frame_text) {
-      refresh_top_bar(hud, sim_time, show_adm1, frame_text);
-      refresh_inspector(hud, sim.world(), sim_time, selection, roster,
+    auto refresh_playing_labels = [&] {
+      refresh_top_bar(hud, sim.world(), sim_time);
+      refresh_country_card(hud, sim.world(), sim_time, selection, roster,
                         debt_index, gdp_pc_index);
       refresh_player_badge(hud, sim.world());
       refresh_milestone_notice(hud, sim.world());
-      refresh_viewing_banner(hud, sim.world(), selection);
       refresh_policy_rows(hud, sim.world());
       if (law_hint >= 0) {
         (void)hud.ui.set_label_text(
@@ -1292,9 +1290,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       try {
         sync_sim_from_sim_time(sim, sim_time);
         gsg::save_simulation(sim, k_save_path);
-        (void)hud.ui.set_label_text(hud.frame_label, "Saved gsg_save.txt");
+        (void)hud.ui.set_label_text(hud.message_label, "Saved gsg_save.txt");
       } catch (const std::exception& ex) {
-        (void)hud.ui.set_label_text(hud.frame_label,
+        (void)hud.ui.set_label_text(hud.message_label,
                                    std::string("Save failed: ") + ex.what());
       }
       dirty = true;
@@ -2239,7 +2237,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
       if (dirty && screen == AppScreen::Playing) {
         const bool interactive = primary_down && pointer.dragging;
-        const auto frame_t0 = clock::now();
         refresh_space_backdrop(camera, /*camera_moved=*/true);
 
         // Diplomacy keeps the globe, because a target is picked on it. The
@@ -2248,7 +2245,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             hud.tab != gsg::ui::PlayTab::Diplomacy) {
           // The borders are redrawn when the globe comes back.
           framebuffer.clear(gsg::draw::Rgba{18, 22, 28, 255});
-          refresh_playing_labels("");
+          refresh_playing_labels();
           show_page_charts(hud, player_graphs, cause_panels,
                            framebuffer.width());
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
@@ -2337,11 +2334,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             }
           }
 
-          char frame_buf[64];
-          std::snprintf(frame_buf, sizeof(frame_buf),
-                        interactive ? "GPU drag %.1f ms" : "GPU frame %.1f ms",
-                        last_gpu_frame_ms);
-          refresh_playing_labels(frame_buf);
+          refresh_playing_labels();
           show_page_charts(hud, player_graphs, cause_panels,
                            framebuffer.width());
           const bool war_layer = hud.tab == gsg::ui::PlayTab::Globe;
@@ -2358,9 +2351,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           renderer.present_globe(constants, show_adm1 && gpu_adm1_uploaded,
                                  framebuffer.bytes().data(),
                                  framebuffer.width(), framebuffer.height());
-          last_gpu_frame_ms =
-              std::chrono::duration<double, std::milli>(clock::now() - frame_t0)
-                  .count();
           borders_need_refresh = false;
         } else {
           const bool update_borders = borders_need_refresh;
@@ -2368,27 +2358,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
               country_hl_geom.rings.empty() ? nullptr : &country_hl_geom;
           const gsg::globe::BorderGeometry* rhl =
               region_hl_geom.rings.empty() ? nullptr : &region_hl_geom;
-          double border_ms = 0.0;
           redraw_scene(framebuffer, camera, space_backdrop, adm0_geom, adm0_lod,
                        adm0_cache, adm1_geom, adm1_lod, adm1_cache, chl,
                        country_hl_cache, &country_hl_mesh, &player_hl_mesh, rhl,
                        region_hl_cache,
                        &region_hl_mesh, show_adm1, update_borders, interactive,
-                       &border_ms, selection);
-          const double frame_ms =
-              std::chrono::duration<double, std::milli>(clock::now() - frame_t0)
-                  .count();
-          char frame_buf[64];
-          if (interactive) {
-            std::snprintf(frame_buf, sizeof(frame_buf),
-                          "CPU drag %.0f ms (borders %.0f)", frame_ms,
-                          border_ms);
-          } else {
-            std::snprintf(frame_buf, sizeof(frame_buf),
-                          "CPU frame %.0f ms (borders %.0f)", frame_ms,
-                          border_ms);
-          }
-          refresh_playing_labels(frame_buf);
+                       nullptr, selection);
+          refresh_playing_labels();
           show_page_charts(hud, player_graphs, cause_panels,
                            framebuffer.width());
           const bool war_layer = hud.tab == gsg::ui::PlayTab::Globe;

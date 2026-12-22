@@ -1,6 +1,7 @@
 // Draws each play page of a new game to a PPM, the same way the game window
 // does, so page layout can be checked without Windows:
-//   gsg_pages_shot <out_dir> [country_id] [days] [width] [height]
+//   gsg_pages_shot <out_dir> [country_id] [days] [width] [height] [selected_id]
+// `selected_id` is a country picked on the globe (Map and Diplomacy pages).
 #include "gsg/data/loader.hpp"
 #include "gsg/data/statistics.hpp"
 #include "gsg/draw/image.hpp"
@@ -25,7 +26,7 @@ using namespace gsg::game;
 int main(int argc, char** argv) {
   namespace fs = std::filesystem;
   if (argc < 2) {
-    std::fprintf(stderr, "usage: %s <out_dir> [country_id] [days] [width] [height]\n", argv[0]);
+    std::fprintf(stderr, "usage: %s <out_dir> [country_id] [days] [width] [height] [selected_id]\n", argv[0]);
     return 2;
   }
   const fs::path out_dir = argv[1];
@@ -83,6 +84,18 @@ int main(int argc, char** argv) {
   const auto debt_index = load_stat_index(world_dir, "gov_gross_debt_pct_gdp");
   const auto gdp_pc_index = load_stat_index(world_dir, "gdp_per_capita_usd");
   std::optional<PlaceSelection> selection;
+  if (argc > 6) {
+    selection.emplace();
+    selection->place.found = true;
+    selection->place.iso = argv[6];
+    for (const auto& region : sim.world().regions()) {
+      if (region.country == selection->place.iso) {
+        selection->place.has_region = true;
+        selection->place.region_id = region.id;
+        break;
+      }
+    }
+  }
   fs::create_directories(out_dir);
   const std::pair<gsg::ui::PlayTab, const char*> pages[] = {
       {gsg::ui::PlayTab::Policy, "policy"},
@@ -94,11 +107,10 @@ int main(int argc, char** argv) {
   int failed = 0;
   for (const auto& [tab, name] : pages) {
     gsg::ui::set_play_tab(hud, tab);
-    refresh_top_bar(hud, sim_time, false, "");
-    refresh_inspector(hud, sim.world(), sim_time, selection, roster, debt_index, gdp_pc_index);
+    refresh_top_bar(hud, sim.world(), sim_time);
+    refresh_country_card(hud, sim.world(), sim_time, selection, roster, debt_index, gdp_pc_index);
     refresh_player_badge(hud, sim.world());
     refresh_milestone_notice(hud, sim.world());
-    refresh_viewing_banner(hud, sim.world(), selection);
     refresh_policy_rows(hud, sim.world());
     refresh_diplomacy(hud, sim.world(), selection);
     refresh_info_cards(hud, sim.world());

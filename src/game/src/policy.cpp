@@ -132,65 +132,31 @@ bool apply_decision_value(gsg::WorldState& world, std::string_view country_id,
   return buf;
 }
 
-void set_hud_line(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* label,
-                  const std::string& value) {
-  std::string line = std::string(label) + "    " + value;
-  // Bitmap glyphs are 6px wide; keep a line inside the 340px column.
-  constexpr std::size_t k_max_chars = 50;
-  if (line.size() > k_max_chars) {
-    line.resize(k_max_chars);
+// The three strengths the columns build, political capital and the laws (P3a).
+void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                            const gsg::CountryState& player) {
+  using gsg::ui::TextStyle;
+  // Columns are economy, revenue and security, society.
+  static constexpr int k_section_engine[] = {0, 2, 1};
+  for (std::size_t k = 0; k < hud.policy_sections.size() && k < std::size(k_section_engine); ++k) {
+    gsg::ui::set_meter(hud, hud.policy_sections[k].meters.front(),
+                       engine_meter(world, player, k_section_engine[k]));
   }
-  (void)ui.set_label_text(id, std::move(line));
-}
 
-// Pipeline bars, stock headings and the Laws card (P3a), from the player's
-// inertia state.
-void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::CountryState& player) {
-  static constexpr const char* k_section_names[] = {"Economy", "Revenue & security", "Society"};
-  static constexpr const char* k_stock_names[] = {"Industrial depth", "Doctrine", "Trust"};
-  const auto& n = player.inertia;
-  const auto& e = player.inertia_explain;
-  if (!n.seeded) {
-    for (std::size_t k = 0; k < hud.policy_sections.size() && k < 3; ++k) {
-      (void)hud.ui.set_label_text(hud.policy_sections[k].title, k_section_names[k]);
-    }
-    (void)hud.ui.set_label_text(hud.laws.summary, "Laws unavailable");
-    for (const auto& law : hud.laws.rows) {
-      (void)hud.ui.set_label_text(law.name, "");
-      (void)hud.ui.set_label_text(law.status, "");
-      gsg::ui::set_content_visible(hud, law.action, false);
-    }
-    return;
-  }
-  // A row's pipeline is full when its engine's effort has caught up with the
-  // engine's input, either way.
-  for (std::size_t i = 0; i < hud.rows.size(); ++i) {
-    const int engine = k_row_engine[i];
-    if (engine < 0) {
-      continue;
-    }
-    const double effort = n.effort[static_cast<std::size_t>(engine)];
-    const double input = e.input[static_cast<std::size_t>(engine)];
-    const double hi = std::max(effort, input);
-    hud.rows[i].pipeline = hi > 1e-9 ? std::min(effort, input) / hi : 1.0;
-  }
-  const double stocks[] = {n.industrial_depth, n.doctrine, n.institutional_trust};
-  for (std::size_t k = 0; k < hud.policy_sections.size() && k < 3; ++k) {
-    const std::string title = std::string(k_section_names[k]) + "  " + k_stock_names[k] + " " +
-                              format_percent(stocks[k]) + "  " + stock_velocity(stock_trends().stocks[k]);
-    (void)hud.ui.set_label_text(hud.policy_sections[k].title, title);
-  }
   const auto& gov = player.government;
-  char summary[96];
-  const double used = e.capacity > 0.0 ? 100.0 * e.load / e.capacity : 0.0;
+  const auto& e = player.inertia_explain;
+  std::string summary = "Political capital " + format_fixed(gov.political_capital, 1) + " of " +
+                        format_fixed(gsg::LawParams::k_capital_cap, 0);
   if (gov.cooldown_days > 0) {
-    std::snprintf(summary, sizeof(summary), "Capital %.1f / %.0f   Next law in %u d   Bandwidth %.0f%%",
-                  gov.political_capital, gsg::LawParams::k_capital_cap, gov.cooldown_days, used);
-  } else {
-    std::snprintf(summary, sizeof(summary), "Capital %.1f / %.0f   Laws can pass now   Bandwidth %.0f%%",
-                  gov.political_capital, gsg::LawParams::k_capital_cap, used);
+    summary += "     Next law in " + std::to_string(gov.cooldown_days) + " days";
+  }
+  const bool stretched = e.capacity > 0.0 && e.load > e.capacity;
+  if (stretched) {
+    summary += "     Too many programs at once: everything builds slower";
   }
   (void)hud.ui.set_label_text(hud.laws.summary, summary);
+  (void)hud.ui.set_label_style(hud.laws.summary, stretched ? TextStyle::Warning : TextStyle::Muted);
+
   const auto catalogue = gsg::law_catalogue();
   for (std::size_t i = 0; i < hud.laws.rows.size(); ++i) {
     const auto& row = hud.laws.rows[i];
@@ -201,60 +167,52 @@ void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::CountryState& play
       continue;
     }
     const auto& law = catalogue[i];
-    (void)hud.ui.set_label_text(row.name, std::string(law.name));
-    char status[32];
+    const std::string cost = format_fixed(law.political_capital_cost, 0);
     const bool adopted = gsg::is_adopted(gov, law.id);
     const auto error = adopted ? gsg::can_repeal(gov, law) : gsg::can_enact(gov, law);
+    (void)hud.ui.set_label_text(row.name, std::string(law.name));
+    (void)hud.ui.set_label_style(row.name, adopted ? TextStyle::Heading : TextStyle::Body);
+    std::string status;
     if (adopted) {
-      std::uint32_t days = 0;
-      for (std::size_t k = 0; k < gov.adopted.size() && k < gov.days_in_force.size(); ++k) {
-        if (gov.adopted[k] == law.id) days = gov.days_in_force[k];
-      }
-      std::snprintf(status, sizeof(status), "In force %u d", days);
-    } else if (error == gsg::LawError::Cooldown) {
-      std::snprintf(status, sizeof(status), "Cooldown %u d", gov.cooldown_days);
+      status = "In force";
     } else if (error == gsg::LawError::NotEnoughCapital) {
-      std::snprintf(status, sizeof(status), "Needs %.0f capital", law.political_capital_cost);
-    } else {
-      std::snprintf(status, sizeof(status), "Costs %.0f", law.political_capital_cost);
+      status = "Needs " + cost;
+    } else if (error == gsg::LawError::Cooldown) {
+      status = "Costs " + cost;
     }
     (void)hud.ui.set_label_text(row.status, status);
-    set_button_text(hud.ui, row.action, adopted ? "Repeal" : "Enact");
+    (void)hud.ui.set_label_style(row.status, adopted ? TextStyle::Good : TextStyle::Muted);
+    const std::string action = adopted ? "Repeal" : "Enact (" + cost + ")";
+    set_button_text(hud.ui, row.action, action.c_str());
     gsg::ui::set_content_visible(hud, row.action, error == gsg::LawError::None);
   }
 }
 
 void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
-  const auto& player_id = world.player_country();
-  const auto* player = world.find_country(player_id);
-  if (!player) {
-    (void)hud.ui.set_label_text(hud.policy_title, "National policy");
-    set_hud_line(hud.ui, hud.policy_treasury, "Treasury", k_unavailable);
-    for (auto& row : hud.rows) {
-      (void)hud.ui.set_label_text(row.value, k_unavailable);
-      row.level = 0.0;
-      row.pipeline = -1.0;
+  const auto* player = world.find_country(world.player_country());
+  for (std::size_t i = 0; i < hud.rows.size(); ++i) {
+    const auto& row = hud.rows[i];
+    const double level = player ? read_decision_value(*player, k_policy_fields[i]) : 0.0;
+    (void)hud.ui.set_label_text(row.value, player ? format_decision_value(level) : k_no_data);
+    if (auto* bar = hud.ui.find(row.bar)) {
+      bar->level = level;
     }
-    (void)hud.ui.set_label_text(hud.laws.summary, "Laws unavailable");
-    for (const auto& law : hud.laws.rows) {
-      (void)hud.ui.set_label_text(law.name, "");
-      (void)hud.ui.set_label_text(law.status, "");
-      gsg::ui::set_content_visible(hud, law.action, false);
-    }
+  }
+  if (player && player->inertia.seeded) {
+    refresh_inertia_policy(hud, world, *player);
     return;
   }
-  (void)hud.ui.set_label_text(hud.policy_title, "National policy");
-  set_hud_line(hud.ui, hud.policy_treasury, "Treasury",
-               format_fixed(player->treasury, 1));
-  for (std::size_t i = 0; i < hud.rows.size(); ++i) {
-    const double level = read_decision_value(*player, k_policy_fields[i]);
-    (void)hud.ui.set_label_text(hud.rows[i].value,
-                                format_decision_value(level));
-    // Levels run from 0 to 1, so the bar is the level as a share of its track.
-    hud.rows[i].level = std::clamp(level, 0.0, 1.0);
-    hud.rows[i].pipeline = -1.0;
+  gsg::ui::MeterView empty;
+  empty.value = k_no_data;
+  for (const auto& card : hud.policy_sections) {
+    gsg::ui::set_meter(hud, card.meters.front(), empty);
   }
-  refresh_inertia_policy(hud, *player);
+  (void)hud.ui.set_label_text(hud.laws.summary, "No laws can be passed");
+  for (const auto& law : hud.laws.rows) {
+    (void)hud.ui.set_label_text(law.name, "");
+    (void)hud.ui.set_label_text(law.status, "");
+    gsg::ui::set_content_visible(hud, law.action, false);
+  }
 }
 
 /// The law whose row on the Policy page is under the pointer, or -1.
