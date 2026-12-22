@@ -6,6 +6,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace gsg::render {
 namespace {
@@ -1150,6 +1151,59 @@ void Renderer::present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
   command_list_->ResourceBarrier(1, &to_present);
 
   throw_if_failed(command_list_->Close(), "CommandList Close (globe) failed");
+  ID3D12CommandList* lists[] = {command_list_.Get()};
+  command_queue_->ExecuteCommandLists(1, lists);
+  throw_if_failed(swap_chain_->Present(1, 0), "SwapChain Present failed");
+  move_to_next_frame();
+}
+
+bool Renderer::try_init_battle_gpu() {
+  if (!battle_gpu_init_attempted_) {
+    battle_gpu_init_attempted_ = true;
+    (void)battle_gpu_.try_init(device_.Get());
+  }
+  return battle_gpu_.ready();
+}
+
+void Renderer::present_battle(const gsg::tactical::GpuStaticScene& scene,
+                              const gsg::tactical::GpuFrame& frame,
+                              const std::uint8_t* ui_rgba, int ui_width,
+                              int ui_height) {
+  if (!battle_gpu_.ready() || width_ <= 0 || height_ <= 0) {
+    return;
+  }
+  if (battle_gpu_.scene_version() != scene.version) {
+    begin_upload_list();
+    const bool ok = battle_gpu_.set_scene(device_.Get(), command_list_.Get(), scene);
+    end_upload_list();
+    battle_gpu_.release_staging();
+    if (!ok) {
+      throw std::runtime_error("battle scene upload failed: " + battle_gpu_.last_error());
+    }
+  }
+
+  throw_if_failed(command_allocators_[frame_index_]->Reset(),
+                  "CommandAllocator Reset (battle) failed");
+  throw_if_failed(
+      command_list_->Reset(command_allocators_[frame_index_].Get(), nullptr),
+      "CommandList Reset (battle) failed");
+  D3D12_RESOURCE_BARRIER b{};
+  b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  b.Transition.pResource = render_targets_[frame_index_].Get();
+  b.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+  b.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+  b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+  command_list_->ResourceBarrier(1, &b);
+
+  D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
+  rtv.ptr += static_cast<SIZE_T>(frame_index_) * rtv_descriptor_size_;
+  const bool ui_ok = ui_rgba && ui_width == width_ && ui_height == height_;
+  battle_gpu_.record(device_.Get(), command_list_.Get(), rtv, width_, height_, frame,
+                     ui_ok ? ui_rgba : nullptr, static_cast<int>(frame_index_));
+
+  std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+  command_list_->ResourceBarrier(1, &b);
+  throw_if_failed(command_list_->Close(), "CommandList Close (battle) failed");
   ID3D12CommandList* lists[] = {command_list_.Get()};
   command_queue_->ExecuteCommandLists(1, lists);
   throw_if_failed(swap_chain_->Present(1, 0), "SwapChain Present failed");
