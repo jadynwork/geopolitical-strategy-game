@@ -176,9 +176,13 @@ struct InertiaParams {
   static inline double k_labour_slack = 3.0;
   static inline double k_labour_slack_range = 0.25;
 
-  /// Of the soldiers a country raises beyond the army it started out carrying,
-  /// the share who leave civilian work for good; the rest are reservists.
-  static inline double k_army_full_time = 0.15;
+  /// A country with fewer soldiers than this share of its people builds up from
+  /// here instead, so one with no army (Iceland) can still raise one.
+  static inline double k_army_share_min = 0.001;
+  /// The military budget a starting army is measured against is at least this.
+  static inline double k_army_budget_min = 0.05;
+  /// Army built or stood down in a day, as a share of the starting army.
+  static inline double k_army_build_rate = 0.005;
 
   // --- Resource sites (D-048) -----------------------------------------------
   /// The industrial depth target rises by this per unit of a country's best
@@ -187,7 +191,7 @@ struct InertiaParams {
   /// World output of a resource counts as at least this share of what every
   /// deposit would give fully developed, so the first mine on Earth is not a
   /// monopoly.
-  static inline double k_site_world_floor = 0.10;
+  static inline double k_site_world_floor = 0.30;
   /// World share at which a supplier becomes indispensable, and below which
   /// it no longer is.
   static inline double k_site_share_up = 0.10;
@@ -237,11 +241,13 @@ struct InertiaState {
   /// The program sliders at calibration (saved from v54), in StartSlider
   /// order: the demand flows are measured against them.
   std::array<double, 7> start_sliders{};
-  /// The share of the people under arms that the calibrated economy carries
-  /// (what its starting budget raises),
-  /// below 0 until the first day sets it (optional save keys), and the share of
-  /// the workforce that soldiers beyond it take out of civilian work.
+  /// The real army the game starts from (D-050; optional save keys): soldiers as
+  /// a share of the people, below 0 when unknown, and the military budget that
+  /// paid for it. The army a budget supports scales from these.
   double army_start{-1.0};
+  double army_start_budget{0.0};
+  /// Share of the workforce that soldiers beyond that army take out of
+  /// civilian work.
   double army_labour{0.0};
 
   [[nodiscard]] friend bool operator==(const InertiaState&, const InertiaState&) = default;

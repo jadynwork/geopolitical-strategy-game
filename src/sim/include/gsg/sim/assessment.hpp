@@ -70,6 +70,9 @@ struct AssessmentParams {
   /// Defence = target army × (1 + doctrine above its start) + this share of
   /// each ally's army.
   static inline double k_allied_projection = 0.5;
+  /// The same share for an ally that projects power (Forward Basing or a
+  /// credible deterrent): its army can really get there (D-049).
+  static inline double k_allied_projection_far = 0.8;
   /// Army ratio an AI needs to attack an Indispensable supplier it trades
   /// with (losing the supplies weighs against the war).
   static inline double k_supplier_ratio = 3.0;

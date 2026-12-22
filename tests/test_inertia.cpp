@@ -417,14 +417,16 @@ GSG_TEST(inertia_only_soldiers_beyond_the_starting_army_cost_workers) {
   auto w = make_small_world();
   region_at(w, 0).population = 1.0e6;
   region_at(w, 1).population = 1.0e6;
+  w.find_country("aaa")->army_strength = 2.0;  // 20,000 of 2 million people
   (void)w.seed_starting_programs({});
   run_days(w, 1);
   GSG_EXPECT(w.countries()[0].inertia.army_labour == 0.0);
   GSG_EXPECT(gsg::inertia_level_factor(w.countries()[0].inertia) == 1.0);
-  w.find_country("aaa")->army_strength = 60.0;  // 600,000 of 2 million people
+  w.find_country("aaa")->army_strength = 10.0;
   run_days(w, 1);
   const auto& n = w.countries()[0].inertia;
-  GSG_EXPECT(n.army_labour > 0.0 && n.army_labour < 0.15);
+  // 80,000 more soldiers: a bit over 4% of the workers.
+  GSG_EXPECT(n.army_labour > 0.03 && n.army_labour < 0.06);
   GSG_EXPECT(gsg::inertia_level_factor(n) < 1.0);
 
   // Saved, so a loaded game goes on the same way.
@@ -433,4 +435,39 @@ GSG_TEST(inertia_only_soldiers_beyond_the_starting_army_cost_workers) {
   gsg::Simulation loaded{};
   gsg::deserialize_simulation(loaded, gsg::serialize_simulation(sim));
   GSG_EXPECT(loaded.world().countries()[0].inertia == n);
+}
+
+// D-050: armies stay at their real size until the military budget changes.
+GSG_TEST(army_follows_its_budget_not_the_number_of_regions) {
+  {
+    auto w = make_small_world();
+    for (std::size_t i = 0; i < 3; ++i) {
+      region_at(w, i).population = 1.0e6;
+    }
+    w.countries()[0].army_strength = 2.0;
+    w.countries()[0].military_spending = 0.3;
+    w.countries()[1].army_strength = 0.0;
+    (void)w.set_player_country("aaa");
+    (void)w.seed_starting_programs({});
+    const auto live = [&](int days) {
+      for (int d = 0; d < days; ++d) {
+        w.countries()[0].treasury = 1.0e6;
+        w.countries()[1].treasury = 1.0e6;
+        run_days(w, 1);
+      }
+    };
+    live(400);
+    // It keeps pace with the people, who grow by a percent or two a year.
+    GSG_EXPECT(near(w.countries()[0].army_strength, 2.0, 0.1));
+    (void)w.set_military_spending("aaa", 0.6);
+    live(100);
+    GSG_EXPECT(w.countries()[0].army_strength > 2.5 && w.countries()[0].army_strength < 3.5);
+    live(300);
+    GSG_EXPECT(near(w.countries()[0].army_strength, 4.0, 0.3));
+    (void)w.set_military_spending("aaa", 0.15);
+    live(700);
+    GSG_EXPECT(near(w.countries()[0].army_strength, 1.0, 0.1));
+    // A country that starts with no army can still raise a small one.
+    GSG_EXPECT(w.countries()[1].army_strength > 0.0 && w.countries()[1].army_strength < 0.5);
+  }
 }

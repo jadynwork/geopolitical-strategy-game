@@ -50,19 +50,14 @@ struct RegionReading {
   double site_share{0.0};  ///< best world share of oil, gas or minerals
 };
 
-/// Soldiers as a share of the people: what a country's military budget raises in
-/// the end, or today's army if that is larger. Taken at the start, it is the
-/// army the calibrated economy already carries; only soldiers beyond it take
-/// workers away.
-[[nodiscard]] double carried_army_share(const CountryState& c, std::size_t regions, double population) {
-  if (population <= 0.0) {
-    return 0.0;
-  }
-  const double budget = EconomyParams::k_army_supported_per_region * clamp01(c.military_spending) *
-                        static_cast<double>(regions);
-  const double per_point = EconomyParams::k_personnel_per_strength / population;
-  return std::min(1.0, std::max(clamp_low_zero(c.army_strength) * per_point,
-                                std::min(budget * per_point, EconomyParams::k_max_mobilization)));
+/// Takes today's army and military budget as the ones the country starts from.
+void set_army_start(CountryState& c, double population) noexcept {
+  InertiaState& n = c.inertia;
+  n.army_start = population > 0.0 ? std::min(1.0, clamp_low_zero(c.army_strength) *
+                                                      EconomyParams::k_personnel_per_strength /
+                                                      population)
+                                  : 0.0;
+  n.army_start_budget = clamp01(c.military_spending);
 }
 
 /// One pass over the regions, in region order (deterministic sums).
@@ -151,14 +146,34 @@ std::uint8_t ratchet_tier(const CountryState& c, Ratchet r) noexcept {
   return c.inertia.seeded ? tier_of(c.inertia, r) : 0;
 }
 
-double immediate_diversion(const CountryState& c) noexcept {
+bool projects_power(const CountryState& c) noexcept {
+  return is_adopted(c.government, "forward_basing") ||
+         ratchet_tier(c, Ratchet::CredibleDeterrent) > 0;
+}
+
+const CountryState* route_guardian(const WorldState& world, const CountryState& c) noexcept {
+  if (projects_power(c)) {
+    return &c;
+  }
+  for (const auto& other : world.countries()) {
+    if (projects_power(other) && world.allied(c.id, other.id)) {
+      return &other;
+    }
+  }
+  return nullptr;
+}
+
+double immediate_diversion(const WorldState& world, const CountryState& c) noexcept {
   double diversion = ratchet_tier(c, Ratchet::SanctionResistant) > 0
                          ? InertiaParams::k_resistant_diversion
                          : IndustryParams::k_immediate_diversion;
   if (is_adopted(c.government, "strategic_reserves_act")) {
-    diversion = std::min(1.0, diversion + LawParams::k_reserves_diversion);
+    diversion += LawParams::k_reserves_diversion;
   }
-  return diversion;
+  if (route_guardian(world, c) != nullptr) {
+    diversion += LawParams::k_corridor_diversion;
+  }
+  return std::min(1.0, diversion);
 }
 
 std::string milestone_text(const WorldState& world, const MilestoneEvent& e) {
@@ -268,20 +283,18 @@ void WorldState::apply_inertia_day() noexcept {
     const double before = inertia_level_factor(n);
     const RegionReading& here = readings[ci];
     e.site_share = here.site_share;
-    // Soldiers beyond the army the economy started out carrying are workers it
-    // goes without. The first day sets that army for new games and old saves.
+    // Soldiers beyond the starting army are workers the economy goes without.
+    // Saves from before D-050 start from the army they hold.
     if (n.army_start < 0.0) {
-      n.army_start = carried_army_share(country, here.regions, here.population);
+      set_army_start(country, here.population);
     }
     const double workers = here.population - here.jobless;
-    n.army_labour =
-        workers > 0.0
-            ? std::min(0.5, InertiaParams::k_army_full_time *
-                                std::max(0.0, clamp_low_zero(country.army_strength) *
-                                                      EconomyParams::k_personnel_per_strength -
-                                                  n.army_start * here.population) /
-                                workers)
-            : 0.0;
+    const double extra = clamp_low_zero(country.army_strength) -
+                         starting_army(country, here.population);
+    n.army_labour = workers > 0.0
+                        ? std::min(0.5, std::max(0.0, extra) *
+                                            EconomyParams::k_personnel_per_strength / workers)
+                        : 0.0;
     const LawTotals laws = law_totals(country.government);
     e.input = inertia_engine_inputs(country);
     // Shared bandwidth (P2e): effort above the start, with a big country's
@@ -536,6 +549,10 @@ void WorldState::seed_inertia(const std::vector<data::StatRow>& rows) {
   const auto bounded = [](double v) {
     return std::clamp(v, InertiaParams::k_seed_stock_min, InertiaParams::k_seed_stock_max);
   };
+  std::unordered_map<std::string, double> people;
+  for (const auto& region : regions_) {
+    people[region.country] += clamp_low_zero(region.population);
+  }
   for (auto& country : countries_) {
     InertiaState n;
     n.seeded = true;
@@ -560,8 +577,6 @@ void WorldState::seed_inertia(const std::vector<data::StatRow>& rows) {
     n.start_sliders = inertia_start_sliders(country);
     n.effort = n.input_start;
     n.anchor = {n.industrial_depth, n.institutional_trust, n.doctrine};
-    n.army_start = -1.0;  // set on the first day, once the budget is seeded
-    n.army_labour = 0.0;
     // A country that already stands above a threshold starts with that tier,
     // quietly: a ratchet crossing is news only when it happens in play.
     const auto seed_tier = [&](Ratchet r, double value, const RatchetBand* bands,
@@ -585,6 +600,7 @@ void WorldState::seed_inertia(const std::vector<data::StatRow>& rows) {
     n.gravity_slow = national_gravity(n);
     n.gravity_start = n.gravity_slow;
     country.inertia = n;
+    set_army_start(country, find(people, country.id));
     country.inertia_explain = InertiaExplain{};
     country.government.political_capital = LawParams::k_starting_capital;
   }

@@ -335,7 +335,11 @@ void refresh_trade_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                      c.industry.trades() ? share_meter(missing, tone_high_bad(missing, 0.02, 0.10))
                                          : none);
   gsg::ui::set_meter(hud, hud.trade[2].meters[0], engine_meter(world, c, 0));
-  gsg::ui::set_meter(hud, hud.trade[2].meters[1], share_meter(gsg::immediate_diversion(c)));
+  MeterView routes = share_meter(gsg::immediate_diversion(world, c));
+  if (const auto* guard = gsg::route_guardian(world, c)) {
+    routes.note = guard == &c ? "Your forces guard your routes" : "Routes guarded by " + guard->name;
+  }
+  gsg::ui::set_meter(hud, hud.trade[2].meters[1], routes);
 }
 
 void clear_cards(gsg::ui::PlayHud& hud, const std::vector<gsg::ui::PlayCard>& cards) {

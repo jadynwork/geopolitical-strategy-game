@@ -1005,3 +1005,22 @@ GSG_TEST(forces_a_big_oil_producer_becomes_an_indispensable_supplier) {
   w.advance_day(rng);
   GSG_EXPECT(tier(0) == 0);
 }
+
+GSG_TEST(forces_the_first_small_mine_on_earth_is_not_a_monopoly) {
+  auto w = make_world();
+  (void)w.seed_starting_programs({});
+  std::string csv = "region_id,lat,lon,area_km2,terrain,neighbors,oil,gas,minerals,farmland,timber\n"
+                    "aaa_cap,10.0,10.0,20000,plains,aaa_2,0,0,0.1,0,0\n"
+                    "aaa_2,10.0,10.5,20000,plains,aaa_cap,0,0,0,0,0\n"
+                    "bbb_2,10.0,11.0,20000,plains,bbb_cap,0,0,0.9,0,0\n"
+                    "bbb_cap,10.0,11.5,20000,plains,bbb_2,0,0,0.9,0,0\n"
+                    "ccc_cap,10.5,10.5,20000,plains,,0,0,0.9,0,0\n";
+  w.forces().set_map(gsg::parse_region_map(csv));
+  w.forces().sites()["aaa_cap"] = gsg::SiteLevels{0, 0, 1, 0, 0};
+  gsg::DeterministicRng rng(7);
+  w.advance_day(rng);
+  // The only mine there is, but tiny next to what the world could dig.
+  GSG_EXPECT(w.countries()[0].inertia_explain.site_share > 0.0);
+  GSG_EXPECT(w.countries()[0].inertia_explain.site_share < gsg::InertiaParams::k_site_share_up);
+  GSG_EXPECT(gsg::ratchet_tier(w.countries()[0], gsg::Ratchet::IndispensableSupplier) == 0);
+}

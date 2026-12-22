@@ -174,3 +174,23 @@ GSG_TEST(assessment_key_supplier_is_costly_to_attack_until_trade_is_cut) {
   GSG_EXPECT(w.set_sanction("aaa", "bbb", true));
   GSG_EXPECT(!gsg::war_readiness(w, at(w, "aaa"), at(w, "bbb")).deterred);
 }
+
+// D-049: military reach guards allies and trade routes.
+GSG_TEST(assessment_forward_basing_guards_allies_and_trade_routes) {
+  auto w = make_world();
+  at(w, "aaa").army_strength = 100.0;
+  at(w, "bbb").army_strength = 1.0;
+  at(w, "ccc").army_strength = 10.0;
+  GSG_EXPECT(gsg::route_guardian(w, at(w, "bbb")) == nullptr);
+  const double alone = gsg::immediate_diversion(w, at(w, "bbb"));
+  at(w, "ccc").government.adopted.push_back("forward_basing");
+  // Reach helps only the country itself and its allies.
+  GSG_EXPECT(gsg::route_guardian(w, at(w, "ccc")) == &at(w, "ccc"));
+  GSG_EXPECT(gsg::immediate_diversion(w, at(w, "bbb")) == alone);
+  GSG_EXPECT(w.set_alliance("bbb", "ccc", true));
+  GSG_EXPECT(gsg::route_guardian(w, at(w, "bbb")) == &at(w, "ccc"));
+  GSG_EXPECT(near(gsg::immediate_diversion(w, at(w, "bbb")),
+                  alone + gsg::LawParams::k_corridor_diversion));
+  GSG_EXPECT(near(gsg::war_readiness(w, at(w, "aaa"), at(w, "bbb")).defence,
+                  1.0 + gsg::AssessmentParams::k_allied_projection_far * 10.0));
+}

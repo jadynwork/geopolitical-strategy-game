@@ -81,11 +81,6 @@ std::vector<std::vector<std::size_t>> land_neighbours(const WorldState& world) {
 
 namespace {
 
-[[nodiscard]] bool projects_power(const CountryState& c) noexcept {
-  return is_adopted(c.government, "forward_basing") ||
-         ratchet_tier(c, Ratchet::CredibleDeterrent) > 0;
-}
-
 [[nodiscard]] bool rising(const InertiaState& n) noexcept {
   const double g = national_gravity(n);
   return n.gravity_slow > 0.0 &&
@@ -213,7 +208,9 @@ WarReadiness war_readiness(const WorldState& world, const CountryState& aggresso
       continue;
     }
     if (world.allied(target.id, ally.id)) {
-      r.defence += AssessmentParams::k_allied_projection * std::max(0.0, ally.army_strength);
+      r.defence += (projects_power(ally) ? AssessmentParams::k_allied_projection_far
+                                         : AssessmentParams::k_allied_projection) *
+                   std::max(0.0, ally.army_strength);
     }
   }
   r.ratio_needed = ratchet_tier(target, Ratchet::CredibleDeterrent) > 0

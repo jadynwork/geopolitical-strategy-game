@@ -21,6 +21,7 @@ AssessmentParams.k_rising_gravity,0.02
 AssessmentParams.k_rising_military,0.06
 AssessmentParams.k_rising_full,0.06
 AssessmentParams.k_allied_projection,0.5
+AssessmentParams.k_allied_projection_far,0.8
 AssessmentParams.k_supplier_ratio,3
 DiplomacyParams.k_aid_gdp_share,0.005
 DiplomacyParams.k_aid_min,10
@@ -176,9 +177,11 @@ InertiaParams.k_wear_depth_damage,0.4
 InertiaParams.k_wear_depth_blocked,0.25
 InertiaParams.k_labour_slack,3
 InertiaParams.k_labour_slack_range,0.25
-InertiaParams.k_army_full_time,0.15
+InertiaParams.k_army_share_min,0.001
+InertiaParams.k_army_budget_min,0.05
+InertiaParams.k_army_build_rate,0.005
 InertiaParams.k_site_depth,0.25
-InertiaParams.k_site_world_floor,0.1
+InertiaParams.k_site_world_floor,0.3
 InertiaParams.k_site_share_up,0.1
 InertiaParams.k_site_share_down,0.06
 InertiaParams.k_durable_unrest_tolerance,0.05
@@ -194,6 +197,7 @@ LawParams.k_fiscal_rule_premium,0.01
 LawParams.k_reserves_diversion,0.15
 LawParams.k_professional_upkeep,1.1
 LawParams.k_conscription_ceiling,1.5
+LawParams.k_corridor_diversion,0.15
 LawParams.k_forward_basing_projection,1.3
 LawParams.k_ai_law_reserve,2
 LawParams.k_ai_law_shock,0.05
