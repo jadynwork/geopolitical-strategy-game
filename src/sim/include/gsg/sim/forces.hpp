@@ -300,6 +300,9 @@ struct EngagementReport {
   /// Materials stock each side spent replacing lost vehicles (item 18).
   double attacker_materials_used{0.0};
   double defender_materials_used{0.0};
+  /// Materials each side fired as ammunition (fix log item 19).
+  double attacker_ammo_used{0.0};
+  double defender_ammo_used{0.0};
 };
 
 // ---------------------------------------------------------------- AI wars
@@ -546,6 +549,25 @@ struct ForcesParams {
   static constexpr double k_supply_attrition_per_day = 0.004;
   /// Attrition is taken every this many days (staggered by company id).
   static constexpr std::uint64_t k_attrition_period_days = 10;
+
+  // --- Army upkeep in goods (fix log item 19). PLACEHOLDERS. Companies draw
+  // on their owner's national stocks, from its regions in proportion to what
+  // each holds. A region's default stock is 100; a civilian uses 0.0001 a day.
+  /// Food per soldier in the line per day.
+  static constexpr double k_food_per_soldier_day = 0.0003;
+  /// Energy (fuel) per vehicle per day on the march and in combat.
+  static constexpr double k_fuel_per_vehicle_march = 0.05;
+  static constexpr double k_fuel_per_vehicle_combat = 0.1;
+  /// Materials (ammunition) per soldier and per artillery battery in a
+  /// battle, on top of D-022's vehicle losses.
+  static constexpr double k_ammo_per_soldier_battle = 0.004;
+  static constexpr double k_ammo_per_battery_battle = 0.5;
+  /// A national stock under this share of its default (100 a region) leaves
+  /// armies short: hungry troops count as under-supplied for morale and
+  /// attrition, and short ammunition weakens a company in battle down to
+  /// k_ammo_floor of its strength with none at all.
+  static constexpr double k_army_short_coverage = 0.25;
+  static constexpr double k_ammo_floor = 0.5;
 };
 
 /// Per-country running totals for the HUD (not saved; rebuilt each day).

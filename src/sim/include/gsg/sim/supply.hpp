@@ -67,6 +67,18 @@ PurchaseResult build_depot(WorldState& world, std::string_view country, std::str
 /// Running cost of the depots `country` holds, $M a year.
 [[nodiscard]] double depot_upkeep_musd_year(const WorldState& world, std::string_view country);
 
+/// Army goods (fix log item 19): how well a country's national stock of one
+/// good covers its armies, in [0, 1]. 1 at or above
+/// ForcesParams::k_army_short_coverage of the default stock (100 a region),
+/// falling to 0 when the stock is gone.
+[[nodiscard]] double army_goods_cover(const WorldState& world, std::string_view country,
+                                      double RegionState::*stock);
+
+/// Takes `amount` of one good from `country`'s regions in proportion to what
+/// each holds (less when they run short). Returns what was taken.
+double draw_national_stock(WorldState& world, std::string_view country,
+                           double RegionState::*stock, double amount);
+
 /// AI: at war, builds a depot on the network next to its worst-supplied
 /// company when it can afford one (up to ForcesParams::k_ai_max_depots).
 void ai_build_depot(WorldState& world, std::string_view country);

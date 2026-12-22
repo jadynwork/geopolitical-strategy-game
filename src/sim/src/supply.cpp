@@ -264,6 +264,37 @@ double depot_upkeep_musd_year(const WorldState& world, std::string_view country)
   return depots_held(world, country) * ForcesParams::k_depot_upkeep_musd_year;
 }
 
+double army_goods_cover(const WorldState& world, std::string_view country,
+                        double RegionState::*stock) {
+  double held = 0.0;
+  int regions = 0;
+  for (const auto& r : world.regions()) {
+    if (r.country != country) continue;
+    held += std::max(0.0, r.*stock);
+    ++regions;
+  }
+  if (regions == 0) return 1.0;
+  const double want =
+      ForcesParams::k_army_short_coverage * EconomyParams::k_default_resource_stock * regions;
+  return clamp01(held / want);
+}
+
+double draw_national_stock(WorldState& world, std::string_view country,
+                           double RegionState::*stock, double amount) {
+  if (!(amount > 0.0)) return 0.0;
+  double total = 0.0;
+  for (const auto& r : world.regions()) {
+    if (r.country == country && r.*stock > 0.0) total += r.*stock;
+  }
+  if (total <= 0.0) return 0.0;
+  const double take = std::min(amount, total);
+  const double share = take / total;
+  for (auto& r : world.regions()) {
+    if (r.country == country && r.*stock > 0.0) r.*stock -= r.*stock * share;
+  }
+  return take;
+}
+
 void ai_build_depot(WorldState& world, std::string_view country) {
   const auto& map = world.forces().map();
   if (!map) return;

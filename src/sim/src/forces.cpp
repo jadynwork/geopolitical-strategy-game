@@ -1,5 +1,6 @@
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/supply.hpp"
+#include "gsg/sim/war_support.hpp"
 
 #include "gsg/sim/world_state.hpp"
 #include "gsg/sim/assessment.hpp"
@@ -243,7 +244,11 @@ ForceSide side_from_company(const WorldState& w, const Company& c) {
   s.name = c.name;
   s.troops = c.troops;
   s.vehicles = c.vehicles;
-  const double str = c.strength01();
+  // Fix log item 19: short of ammunition, a company fights below strength.
+  const double ammo = ForcesParams::k_ammo_floor +
+                      (1.0 - ForcesParams::k_ammo_floor) *
+                          army_goods_cover(w, c.owner, &RegionState::materials);
+  const double str = c.strength01() * ammo;
   s.attack = units_power(c.units, true) * str;
   s.defense = units_power(c.units, false) * str;
   s.quality01 = clamp01(country_readiness(w, c.owner) * (0.6 + 0.4 * c.experience) + 0.1);
@@ -1394,6 +1399,20 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
       consume_vehicle_materials(world, e.attacker_country, atk ? out.attacker_vehicles_lost : 0);
   rep.defender_materials_used =
       consume_vehicle_materials(world, e.defender_country, def ? out.defender_vehicles_lost : 0);
+  // Fix log item 19: the ammunition each company fired.
+  const auto ammo = [](const Company* c, int killed, int wounded) {
+    if (!c) return 0.0;
+    const int fought = c->troops + killed + wounded;
+    return fought * ForcesParams::k_ammo_per_soldier_battle +
+           c->units[static_cast<std::size_t>(UnitKind::Artillery)] *
+               ForcesParams::k_ammo_per_battery_battle;
+  };
+  rep.attacker_ammo_used = draw_national_stock(
+      world, e.attacker_country, &RegionState::materials,
+      ammo(atk, out.attacker_killed, out.attacker_wounded));
+  rep.defender_ammo_used = draw_national_stock(
+      world, e.defender_country, &RegionState::materials,
+      ammo(def, out.defender_killed, out.defender_wounded));
   // P2d: casualties and Materials strain weigh on each side's will to fight.
   if (!e.rebels) {
     add_casualty_exhaustion(world, e.attacker_country, out.attacker_killed, out.attacker_wounded);
@@ -2195,8 +2214,10 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         const auto* a = world.find_country(d.aggressor);
         const auto* t = world.find_country(d.target);
         const bool tired =
-            (a && a->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion) ||
-            (t && t->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion);
+            (a && (a->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion ||
+                   war_support(world, a->id) < WarSupportParams::k_peace)) ||
+            (t && (t->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion ||
+                   war_support(world, t->id) < WarSupportParams::k_peace));
         const bool won = goal_achieved(world, d.aggressor, d.target);
         if (tired || won || day >= d.day + ForcesParams::k_ai_war_exhaustion_days) {
           world.set_war(d.aggressor, d.target, false);
@@ -2252,7 +2273,8 @@ PeaceAnswer peace_answer(const WorldState& world, std::string_view from, std::st
   if (!us || !them || !world.at_war(us->id, them->id)) return PeaceAnswer::NotAtWar;
   const auto* cap = region_by_id(world, them->capital_region);
   if (cap && cap->country != them->id) return PeaceAnswer::AcceptCapitalLost;
-  if (them->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion) {
+  if (them->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion ||
+      war_support(world, them->id) < WarSupportParams::k_peace) {
     return PeaceAnswer::AcceptExhausted;
   }
   const std::uint64_t day = world.forces().day();
@@ -2361,10 +2383,41 @@ void apply_forces_day(WorldState& world) noexcept {
       return war;
     };
 
+    // Fix log item 19: national Food and Energy each owner's armies live on,
+    // summed once; what the companies eat and burn is drawn after the loop.
+    struct Goods {
+      double food{0.0};
+      double energy{0.0};
+      int regions{0};
+      double food_need{0.0};
+      double fuel_need{0.0};
+    };
+    std::unordered_map<std::string, Goods> goods;
+    for (const auto& c : f.companies()) goods.try_emplace(c.owner);
+    for (const auto& r : world.regions()) {
+      const auto it = goods.find(r.country);
+      if (it == goods.end()) continue;
+      it->second.food += std::max(0.0, r.food);
+      it->second.energy += std::max(0.0, r.energy);
+      ++it->second.regions;
+    }
+    const auto fed = [&](const Goods& g) {
+      if (g.regions == 0) return 1.0;
+      return clamp01(g.food / (ForcesParams::k_army_short_coverage *
+                               EconomyParams::k_default_resource_stock * g.regions));
+    };
+
     // Training, supply, morale, upkeep.
     for (auto& c : f.companies()) {
       if (c.training_days > 0) --c.training_days;
-      const double sup = supply_at(c);
+      auto& g = goods[c.owner];
+      g.food_need += c.troops * ForcesParams::k_food_per_soldier_day;
+      if (c.vehicles > 0 && (c.engagement != 0 || !c.path.empty() || c.site_moving)) {
+        g.fuel_need += c.vehicles * (c.engagement != 0 ? ForcesParams::k_fuel_per_vehicle_combat
+                                                       : ForcesParams::k_fuel_per_vehicle_march);
+      }
+      // Hungry troops count as under-supplied.
+      const double sup = std::min(supply_at(c), fed(g));
       const bool rear = !at_front(world, idx, c) && sup >= ForcesParams::k_refit_supply;
       heal_wounded(c, return_scale(c.owner) * sup, rear);
       if (rear && c.engagement == 0) refit_vehicles(world, c, at_war_any(c.owner));
@@ -2394,6 +2447,20 @@ void apply_forces_day(WorldState& world) noexcept {
       s.vehicles += c.vehicles;
       s.upkeep_musd_year += upkeep;
     }
+    // Draw the food and fuel, from each owner's regions in proportion to
+    // their stocks.
+    for (auto& r : world.regions()) {
+      const auto it = goods.find(r.country);
+      if (it == goods.end()) continue;
+      const auto& g = it->second;
+      if (g.food > 0.0 && r.food > 0.0) {
+        r.food -= r.food * std::min(1.0, g.food_need / g.food);
+      }
+      if (g.energy > 0.0 && r.energy > 0.0) {
+        r.energy -= r.energy * std::min(1.0, g.fuel_need / g.energy);
+      }
+    }
+
     // Depots cost their holder upkeep.
     for (const auto& d : f.depots()) {
       const auto it = idx.find(d);
@@ -2453,6 +2520,7 @@ void apply_forces_day(WorldState& world) noexcept {
 
     ai_turn(world, idx);
     remove_dead_companies(f);
+    apply_war_support_day(world);
   } catch (...) {
     // Allocation failure: skip the forces day rather than abort the sim.
   }
