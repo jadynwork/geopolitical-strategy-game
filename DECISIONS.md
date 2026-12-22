@@ -548,6 +548,16 @@ over the GPU view.
   `<scene>_cpu.bmp` and `<scene>_gpu.bmp`, printed into the log with the
   globe previews.
 
+## D-045: Crises the player can answer (2026-12-22)
+
+A country threatened by an AI country can hold talks, pay, mobilise or call the
+bluff, and anyone else can mediate or promise to defend it. Each answer uses a
+different strength (trust, treasury, army) and shows the chance of war it leads
+to. AI countries behave as before when the player does nothing. Extends D-028
+and D-032. Full note:
+`docs/decisions/2026-12-22-crises-the-player-can-answer.md`. Reopen when AI
+countries should answer crises themselves, or when the player can start one.
+
 ## D-048: What wears a strength down, and who can't be attacked cheaply (2026-12-22)
 
 The design notes ask that national strengths compound and can also be lost.
@@ -579,3 +589,38 @@ most, in points a year, and sliders carry a mark where a law stops them.
 
 The save version stays 54: the army baseline is an optional key, set on the
 first day when a save lacks it.
+
+## D-049: Battles without a grid, and new battle models (2026-12-22)
+
+Jadyn: "We can probably lose the blocky models and grid movement in the
+tactical view as well. Turns should take moves, but the grid is a little
+absurd."
+
+- **Movement is a distance, not a number of tiles.** Battles stay turn-based
+  with 2 AP. One AP buys a stretch of movement (`Unit::mobility`), spent in
+  any direction and in as many legs as the player likes; what is left stays
+  usable until the unit shoots or the turn ends. Reach and paths come from an
+  any-angle search over a fine hidden raster, checked against the real shape
+  of walls, bags and trunks (`gsg/tactical/ground.hpp`). Tiles remain only as
+  the way maps are generated.
+- **Cover, sight and blasts are measured.** Cover comes from what stands
+  within reach of the soldier on the side the shot comes from. Sight uses
+  three rays across the shoulders. Grenades have a radius. Moving near cover
+  snaps to it, so the player doesn't have to be exact.
+- **What the player sees.** A smooth outline round the ground the unit can
+  reach and still act from, a fainter one for its full reach, a dashed path,
+  shields on usable cover, and distances in metres.
+- **Balance.** Over 540 auto-resolved battles attackers win 86% (89% with the
+  grid) in 4.6 turns (4.7). A resolve takes about twice as long as before
+  (roughly 67 ms on the build container).
+- **Models.** Soldiers are posed on a small skeleton (standing, kneeling,
+  running, falling, weapon up or lowered) and skinned with smooth bodies,
+  kit and weapons for their role. Vehicles are a BMP-2, BTR-60, T-72 and
+  pickup with gunner, with bevelled plates, running gear and turrets that turn
+  to aim. All built in code (`shape.hpp`, `soldier_model.cpp`,
+  `vehicle_models.cpp`), no imported assets. At battle distance they use about
+  2,000 triangles a soldier and up to 9,000 a vehicle; closest zoom uses the
+  full version. A model is rebuilt only when its pose changes.
+- **Plants and crates.** Trees, palms and bushes have leaves instead of
+  smooth blobs; crates are boarded and drums have rims.
+- `gsg_tactical_model_shot` draws contact sheets of the models for checking.

@@ -18,6 +18,7 @@ namespace gsg {
 
 class WorldState;
 struct CountryState;
+struct Crisis;
 struct InertiaState;
 
 struct AssessmentParams {
@@ -134,5 +135,10 @@ struct WarReadiness {
 };
 [[nodiscard]] WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
                                          const CountryState& target) noexcept;
+/// The same with the target's posture taken from `crisis` instead of the open
+/// crisis between the two (null for none), to weigh a move before it is made.
+[[nodiscard]] WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
+                                         const CountryState& target,
+                                         const Crisis* crisis) noexcept;
 
 } // namespace gsg

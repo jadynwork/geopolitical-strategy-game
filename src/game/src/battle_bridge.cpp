@@ -75,6 +75,10 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
   s.region_id = in.region;
   // The title names the state or province the fight is in.
   s.sector_name = gsg::text::to_upper(in.region_name.empty() ? in.region : in.region_name);
+  // In a civil war it is fought in one of its towns.
+  if (!in.place.empty() && in.place != in.region_name) {
+    s.sector_name = gsg::text::to_upper(in.place) + ", " + s.sector_name;
+  }
   switch (in.terrain) {
   case gsg::Terrain::Urban: s.terrain = gsg::tactical::Terrain::Urban; break;
   case gsg::Terrain::Desert: s.terrain = gsg::tactical::Terrain::Desert; break;
@@ -88,6 +92,10 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
         s.terrain, geo->lat,
         geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Minerals)],
         geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Timber)]);
+  }
+  // Rail yards are warehouses and sidings whatever the climate.
+  if (in.place.find("rail yards") != std::string::npos) {
+    s.terrain = gsg::tactical::Terrain::Industrial;
   }
   s.seed = in.seed != 0 ? in.seed : 1;
   s.attacker = to_force_desc(in.attacker);

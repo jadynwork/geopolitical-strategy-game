@@ -64,13 +64,13 @@ public:
   [[nodiscard]] bool done() const;
   [[nodiscard]] EngagementResult result() const;
 
-  /// Test hooks: select a squad member and hover a tile as if the mouse
+  /// Test hooks: select a squad member and hover a spot as if the mouse
   /// were over it (used for screenshots).
   void debug_select(int roster_slot);
-  void debug_hover_tile(int x, int y);
+  void debug_hover(float x, float y);
   void debug_center_on_squad();
-  /// Hover the best 1-AP cover tile of the selected unit.
-  void debug_hover_cover_tile();
+  /// Hover the best cover the selected unit can reach and still act.
+  void debug_hover_cover();
   /// Spawn some cosmetic firefight tracers frozen mid-flight.
   void debug_ambient(int bursts);
 
