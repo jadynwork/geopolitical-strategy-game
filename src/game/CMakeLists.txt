@@ -35,6 +35,7 @@ add_library(gsg_game
   src/battle_bridge.cpp
   src/cards.cpp
   src/charts.cpp
+  src/crisis.cpp
   src/diplomacy.cpp
   src/hud.cpp
   src/menus.cpp

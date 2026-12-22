@@ -23,11 +23,13 @@ add_library(gsg_sim
   src/rules.cpp
   src/tuning_registry.cpp
   src/war_support.cpp
+  src/settlement.cpp
   src/explain.cpp
   src/macro.cpp
   src/external.cpp
   src/industry.cpp
   src/inertia.cpp
+  src/crisis.cpp
   src/forces.cpp
   src/diplomacy.cpp
   src/offers.cpp

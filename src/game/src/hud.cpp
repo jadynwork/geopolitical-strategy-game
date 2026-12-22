@@ -407,6 +407,10 @@ void set_country_swatch(gsg::ui::PlayHud& hud, gsg::ui::WidgetId swatch,
 // The newest milestone of the last 30 days at the tab bar's right, the
 // player's own first (P3b).
 void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
+  // A threat of war comes before good news.
+  if (refresh_crisis_notice(hud, world)) {
+    return;
+  }
   constexpr std::uint64_t k_notice_days = 30;
   const auto today = world.forces().day();
   const gsg::MilestoneEvent* pick = nullptr;

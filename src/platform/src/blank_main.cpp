@@ -1129,6 +1129,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::string target;
       std::uint64_t day = 0;
     } diplo_reply;
+    CrisisFocus crisis_focus;
     // Time was running when an offer came in, so it runs on once answered.
     bool resume_after_offer = false;
     int law_hint = -1;  // law row under the pointer; its effects show instead
@@ -1145,6 +1146,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             gsg::law_effect_text(gsg::law_catalogue()[static_cast<std::size_t>(law_hint)]));
       }
       refresh_diplomacy(hud, sim.world(), selection);
+      refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
       if (!diplo_reply.text.empty()) {
         const auto* shown = selection && selection->place.found
                                 ? find_sim_country(sim.world(), selection->place.iso)
@@ -1167,6 +1169,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     auto enter_playing = [&] {
       screen = AppScreen::Playing;
       selection = std::nullopt;
+      crisis_focus = {};
       grab_point.reset();
       was_primary_down = false;
       gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Globe);
@@ -1790,6 +1793,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           dirty = true;
         }
         const auto day_before = sim.clock().day_index();
+        const auto threat_day = sim.world().forces().day();
         while (sim.clock().day_index() < sim_time.clock().day_index()) {
           const auto month = sim.clock().current_date().month;
           sim.world().advance_day(sim.rng());
@@ -1801,6 +1805,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         if (sim.clock().day_index() != day_before) {
           refresh_country_menu();
+        }
+        // Someone threatens the player: stop the clock and show the crisis, with
+        // what can be done about it.
+        if (sim.world().forces().day() != threat_day &&
+            new_threat_since(sim.world(), threat_day)) {
+          sim_time.pause();
+          focus_on_threat(sim.world(), selection, crisis_focus);
+          gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Diplomacy);
+          refresh_playing_labels();
+          dirty = true;
         }
         // A player engagement waits for Fight / Auto-resolve: hold time.
         if (warroom.wants_pause(sim.world()) && !sim_time.clock().paused()) {
@@ -2008,6 +2022,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         refresh_policy_rows(hud, sim.world());
         refresh_diplomacy(hud, sim.world(), selection);
+        refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
         bool clicked_ui = false;
         // An offer comes first. A click beside its card puts the offer off; it
         // stays on the Diplomacy page.
@@ -2083,6 +2098,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 (void)show_offer(hud, sim.world(), open[*row].id);
                 gsg::ui::layout_play_hud(hud, window.width(), window.height());
               }
+              dirty = true;
+            } else if (hud.notice_is_crisis && gsg::ui::is_notice(hud, *hit)) {
+              // The red tag leads to the crisis it is about.
+              focus_on_threat(sim.world(), selection, crisis_focus);
+              gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Diplomacy);
+              refresh_playing_labels();
+              dirty = true;
+            } else if (click_crisis_card(hud, sim.world(), selection, crisis_focus, *hit)) {
+              refresh_playing_labels();
               dirty = true;
             } else if (hit == hud.back_to_player_btn) {
               // Back to the player's country, which keeps its green layer.
@@ -2188,10 +2212,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   (void)gsg::declare_war(sim.world(), player_id, target->id);
                   dirty = true;
                 } else if (hit == hud.peace_btn) {
-                  const auto answer = gsg::offer_peace(sim.world(), player_id, target->id);
-                  peace_reply = std::string(gsg::accepts(answer) ? "Peace agreed: "
-                                                                 : "Peace refused: ") +
-                                std::string(gsg::peace_answer_text(answer));
+                  peace_reply = offer_peace_card(hud, sim.world(), target->id);
+                  dirty = true;
+                  borders_need_refresh = true;  // land may have changed hands
+                } else if (peace_card_click(hud, sim.world(), target->id, *hit)) {
                   dirty = true;
                 } else if (hit == hud.alliance_btn) {
                   // Same rule as the country menu: they accept only when

@@ -2,6 +2,7 @@
 
 #include "gsg/game/hud.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/crisis.hpp"
 #include "gsg/sim/forces.hpp"
 
 #include <algorithm>
@@ -186,11 +187,8 @@ bool show_offer(gsg::ui::PlayHud& hud, gsg::WorldState& world, std::uint32_t id)
 }
 
 std::optional<std::uint32_t> unseen_offer(const gsg::WorldState& world) {
-  const auto& me = world.player_country();
-  for (const auto& c : world.forces().crises()) {
-    if (c.target == me) {
-      return std::nullopt;
-    }
+  if (gsg::crisis_against(world, world.player_country())) {
+    return std::nullopt;
   }
   for (const auto& o : world.offers().open) {
     if (!o.seen) {
