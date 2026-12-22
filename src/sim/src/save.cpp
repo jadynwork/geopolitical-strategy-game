@@ -269,6 +269,9 @@ void write_offers(std::ostream& out, const OffersState& s) {
     out << key_for("offer", i, "reason") << '=' << static_cast<int>(o.reason) << '\n';
     out << key_for("offer", i, "third") << '=' << o.third << '\n';
     out << key_for("offer", i, "good") << '=' << static_cast<int>(o.good) << '\n';
+    if (o.kind == OfferKind::Peace) {
+      out << key_for("offer", i, "terms") << '=' << peace_terms_to_string(o.terms) << '\n';
+    }
     out << key_for("offer", i, "day") << '=' << o.day << '\n';
     out << key_for("offer", i, "day_ends") << '=' << o.day_ends << '\n';
     out << key_for("offer", i, "seen") << '=' << (o.seen ? 1 : 0) << '\n';
@@ -277,6 +280,9 @@ void write_offers(std::ostream& out, const OffersState& s) {
   for (std::size_t i = 0; i < s.sent.size(); ++i) {
     out << key_for("offer_sent", i, "country") << '=' << s.sent[i].country << '\n';
     out << key_for("offer_sent", i, "day") << '=' << s.sent[i].day << '\n';
+    if (s.sent[i].peace) {
+      out << key_for("offer_sent", i, "peace") << "=1\n";
+    }
   }
 }
 
@@ -304,6 +310,9 @@ void read_offers(const std::unordered_map<std::string, std::string>& map, Offers
     o.reason = code(key_for("offer", i, "reason"), OfferReason::Count);
     o.third = require_key(map, key_for("offer", i, "third"));
     o.good = code(key_for("offer", i, "good"), DealGood::Count);
+    if (o.kind == OfferKind::Peace) {
+      o.terms = peace_terms_from_string(require_key(map, key_for("offer", i, "terms")));
+    }
     o.day = u64(key_for("offer", i, "day"));
     o.day_ends = u64(key_for("offer", i, "day_ends"));
     o.seen = u64(key_for("offer", i, "seen")) != 0;
@@ -312,7 +321,8 @@ void read_offers(const std::unordered_map<std::string, std::string>& map, Offers
   const auto n_sent = u64("offer_sent_count");
   for (std::size_t i = 0; i < n_sent; ++i) {
     s.sent.push_back({require_key(map, key_for("offer_sent", i, "country")),
-                      u64(key_for("offer_sent", i, "day"))});
+                      u64(key_for("offer_sent", i, "day")),
+                      map.contains(key_for("offer_sent", i, "peace"))});
   }
 }
 

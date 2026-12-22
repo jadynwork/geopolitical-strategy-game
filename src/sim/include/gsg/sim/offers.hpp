@@ -1,6 +1,6 @@
 #pragma once
 // Offers AI countries make to the player: an alliance, a trade agreement, a
-// shipment of goods one side is short of. Each carries the reason it was made,
+// shipment of goods one side is short of, peace. Each carries the reason it was made,
 // so the screen can say why. The player accepts, declines, or lets it lapse.
 //
 // Only a country with something to gain asks. The score behind each offer adds
@@ -11,6 +11,11 @@
 //
 // Peacetime offers are weighed once a month. The best one goes out, at most
 // one every k_gap_days, one a year per country and k_max_open at a time.
+//
+// A country at war with the player offers peace as soon as it would take its
+// own terms (settlement.hpp), on top of those limits.
+
+#include "gsg/sim/settlement.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +32,7 @@ enum class OfferKind : std::uint8_t {
   TradeAgreement,
   BuyGoods,   ///< it is short and wants to buy from the player
   SellGoods,  ///< the player is short and it has goods to spare
+  Peace,
   Count,
 };
 
@@ -43,6 +49,13 @@ enum class OfferReason : std::uint8_t {
   CommonEnemy,     ///< `third` is at war with the player and hostile to it
   Shortage,        ///< it is running low on the good
   PlayerShortage,  ///< the player is running low on the good
+  // Peace, after the PeaceAnswer behind it.
+  Beaten,       ///< all its land is occupied
+  CapitalLost,  ///< its capital has fallen
+  Exhausted,    ///< its people have had enough of the war
+  GoalHeld,     ///< it has what it went to war for
+  LongWar,      ///< the war has dragged on for years
+  NeverWanted,  ///< it was attacked and wants to go home
   Count,
 };
 
@@ -56,6 +69,7 @@ struct DiploOffer {
   OfferReason reason{OfferReason::Friendship};
   std::string third;
   DealGood good{DealGood::Food};
+  PeaceTerms terms;  ///< Peace only
   std::uint64_t day{0};
   std::uint64_t day_ends{0};
   /// The player has been shown it (the screen sets this).
@@ -68,12 +82,13 @@ struct DiploOffer {
 struct OfferRecord {
   std::string country;
   std::uint64_t day{0};
+  bool peace{false};  ///< a peace offer, which has its own cooldown
 
   [[nodiscard]] friend bool operator==(const OfferRecord&, const OfferRecord&) = default;
 };
 
 struct OffersState {
-  std::vector<DiploOffer> open;  ///< oldest first
+  std::vector<DiploOffer> open;  ///< peace first, then oldest first
   std::vector<OfferRecord> sent;
   std::uint32_t next_id{1};
 
@@ -89,6 +104,10 @@ struct OfferParams {
   static constexpr std::uint64_t k_open_days = 60;
   static constexpr std::uint64_t k_cooldown_days = 365;
   static constexpr std::size_t k_max_open = 3;
+  /// Days between two looks at a war, and between two peace offers from one
+  /// country.
+  static constexpr std::uint64_t k_peace_weigh_days = 10;
+  static constexpr std::uint64_t k_peace_cooldown_days = 90;
 
   // Trade agreement: relation + k_trade_stance · stance + k_trade_market ·
   // min(1, the player's GDP / its own), less for a country across the sea,
@@ -132,7 +151,7 @@ struct OfferParams {
 };
 
 /// One day: drops offers that ran out or no longer make sense, and on
-/// weighing days may add one. Called from WorldState::advance_day. Does
+/// weighing days may add some. Called from WorldState::advance_day. Does
 /// nothing without a player country.
 void apply_offers_day(WorldState& world) noexcept;
 
@@ -144,6 +163,10 @@ void apply_offers_day(WorldState& world) noexcept;
 /// Days of its own use `country` holds of a good; negative when it uses none.
 [[nodiscard]] double days_of_good(const WorldState& world, std::string_view country,
                                   DealGood good);
+
+/// The peace AI country `from` would offer the player today. False when they
+/// are not at war or it would rather fight on.
+[[nodiscard]] bool peace_offer(const WorldState& world, std::string_view from, DiploOffer& out);
 
 /// Whether accepting it would still work.
 [[nodiscard]] bool offer_stands(const WorldState& world, const DiploOffer& offer);

@@ -83,7 +83,37 @@ void test_offers(gsg::WorldState& world) {
   expect(unseen_offer(world) == 9u, "a new offer is waiting");
   world.forces().crises().push_back({1, "RUS", "USA", gsg::WarReason::BorderHostility, 0, 60, 1.0});
   expect(!unseen_offer(world), "a threat to the player comes first");
+  o.kind = K::Peace;
+  world.offers().open = {o};
+  expect(unseen_offer(world) == 9u, "peace does not wait for the threat to pass");
   world.forces().crises().clear();
+  // Peace over land each side took: the card says what happens to it.
+  const double relation = world.relation_between("USA", "CAN");
+  std::vector<std::string> theirs;
+  for (auto& r : world.regions()) {
+    if (r.country == "CAN" && theirs.size() < 2) theirs.push_back(r.id);
+  }
+  (void)world.set_war("USA", "CAN", true);
+  for (auto& r : world.regions()) {
+    if (r.id == theirs[0] || r.id == theirs[1]) (void)gsg::capture_region(world, r, "USA");
+  }
+  o.terms.ceded = {theirs[0]};
+  world.offers().open = {o};
+  const auto peace = offer_view(world, o);
+  expect(peace.lines[0].text.starts_with("You keep ") &&
+             peace.lines[1].text.starts_with("You give back "),
+         "a peace card says who gets what");
+  expect(show_offer(hud, world, 9) &&
+             answer_offer(hud, world, true) == "You are at peace with Canada" &&
+             !world.at_war("USA", "CAN"),
+         "making peace ends the war");
+  for (auto& r : world.regions()) {
+    if (r.id == theirs[0]) r.country = "CAN";
+  }
+  (void)world.set_relation("USA", "CAN", relation);
+  o.kind = K::TradeAgreement;
+  o.terms = {};
+  world.offers().open = {o};
   expect(show_offer(hud, world, 9) && hud.decision.open && !unseen_offer(world), "shown once");
   refresh_offers(hud, world);
   expect(hud.decision.open, "the card stays while the offer does");

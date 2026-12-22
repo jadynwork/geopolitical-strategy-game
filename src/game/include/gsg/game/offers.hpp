@@ -25,8 +25,8 @@ void refresh_offers(gsg::ui::PlayHud& hud, const gsg::WorldState& world);
 /// is gone.
 bool show_offer(gsg::ui::PlayHud& hud, gsg::WorldState& world, std::uint32_t id);
 
-/// The next offer the player has not been shown. None while a country is
-/// threatening the player: that comes first.
+/// The next offer the player has not been shown. While a country is
+/// threatening the player only peace offers come through: the threat is first.
 [[nodiscard]] std::optional<std::uint32_t> unseen_offer(const gsg::WorldState& world);
 
 /// Accepts or declines the offer on the card, closes the card, and returns

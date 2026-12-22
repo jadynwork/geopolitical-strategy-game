@@ -3,6 +3,7 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/offers.hpp"
 #include "gsg/sim/save.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "test_harness.hpp"
@@ -75,7 +76,125 @@ void run_offers(gsg::WorldState& world, std::uint64_t from, std::uint64_t to) {
   }
 }
 
+// The player attacked bbb, which has a second region, long enough ago that bbb
+// will talk about peace.
+gsg::WorldState make_war() {
+  auto world = make_world();
+  auto regions = world.regions();
+  auto extra = regions[1];
+  extra.id = extra.name = "bbb_1";
+  regions.push_back(extra);
+  world.set_regions(std::move(regions));
+  GSG_EXPECT(gsg::declare_war(world, "aaa", "bbb"));
+  return world;
+}
+
+void take(gsg::WorldState& world, const std::string& captor, const std::string& id) {
+  for (auto& r : world.regions()) {
+    if (r.id == id) (void)gsg::capture_region(world, r, captor);
+  }
+}
+
+void exhaust(gsg::WorldState& world, const char* id) {
+  world.find_country(id)->inertia.war_exhaustion = gsg::ForcesParams::k_peace_exhaustion;
+}
+
+constexpr std::uint64_t k_talk = gsg::ForcesParams::k_peace_min_war_days;
+
 } // namespace
+
+GSG_TEST(offers_peace_comes_from_a_country_that_has_had_enough) {
+  auto world = make_war();
+  // Too soon, then on the first look after that.
+  run_offers(world, 1, k_talk - 1);
+  GSG_EXPECT(world.offers().open.empty());
+  run_offers(world, k_talk, k_talk + 10);
+  GSG_EXPECT(world.offers().open.size() == 1);
+  const auto offer = world.offers().open.front();
+  GSG_EXPECT(offer.kind == OfferKind::Peace && offer.from == "bbb");
+  GSG_EXPECT(offer.reason == OfferReason::NeverWanted);
+  GSG_EXPECT(gsg::accept_offer(world, offer.id));
+  GSG_EXPECT(!world.at_war("aaa", "bbb"));
+  GSG_EXPECT(world.offers().open.empty());
+}
+
+GSG_TEST(offers_peace_saying_no_costs_nothing_and_comes_again) {
+  auto world = make_war();
+  run_offers(world, k_talk, k_talk + 10);
+  GSG_EXPECT(world.offers().open.size() == 1);
+  const auto first = world.offers().open.front();
+  const double relation = world.relation_between("aaa", "bbb");
+  GSG_EXPECT(gsg::decline_offer(world, first.id));
+  GSG_EXPECT(world.at_war("aaa", "bbb"));
+  GSG_EXPECT(world.relation_between("aaa", "bbb") == relation);
+  run_offers(world, first.day + 1, first.day + OfferParams::k_peace_cooldown_days - 1);
+  GSG_EXPECT(world.offers().open.empty());
+  run_offers(world, first.day + OfferParams::k_peace_cooldown_days,
+             first.day + OfferParams::k_peace_cooldown_days + 10);
+  GSG_EXPECT(world.offers().open.size() == 1);
+}
+
+GSG_TEST(offers_peace_keeps_up_with_the_front) {
+  auto world = make_war();
+  exhaust(world, "bbb");
+  take(world, "aaa", "bbb_1");
+  set_day(world, k_talk);
+  DiploOffer offer;
+  GSG_EXPECT(gsg::peace_offer(world, "bbb", offer));
+  GSG_EXPECT(offer.reason == OfferReason::Exhausted);
+  offer.id = 1;
+  offer.terms.ceded = {"bbb_1"};
+  world.offers().open = {offer};
+  GSG_EXPECT(gsg::offer_stands(world, offer));
+  // bbb wins the region back: the same offer now carries terms that work.
+  take(world, "bbb", "bbb_1");
+  GSG_EXPECT(!gsg::offer_stands(world, offer));
+  GSG_EXPECT(!gsg::accept_offer(world, 1));
+  GSG_EXPECT(world.at_war("aaa", "bbb"));
+  world.offers().open = {offer};
+  run_offers(world, k_talk + 1, k_talk + 1);
+  GSG_EXPECT(world.offers().open.size() == 1 && world.offers().open.front().id == 1);
+  GSG_EXPECT(world.offers().open.front().terms.ceded.empty());
+  GSG_EXPECT(gsg::accept_offer(world, 1));
+  GSG_EXPECT(!world.at_war("aaa", "bbb"));
+}
+
+GSG_TEST(offers_peace_reaches_a_player_who_has_lost_everything) {
+  auto world = make_world();
+  auto& home = world.regions().front();
+  home.population *= 0.1;
+  home.gdp *= 0.1;
+  GSG_EXPECT(gsg::declare_war(world, "bbb", "aaa"));
+  take(world, "bbb", "aaa_cap");
+  exhaust(world, "bbb");
+  run_offers(world, k_talk, k_talk + 10);
+  GSG_EXPECT(world.offers().open.size() == 1);
+  GSG_EXPECT(world.offers().open.front().kind == OfferKind::Peace);
+}
+
+GSG_TEST(offers_peace_does_not_wait_behind_other_offers) {
+  auto world = make_war();
+  (void)world.set_relation("aaa", "ccc", 0.5);
+  run_offers(world, 30, 30);
+  GSG_EXPECT(world.offers().open.size() == 1);
+  exhaust(world, "bbb");
+  run_offers(world, 31, 40);
+  GSG_EXPECT(world.offers().open.size() == 2);
+  GSG_EXPECT(world.offers().open.front().kind == OfferKind::Peace);
+  GSG_EXPECT(world.offers().open.back().from == "ccc");
+}
+
+GSG_TEST(offers_peace_survives_a_save) {
+  gsg::Simulation sim;
+  sim.world() = make_war();
+  run_offers(sim.world(), k_talk, k_talk + 10);
+  GSG_EXPECT(sim.world().offers().open.size() == 1);
+  sim.world().offers().open.front().terms.ceded = {"bbb_1", "bbb_cap"};
+  gsg::Simulation loaded;
+  gsg::deserialize_simulation(loaded, gsg::serialize_simulation(sim));
+  GSG_EXPECT(loaded.world().offers() == sim.world().offers());
+  GSG_EXPECT(loaded.world().offers().sent.front().peace);
+}
 
 GSG_TEST(offers_need_a_reason) {
   auto world = make_world();

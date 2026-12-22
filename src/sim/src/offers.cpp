@@ -225,8 +225,54 @@ struct Pair {
 [[nodiscard]] bool on_cooldown(const OffersState& state, const std::string& country,
                                std::uint64_t day) {
   return std::any_of(state.sent.begin(), state.sent.end(), [&](const OfferRecord& r) {
-    return r.country == country && day < r.day + OP::k_cooldown_days;
+    return !r.peace && r.country == country && day < r.day + OP::k_cooldown_days;
   });
+}
+
+[[nodiscard]] OfferReason reason_of(PeaceAnswer answer) noexcept {
+  switch (answer) {
+    case PeaceAnswer::AcceptBeaten: return OfferReason::Beaten;
+    case PeaceAnswer::AcceptCapitalLost: return OfferReason::CapitalLost;
+    case PeaceAnswer::AcceptExhausted: return OfferReason::Exhausted;
+    case PeaceAnswer::AcceptGoalHeld:
+    case PeaceAnswer::AcceptGains: return OfferReason::GoalHeld;
+    case PeaceAnswer::AcceptLongWar: return OfferReason::LongWar;
+    default: return OfferReason::NeverWanted;
+  }
+}
+
+/// Files an offer: remembers who sent it, and puts peace ahead of the rest.
+void send(OffersState& state, DiploOffer offer) {
+  const bool peace = offer.kind == OfferKind::Peace;
+  offer.id = state.next_id++;
+  std::erase_if(state.sent, [&](const OfferRecord& r) {
+    return (r.country == offer.from && r.peace == peace) ||
+           offer.day >= r.day + OP::k_cooldown_days;
+  });
+  state.sent.push_back({offer.from, offer.day, peace});
+  const auto at = peace ? std::find_if(state.open.begin(), state.open.end(),
+                                       [](const DiploOffer& o) {
+                                         return o.kind != OfferKind::Peace;
+                                       })
+                        : state.open.end();
+  state.open.insert(at, std::move(offer));
+}
+
+/// Every country at war with the player that is ready to end it says so.
+void offer_peace_day(WorldState& world, std::uint64_t day) {
+  auto& state = world.offers();
+  for (const auto& c : world.countries()) {
+    if (!world.at_war(world.player_country(), c.id) ||
+        std::any_of(state.sent.begin(), state.sent.end(), [&](const OfferRecord& r) {
+          return r.peace && r.country == c.id && day < r.day + OP::k_peace_cooldown_days;
+        })) {
+      continue;
+    }
+    DiploOffer offer;
+    if (peace_offer(world, c.id, offer)) {
+      send(state, std::move(offer));
+    }
+  }
 }
 
 [[nodiscard]] std::vector<DiploOffer>::iterator find_open(OffersState& state, std::uint32_t id) {
@@ -285,8 +331,33 @@ double days_of_good(const WorldState& world, std::string_view country, DealGood 
                           [static_cast<std::size_t>(good)];
 }
 
+bool peace_offer(const WorldState& world, std::string_view from, DiploOffer& out) {
+  const auto& me = world.player_country();
+  if (!world.at_war(me, from)) return false;
+  DiploOffer offer;
+  offer.kind = OfferKind::Peace;
+  offer.from = std::string(from);
+  offer.terms = settlement_terms(world, from, me);
+  const PeaceAnswer answer = peace_answer(world, me, from, offer.terms);
+  if (!accepts(answer)) return false;
+  offer.reason = reason_of(answer);
+  offer.day = world.forces().day();
+  offer.day_ends = offer.day + OP::k_open_days;
+  out = std::move(offer);
+  return true;
+}
+
 bool offer_stands(const WorldState& world, const DiploOffer& offer) {
   const auto& me = world.player_country();
+  if (offer.kind == OfferKind::Peace) {
+    // Not when the front has moved over land it would settle.
+    const auto occupied = occupied_between(world, me, offer.from);
+    return world.at_war(me, offer.from) &&
+           std::all_of(offer.terms.ceded.begin(), offer.terms.ceded.end(), [&](const auto& id) {
+             return std::any_of(occupied.begin(), occupied.end(),
+                                [&](const OccupiedRegion& o) { return o.region == id; });
+           });
+  }
   if (!world.find_country(me) || !world.find_country(offer.from) ||
       !world.can_trade(me, offer.from)) {
     return false;
@@ -300,6 +371,7 @@ bool offer_stands(const WorldState& world, const DiploOffer& offer) {
       return resource_deal_open(world, me, offer.from, offer.good);
     case OfferKind::SellGoods:
       return resource_deal_open(world, offer.from, me, offer.good);
+    case OfferKind::Peace:
     case OfferKind::Count: break;
   }
   return false;
@@ -312,25 +384,32 @@ void apply_offers_day(WorldState& world) noexcept {
   }
   try {
     const std::uint64_t day = world.forces().day();
+    // The front moves under a peace offer: put today's terms in its place.
+    for (auto& o : state.open) {
+      DiploOffer fresh;
+      if (o.kind == OfferKind::Peace && !offer_stands(world, o) &&
+          peace_offer(world, o.from, fresh)) {
+        o.terms = std::move(fresh.terms);
+        o.reason = fresh.reason;
+      }
+    }
     std::erase_if(state.open, [&](const DiploOffer& o) {
       return day >= o.day_ends || !offer_stands(world, o);
     });
+    if (day % OP::k_peace_weigh_days == 0) {
+      offer_peace_day(world, day);
+    }
     if (day < OP::k_first_day || day % OP::k_weigh_days != 0 ||
         state.open.size() >= OP::k_max_open ||
-        std::any_of(state.sent.begin(), state.sent.end(),
-                    [&](const OfferRecord& r) { return day < r.day + OP::k_gap_days; })) {
+        std::any_of(state.sent.begin(), state.sent.end(), [&](const OfferRecord& r) {
+          return !r.peace && day < r.day + OP::k_gap_days;
+        })) {
       return;
     }
     DiploOffer offer;
-    if (!best_offer(world, offer)) {
-      return;
+    if (best_offer(world, offer)) {
+      send(state, std::move(offer));
     }
-    offer.id = state.next_id++;
-    std::erase_if(state.sent, [&](const OfferRecord& r) {
-      return r.country == offer.from || day >= r.day + OP::k_cooldown_days;
-    });
-    state.sent.push_back({offer.from, day});
-    state.open.push_back(std::move(offer));
   } catch (...) {
     // Out of memory: no offer today.
   }
@@ -355,6 +434,7 @@ bool accept_offer(WorldState& world, std::uint32_t id) {
       return carry_out_deal(world, me, offer.from, offer.good);
     case OfferKind::SellGoods:
       return carry_out_deal(world, offer.from, me, offer.good);
+    case OfferKind::Peace: return apply_settlement(world, offer.from, me, offer.terms);
     case OfferKind::Count: break;
   }
   return false;

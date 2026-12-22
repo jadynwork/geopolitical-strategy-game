@@ -3,8 +3,10 @@
 #include "gsg/game/hud.hpp"
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/settlement.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -60,9 +62,36 @@ using gsg::ui::TextStyle;
       return "You have only " +
              supply_text(gsg::days_of_good(world, world.player_country(), o.good), o.good) +
              " left";
+    case OfferReason::Beaten: return "They have no land left to fight from";
+    case OfferReason::CapitalLost: return "Their capital has fallen";
+    case OfferReason::Exhausted: return "Their people have had enough of the war";
+    case OfferReason::GoalHeld: return "They have what they wanted";
+    case OfferReason::LongWar: return "The war has gone on too long";
+    case OfferReason::NeverWanted: return "They never wanted this war";
     case OfferReason::Count: break;
   }
   return {};
+}
+
+/// The peace terms, one card line for each thing that changes hands.
+[[nodiscard]] std::vector<gsg::ui::DecisionLine> terms_lines(const gsg::WorldState& world,
+                                                             const DiploOffer& o) {
+  std::vector<gsg::ui::DecisionLine> lines;
+  const std::string text =
+      gsg::peace_terms_text(world, world.player_country(), o.from, o.terms);
+  for (std::size_t at = 0; at < text.size();) {
+    const auto end = std::min(text.find("; ", at), text.size());
+    std::string part = text.substr(at, end - at);
+    part[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(part[0])));
+    const bool loss = part.starts_with("They keep") || part.starts_with("You give back");
+    const bool gain = part.starts_with("You keep") || part.starts_with("They give back");
+    lines.push_back({Icon::Flag, std::move(part),
+                     loss   ? TextStyle::Warning
+                     : gain ? TextStyle::Good
+                            : TextStyle::Body});
+    at = end + 2;
+  }
+  return lines;
 }
 
 /// "alliance", "trade agreement", "wants to buy food": after the name.
@@ -72,6 +101,7 @@ using gsg::ui::TextStyle;
     case OfferKind::TradeAgreement: return "trade agreement";
     case OfferKind::BuyGoods: return std::string("buys your ") + good_name(o.good);
     case OfferKind::SellGoods: return std::string("sells you ") + good_name(o.good);
+    case OfferKind::Peace: return "peace";
     case OfferKind::Count: break;
   }
   return {};
@@ -145,6 +175,15 @@ gsg::ui::DecisionView offer_view(const gsg::WorldState& world, const DiploOffer&
       v.lines.push_back({Icon::TrendingUp, "Relations grow a little warmer", TextStyle::Good});
       break;
     }
+    case OfferKind::Peace:
+      v.icon = Icon::Scale;
+      v.title = "Offers peace";
+      v.lines = terms_lines(world, o);
+      v.lines.push_back({Icon::Shield, "The fighting stops at once", TextStyle::Good});
+      v.note = "To ask for other terms, pick them on the Diplomacy page";
+      v.accept = "Make peace";
+      v.decline = "Fight on";
+      break;
     case OfferKind::Count: break;
   }
   return v;
@@ -187,13 +226,11 @@ bool show_offer(gsg::ui::PlayHud& hud, gsg::WorldState& world, std::uint32_t id)
 
 std::optional<std::uint32_t> unseen_offer(const gsg::WorldState& world) {
   const auto& me = world.player_country();
-  for (const auto& c : world.forces().crises()) {
-    if (c.target == me) {
-      return std::nullopt;
-    }
-  }
+  const auto& crises = world.forces().crises();
+  const bool threatened = std::any_of(crises.begin(), crises.end(),
+                                      [&](const gsg::Crisis& c) { return c.target == me; });
   for (const auto& o : world.offers().open) {
-    if (!o.seen) {
+    if (!o.seen && (o.kind == OfferKind::Peace || !threatened)) {
       return o.id;
     }
   }
@@ -210,7 +247,8 @@ std::string answer_offer(gsg::ui::PlayHud& hud, gsg::WorldState& world, bool acc
   const std::string them = name_of(world, o.from);
   if (!accept) {
     (void)gsg::decline_offer(world, o.id);
-    return "You turned " + them + " down";
+    return o.kind == OfferKind::Peace ? "The war with " + them + " goes on"
+                                      : "You turned " + them + " down";
   }
   if (!gsg::accept_offer(world, o.id)) {
     return them + " can no longer keep that offer";
@@ -220,6 +258,7 @@ std::string answer_offer(gsg::ui::PlayHud& hud, gsg::WorldState& world, bool acc
     case OfferKind::TradeAgreement: return "Trade agreement signed with " + them;
     case OfferKind::BuyGoods: return std::string("Sold ") + good_name(o.good) + " to " + them;
     case OfferKind::SellGoods: return std::string("Bought ") + good_name(o.good) + " from " + them;
+    case OfferKind::Peace: return "You are at peace with " + them;
     case OfferKind::Count: break;
   }
   return {};
