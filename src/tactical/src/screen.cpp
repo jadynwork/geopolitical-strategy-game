@@ -2088,6 +2088,14 @@ void BattleScreen::update(const BattleInput& input, double dt) { impl_->update(i
 
 void BattleScreen::render(gsg::draw::Image& out) { impl_->render(out); }
 
+void BattleScreen::set_gpu_mode(bool on) { impl_->renderer.set_gpu_record(on); }
+
+bool BattleScreen::gpu_mode() const { return impl_->renderer.gpu_record(); }
+
+const GpuStaticScene& BattleScreen::gpu_static_scene() { return impl_->renderer.gpu_static(); }
+
+const GpuFrame& BattleScreen::gpu_frame() const { return impl_->renderer.gpu_frame(); }
+
 bool BattleScreen::animating() const {
   return !impl_->queue.empty() || !impl_->tracers.empty() || !impl_->floaters.empty() ||
          !impl_->blasts.empty() || impl_->follow || impl_->toast_t > 0.f || impl_->banner_flash > 0.f;
