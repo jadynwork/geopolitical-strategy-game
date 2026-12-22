@@ -128,6 +128,103 @@ void test_offers(gsg::WorldState& world) {
   (void)world.set_trade_pact("USA", "CAN", false);
 }
 
+void test_peace_card(gsg::WorldState& world) {
+  using A = gsg::DiploAction;
+  namespace ui = gsg::ui;
+  const auto owner = [&](const std::string& id) {
+    for (const auto& r : world.regions()) {
+      if (r.id == id) return r.country;
+    }
+    return std::string();
+  };
+  const auto take = [&](const std::string& captor, const std::string& from, std::size_t count) {
+    std::vector<std::string> taken;
+    const auto capital = world.find_country(from)->capital_region;
+    for (auto& r : world.regions()) {
+      if (taken.size() < count && r.country == from && r.id != capital) {
+        (void)gsg::capture_region(world, r, captor);
+        taken.push_back(r.id);
+      }
+    }
+    return taken;
+  };
+  auto hud = ui::build_play_hud(1280, 720);
+  PlaceSelection pick;
+  pick.place.found = true;
+  pick.place.iso = "FRA";
+  const std::optional<PlaceSelection> selection = pick;
+  const auto show = [&] {
+    ui::set_play_tab(hud, ui::PlayTab::Diplomacy);
+    refresh_diplomacy(hud, world, selection);
+    ui::layout_play_hud(hud, 1280, 720);
+  };
+  const auto on = [&](ui::WidgetId id) { return hud.ui.find(id)->visible; };
+  const auto text = [&](ui::WidgetId id) { return hud.ui.find(id)->text; };
+
+  show();
+  expect(!on(hud.peace.panel) && !on(hud.peace_btn), "no peace card without a war");
+  expect(world.set_war("USA", "FRA", true), "war starts");
+  world.find_country("USA")->army_strength = 50.0;
+  world.find_country("FRA")->army_strength = 1.0;
+  world.find_country("FRA")->inertia.war_exhaustion = gsg::ForcesParams::k_peace_exhaustion;
+  const auto mine = take("USA", "FRA", 7);
+  show();
+  expect(on(hud.peace.panel) && on(hud.peace_btn), "terms they accept can be offered");
+  expect(text(hud.peace.answer).starts_with("France accepts: "), "the card gives their answer");
+  expect(on(hud.peace.more_btn), "more regions than rows can be paged");
+  expect(!on(hud.peace.best_btn), "the card starts on the best deal");
+  expect(peace_card_click(hud, world, "FRA", hud.peace.more_btn), "paging is a card click");
+  show();
+  expect(!hud.peace.rows[1].region.empty() && hud.peace.rows[2].region.empty(),
+         "the second page shows the other two");
+  // Ask for everything: too much. Best deal goes back.
+  for (int page = 0; page < 2; ++page) {
+    for (const auto& row : hud.peace.rows) {
+      if (!row.region.empty()) (void)peace_card_click(hud, world, "FRA", row.keep_btn);
+    }
+    (void)peace_card_click(hud, world, "FRA", hud.peace.more_btn);
+    show();
+  }
+  expect(peace_card_terms(hud, world, "FRA").ceded.size() == mine.size(), "all seven are asked for");
+  expect(!on(hud.peace_btn) && on(hud.peace.best_btn) &&
+             text(hud.peace.answer) == "France refuses: you ask for too much",
+         "an ask over their limit is refused before it is made");
+  expect(peace_card_click(hud, world, "FRA", hud.peace.best_btn), "best deal is a card click");
+  // Hand back the first row's region, and sign.
+  show();
+  const auto freed = hud.peace.rows[0].region;
+  expect(peace_card_click(hud, world, "FRA", hud.peace.rows[0].back_btn), "a region is given back");
+  show();
+  const auto terms = peace_card_terms(hud, world, "FRA");
+  auto menu = country_menu_entries(world, "FRA");
+  const auto* menu_peace = entry(menu, A::MakePeace);
+  expect(menu_peace && menu_peace->enabled, "the country menu can sign too");
+  expect(offer_peace_card(hud, world, "FRA").starts_with("Peace signed. "), "peace is signed");
+  expect(owner(freed) == "FRA" && !world.at_war("USA", "FRA"), "the region goes back");
+  for (const auto& id : terms.ceded) expect(owner(id) == "USA", "ceded land stays");
+  show();
+  expect(!on(hud.peace.panel), "the card leaves with the war");
+
+  // A losing player is not made to sign land away by one click.
+  expect(world.set_war("USA", "FRA", true), "war starts again");
+  world.find_country("FRA")->inertia.war_exhaustion = 0.0;
+  world.find_country("FRA")->army_strength = 500.0;
+  const auto lost = take("FRA", "USA", 2);
+  show();
+  expect(peace_card_terms(hud, world, "FRA").ceded.empty(), "own land is not offered unasked");
+  expect(!on(hud.peace_btn) && on(hud.peace.best_btn), "their price is one click away");
+  menu = country_menu_entries(world, "FRA");
+  const auto* blocked = entry(menu, A::MakePeace);
+  expect(blocked && !blocked->enabled &&
+             blocked->detail == "No, it wants to keep 2 of your regions",
+         "the country menu names the price and does not sign");
+  (void)peace_card_click(hud, world, "FRA", hud.peace.best_btn);
+  show();
+  expect(on(hud.peace_btn), "their price can be paid");
+  (void)offer_peace_card(hud, world, "FRA");
+  for (const auto& id : lost) expect(owner(id) == "FRA", "paid with the land they took");
+}
+
 void test_politics_line(gsg::WorldState& world) {
   auto* country = world.find_country("USA");
   expect(country != nullptr, "player exists");
@@ -198,6 +295,8 @@ int main() {
   test_country_menu(sim.world());
   test_offers(sim.world());
   test_politics_line(sim.world());
+  (void)sim.world().seed_starting_programs({});
+  test_peace_card(sim.world());
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";
     return 1;

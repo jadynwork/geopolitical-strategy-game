@@ -34,6 +34,9 @@ struct SettlementParams {
   /// An AI country opens with this share of what it would yield, so there is
   /// room to bargain.
   static inline double k_opening_offer = 0.5;
+  /// With this share of the country occupied it counts as losing, as it does
+  /// when exhausted or without its capital, and yields land.
+  static inline double k_losing_occupied = 0.25;
 };
 
 /// What a peace deal does with the land the two sides took from each other.
@@ -103,6 +106,9 @@ PeaceAnswer offer_peace(WorldState& world, std::string_view from, std::string_vi
 /// refuses any peace, the terms it comes closest to taking.
 [[nodiscard]] PeaceTerms best_terms(const WorldState& world, std::string_view from,
                                     std::string_view to);
+/// Regions of `loser` that `taker` holds and would keep for good.
+[[nodiscard]] int regions_lost(const WorldState& world, std::string_view loser,
+                               std::string_view taker, const PeaceTerms& terms);
 /// What AI country `from` would put to `to` today: each side keeps the war
 /// goals it holds, and a side that is losing yields some of what the other
 /// took. A capital never changes hands unless the war was to reclaim a

@@ -340,6 +340,15 @@ PeaceTerms best_terms(const WorldState& world, std::string_view from, std::strin
   return terms;
 }
 
+int regions_lost(const WorldState& world, std::string_view loser, std::string_view taker,
+                 const PeaceTerms& terms) {
+  int n = 0;
+  for (const auto& o : occupied_between(world, loser, taker)) {
+    if (o.owner == loser && has(terms.ceded, o.region)) ++n;
+  }
+  return n;
+}
+
 PeaceTerms settlement_terms(const WorldState& world, std::string_view from, std::string_view to) {
   PeaceTerms terms;
   for (const auto& [taker, giver] : {std::pair{from, to}, std::pair{to, from}}) {
@@ -360,7 +369,10 @@ PeaceTerms settlement_terms(const WorldState& world, std::string_view from, std:
     // yields part of what it would. Two AI countries settle on the goals.
     const auto& player = world.player_country();
     if (from != player && to != player) continue;
-    if (!v.landless && !v.capital_lost && !exhausted(world, *v.them)) continue;
+    if (!v.landless && !v.capital_lost && !exhausted(world, *v.them) &&
+        v.occupied_share() < SP::k_losing_occupied) {
+      continue;
+    }
     double budget = SP::k_opening_offer * yield_of(world, v);
     for (const auto& id : terms.ceded) {
       const auto it = std::find_if(v.occupied.begin(), v.occupied.end(),

@@ -2188,10 +2188,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   (void)gsg::declare_war(sim.world(), player_id, target->id);
                   dirty = true;
                 } else if (hit == hud.peace_btn) {
-                  const auto answer = gsg::offer_peace(sim.world(), player_id, target->id);
-                  peace_reply = std::string(gsg::accepts(answer) ? "Peace agreed: "
-                                                                 : "Peace refused: ") +
-                                std::string(gsg::peace_answer_text(answer));
+                  peace_reply = offer_peace_card(hud, sim.world(), target->id);
+                  dirty = true;
+                  borders_need_refresh = true;  // land may have changed hands
+                } else if (peace_card_click(hud, sim.world(), target->id, *hit)) {
                   dirty = true;
                 } else if (hit == hud.alliance_btn) {
                   // Same rule as the country menu: they accept only when

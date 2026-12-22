@@ -286,6 +286,7 @@ SettlementParams.k_yield_capital,0.35
 SettlementParams.k_yield_occupied,0.25
 SettlementParams.k_captured_weight,0.5
 SettlementParams.k_opening_offer,0.5
+SettlementParams.k_losing_occupied,0.25
 WarSupportParams.k_base,0.6
 WarSupportParams.k_trust,0.2
 WarSupportParams.k_rally,0.25
