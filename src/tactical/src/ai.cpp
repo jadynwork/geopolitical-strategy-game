@@ -1,6 +1,8 @@
 // Tactical AI: one shared brain for allied, enemy and auto-resolved player
-// units. It scores shots, grenades, heals and every reachable tile (cover vs
-// visible hostiles, shots it would get, pull toward the objective), then acts.
+// units. It scores shots, grenades, heals and the places it could walk to
+// (cover vs visible hostiles, shots it would get, pull toward the objective),
+// then acts. The places are spots against every piece of cover in range plus
+// a loose scatter over open ground.
 
 #include "gsg/tactical/battle.hpp"
 
@@ -64,14 +66,14 @@ private:
   }
 
   // Where this unit should head when it has nothing to shoot.
-  [[nodiscard]] Point goal_for(const Unit& u) const {
+  [[nodiscard]] Pos goal_for(const Unit& u) const {
     const bool attacking = friendly(u.side) == b_.setup_.player_is_attacker;
     const auto state = b_.control_state();
     const int my_team = friendly(u.side) ? 1 : -1;
-    Point best = u.pos;
+    Pos best = u.pos;
     float best_d = std::numeric_limits<float>::max();
     for (std::size_t i = 0; i < b_.map_.control_points.size(); ++i) {
-      const Point p = b_.map_.control_points[i].at;
+      const Pos p = center_of(b_.map_.control_points[i].at);
       // Attackers go for points they don't hold; defenders hold the nearest.
       const float d = dist(u.pos, p) +
                       (attacking && state[i] == my_team ? 8.f : 0.f);
@@ -93,25 +95,30 @@ private:
     return best;
   }
 
-  static float dist(Point a, Point c) {
-    const float dx = static_cast<float>(a.x - c.x);
-    const float dy = static_cast<float>(a.y - c.y);
-    return std::sqrt(dx * dx + dy * dy);
-  }
-
   struct ShotPick {
     int target = -1;
     float value = 0.f;
     int chance = 0;
   };
 
-  [[nodiscard]] ShotPick best_shot_from(const Unit& u, Point from) const {
+  [[nodiscard]] ShotPick best_shot_from(const Unit& u, Pos from) const {
     ShotPick pick;
-    for (const Unit* t : hostiles(u)) {
+    float unused = 0.f;
+    survey(u, from, hostiles(u), pick, unused);
+    return pick;
+  }
+
+  // Best shot from a spot, and how badly the hostiles in view could hit back
+  // there. One pass, since both need the same sight lines.
+  void survey(const Unit& u, Pos from, const std::vector<const Unit*>& targets, ShotPick& pick,
+              float& exposed) const {
+    for (const Unit* t : targets) {
       const HitChance h = b_.hit_chance_from(u.id, from, t->id);
       if (!h.visible) {
         continue;
       }
+      const Cover c = u.is_vehicle() ? Cover::None : b_.cover_against(from, t->pos);
+      exposed += c == Cover::Full ? 0.25f : c == Cover::Half ? 0.8f : 2.2f;
       const float avg = 0.5f * static_cast<float>(u.weapon.damage_min +
                                                   u.weapon.damage_max) +
                         (t->is_vehicle() ? static_cast<float>(
@@ -129,21 +136,6 @@ private:
         pick = {t->id, value, h.percent};
       }
     }
-    return pick;
-  }
-
-  // Exposure of a tile: how badly visible hostiles could hit us there.
-  [[nodiscard]] float exposure(const Unit& u, Point at) const {
-    float e = 0.f;
-    for (const Unit* t : hostiles(u)) {
-      if (dist(at, t->pos) > static_cast<float>(b_.sight_range()) ||
-          !b_.line_of_sight(t->pos, at)) {
-        continue;
-      }
-      const Cover c = u.is_vehicle() ? Cover::None : b_.cover_against(at, t->pos);
-      e += c == Cover::Full ? 0.25f : c == Cover::Half ? 0.8f : 2.2f;
-    }
-    return e;
   }
 
   [[nodiscard]] bool try_heal(int id) {
@@ -154,7 +146,7 @@ private:
     for (const auto& t : b_.units_) {
       if (t.active() && !hostile(u.side, t.side) && !t.is_vehicle() &&
           t.hp * 2 <= t.max_hp &&
-          std::max(std::abs(t.pos.x - u.pos.x), std::abs(t.pos.y - u.pos.y)) <= 1) {
+          dist(t.pos, u.pos) <= b_.treat_range()) {
         return b_.use_medkit(id, t.id) == ActionError::None;
       }
     }
@@ -166,18 +158,17 @@ private:
     if (u.grenades <= 0) {
       return false;
     }
-    Point best{-1, -1};
+    Pos best{-1.f, -1.f};
     float best_value = 0.f;
     for (const Unit* t : hostiles(u)) {
-      if (dist(u.pos, t->pos) > static_cast<float>(b_.grenade_range()) ||
+      if (dist(u.pos, t->pos) > b_.grenade_range() ||
           !b_.line_of_sight(u.pos, t->pos)) {
         continue;
       }
       float value = 0.f;
       bool friend_hit = false;
       for (const auto& o : b_.units_) {
-        if (!o.active() || std::abs(o.pos.x - t->pos.x) > 1 ||
-            std::abs(o.pos.y - t->pos.y) > 1) {
+        if (!o.active() || dist(o.pos, t->pos) > b_.blast_radius()) {
           continue;
         }
         if (hostile(u.side, o.side)) {
@@ -191,7 +182,7 @@ private:
         best = t->pos;
       }
     }
-    if (best.x >= 0 && best_value >= 2.f) {
+    if (best.x >= 0.f && best_value >= 2.f) {
       return b_.throw_grenade(id, best) == ActionError::None;
     }
     return false;
@@ -206,11 +197,13 @@ private:
     if (try_heal(id)) {
       return true;
     }
-    const ShotPick here = best_shot_from(u, u.pos);
+    ShotPick here;
+    float exposed = 0.f;
+    survey(u, u.pos, hostiles(u), here, exposed);
     if (try_grenade(id)) {
       return true;
     }
-    const bool flanked_now = exposure(u, u.pos) >= 2.f;
+    const bool flanked_now = exposed >= 2.f;
     // Good shot and not badly exposed: take it.
     if (here.target >= 0 && (here.chance >= 60 || (u.ap == 1 && here.chance >= 30) ||
                              (!flanked_now && here.chance >= 45))) {
@@ -236,61 +229,90 @@ private:
 
   bool move_to_best(int id) {
     const Unit& u = b_.units_[static_cast<std::size_t>(id)];
-    const auto reach = b_.reachable(id);
-    const Point goal = goal_for(u);
+    const MoveField field = b_.move_field(id);
+    const std::vector<const Unit*> enemies = hostiles(u);
+    const Pos goal = goal_for(u);
     const float here_goal = dist(u.pos, goal);
-    const bool engaged = best_shot_from(u, u.pos).target >= 0;
-    float best_score = score_tile(u, u.pos, goal, 0) + 0.5f;
-    Point best = u.pos;
-    for (std::size_t i = 0; i < reach.size(); ++i) {
-      const int cost = reach[i];
-      if (cost == 0) {
+    ShotPick here;
+    float exposed = 0.f;
+    survey(u, u.pos, enemies, here, exposed);
+    const bool engaged = here.target >= 0;
+    float best_score = score_spot(u, u.pos, goal, 0, enemies) + 0.5f;
+    Pos best = u.pos;
+    Pos dash = u.pos;
+    float dash_d = here_goal;
+    for (const Pos p : spots(u, field)) {
+      // Going by way of the middle of its cell is never shorter than the
+      // real walk, so a spot that passes here can be reached.
+      const int cell = b_.ground_.cell_of(p);
+      const float length = field.cost[static_cast<std::size_t>(cell)] +
+                           dist(b_.ground_.cell_center(cell), p);
+      if (length > field.range() || !b_.can_stand(id, p)) {
         continue;
+      }
+      const int cost = field.ap_for(length);
+      const float d = dist(p, goal) - 0.4f * static_cast<float>(static_cast<int>(b_.best_cover_at(p)));
+      if (d < dash_d) {
+        dash_d = d;
+        dash = p;
       }
       // Keep an action for shooting once in contact.
       if (engaged && cost >= u.ap) {
         continue;
       }
-      const Point p{static_cast<int>(i) % b_.map_.width,
-                    static_cast<int>(i) / b_.map_.width};
-      const float s = score_tile(u, p, goal, cost);
+      const float s = score_spot(u, p, goal, cost, enemies);
       if (s > best_score) {
         best_score = s;
         best = p;
       }
     }
-    if (best == u.pos) {
-      // Out of contact and nothing better: dash toward the goal.
-      if (!engaged && here_goal > 2.f) {
-        Point dash = u.pos;
-        float dash_d = here_goal;
-        for (std::size_t i = 0; i < reach.size(); ++i) {
-          if (reach[i] == 0) {
-            continue;
-          }
-          const Point p{static_cast<int>(i) % b_.map_.width,
-                        static_cast<int>(i) / b_.map_.width};
-          const float d = dist(p, goal) - 0.4f * static_cast<float>(
-                                                    static_cast<int>(b_.best_cover_at(p)));
-          if (d < dash_d) {
-            dash_d = d;
-            dash = p;
-          }
-        }
-        if (dash != u.pos) {
-          return b_.move(id, dash) == ActionError::None;
-        }
-      }
-      return false;
+    if (best != u.pos) {
+      return b_.walk(id, b_.plan_move(field, best)) == ActionError::None;
     }
-    return b_.move(id, best) == ActionError::None;
+    // Out of contact and nothing better: dash toward the goal.
+    if (!engaged && here_goal > 2.f && dash != u.pos) {
+      return b_.walk(id, b_.plan_move(field, dash)) == ActionError::None;
+    }
+    return false;
   }
 
-  [[nodiscard]] float score_tile(const Unit& u, Point p, Point goal,
-                                 int cost) const {
-    const ShotPick shot = best_shot_from(u, p);
+  // Places worth walking to: against cover, and one spot per square of open
+  // ground, shifted about so nobody lines up.
+  [[nodiscard]] std::vector<Pos> spots(const Unit& u, const MoveField& field) const {
+    std::vector<Pos> out;
+    const float range = field.range();
+    auto in_range = [&](Pos p) {
+      return dist(p, u.pos) <= range &&
+             field.cost[static_cast<std::size_t>(b_.ground_.cell_of(p))] < MoveField::k_unreachable;
+    };
+    if (!u.is_vehicle()) {
+      for (const Pos p : b_.ground_.cover_spots()) {
+        if (in_range(p)) {
+          out.push_back(p);
+        }
+      }
+    }
+    for (int y = 0; y < b_.map_.height; ++y) {
+      for (int x = 0; x < b_.map_.width; ++x) {
+        const std::uint32_t k = static_cast<std::uint32_t>(x * 73856093) ^
+                                static_cast<std::uint32_t>(y * 19349663);
+        const Pos p{static_cast<float>(x) + 0.25f + 0.5f * static_cast<float>(k % 17u) / 16.f,
+                    static_cast<float>(y) + 0.25f + 0.5f * static_cast<float>((k >> 5) % 17u) / 16.f};
+        if (in_range(p)) {
+          out.push_back(p);
+        }
+      }
+    }
+    return out;
+  }
+
+  [[nodiscard]] float score_spot(const Unit& u, Pos p, Pos goal, int cost,
+                                 const std::vector<const Unit*>& enemies) const {
+    ShotPick shot;
+    float exposed = 0.f;
+    survey(u, p, enemies, shot, exposed);
     const float offense = shot.value * 6.f;
-    const float expo = exposure(u, p) * 5.f;
+    const float expo = exposed * 5.f;
     const float approach = -dist(p, goal) * 0.8f;
     const float cover = static_cast<float>(static_cast<int>(b_.best_cover_at(p))) * 1.5f;
     const float travel = -static_cast<float>(cost) * 0.6f;

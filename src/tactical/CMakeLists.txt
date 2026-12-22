@@ -32,6 +32,7 @@ endif()
 add_library(gsg_tactical_core
   src/engagement.cpp
   src/mapgen.cpp
+  src/ground.cpp
   src/battle.cpp
   src/ai.cpp
 )
@@ -43,8 +44,12 @@ target_compile_options(gsg_tactical_core PRIVATE ${_gsg_tac_warn})
 # Battle screen: software 3D battlefield + HUD drawn into a gsg::draw::Image.
 add_library(gsg_tactical
   src/raster.cpp
+  src/shape.cpp
   src/models.cpp
+  src/soldier_model.cpp
+  src/vehicle_models.cpp
   src/scene.cpp
+  src/reach_outline.cpp
   src/hud.cpp
   src/screen.cpp
 )
@@ -62,6 +67,9 @@ endif()
 
 add_executable(gsg_tactical_scene_shot tools/scene_shot.cpp)
 target_link_libraries(gsg_tactical_scene_shot PRIVATE gsg_tactical)
+
+add_executable(gsg_tactical_model_shot tools/model_shot.cpp)
+target_link_libraries(gsg_tactical_model_shot PRIVATE gsg_tactical)
 
 add_executable(gsg_tactical_shot tools/battle_shot.cpp)
 target_link_libraries(gsg_tactical_shot PRIVATE gsg_tactical)
