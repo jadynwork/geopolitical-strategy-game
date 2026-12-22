@@ -70,7 +70,7 @@ EngagementSetup make_sample_setup(std::uint64_t seed) {
   EngagementSetup s;
   s.engagement_id = "sample-gao-b4";
   s.region_id = "MLI-GAO";
-  s.sector_name = "BATTLE OF GAO // SECTOR B-4";
+  s.sector_name = "BATTLE OF GAO // GAO, MALI";
   s.terrain = Terrain::Urban;
   s.seed = seed;
   s.attacker.company_id = "AFG-3";

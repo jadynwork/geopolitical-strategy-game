@@ -47,6 +47,11 @@ struct MapProjector {
   /// Optional: a screen pixel back to latitude / longitude (false off the
   /// map). With site_at it lets clicks move companies between sectors.
   std::function<bool(int x, int y, double& lat, double& lon)> unproject;
+  /// Optional (region view): where a state's companies and fights gather
+  /// when its centre (`lat`, `lon`, in and out) is out of view but the
+  /// camera is over that state, so they stay on screen up close. Return
+  /// false to keep the centre.
+  std::function<bool(const std::string& region, double& lat, double& lon)> anchor;
   /// 0 = whole globe, 1 = closest zoom.
   float detail = 1.f;
   /// The region view is open (a country and its states fill the screen),

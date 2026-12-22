@@ -784,9 +784,12 @@ GSG_TEST(battle_vehicle_losses_use_materials) {
   const double want = 3 * gsg::ForcesParams::k_materials_per_vehicle;
   GSG_EXPECT(std::abs(rep.attacker_materials_used - want) < 1e-9);
   GSG_EXPECT(rep.defender_materials_used == 0.0); // a garrison has no vehicles
-  // Taken from aaa's two regions, in proportion; bbb untouched.
-  GSG_EXPECT(std::abs(region(w, "aaa_cap")->materials - (100.0 - want / 2)) < 1e-9);
-  GSG_EXPECT(std::abs(region(w, "aaa_2")->materials - (100.0 - want / 2)) < 1e-9);
+  // Taken from aaa's two regions, in proportion, with the ammunition fired
+  // (fix log item 19); bbb untouched.
+  GSG_EXPECT(rep.attacker_ammo_used > 0.0);
+  const double spent = want + rep.attacker_ammo_used;
+  GSG_EXPECT(std::abs(region(w, "aaa_cap")->materials - (100.0 - spent / 2)) < 1e-9);
+  GSG_EXPECT(std::abs(region(w, "aaa_2")->materials - (100.0 - spent / 2)) < 1e-9);
   GSG_EXPECT(region(w, "bbb_2")->materials == 100.0);
 }
 

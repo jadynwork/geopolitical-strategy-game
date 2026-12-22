@@ -216,6 +216,14 @@ void test_prefix_bytes_never_splits() {
   expect(prefix_bytes(name, 99) == name.size(), "long limit keeps whole string");
 }
 
+void test_to_upper_keeps_accents() {
+  using namespace gsg::text;
+  expect(to_upper("Sk\xC3\xA5ne l\xC3\xA4n") == "SK\xC3\x85NE L\xC3\x84N", "Skåne län -> SKÅNE LÄN");
+  expect(to_upper("\xC5\x82\xC3\xB3" "dzkie") == "\xC5\x81\xC3\x93" "DZKIE", "łódzkie -> ŁÓDZKIE");
+  expect(to_upper("Kyiv Oblast") == "KYIV OBLAST", "ASCII upper-cases");
+  expect(to_upper("\xC3\xB7") == "\xC3\xB7", "division sign stays");
+}
+
 void test_accented_names_render_as_letters() {
   using namespace gsg::text;
   const std::string utf8 = "Jo\xC3\xA3o Louren\xC3\xA7o";
@@ -376,6 +384,7 @@ int main() {
   test_d_and_g_are_not_zero();
   test_utf8_decode();
   test_prefix_bytes_never_splits();
+  test_to_upper_keeps_accents();
   test_accented_names_render_as_letters();
   test_truetype_face();
   test_icon_face();

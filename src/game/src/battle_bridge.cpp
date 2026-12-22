@@ -73,11 +73,8 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
   gsg::tactical::EngagementSetup s;
   s.engagement_id = std::to_string(in.id);
   s.region_id = in.region;
-  std::string sector = in.region_name.empty() ? in.region : in.region_name;
-  std::transform(sector.begin(), sector.end(), sector.begin(), [](unsigned char ch) {
-    return static_cast<char>(std::toupper(ch));
-  });
-  s.sector_name = sector + " // SECTOR " + std::to_string(in.id % 9 + 1);
+  // The title names the state or province the fight is in.
+  s.sector_name = gsg::text::to_upper(in.region_name.empty() ? in.region : in.region_name);
   switch (in.terrain) {
   case gsg::Terrain::Urban: s.terrain = gsg::tactical::Terrain::Urban; break;
   case gsg::Terrain::Desert: s.terrain = gsg::tactical::Terrain::Desert; break;
@@ -117,10 +114,7 @@ gsg::tactical::EngagementSetup patrol_setup(const gsg::WorldState& world,
       break;
     }
   }
-  std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) {
-    return static_cast<char>(std::toupper(ch));
-  });
-  s.sector_name = name + " // SECTOR " + std::to_string(seed % 9 + 1);
+  s.sector_name = gsg::text::to_upper(name);
   gsg::tactical::Terrain base = gsg::tactical::Terrain::Plains;
   if (geo != nullptr) {
     switch (geo->terrain) {

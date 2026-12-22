@@ -448,7 +448,7 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     }
     selected_ = static_cast<std::uint32_t>(it->id);
     if (const auto* co = world.forces().find_company(selected_)) {
-      status_ = co->name + (region_view_ ? " selected. Right-click a sector to move."
+      status_ = co->name + (region_view_ ? " selected. Right-click a state or province to move there."
                                          : " selected. Right-click a region to move.");
       res.message = status_;
       // On the globe a company marker opens its region view.
@@ -516,6 +516,8 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     const auto* g = map->find(id);
     if (!g) return false;
     out = MapSite{}; out.lat = g->lat; out.lon = g->lon;
+    // Up close inside a big state its centre is off screen: gather there.
+    if (proj.anchor) (void)proj.anchor(id, out.lat, out.lon);
     return true;
   };
   auto project_ring = [&](const MapSite& s) {

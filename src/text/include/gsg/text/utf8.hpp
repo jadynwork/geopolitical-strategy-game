@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 namespace gsg::text {
@@ -23,5 +24,9 @@ inline constexpr char32_t k_replacement_char = U'\uFFFD';
 /// `max_codepoints` code points. Never splits a multi-byte sequence.
 [[nodiscard]] std::size_t prefix_bytes(std::string_view text,
                                        std::size_t max_codepoints) noexcept;
+
+/// Upper case, UTF-8 aware for Latin-1 and Latin Extended-A letters (so
+/// "Skåne län" becomes "SKÅNE LÄN"); other code points pass through.
+[[nodiscard]] std::string to_upper(std::string_view text);
 
 }  // namespace gsg::text

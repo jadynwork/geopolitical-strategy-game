@@ -1171,8 +1171,8 @@ void Battle::finish(Outcome outcome) {
   outcome_ = outcome;
   BattleEvent ev;
   ev.kind = BattleEvent::Kind::BattleOver;
-  ev.text = outcome == Outcome::AttackerWon   ? "Attacker wins the sector"
-            : outcome == Outcome::DefenderWon ? "Defender holds the sector"
+  ev.text = outcome == Outcome::AttackerWon   ? "Attacker takes the ground"
+            : outcome == Outcome::DefenderWon ? "Defender holds the ground"
                                               : "The fighting dies down";
   events_.push_back(ev);
 }

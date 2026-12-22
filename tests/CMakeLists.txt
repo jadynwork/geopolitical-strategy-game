@@ -44,6 +44,7 @@ add_executable(gsg_tests
   test_forces.cpp
   test_supply.cpp
   test_rules.cpp
+  test_war_support.cpp
   test_explain.cpp
   test_player_summary.cpp
   test_secession.cpp

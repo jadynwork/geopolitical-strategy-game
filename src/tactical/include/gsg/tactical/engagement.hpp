@@ -92,7 +92,7 @@ struct ForceDesc {
 struct EngagementSetup {
   std::string engagement_id;
   std::string region_id;
-  std::string sector_name;   ///< shown in the title bar, e.g. "Gao // Sector B-4"
+  std::string sector_name;   ///< shown in the title bar: the state or province, e.g. "KHARKIV OBLAST"
   Terrain terrain = Terrain::Urban;
   std::uint64_t seed = 1;
   ForceDesc attacker;
