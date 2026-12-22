@@ -160,6 +160,38 @@ struct CountryMenu {
   std::string target;
 };
 
+inline constexpr std::size_t k_peace_rows = 5;
+
+/// Peace terms with the country on the Diplomacy page, shown only while the
+/// player is at war with it: one row per region the two took from each other,
+/// with who gets it. The player's choices live here until the war ends.
+struct PeaceCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  WidgetId answer = k_invalid_id;  ///< "They accept: it is exhausted"
+  struct Row {
+    WidgetId swatch = k_invalid_id;  ///< colour of who gets the region
+    WidgetId name = k_invalid_id;
+    WidgetId keep_btn = k_invalid_id;  ///< stays with who holds it now
+    WidgetId back_btn = k_invalid_id;  ///< goes back to its owner
+    std::string region;                ///< caller's region id, empty when unused
+  };
+  std::array<Row, k_peace_rows> rows{};
+  WidgetId more_label = k_invalid_id;  ///< "1 to 5 of 12"
+  WidgetId more_btn = k_invalid_id;
+  Meter ask;  ///< what the terms cost them, with a tick at their limit
+  WidgetId best_btn = k_invalid_id;
+  bool on = false;
+  std::string target;
+  /// The player asked for the best deal, even if it costs them land.
+  bool best = false;
+  /// Region id and whether it stays with its holder, once the player has
+  /// chosen for themselves.
+  std::vector<std::pair<std::string, bool>> choices;
+  std::size_t first = 0;  ///< first region on view
+};
+
 struct PlayHud {
   Ui ui;
   PlayTab tab = PlayTab::Globe;
@@ -231,6 +263,8 @@ struct PlayHud {
   WidgetId war_btn = k_invalid_id;
   WidgetId peace_btn = k_invalid_id;
   WidgetId alliance_btn = k_invalid_id;
+  /// Under the Diplomacy card. `peace_btn` sits on it.
+  PeaceCard peace;
 
   CountryMenu country_menu;
 
@@ -301,6 +335,15 @@ void set_notice(PlayHud& hud, std::string_view text);
 /// dropped and unused ones cleared.
 void set_diplo_lines(PlayHud& hud,
                      const std::vector<std::pair<std::string, TextStyle>>& lines);
+
+/// Show or hide the peace card's frame, heading and answer.
+void set_peace_card(PlayHud& hud, bool on);
+
+/// Fill a row of the peace card. An empty `region` hides it. `stays`: the
+/// region stays with who holds it now.
+void set_peace_row(PlayHud& hud, std::size_t index, std::string_view region,
+                   std::string_view name, std::string_view keep_text,
+                   std::string_view back_text, bool stays);
 
 /// `text` cut with "..." so it is at most `max_width` pixels wide.
 [[nodiscard]] std::string elide(std::string_view text, int max_width, int px = 0);

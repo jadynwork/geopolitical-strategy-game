@@ -440,12 +440,15 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
             fmt("-%.2f", EP::k_sanction_relation_step * MacroParams::k_days_per_year) + "/yr");
   }
   if (war) {
-    // On the best terms they would take; the Diplomacy page sets others.
+    // On the best terms they would take, unless those sign the actor's own
+    // land away: that is for the Diplomacy page, region by region.
     const PeaceTerms terms = best_terms(world, actor, target);
     const PeaceAnswer answer = peace_answer(world, actor, target, terms);
-    add(DiploAction::MakePeace, DiploGroup::Hostile, "Make peace", accepts(answer),
-        accepts(answer) ? peace_terms_text(world, actor, target, terms)
-                        : "They refuse: " + std::string(peace_answer_text(answer)));
+    const int price = accepts(answer) ? regions_lost(world, actor, target, terms) : 0;
+    add(DiploAction::MakePeace, DiploGroup::Hostile, "Make peace", accepts(answer) && price == 0,
+        price > 0         ? "They refuse: it wants to keep " + std::to_string(price) + " of your regions"
+        : accepts(answer) ? peace_terms_text(world, actor, target, terms)
+                          : "They refuse: " + std::string(peace_answer_text(answer)));
   } else {
     add(DiploAction::DeclareWar, DiploGroup::Hostile, "Declare war", true,
         "Ends alliance and trade; relations to hostile");

@@ -303,6 +303,7 @@ std::vector<TuningEntry> build() {
       {"SettlementParams.k_yield_occupied", &SettlementParams::k_yield_occupied},
       {"SettlementParams.k_captured_weight", &SettlementParams::k_captured_weight},
       {"SettlementParams.k_opening_offer", &SettlementParams::k_opening_offer},
+      {"SettlementParams.k_losing_occupied", &SettlementParams::k_losing_occupied},
       {"WarSupportParams.k_base", &WarSupportParams::k_base},
       {"WarSupportParams.k_trust", &WarSupportParams::k_trust},
       {"WarSupportParams.k_rally", &WarSupportParams::k_rally},

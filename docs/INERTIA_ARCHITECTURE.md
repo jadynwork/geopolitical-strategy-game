@@ -409,7 +409,7 @@ function after a load, so the Diplomacy page can say why.
   `= war_exhaustion − goal progress`. When either side crosses the threshold it
   offers a settlement: goal regions it holds change hands, otherwise white
   peace. Two AI countries settle on their own; for the player it is an offer on
-  the Diplomacy page. This replaces #90's fixed one-year peace (D-021 asks for
+  the Diplomacy page. (Done with D-046.) This replaces #90's fixed one-year peace (D-021 asks for
   exactly this: "when wars need goals ... instead of a one-year limit"). The
   capital-fall rule stays.
 - AI company cap: from mass and army strength, without #90's fixed 12.

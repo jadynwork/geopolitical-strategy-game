@@ -34,6 +34,10 @@ constexpr int k_swatch_h = 11;
 constexpr int k_tab_h = 28;
 constexpr int k_tab_pad = 14;
 constexpr int k_tab_gap = 6;
+/// Peace card: row pitch, and the two choices at a row's right.
+constexpr int k_peace_row_h = 28;
+constexpr int k_peace_btn_w = 88;
+constexpr int k_peace_btn_h = 23;
 constexpr int k_action_h = 28;
 constexpr int k_action_gap = 6;
 /// Tiles: a big number over a caption.
@@ -411,7 +415,7 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
 
   // Friendly actions first, war last. Two to a row.
   const WidgetId actions[] = {hud.aid_btn,  hud.alliance_btn, hud.lift_btn,
-                              hud.sanction_btn, hud.peace_btn, hud.war_btn};
+                              hud.sanction_btn, hud.war_btn};
   at += k_body_gap - 2;
   int slot = 0;
   for (const WidgetId id : actions) {
@@ -426,6 +430,71 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
   at += ((slot + 1) / 2) * (k_action_h + k_action_gap);
   const int h = at - y + (slot > 0 ? k_pad - k_action_gap : 0);
   place_panel(ui, hud.diplo_panel, {x, y, w, h}, band);
+  return y + h + k_card_gap;
+}
+
+/// The peace card under the Diplomacy card: the answer, the regions at stake
+/// with who gets each, how much is being asked, then the way to sign.
+int place_peace(PlayHud& hud, int x, int y, int w) {
+  auto& ui = hud.ui;
+  const PeaceCard& card = hud.peace;
+  if (!card.on) {
+    return y;
+  }
+  const int cell = gsg::text::cell_height();
+  const int inner_x = x + k_pad;
+  const int inner_w = w - 2 * k_pad;
+  const int right = inner_x + inner_w;
+  place_heading(ui, card.icon, card.title, x, y);
+  int at = y + heading_band() + k_body_gap;
+  fit_label(ui, card.answer, inner_w);
+  (void)ui.set_bounds(card.answer, {inner_x, at, 0, 0});
+  at += k_text_line + 5;
+  const int text_dy = (k_peace_row_h - cell) / 2;
+  const int btn_dy = (k_peace_row_h - k_peace_btn_h) / 2;
+  const int back_x = right - k_peace_btn_w;
+  const int keep_x = back_x - 4 - k_peace_btn_w;
+  for (const auto& row : card.rows) {
+    if (row.region.empty()) {
+      continue;
+    }
+    (void)ui.set_bounds(row.swatch, {inner_x, at + (k_peace_row_h - k_swatch_h) / 2,
+                                     k_swatch_w, k_swatch_h});
+    const int name_x = inner_x + k_swatch_w + 8;
+    fit_label(ui, row.name, keep_x - 10 - name_x);
+    (void)ui.set_bounds(row.name, {name_x, at + text_dy, 0, 0});
+    (void)ui.set_bounds(row.keep_btn, {keep_x, at + btn_dy, k_peace_btn_w, k_peace_btn_h});
+    (void)ui.set_bounds(row.back_btn, {back_x, at + btn_dy, k_peace_btn_w, k_peace_btn_h});
+    at += k_peace_row_h;
+  }
+  if (content_ok(hud, card.more_btn)) {
+    (void)ui.set_bounds(card.more_label, {inner_x + k_swatch_w + 8, at + text_dy, 0, 0});
+    (void)ui.set_bounds(card.more_btn, {back_x, at + btn_dy, k_peace_btn_w, k_peace_btn_h});
+    at += k_peace_row_h;
+  }
+  if (content_ok(hud, card.ask.bar)) {
+    at += 6;
+    place_meter(ui, card.ask, inner_x, at, inner_w);
+    at += k_meter_h;
+  }
+  int slot = 0;
+  for (const WidgetId id : {card.best_btn, hud.peace_btn}) {
+    slot += content_ok(hud, id) ? 1 : 0;
+  }
+  if (slot > 0) {
+    at += 4;
+    int i = 0;
+    for (const WidgetId id : {card.best_btn, hud.peace_btn}) {
+      if (!content_ok(hud, id)) {
+        continue;
+      }
+      const Column c = page_column(inner_x, inner_w, i++, slot, k_action_gap);
+      (void)ui.set_bounds(id, {c.x, at, c.w, k_action_h});
+    }
+    at += k_action_h + 4;
+  }
+  const int h = at - y + k_pad - 4;
+  place_panel(ui, card.panel, {x, y, w, h}, heading_band());
   return y + h + k_card_gap;
 }
 
@@ -564,6 +633,7 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       break;
     case PlayTab::Diplomacy:
       hud.page_bottom = place_diplo(hud, k_margin, top, std::min(k_diplo_w, page_w));
+      hud.page_bottom = place_peace(hud, k_margin, hud.page_bottom, std::min(k_diplo_w, page_w));
       break;
     case PlayTab::Trade:
       hud.page_bottom = place_cards(hud, hud.trade, k_margin, top, page_w);
@@ -711,6 +781,45 @@ void set_diplo_lines(PlayHud& hud,
     (void)hud.ui.set_label_text(hud.diplo_lines[i], used ? lines[i].first : "");
     (void)hud.ui.set_label_style(hud.diplo_lines[i],
                                  used ? lines[i].second : TextStyle::Body);
+  }
+}
+
+void set_peace_card(PlayHud& hud, bool on) {
+  PeaceCard& card = hud.peace;
+  card.on = on;
+  for (const WidgetId id : {card.panel, card.title, card.icon, card.answer}) {
+    set_content_visible(hud, id, on);
+  }
+  if (!on) {
+    for (std::size_t i = 0; i < card.rows.size(); ++i) {
+      set_peace_row(hud, i, {}, {}, {}, {}, false);
+    }
+    set_meter_visible(hud, card.ask, false);
+    for (const WidgetId id : {card.more_label, card.more_btn, card.best_btn, hud.peace_btn}) {
+      set_content_visible(hud, id, false);
+    }
+  }
+}
+
+void set_peace_row(PlayHud& hud, std::size_t index, std::string_view region,
+                   std::string_view name, std::string_view keep_text,
+                   std::string_view back_text, bool stays) {
+  if (index >= hud.peace.rows.size()) {
+    return;
+  }
+  auto& row = hud.peace.rows[index];
+  row.region = std::string(region);
+  (void)hud.ui.set_label_text(row.name, std::string(name));
+  const auto fill = [&](WidgetId id, std::string_view text, bool selected) {
+    if (Widget* b = hud.ui.find(id)) {
+      b->text = std::string(text);
+      b->selected = selected;
+    }
+  };
+  fill(row.keep_btn, keep_text, stays);
+  fill(row.back_btn, back_text, !stays);
+  for (const WidgetId id : {row.swatch, row.name, row.keep_btn, row.back_btn}) {
+    set_content_visible(hud, id, !region.empty());
   }
 }
 
@@ -924,8 +1033,23 @@ PlayHud build_play_hud(int width, int height) {
   hud.lift_btn = button("Lift sanctions");
   hud.sanction_btn = button("Impose sanctions");
   hud.peace_btn = button("Offer peace");
+  (void)ui.set_fill(hud.peace_btn, 34, 92, 68, 255);
   hud.war_btn = button("Declare war");
   (void)ui.set_fill(hud.war_btn, 110, 40, 44, 255);
+  hud.peace.panel = panel();
+  hud.peace.title = label("Peace terms", TextStyle::Heading);
+  hud.peace.icon = icon(Icon::Scale, TextStyle::Heading);
+  hud.peace.answer = label("");
+  for (auto& row : hud.peace.rows) {
+    row.swatch = swatch();
+    row.name = label("");
+    row.keep_btn = button("");
+    row.back_btn = button("");
+  }
+  hud.peace.more_label = label("", TextStyle::Muted);
+  hud.peace.more_btn = button("More");
+  hud.peace.ask = meter("What you ask of them");
+  hud.peace.best_btn = button("Best deal");
   claim_page(PlayTab::Diplomacy);
 
   // Hidden until the data behind them says otherwise.
@@ -933,6 +1057,7 @@ PlayHud build_play_hud(int width, int height) {
                         hud.laws.crackdown_btn};
   set_region_card(hud, false);
   set_notice(hud, "");
+  set_peace_card(hud, false);
   for (const Meter& m : hud.diplo_exhaustion) {
     set_meter_visible(hud, m, false);
   }

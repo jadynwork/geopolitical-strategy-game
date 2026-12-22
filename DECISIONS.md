@@ -519,3 +519,18 @@ passes now read only bit 1).
 This was checked on Linux by placement previews and tests
 (`gsg_terrain_props_preview`, `test_props`). The drawing itself can only be
 seen in the Windows CI's WARP snapshots (11 and 13 are the close views).
+
+## D-046: Wars end in land settlements (2026-12-22)
+
+*Decided for Jadyn while away; every number is in the tuning file.*
+
+Land taken in a war is **occupied**: it works for whoever holds it, but the
+game remembers whose it was. A peace names the regions that change hands and
+the rest go back. Two AI countries settle on the war goals the aggressor
+holds, so no AI war erases a country unless it reclaims a breakaway. The
+player picks region by region on the Diplomacy page, and the other side says
+yes up to a limit that rises as its war goes badly. Taking a country's last
+region no longer ends the war: the player sets the terms. Reopens the
+"negotiated terms" clause of D-035. Full note:
+`docs/decisions/2026-12-22-land-settlements.md`. Reopen when peace should
+carry money, demilitarized zones or land that was never captured.

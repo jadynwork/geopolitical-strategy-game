@@ -226,6 +226,16 @@ GSG_TEST(losing_ai_opens_below_what_it_would_yield) {
   GSG_EXPECT(gsg::accepts(gsg::peace_answer(w, "aaa", "bbb", offer)));
 }
 
+GSG_TEST(ai_with_much_of_its_land_occupied_offers_some_of_it) {
+  auto w = long_war();
+  take(w, "aaa", {"bbb_1"});
+  GSG_EXPECT(gsg::settlement_terms(w, "bbb", "aaa").ceded.empty());
+  // Most of it taken: it yields a region even before it is worn down.
+  region(w, "bbb_1").gdp = region(w, "bbb_1").population = 1.0;
+  take(w, "aaa", {"bbb_2", "bbb_3", "bbb_4"});
+  GSG_EXPECT(!gsg::settlement_terms(w, "bbb", "aaa").ceded.empty());
+}
+
 GSG_TEST(land_goes_home_when_a_war_ends_without_terms) {
   auto w = make_world();
   GSG_EXPECT(w.set_war("aaa", "bbb", true));
