@@ -552,12 +552,8 @@ int small(const Pack& pack, std::uint64_t seed) {
   const auto plan =
       join({raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Military, 0.3}}),
             enact(0, {"professional_army", "civil_service_reform"})});
-  const auto runs = play_parallel({
-      [&] { return play(pack, seed, "EST", plan, {0, 365, k_days}); },
-      [&] { return play(pack, seed, "USA", plan, {0, 365}); },
-  });
-  const Run& est = runs[0];
-  const Run& usa = runs[1];
+  const Run est = play(pack, seed, "EST", plan, {0, 365, k_days});
+  const Run usa = play(pack, seed, "USA", plan, {0, 365});
   const Sample& est_end = est.at.at(k_days);
   const auto trust_gain = [](const Run& r) {
     return r.at.at(365).inertia.institutional_trust - r.at.at(0).inertia.institutional_trust;
