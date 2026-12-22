@@ -547,3 +547,35 @@ over the GPU view.
   ways on the WARP software adapter in the Windows CI job and writes
   `<scene>_cpu.bmp` and `<scene>_gpu.bmp`, printed into the log with the
   globe previews.
+
+## D-048: What wears a strength down, and who can't be attacked cheaply (2026-12-22)
+
+The design notes ask that national strengths compound and can also be lost.
+Until now they only drifted toward a spending target.
+
+**Wear.** Unrest, war exhaustion and harsh taxes or cuts take a yearly share off
+trust; war damage and trade that is cut off take one off industrial depth
+(`InertiaParams::k_wear_*`). This is the only way below a milestone's floor, so
+a milestone can be lost, but only to real trouble. In default play every one of
+these is zero, so the five-year bounds hold unchanged.
+
+**Workers.** Industry builds up to 25% faster with idle hands and slower at full
+employment. Soldiers beyond the army the starting budget would raise take
+workers out of the economy. Only 15% of them count as full time
+(`k_army_full_time`): army points stand for up to 20% of a population, which can
+only be mostly reservists. Counting all of them cost Tuvalu and Samoa over 10%
+of output in a year.
+
+**Key suppliers.** Developed oil, gas and mineral sites raise the depth target,
+and 10% of world output of any of them makes a country an Indispensable supplier
+(lost under 6%). An AI needs a 3:1 army to attack one it trades with. Cutting
+trade first removes that protection.
+
+**Battles.** A region with 15% or more of its country's output is decisive, in
+countries with four regions or more.
+
+**On screen.** Each strength on the Policy page shows the two things moving it
+most, in points a year, and sliders carry a mark where a law stops them.
+
+The save version stays 54: the army baseline is an optional key, set on the
+first day when a save lacks it.

@@ -1,3 +1,4 @@
+#include "gsg/sim/explain.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/save.hpp"
@@ -345,4 +346,91 @@ GSG_TEST(inertia_milestone_text_names_the_country_and_the_crossing) {
   GSG_EXPECT(gsg::milestone_text(world, e) == "bbb reached elite veteran doctrine");
   e.country = "zzz";
   GSG_EXPECT(gsg::milestone_text(world, e) == "zzz reached elite veteran doctrine");
+}
+
+// D-048: what wears a strength down, and why it moved.
+namespace {
+
+/// Each cause of one strength on the latest day, in points a year.
+double cause(const gsg::CountryState& c, gsg::Engine engine, gsg::StockCause which) {
+  return gsg::stock_causes(c, engine)[static_cast<std::size_t>(which)].amount;
+}
+
+gsg::RegionState& region_at(gsg::WorldState& w, std::size_t i) {
+  return w.regions()[i];
+}
+
+} // namespace
+
+GSG_TEST(inertia_war_damage_wears_industry_down_and_says_so) {
+  auto w = make_small_world();
+  (void)w.seed_starting_programs({});
+  const double start = w.countries()[0].inertia.industrial_depth;
+  for (int day = 0; day < 100; ++day) {
+    region_at(w, 0).population = 1.0e6;
+    region_at(w, 0).war_damage = 1.0;
+    run_days(w, 1);
+  }
+  const auto& c = w.countries()[0];
+  GSG_EXPECT(c.inertia.industrial_depth < start);
+  GSG_EXPECT(cause(c, gsg::Engine::Economy, gsg::StockCause::WarDamage) < 0.0);
+  GSG_EXPECT(w.countries()[1].inertia.industrial_depth == w.countries()[1].inertia.anchor[0]);
+}
+
+GSG_TEST(inertia_unrest_and_harsh_taxes_wear_trust_down) {
+  auto w = make_small_world();
+  (void)w.seed_starting_programs({});
+  const double start = w.countries()[0].inertia.institutional_trust;
+  (void)w.set_tax_rate("aaa", 1.0);
+  region_at(w, 0).unrest = 1.0;
+  region_at(w, 1).unrest = 1.0;
+  run_days(w, 1);
+  const auto& c = w.countries()[0];
+  GSG_EXPECT(cause(c, gsg::Engine::Legitimacy, gsg::StockCause::HarshPolicy) < 0.0);
+  GSG_EXPECT(cause(c, gsg::Engine::Legitimacy, gsg::StockCause::Unrest) < 0.0);
+  GSG_EXPECT(c.inertia.institutional_trust < start);
+}
+
+GSG_TEST(inertia_causes_add_up_to_the_days_change) {
+  auto w = make_small_world();
+  (void)w.seed_starting_programs({});
+  (void)w.set_research_spending("aaa", 1.0);
+  (void)w.set_education_investment("aaa", 1.0);
+  (void)w.set_tax_rate("aaa", 1.0);
+  run_days(w, 60);
+  const auto before = w.countries()[0].inertia;
+  run_days(w, 1);
+  const auto& c = w.countries()[0];
+  const std::array<double, 3> moved{c.inertia.industrial_depth - before.industrial_depth,
+                                    c.inertia.institutional_trust - before.institutional_trust,
+                                    c.inertia.doctrine - before.doctrine};
+  for (std::size_t k = 0; k < moved.size(); ++k) {
+    double sum = 0.0;
+    for (const auto& term : gsg::stock_causes(c, static_cast<gsg::Engine>(k))) {
+      sum += term.amount;
+    }
+    GSG_EXPECT(near(sum, 100.0 * gsg::InertiaParams::k_days_per_year * moved[k], 1e-9));
+  }
+}
+
+GSG_TEST(inertia_only_soldiers_beyond_the_starting_army_cost_workers) {
+  auto w = make_small_world();
+  region_at(w, 0).population = 1.0e6;
+  region_at(w, 1).population = 1.0e6;
+  (void)w.seed_starting_programs({});
+  run_days(w, 1);
+  GSG_EXPECT(w.countries()[0].inertia.army_labour == 0.0);
+  GSG_EXPECT(gsg::inertia_level_factor(w.countries()[0].inertia) == 1.0);
+  w.find_country("aaa")->army_strength = 60.0;  // 600,000 of 2 million people
+  run_days(w, 1);
+  const auto& n = w.countries()[0].inertia;
+  GSG_EXPECT(n.army_labour > 0.0 && n.army_labour < 0.15);
+  GSG_EXPECT(gsg::inertia_level_factor(n) < 1.0);
+
+  // Saved, so a loaded game goes on the same way.
+  gsg::Simulation sim{};
+  sim.world() = w;
+  gsg::Simulation loaded{};
+  gsg::deserialize_simulation(loaded, gsg::serialize_simulation(sim));
+  GSG_EXPECT(loaded.world().countries()[0].inertia == n);
 }
