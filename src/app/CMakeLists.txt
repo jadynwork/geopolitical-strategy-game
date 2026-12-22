@@ -25,9 +25,12 @@ endif()
 # Inertia proof scenarios (docs/INERTIA_ARCHITECTURE.md section 6). Each runs
 # four in-game years several times, so they carry the "proof" label and CI
 # runs them in their own step (ctest -L proof), apart from the quick tests.
+# The same commit's divergence proof has taken 10 to 30+ minutes on hosted
+# runners (the unit tests 90 s to 230 s), so the limit is an hour: it only
+# catches a hang, not a slow machine.
 if(BUILD_TESTING)
   foreach(scenario tanker divergence small lockin)
     add_test(NAME proof_${scenario} COMMAND gsg_headless --proof ${scenario} --seed 1)
-    set_tests_properties(proof_${scenario} PROPERTIES LABELS proof TIMEOUT 1800)
+    set_tests_properties(proof_${scenario} PROPERTIES LABELS proof TIMEOUT 3600)
   endforeach()
 endif()
