@@ -7,6 +7,7 @@
 #include "gsg/sim/industry.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
+#include "gsg/sim/politics.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/rng.hpp"
 
@@ -1244,6 +1245,8 @@ struct CountryState {
   /// Political capital, laws in force and the legislative cooldown (saved
   /// from v51; see laws.hpp).
   GovernmentState government{};
+  /// Regime, faction support (fix log item 20; politics.hpp).
+  PoliticsState politics{};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -1269,7 +1272,7 @@ struct CountryState {
            a.seceded_from == b.seceded_from && a.usd_per_unit == b.usd_per_unit &&
            a.macro == b.macro &&
            a.external == b.external && a.industry == b.industry &&
-           a.inertia == b.inertia && a.government == b.government;
+           a.inertia == b.inertia && a.government == b.government && a.politics == b.politics;
   }
 };
 
@@ -1470,6 +1473,9 @@ enum class GovernmentPersonality : std::uint8_t {
 /// Personality for an ISO code or country id. ASCII case is ignored.
 /// The same text always returns the same personality.
 [[nodiscard]] GovernmentPersonality government_personality(std::string_view iso_or_id) noexcept;
+/// The country's personality: the one a new government brought in (an
+/// election or a coup, politics.hpp), else government_personality of its ISO.
+[[nodiscard]] GovernmentPersonality country_personality(const CountryState& country) noexcept;
 
 class WorldState {
 public:
@@ -1608,6 +1614,11 @@ public:
     return milestones_;
   }
   static constexpr std::size_t k_milestone_keep = 32;
+  /// Elections, coups and crackdowns, newest last (not saved; politics.hpp).
+  [[nodiscard]] const std::vector<PoliticsEvent>& politics_events() const noexcept {
+    return politics_events_;
+  }
+  void push_politics_event(PoliticsEvent event);
   [[nodiscard]] const ForcesState& forces() const noexcept { return forces_; }
   [[nodiscard]] ForcesState& forces() noexcept { return forces_; }
 
@@ -1687,8 +1698,11 @@ public:
   /// ai_law_to_enact). Run monthly from apply_ai_governments.
   void apply_ai_laws(const std::vector<std::vector<std::size_t>>& neighbours);
   /// Keeps one AI country from legislating on its own, so a scripted run
-  /// (gsg_headless --proof) decides its laws. Empty clears. Not saved.
+  /// (gsg_headless --proof) decides its laws. Its government also faces no
+  /// elections or coups (politics.hpp), which would repeal scripted laws and
+  /// change its personality mid-plan. Empty clears. Not saved.
   void set_scripted_laws(std::string_view country_id) { no_ai_laws_id_ = country_id; }
+  [[nodiscard]] const std::string& scripted_laws_country() const noexcept { return no_ai_laws_id_; }
 
   /// P2f (assessment.hpp): every AI country reads its salient countries
   /// (neighbours, allies, the highest-gravity ten) and sets its stance toward
@@ -1727,6 +1741,7 @@ private:
   std::vector<char> sanctions_; // 0/1; from * n + toward
   std::vector<char> wars_;      // 0/1; same pair order as relations_
   std::vector<MilestoneEvent> milestones_;
+  std::vector<PoliticsEvent> politics_events_;
   std::vector<char> trade_pacts_; // 0/1; same pair order as relations_
   /// Empty = no player country (default new game / older saves).
   std::string no_ai_laws_id_;

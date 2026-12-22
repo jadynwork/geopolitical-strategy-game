@@ -1907,7 +1907,7 @@ std::optional<WarDeclaration> ai_war_decision(
   // 2-4. Which grievances hold today.
   std::vector<std::pair<std::string, WarReason>> holding;
   const double own_strength = country.army_strength;
-  const bool militarist = government_personality(country.iso2.empty() ? country.id : country.iso2) ==
+  const bool militarist = country_personality(country) ==
                           GovernmentPersonality::militarist;
   for (const auto& target : neighbours) {
     const auto* t = world.find_country(target);

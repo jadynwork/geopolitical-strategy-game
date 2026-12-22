@@ -149,6 +149,8 @@ def main() -> int:
             err(f"{where}: name missing")
         if c.get("government") and c["government"] not in GOVERNMENTS:
             err(f"{where}: unknown government {c['government']}")
+        if c.get("regime") and c["regime"] not in {"democracy", "hybrid", "autocracy"}:
+            err(f"{where}: unknown regime {c['regime']}")
         for key, (lo, hi) in COUNTRY_RANGES.items():
             if key in c:
                 check_number(where, key, c[key], lo, hi)

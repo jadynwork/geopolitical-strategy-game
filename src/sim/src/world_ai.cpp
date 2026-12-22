@@ -95,6 +95,15 @@ GovernmentPersonality government_personality(std::string_view iso_or_id) noexcep
   return static_cast<GovernmentPersonality>(hash % 4u);
 }
 
+GovernmentPersonality country_personality(const CountryState& country) noexcept {
+  if (country.politics.personality != PoliticsState::k_no_personality &&
+      country.politics.personality < 4) {
+    return static_cast<GovernmentPersonality>(country.politics.personality);
+  }
+  return government_personality(country.iso2.empty() ? std::string_view{country.id}
+                                                     : std::string_view{country.iso2});
+}
+
 void WorldState::apply_ai_governments() noexcept {
   const auto neighbours = land_neighbours(*this);
   for (std::size_t ci = 0; ci < countries_.size(); ++ci) {
@@ -103,9 +112,7 @@ void WorldState::apply_ai_governments() noexcept {
       continue;
     }
 
-    const std::string_view key =
-        country.iso2.empty() ? std::string_view{country.id} : std::string_view{country.iso2};
-    const GovernmentPersonality personality = government_personality(key);
+    const GovernmentPersonality personality = country_personality(country);
     const AiWeights w = ai_weights(personality);
 
     double unemployment_sum = 0.0;

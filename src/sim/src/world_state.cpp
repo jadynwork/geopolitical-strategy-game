@@ -91,6 +91,9 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     live.tax_revenue_share = c.tax_revenue_share.has_value()
                                  ? clamp01(*c.tax_revenue_share)
                                  : MacroParams::k_default_tax_revenue_share;
+    // Fix log item 20: the regime from the roster's government type.
+    live.politics.regime = regime_for_country(c);
+    live.politics.seeded = true;
     world.countries_.push_back(std::move(live));
   }
 
@@ -480,6 +483,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
     note_unrest(region, UnrestCause::Noise, before);
   }
   apply_laws_day();
+  apply_politics_day(*this);
   apply_macro_day();
   apply_economy_day();
   apply_stability_day();
