@@ -984,7 +984,7 @@ GSG_TEST(ai_aggressor_wants_its_goal_until_it_is_exhausted_or_has_it) {
   GSG_EXPECT(gsg::offer_peace(fallen, "aaa", "bbb") == gsg::PeaceAnswer::AcceptCapitalLost);
 }
 
-// D-044: the world's oil, gas and minerals make a supplier it can't do without.
+// D-048: the world's oil, gas and minerals make a supplier it can't do without.
 GSG_TEST(forces_a_big_oil_producer_becomes_an_indispensable_supplier) {
   auto w = make_world();
   (void)w.seed_starting_programs({});

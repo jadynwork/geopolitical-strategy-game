@@ -154,7 +154,7 @@ struct InertiaParams {
   static inline double k_level_industrial_depth = 0.35;
   static inline double k_level_trust = 0.25;
 
-  // --- What wears the stocks down (D-044; yearly shares of the stock) -------
+  // --- What wears the stocks down (D-048; yearly shares of the stock) -------
   // These act on top of the targets and are the only way below a ratchet's
   // floor, so a milestone can be lost, but only to real trouble.
   /// Trust, per unit of average unrest above the protest threshold (or above
@@ -170,7 +170,7 @@ struct InertiaParams {
   /// Industrial depth, per unit of trade cut off and not yet replaced.
   static inline double k_wear_depth_blocked = 0.25;
 
-  // --- Labour (D-044) -------------------------------------------------------
+  // --- Labour (D-048) -------------------------------------------------------
   /// Industry builds faster with idle hands and slower at full employment:
   /// rise rate × (1 − k · output gap), kept within 1 ± k_labour_slack_range.
   static inline double k_labour_slack = 3.0;
@@ -180,7 +180,7 @@ struct InertiaParams {
   /// the share who leave civilian work for good; the rest are reservists.
   static inline double k_army_full_time = 0.15;
 
-  // --- Resource sites (D-044) -----------------------------------------------
+  // --- Resource sites (D-048) -----------------------------------------------
   /// The industrial depth target rises by this per unit of a country's best
   /// world share of oil, gas or minerals from its developed sites.
   static inline double k_site_depth = 0.25;
@@ -270,7 +270,7 @@ struct MilestoneEvent {
 /// "Trusted borrower", "Veteran doctrine" and so on.
 [[nodiscard]] std::string_view ratchet_name(Ratchet ratchet) noexcept;
 
-/// What moved a stock (D-044).
+/// What moved a stock (D-048).
 enum class StockCause : std::uint8_t {
   Programs = 0,      ///< spending above the start
   Laws,              ///< laws speeding it up

@@ -487,7 +487,7 @@ struct ForcesParams {
   /// adds this times territory secured to the loser's exhaustion.
   static inline double k_exhaustion_decisive = 0.05;
   /// A region with this share of its country's output is worth fighting for:
-  /// losing a battle there is decisive (D-044). Not in countries with fewer
+  /// losing a battle there is decisive (D-048). Not in countries with fewer
   /// regions than k_decisive_min_regions, where every region would count.
   static inline double k_decisive_output_share = 0.15;
   static constexpr int k_decisive_min_regions = 4;

@@ -6,6 +6,7 @@
 
 #include "gsg/draw/image.hpp"
 #include "gsg/tactical/engagement.hpp"
+#include "gsg/tactical/gpu_frame.hpp"
 
 #include <memory>
 #include <string>
@@ -72,6 +73,16 @@ public:
   void debug_hover_cover_tile();
   /// Spawn some cosmetic firefight tracers frozen mid-flight.
   void debug_ambient(int bursts);
+
+  /// GPU mode (fix log item 23). render() then draws only the HUD, on a
+  /// transparent image with premultiplied alpha, and records the 3D view for
+  /// a GPU renderer: the static scene once per map, the moving parts and
+  /// ground overlays each frame. Off by default (the CPU draws everything).
+  void set_gpu_mode(bool on);
+  [[nodiscard]] bool gpu_mode() const;
+  [[nodiscard]] const GpuStaticScene& gpu_static_scene();
+  /// The frame recorded by the last render().
+  [[nodiscard]] const GpuFrame& gpu_frame() const;
 
 private:
   struct Impl;

@@ -366,7 +366,7 @@ void WorldState::apply_inertia_day() noexcept {
     approach(leg, n.institutional_trust, e.trust_target, InertiaParams::k_rate_up_trust,
              laws.gain[leg], 1.0, 0.0, StockCause::Programs);
     // Trouble wears a stock down whatever is spent on it, ratchet floor or
-    // not (D-044).
+    // not (D-048).
     const auto wear_down = [&](std::size_t engine, double& stock, StockCause cause, double rate) {
       if (rate > 0.0 && stock > 0.0) {
         const double lost = std::min(stock, stock * rate * dt_years);

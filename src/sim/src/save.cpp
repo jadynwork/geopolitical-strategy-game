@@ -477,7 +477,7 @@ void write_inertia(std::ostream& out, const WorldState& world) {
         << '\n';
     out << key_for("inertia", i, "anchor") << '=' << list(n.anchor) << '\n';
     out << key_for("inertia", i, "start_sliders") << '=' << list(n.start_sliders) << '\n';
-    // D-044 (optional keys): army at calibration and the workers it took.
+    // D-048 (optional keys): army at calibration and the workers it took.
     if (n.army_start >= 0.0) {
       out << key_for("inertia", i, "army") << '=' << n.army_start << ',' << n.army_labour << '\n';
     }

@@ -213,7 +213,7 @@ struct PlayHud {
   /// Economy, revenue and security, and society: one column each. Each card
   /// has one meter, the national strength its sliders build.
   std::vector<PlayCard> policy_sections;
-  /// Under each strength: "A year:" and the two things moving it most (D-044).
+  /// Under each strength: "A year:" and the two things moving it most (D-048).
   struct WhyLine {
     WidgetId lead = k_invalid_id;
     std::array<WidgetId, 2> causes{};

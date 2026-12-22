@@ -348,7 +348,7 @@ GSG_TEST(inertia_milestone_text_names_the_country_and_the_crossing) {
   GSG_EXPECT(gsg::milestone_text(world, e) == "zzz reached elite veteran doctrine");
 }
 
-// D-044: what wears a strength down, and why it moved.
+// D-048: what wears a strength down, and why it moved.
 namespace {
 
 /// Each cause of one strength on the latest day, in points a year.

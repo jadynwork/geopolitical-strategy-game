@@ -216,6 +216,11 @@ public:
   void build(const std::vector<float>& heights, int w, int h, float texels_per_unit,
              V3 origin);
   [[nodiscard]] float at(V3 p) const;
+  [[nodiscard]] int width() const { return w_; }
+  [[nodiscard]] int height() const { return h_; }
+  [[nodiscard]] float texels_per_unit() const { return tpu_; }
+  [[nodiscard]] V3 origin() const { return origin_; }
+  [[nodiscard]] const std::vector<float>& values() const { return ao_; }
 
 private:
   int w_ = 0, h_ = 0;

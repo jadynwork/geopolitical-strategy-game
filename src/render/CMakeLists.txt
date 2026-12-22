@@ -10,12 +10,16 @@ endif()
 add_library(gsg_render
   src/renderer.cpp
   src/globe_gpu.cpp
+  src/battle_gpu.cpp
 )
 add_library(gsg::render ALIAS gsg_render)
 
+# battle_gpu.hpp reads the battle scene format (gsg/tactical/gpu_frame.hpp,
+# header only; no link dependency on the battle library).
 target_include_directories(gsg_render
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tactical/include
 )
 
 target_compile_features(gsg_render PUBLIC cxx_std_20)
