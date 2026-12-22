@@ -21,14 +21,8 @@ namespace gsg::game {
                                                      const std::string& from,
                                                      const std::string& toward);
 
-// Stance, crisis and war lines on the Diplomacy card (P3d).
-  // A crisis between the target and the player first, else any of the target's.
-void refresh_diplomacy_inertia(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
-                               const gsg::CountryState& target);
-
-  // Each label is fixed. Offer peace only while at war; declare war only
-  // while at peace. Sanctions and alliance follow the same rule.
-  // AI governments legislate too; show what the target has in force.
+/// The selected country and what the player can do about it, or the player's own
+/// wars, allies and threats while no other country is selected.
 void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const std::optional<PlaceSelection>& selection);
 

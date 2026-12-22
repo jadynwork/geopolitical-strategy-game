@@ -24,14 +24,20 @@ public:
   [[nodiscard]] WidgetId add_icon(int x, int y, gsg::text::Icon icon, int size,
                                   int z = 0, TextStyle style = TextStyle::Body);
 
+  /// Bar over `bounds` (see WidgetKind::Bar). Empty until its level is set.
+  [[nodiscard]] WidgetId add_bar(Rect bounds, int z = 0,
+                                 TextStyle style = TextStyle::Body);
+
   /// Replace label text and remeasure bounds (origin preserved).
   bool set_label_text(WidgetId id, std::string text);
 
   bool set_bounds(WidgetId id, Rect bounds);
   bool set_z(WidgetId id, int z);
   bool set_visible(WidgetId id, bool visible);
-  /// Change a label's style (its colour role). False if `id` is not a label.
+  /// Change the colour role of a label, icon or bar. False for other kinds.
   bool set_label_style(WidgetId id, TextStyle style);
+  /// Text height of a label in pixels; 0 goes back to its style's size.
+  bool set_text_size(WidgetId id, int px);
   /// Opaque panel fill. Used for the country color swatch.
   bool set_fill(WidgetId id, std::uint8_t r, std::uint8_t g, std::uint8_t b,
                 std::uint8_t a);
