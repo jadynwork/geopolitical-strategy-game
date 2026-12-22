@@ -2,6 +2,7 @@
 
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/settlement.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -474,9 +475,11 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
             fmt("-%.2f", EP::k_sanction_relation_step * MacroParams::k_days_per_year) + "/yr");
   }
   if (war) {
-    const PeaceAnswer answer = peace_answer(world, actor, target);
+    // On the best terms they would take; the Diplomacy page sets others.
+    const PeaceTerms terms = best_terms(world, actor, target);
+    const PeaceAnswer answer = peace_answer(world, actor, target, terms);
     add(DiploAction::MakePeace, DiploGroup::Hostile, "Make peace", accepts(answer),
-        accepts(answer) ? "They accept: " + std::string(peace_answer_text(answer))
+        accepts(answer) ? peace_terms_text(world, actor, target, terms)
                         : "They refuse: " + std::string(peace_answer_text(answer)));
   } else {
     add(DiploAction::DeclareWar, DiploGroup::Hostile, "Declare war", true,
@@ -566,7 +569,7 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
       res.message = "War declared on " + them;
       break;
     case DiploAction::MakePeace:
-      res.done = accepts(offer_peace(world, actor, target));
+      res.done = accepts(offer_peace(world, actor, target, best_terms(world, actor, target)));
       res.message = "Peace made with " + them;
       break;
     default: {

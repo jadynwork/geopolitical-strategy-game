@@ -193,6 +193,15 @@ void write_forces(std::ostream& out, const ForcesState& f) {
   for (std::size_t i = 0; i < f.depots().size(); ++i) {
     out << key_for("depot", i, "region") << '=' << f.depots()[i] << '\n';
   }
+  // Occupied land (D-046). Optional keys, like the depots.
+  out << "occupation_count=" << f.occupations().size() << '\n';
+  for (std::size_t i = 0; i < f.occupations().size(); ++i) {
+    const auto& o = f.occupations()[i];
+    out << key_for("occupation", i, "region") << '=' << o.region << '\n';
+    out << key_for("occupation", i, "owner") << '=' << o.owner << '\n';
+    out << key_for("occupation", i, "holder") << '=' << o.holder << '\n';
+    out << key_for("occupation", i, "day") << '=' << o.day << '\n';
+  }
   out << "war_declaration_count=" << f.war_declarations().size() << '\n';
   for (std::size_t i = 0; i < f.war_declarations().size(); ++i) {
     const auto& d = f.war_declarations()[i];
@@ -488,6 +497,19 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     }
     std::sort(depots.begin(), depots.end());
     depots.erase(std::unique(depots.begin(), depots.end()), depots.end());
+  }
+  if (const auto oc = map.find("occupation_count"); oc != map.end()) {
+    const auto n_occ = static_cast<std::size_t>(parse_u64(oc->second, "occupation_count"));
+    for (std::size_t i = 0; i < n_occ; ++i) {
+      Occupation o;
+      o.region = require_key(map, key_for("occupation", i, "region"));
+      o.owner = require_key(map, key_for("occupation", i, "owner"));
+      o.holder = require_key(map, key_for("occupation", i, "holder"));
+      o.day = u64(key_for("occupation", i, "day"));
+      f.occupations().push_back(std::move(o));
+    }
+    std::sort(f.occupations().begin(), f.occupations().end(),
+              [](const Occupation& a, const Occupation& b) { return a.region < b.region; });
   }
   const auto n_names = static_cast<std::size_t>(u64("name_counter_count"));
   for (std::size_t i = 0; i < n_names; ++i) {
