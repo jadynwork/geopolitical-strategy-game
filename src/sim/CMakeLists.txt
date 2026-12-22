@@ -18,6 +18,7 @@ add_library(gsg_sim
   src/world_inertia.cpp
   src/world_assessment.cpp
   src/world_laws.cpp
+  src/world_politics.cpp
   src/supply.cpp
   src/rules.cpp
   src/war_support.cpp

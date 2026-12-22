@@ -495,6 +495,16 @@ void write_inertia(std::ostream& out, const WorldState& world) {
         << '\n';
     out << key_for("government", i, "trust_hit") << '=' << c.government.pending_trust_hit
         << '\n';
+    // Fix log item 20 (optional keys): regime and faction support.
+    if (c.politics.seeded) {
+      out << key_for("politics", i, "regime") << '=' << static_cast<unsigned>(c.politics.regime)
+          << '\n';
+      out << key_for("politics", i, "support") << '=';
+      for (std::size_t k = 0; k < c.politics.support.size(); ++k) {
+        out << (k ? "," : "") << c.politics.support[k];
+      }
+      out << '\n';
+    }
   }
 }
 
@@ -604,6 +614,24 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
       if (c.government.pending_trust_hit < 0.0) {
         throw SaveError("government trust_hit out of range");
       }
+    }
+    // Fix log item 20: saves without politics keep Hybrid and even support,
+    // unseeded, so they play on as before.
+    c.politics = PoliticsState{};
+    if (const auto it = map.find(key_for("politics", i, "regime")); it != map.end()) {
+      const auto regime = parse_u64(it->second, "politics regime");
+      if (regime >= k_regime_count) {
+        throw SaveError("politics regime out of range");
+      }
+      c.politics.regime = static_cast<Regime>(regime);
+      const auto support = doubles(key_for("politics", i, "support"), k_faction_count);
+      for (std::size_t k = 0; k < k_faction_count; ++k) {
+        if (support[k] < 0.0 || support[k] > 1.0) {
+          throw SaveError("politics support out of range");
+        }
+        c.politics.support[k] = support[k];
+      }
+      c.politics.seeded = true;
     }
   }
   for (std::size_t i = 0; i < world.regions().size(); ++i) {

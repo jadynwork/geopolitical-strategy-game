@@ -124,9 +124,15 @@ void WorldState::apply_laws_day() noexcept {
       }
     }
     if (c.inertia.seeded) {
+      // Fix log item 20: backed by the elites, a government builds capital
+      // faster.
+      const double elites =
+          c.politics.seeded
+              ? PoliticsParams::k_capital_elite_floor + elite_support(c.politics)
+              : 1.0;
       add_political_capital(g,
                             LawParams::k_capital_regen * (0.5 + clamp01(c.approval)) *
-                                (0.5 + clamp01(c.inertia.institutional_trust)),
+                                (0.5 + clamp01(c.inertia.institutional_trust)) * elites,
                             LawParams::k_capital_cap);
     }
     if (g.adopted.empty() && g.days_since_change == GovernmentState::k_no_change) {

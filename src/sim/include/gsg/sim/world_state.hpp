@@ -7,6 +7,7 @@
 #include "gsg/sim/industry.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
+#include "gsg/sim/politics.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/rng.hpp"
 
@@ -1244,6 +1245,8 @@ struct CountryState {
   /// Political capital, laws in force and the legislative cooldown (saved
   /// from v51; see laws.hpp).
   GovernmentState government{};
+  /// Regime, faction support (fix log item 20; politics.hpp).
+  PoliticsState politics{};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -1269,7 +1272,7 @@ struct CountryState {
            a.seceded_from == b.seceded_from && a.usd_per_unit == b.usd_per_unit &&
            a.macro == b.macro &&
            a.external == b.external && a.industry == b.industry &&
-           a.inertia == b.inertia && a.government == b.government;
+           a.inertia == b.inertia && a.government == b.government && a.politics == b.politics;
   }
 };
 

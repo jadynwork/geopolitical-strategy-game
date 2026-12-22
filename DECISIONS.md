@@ -371,3 +371,25 @@ and short ammunition weakens a company in battle, to half strength with none.
 Not covered yet: espionage, nuclear weapons, international bodies, and a
 scaling test for very large armies. Reopen when equipment and ammunition
 become goods of their own.
+
+## D-039: Regimes, factions and elite support (2026-12-22)
+
+Fix log item 20, step 1 (docs/POLITICS_PLAN.md). Every country has a
+**regime**: the roster's government type sets it (republics and
+constitutional monarchies Democracy, absolute monarchies and one-party states
+Autocracy, unknown Hybrid), and an optional `regime` key overrides it for
+republics that are hybrid or authoritarian in practice (68 roster entries,
+after the EIU Democracy Index categories). Four **factions** (Business,
+Labour, Security, Rural) each hold support in [0, 1] that closes on a target
+at 2 per year; targets come from the sliders, laws and results (tax and
+output gap and inflation; welfare, health, joblessness and food prices;
+military and policing spending and war exhaustion; farm spending, food and
+energy prices and unrest). **Elite support** is their influence-weighted
+mean, with a per-regime influence table. It multiplies political capital
+regeneration by `0.5 + elite support`, and pulls approval toward itself at
+0.25 a year in hybrid regimes and 0.5 in autocracies (not in democracies).
+
+Saved as optional keys `politicsN_regime` and `politicsN_support`. Saves
+without them load unseeded (Hybrid, even support, no faction effects), so
+they play on as before. The constants are `constexpr` until the tuning file
+(D-038) merges; they then move into it.

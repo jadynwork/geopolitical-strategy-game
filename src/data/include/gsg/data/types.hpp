@@ -16,6 +16,14 @@ enum class GovernmentType {
   one_party_state,
 };
 
+/// How power actually works, where it differs from the formal government
+/// (fix log item 20): an electoral autocracy is a republic on paper.
+enum class RegimeType {
+  democracy,
+  hybrid,
+  autocracy,
+};
+
 /// A sovereign country entry loaded from world data.
 ///
 /// Optional national seeds for live sim state.
@@ -42,6 +50,8 @@ struct Country {
   /// Not copied into the live tax rate (that slider stays at its default).
   std::optional<double> tax_revenue_share;
   std::optional<GovernmentType> government;
+  /// Optional override of the regime the government type implies.
+  std::optional<RegimeType> regime;
   /// Head of state or government, "Name (office)".
   std::optional<std::string> leader;
   /// Active armed-forces personnel. Zero is a published or documented figure.
