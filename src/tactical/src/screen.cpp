@@ -7,6 +7,7 @@
 #include "scene.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -161,6 +162,13 @@ struct BattleScreen::Impl {
     float y = 0.f;  ///< lifted while climbing over low cover
     float yaw = 0.f;
     float yaw_to = 0.f;  ///< heading it is turning to
+    float gun = 0.f;     ///< where a vehicle's turret points
+    float gun_to = 0.f;
+    float aim = 1.f;     ///< weapon at the shoulder, or held ready
+    float aim_to = 1.f;
+    float run = 0.f;
+    bool moving = false;
+    float recoil = 0.f;
     int hp = 0;
     bool alive = true;
     bool routed = false;
@@ -271,12 +279,20 @@ struct BattleScreen::Impl {
       DUnit d;
       d.x = u.pos.x;
       d.z = u.pos.y;
-      d.yaw = d.yaw_to = friendly(u.side) ? -0.75f : 2.4f;
+      d.yaw = d.yaw_to = d.gun = d.gun_to = friendly(u.side) ? -0.75f : 2.4f;
       d.hp = u.hp;
       d.crouch = d.crouch_target = battle.best_cover_at(u.pos) != Cover::None ? 1.f : 0.f;
       du.push_back(d);
     }
     battle.clear_events();
+    for (const auto& u : battle.units()) {
+      look_at_threat(u.id);
+      settle_heading(u.id);
+      DUnit& d = du[static_cast<std::size_t>(u.id)];
+      d.yaw = d.yaw_to;
+      d.gun = d.gun_to;
+      d.aim = d.aim_to;
+    }
     const auto squad = battle.player_squad();
     if (!squad.empty()) {
       selected = squad.front();
@@ -289,6 +305,35 @@ struct BattleScreen::Impl {
 
   [[nodiscard]] gfx::Camo squad_camo() const {
     return gfx::biome_style(battle.setup().terrain).camo;
+  }
+
+  [[nodiscard]] gfx::SoldierLook soldier_look(const Unit& u) const {
+    gfx::SoldierLook look;
+    look.militia = u.militia;
+    look.role = u.role;
+    look.seed = static_cast<std::uint32_t>(u.id * 13 + 5);
+    look.camo = squad_camo();
+    look.opfor = u.side == Side::Enemy;
+    return look;
+  }
+
+  [[nodiscard]] gfx::VehicleLook vehicle_look(const Unit& u) const {
+    const bool arid = arid_terrain(battle.setup().terrain);
+    gfx::VehicleLook look;
+    if (u.armor >= 3) {
+      look.kind = gfx::VehicleKind::Tank;
+    } else if (u.militia || u.name.find("TECHNICAL") != std::string::npos) {
+      look.kind = gfx::VehicleKind::Pickup;
+    } else if (arid || u.side == Side::Enemy) {
+      look.kind = gfx::VehicleKind::Btr;
+    } else {
+      look.kind = gfx::VehicleKind::Bmp;
+    }
+    look.camo = squad_camo();
+    look.opfor = u.side == Side::Enemy;
+    look.insurgent = u.side == Side::Enemy && u.militia;
+    look.seed = static_cast<std::uint32_t>(u.id);
+    return look;
   }
 
   [[nodiscard]] const Unit& U(int id) const { return battle.units()[static_cast<std::size_t>(id)]; }
@@ -352,29 +397,26 @@ struct BattleScreen::Impl {
       cam.height = sz;
       Mesh m;
       if (u.is_vehicle()) {
-        if (arid_terrain(battle.setup().terrain)) {
-          gfx::build_apc(m, false);
-        } else {
-          gfx::build_ifv(m, false);
-        }
+        gfx::VehicleLook look = vehicle_look(u);
+        look.turret = 0.25f;
+        gfx::build_vehicle(m, look);
         cam.yaw = 1.0f;
         cam.pitch = 0.35f;
-        cam.zoom = 34.f;
-        cam.target = {0.f, 0.55f, 0.f};
+        cam.zoom = 33.f;
+        cam.target = {0.05f, 0.42f, 0.f};
       } else {
-        gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5),
-                            squad_camo()};
         gfx::SoldierPose pose;
         pose.aim = 0.f;
-        gfx::build_soldier(m, look, pose);
+        gfx::build_soldier(m, soldier_look(u), pose);
         cam.yaw = 1.2f;
-        cam.pitch = 0.12f;
-        cam.zoom = 260.f;
-        cam.target = {0.02f, 0.84f, 0.f};
+        cam.pitch = 0.1f;
+        cam.zoom = 262.f;
+        cam.target = {0.02f, 0.83f, 0.f};
       }
       gfx::Light light;
       light.to_sun = gfx::normalize(V3{0.6f, 0.6f, 0.5f});
-      light.sky = gfx::rgb(150, 165, 185) * 0.8f;
+      light.sun = light.sun * 0.78f;
+      light.sky = gfx::rgb(150, 165, 185) * 0.85f;
       gfx::ShadeContext ctx{&light, nullptr, nullptr};
       std::vector<const Mesh*> meshes{&m};
       gfx::render(rt, cam, meshes, ctx, 1);
@@ -847,7 +889,7 @@ struct BattleScreen::Impl {
 
   // --- animation ---------------------------------------------------------------
 
-  static constexpr float k_run_speed = 6.2f;   // units per second
+  static constexpr float k_run_speed = 5.2f;   // units per second
   static constexpr float k_drive_speed = 5.f;
 
   static float path_length(const std::vector<Pos>& path) {
@@ -885,9 +927,21 @@ struct BattleScreen::Impl {
     return {d.x, h, d.z};
   }
 
-  float muzzle_h(int id) const {
+  // Infantry reads a touch larger than life, as in the reference art.
+  static constexpr float k_soldier_scale = 1.15f;
+
+  /// Muzzle of the unit's weapon as it is drawn, once it has turned to fire.
+  V3 muzzle(int id) const {
     const DUnit& d = du[static_cast<std::size_t>(id)];
-    return U(id).is_vehicle() ? 0.9f : 0.66f - 0.2f * d.crouch;
+    Xf xf;
+    xf.pos = {d.x, d.y, d.z};
+    if (U(id).is_vehicle()) {
+      xf.yaw = d.yaw;
+      return xf.point(gfx::vehicle_muzzle(vehicle_look(U(id)).kind, d.gun_to - d.yaw));
+    }
+    xf.yaw = d.yaw_to;
+    xf.scale = k_soldier_scale;
+    return xf.point({0.56f, gfx::soldier_muzzle_height(d.crouch), 0.05f});
   }
 
   void face(int id, V3 to) {
@@ -896,6 +950,21 @@ struct BattleScreen::Impl {
     const float dz = to.z - d.z;
     if (std::fabs(dx) + std::fabs(dz) > 1e-3f) {
       d.yaw_to = std::atan2(-dz, dx);
+    }
+  }
+
+  // Point the weapon at something: soldiers turn, vehicles swing the turret.
+  void take_aim(int id, V3 to) {
+    DUnit& d = du[static_cast<std::size_t>(id)];
+    if (!U(id).is_vehicle()) {
+      face(id, to);
+      d.aim_to = 1.f;
+      return;
+    }
+    const float dx = to.x - d.x;
+    const float dz = to.z - d.z;
+    if (std::fabs(dx) + std::fabs(dz) > 1e-3f) {
+      d.gun_to = std::atan2(-dz, dx);
     }
   }
 
@@ -925,17 +994,17 @@ struct BattleScreen::Impl {
       }
       case BattleEvent::Kind::Shot:
         if (!(e.reaction && e.chance == 100)) {
-          face(e.unit, unit_world(e.target, 0.f));
+          take_aim(e.unit, unit_world(e.target, 0.f));
           if (e.side != Side::Player) {
             maybe_follow(unit_world(e.unit, 0.f));
           }
         }
         break;
       case BattleEvent::Kind::Grenade:
-        face(e.unit, world(e.at));
+        take_aim(e.unit, world(e.at));
         break;
       case BattleEvent::Kind::Suppress:
-        face(e.unit, unit_world(e.target, 0.f));
+        take_aim(e.unit, unit_world(e.target, 0.f));
         break;
       case BattleEvent::Kind::Overwatch:
         floaters.push_back({unit_world(e.unit, 1.1f), "OVERWATCH", hc::cyan, 0.f});
@@ -993,9 +1062,13 @@ struct BattleScreen::Impl {
         d.x = at.x;
         d.z = at.y;
         face(e.unit, world(e.path[i + 1]));
-        // Steps follow the ground covered, so feet don't slide.
+        d.moving = true;
+        if (U(e.unit).is_vehicle()) {
+          d.gun_to = d.yaw_to;
+        }
+        // Steps follow the ground covered.
         const float moved = std::sqrt((d.x - before_x) * (d.x - before_x) + (d.z - before_z) * (d.z - before_z));
-        d.walk += moved * 4.6f;
+        d.walk += moved * 3.f;
         d.y = U(e.unit).is_vehicle() ? 0.f : 0.46f * battle.ground().climb01(at);
         if (follow) {
           follow_to = {d.x, 0.f, d.z};
@@ -1007,9 +1080,42 @@ struct BattleScreen::Impl {
     }
   }
 
-  // Stopped: turn to the nearest hostile in sight.
+  // Heading a parked vehicle can keep without its bow or stern standing in a
+  // wall: the smallest turn from the one it arrived with.
+  void settle_heading(int id) {
+    if (!U(id).is_vehicle()) {
+      return;
+    }
+    DUnit& d = du[static_cast<std::size_t>(id)];
+    const auto room = [&](float yaw) {
+      float least = 1.f;
+      for (float reach : {-0.8f, 0.8f}) {
+        const Pos p{d.x + std::cos(yaw) * reach, d.z - std::sin(yaw) * reach};
+        least = std::min(least, battle.ground().clearance(p, 1.f));
+      }
+      return least;
+    };
+    constexpr float k_enough = 0.6f;
+    float best_room = room(d.yaw_to);
+    float best = d.yaw_to;
+    for (int step = 1; step <= 9 && best_room < k_enough; ++step) {
+      for (float way : {1.f, -1.f}) {
+        const float yaw = d.yaw_to + way * 0.175f * static_cast<float>(step);
+        const float r = room(yaw);
+        if (r > best_room + 0.02f) {
+          best_room = r;
+          best = yaw;
+        }
+      }
+    }
+    d.yaw_to = best;
+  }
+
+  // Stopped: turn to the nearest hostile in sight, or lower the weapon when
+  // there is none.
   void look_at_threat(int id) {
     const Unit& u = U(id);
+    du[static_cast<std::size_t>(id)].aim_to = 0.f;
     float best = battle.sight_range();
     for (const auto& o : battle.units()) {
       const DUnit& od = du[static_cast<std::size_t>(o.id)];
@@ -1018,7 +1124,7 @@ struct BattleScreen::Impl {
       if (hostile(o.side, u.side) && od.alive && !od.routed && d < best &&
           battle.line_of_sight(u.pos, at)) {
         best = d;
-        face(id, world(at));
+        take_aim(id, world(at));
       }
     }
   }
@@ -1030,7 +1136,8 @@ struct BattleScreen::Impl {
         d.x = e.path.back().x;
         d.z = e.path.back().y;
         d.y = 0.f;
-        d.walk = 0.f;
+        d.moving = false;
+        settle_heading(e.unit);
         look_at_threat(e.unit);
         d.crouch_target = battle.best_cover_at(e.path.back()) != Cover::None ? 1.f : 0.f;
         break;
@@ -1058,8 +1165,8 @@ struct BattleScreen::Impl {
   void spawn_shot_fx(const BattleEvent& e) {
     const Unit& s = U(e.unit);
     const int bursts = s.role == UnitRole::Heavy || s.is_vehicle() ? 5 : 3;
-    const V3 from = unit_world(e.unit, muzzle_h(e.unit));
-    V3 to = unit_world(e.target, 0.45f);
+    const V3 from = muzzle(e.unit);
+    const V3 to = unit_world(e.target, 0.5f);
     for (int i = 0; i < bursts; ++i) {
       V3 end = to;
       if (!e.hit) {
@@ -1069,6 +1176,7 @@ struct BattleScreen::Impl {
       tracers.push_back({from, end, 0.f, static_cast<float>(i) * 0.07f, e.side == Side::Enemy});
     }
     flashes.push_back({from, 0.f});
+    du[static_cast<std::size_t>(e.unit)].recoil = 1.f;
   }
 
   // Cosmetic fire from the rest of the company battle around the squad
@@ -1095,7 +1203,7 @@ struct BattleScreen::Impl {
     e.side = U(id).side;
     e.hit = false;
     e.chance = static_cast<int>(ambient_seed % 97);
-    face(id, unit_world(e.target, 0.f));
+    take_aim(id, unit_world(e.target, 0.f));
     spawn_shot_fx(e);
   }
 
@@ -1111,6 +1219,10 @@ struct BattleScreen::Impl {
       d.crouch += (d.crouch_target - d.crouch) * std::min(1.f, dt * 8.f);
       const float turn = std::remainder(d.yaw_to - d.yaw, 2.f * k_pi);
       d.yaw += turn * std::min(1.f, dt * 12.f);
+      d.gun += std::remainder(d.gun_to - d.gun, 2.f * k_pi) * std::min(1.f, dt * 9.f);
+      d.aim += (d.aim_to - d.aim) * std::min(1.f, dt * 9.f);
+      d.run += ((d.moving ? 1.f : 0.f) - d.run) * std::min(1.f, dt * 14.f);
+      d.recoil = std::max(0.f, d.recoil - dt * 7.f);
       if (!d.alive) {
         d.dead_t = std::min(1.f, d.dead_t + dt * 2.5f);
       }
@@ -1174,34 +1286,71 @@ struct BattleScreen::Impl {
 
   // --- rendering ---------------------------------------------------------------
 
-  void build_unit_mesh(Mesh& out, const Unit& u, const DUnit& d) const {
-    Mesh m;
-    if (u.is_vehicle()) {
-      const bool insurgent = u.side == Side::Enemy && u.militia;
-      const bool apc = !u.militia && u.side != Side::Enemy ? u.group.empty() : !u.militia;
-      const bool tracked = !arid_terrain(battle.setup().terrain) && friendly(u.side) && !u.militia;
-      if (tracked) {
-        gfx::build_ifv(m, !d.alive);
-      } else if (apc) {
-        gfx::build_apc(m, !d.alive);
-      } else {
-        gfx::build_technical(m, insurgent, !d.alive);
-      }
-    } else {
-      gfx::SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5),
-                            squad_camo()};
-      gfx::SoldierPose pose;
-      pose.crouch = d.crouch;
-      pose.walk = d.walk;
-      pose.dead = d.dead_t;
-      gfx::build_soldier(m, look, pose);
-    }
+  // Models are only rebuilt when the pose changes; most units stand still
+  // most of the time.
+  struct UnitModel {
+    std::array<float, 8> pose{};
+    Mesh mesh;
+  };
+  std::vector<UnitModel> unit_models;
+  Mesh units_mesh;
+
+  void build_unit_mesh(Mesh& out, const Unit& u, const DUnit& d) {
+    // Up close the models are built in full; at battle distance the small
+    // stuff is simplified to keep the scene light.
+    const bool close_up = renderer.camera.zoom > 150.f;
+    unit_models.resize(du.size());
+    UnitModel& cached = unit_models[static_cast<std::size_t>(u.id)];
+    Mesh& m = cached.mesh;
     Xf xf;
     xf.pos = {d.x, d.y, d.z};
     xf.yaw = d.yaw;
-    // Infantry reads a touch larger than life, as in the reference art.
-    xf.scale = u.is_vehicle() ? 1.f : 1.15f;
+    xf.scale = u.is_vehicle() ? 1.f : k_soldier_scale;
+    const std::array<float, 8> pose_now =
+        u.is_vehicle()
+            ? std::array<float, 8>{std::remainder(d.gun - d.yaw, 2.f * k_pi), d.recoil, 0.f, 0.f,
+                                   0.f, 0.f, d.alive ? 1.f : 0.f, close_up ? 2.f : 1.f}
+            : std::array<float, 8>{d.crouch, d.aim, d.run, d.run > 0.01f ? d.walk : 0.f,
+                                   d.recoil, d.dead_t, 0.f, close_up ? 2.f : 1.f};
+    bool same = !m.tris.empty();
+    for (std::size_t i = 0; i < pose_now.size() && same; ++i) {
+      same = std::fabs(pose_now[i] - cached.pose[i]) < 0.004f;
+    }
+    if (same) {
+      out.append(m, xf);
+      return;
+    }
+    cached.pose = pose_now;
+    m.clear();
+    if (u.is_vehicle()) {
+      gfx::VehicleLook look = vehicle_look(u);
+      look.destroyed = !d.alive;
+      look.turret = d.gun - d.yaw;
+      look.recoil = d.recoil;
+      look.close_up = close_up;
+      gfx::build_vehicle(m, look);
+    } else {
+      gfx::SoldierLook look = soldier_look(u);
+      look.close_up = close_up;
+      gfx::SoldierPose pose;
+      pose.crouch = d.crouch;
+      pose.walk = d.walk;
+      pose.run = d.run;
+      pose.aim = d.aim;
+      pose.recoil = d.recoil;
+      pose.dead = d.dead_t;
+      gfx::build_soldier(m, look, pose);
+    }
     out.append(m, xf);
+  }
+
+  // Whether any of the unit, or the shadow it throws, can be on screen.
+  [[nodiscard]] bool near_view(const DUnit& d) const {
+    const auto& cam = renderer.frame_camera();
+    const V3 s = cam.project({d.x, 0.4f, d.z});
+    const float pad = 3.f * cam.zoom;
+    return s.x > -pad && s.y > -pad && s.x < static_cast<float>(cam.width) + pad &&
+           s.y < static_cast<float>(cam.height) + pad;
   }
 
   bool framed_once = false;
@@ -1229,16 +1378,16 @@ struct BattleScreen::Impl {
 
     draw_ground_overlays();
 
-    Mesh units;
+    units_mesh.clear();  // keeps its memory from frame to frame
     for (const auto& u : battle.units()) {
       const DUnit& d = du[static_cast<std::size_t>(u.id)];
-      if (d.fade <= 0.f) {
+      if (d.fade <= 0.f || !near_view(d)) {
         continue;
       }
-      build_unit_mesh(units, u, d);
+      build_unit_mesh(units_mesh, u, d);
     }
-    renderer.draw_shadow(units, 0.58f);
-    renderer.draw_lit_outlined(units);
+    renderer.draw_shadow(units_mesh, 0.58f);
+    renderer.draw_lit_outlined(units_mesh);
     renderer.resolve(out);
 
     draw_effects(out);

@@ -626,10 +626,7 @@ void BattleRenderer::draw_lit_outlined(const Mesh& mesh, float lift, float outli
 
 void BattleRenderer::draw_shadow(const Mesh& mesh, float strength) {
   if (gpu_record_) {
-    GpuDraw d{GpuPass::GroundShadow};
-    d.alpha = strength;
-    record(mesh, d);
-    return;
+    return;  // on the GPU, lit units cast real shadows into the sun shadow map
   }
   planar_shadow(frame_, frame_cam_, mesh, scene_.light, strength);
 }
