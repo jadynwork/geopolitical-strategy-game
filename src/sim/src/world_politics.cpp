@@ -138,8 +138,8 @@ void hold_election(WorldState& world, CountryState& c, std::uint64_t today) {
     world.push_politics_event({today, c.id, PoliticsEventKind::ElectionWon, share});
     return;
   }
-  // Lost (Jadyn's rule is pending; this is the recommended "setback"): the
-  // game goes on with a new government. Capital to 0, the newest law
+  // Lost: a setback, not game over (D-040): the game goes on with a new
+  // government. Capital to 0, the newest law
   // repealed, a fresh approval mandate and two years of slow capital.
   auto& g = c.government;
   g.political_capital = 0.0;

@@ -2,8 +2,8 @@
 
 Fix log item 20: "No factions, regime types, elections or elite support yet."
 Laws are already in the game (saved, shown on the Policy page, D-025). This
-plan adds the people a government answers to. Status: **proposal, waiting
-for Jadyn's go-ahead.**
+plan adds the people a government answers to. Status: **built** (steps 1 to 3,
+D-039 and D-040; step 4, the Factions card, is with the screen layout work).
 
 ## 1. Regime type
 
@@ -86,9 +86,9 @@ proof scenarios stay in bounds.
 3. Coups and crackdown.
 4. The Factions card with the screen-layout thread.
 
-## Decision needed
+## Decision (made for Jadyn while away, 2026-12-22)
 
-What happens when the player loses an election? Recommended: the game goes
+What happens when the player loses an election? Chosen: the game goes
 on. Political capital drops to 0, the most recent law is repealed, approval
 resets to 0.5, and a two-year opposition spell halves capital regeneration.
 The alternatives are a game over (as in a "lose the country" mode) or no

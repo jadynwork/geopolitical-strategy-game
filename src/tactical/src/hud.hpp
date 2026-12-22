@@ -50,8 +50,8 @@ void polygon(Image& img, const float* xy, int n, Rgba c);
 void disc(Image& img, float cx, float cy, float r, Rgba c);
 void ring(Image& img, float cx, float cy, float r, float w, Rgba c);
 
-/// Load the battle HUD faces (monospaced). Falls back to gsg::text when not
-/// loaded. Safe to call more than once.
+/// Load gsg::text's Mono and MonoBold faces (the battle HUD draws with them).
+/// Safe to call more than once.
 bool load_battle_fonts(const char* regular_path, const char* bold_path);
 
 class TextCache {

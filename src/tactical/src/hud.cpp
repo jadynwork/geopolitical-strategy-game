@@ -5,94 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <vector>
-
-// stb_truetype is compiled into gsg_text; only its declarations here.
-#include "stb_truetype.h"
 
 namespace gsg::tactical::hud {
 namespace {
-
-struct MonoFace {
-  bool ready = false;
-  std::vector<unsigned char> data;
-  stbtt_fontinfo info{};
-};
-
-MonoFace& mono_face(bool bold) {
-  static MonoFace faces[2];
-  return faces[bold ? 1 : 0];
-}
-
-bool load_face(MonoFace& f, const char* path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) {
-    return false;
-  }
-  f.data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-  if (f.data.empty() ||
-      !stbtt_InitFont(&f.info, f.data.data(), stbtt_GetFontOffsetForIndex(f.data.data(), 0))) {
-    f.ready = false;
-    return false;
-  }
-  f.ready = true;
-  return true;
-}
-
-// Rasterize a line with a mono face into a coverage buffer.
-void mono_raster(const MonoFace& f, std::string_view text, int px, int& w, int& h,
-                 std::vector<std::uint8_t>& cov) {
-  const float scale = stbtt_ScaleForPixelHeight(&f.info, static_cast<float>(px));
-  int ascent = 0, descent = 0, gap = 0;
-  stbtt_GetFontVMetrics(&f.info, &ascent, &descent, &gap);
-  const int base = static_cast<int>(std::lround(static_cast<float>(ascent) * scale));
-  h = static_cast<int>(std::lround(static_cast<float>(ascent - descent) * scale));
-  // Measure.
-  std::vector<char32_t> cps;
-  std::size_t pos = 0;
-  while (pos < text.size()) {
-    cps.push_back(gsg::text::next_codepoint(text, pos));
-  }
-  float pen = 0.f;
-  for (char32_t cp : cps) {
-    int adv = 0, lsb = 0;
-    stbtt_GetCodepointHMetrics(&f.info, static_cast<int>(cp), &adv, &lsb);
-    pen += static_cast<float>(adv) * scale;
-  }
-  w = static_cast<int>(std::ceil(pen)) + 2;
-  cov.assign(static_cast<std::size_t>(w * h), 0);
-  pen = 0.f;
-  std::vector<unsigned char> glyph;
-  for (char32_t cp : cps) {
-    int adv = 0, lsb = 0;
-    stbtt_GetCodepointHMetrics(&f.info, static_cast<int>(cp), &adv, &lsb);
-    const float shift = pen - std::floor(pen);
-    int x0, y0, x1, y1;
-    stbtt_GetCodepointBitmapBoxSubpixel(&f.info, static_cast<int>(cp), scale, scale, shift, 0.f, &x0, &y0, &x1, &y1);
-    const int gw = x1 - x0;
-    const int gh = y1 - y0;
-    if (gw > 0 && gh > 0) {
-      glyph.assign(static_cast<std::size_t>(gw * gh), 0);
-      stbtt_MakeCodepointBitmapSubpixel(&f.info, glyph.data(), gw, gh, gw, scale, scale, shift, 0.f,
-                                        static_cast<int>(cp));
-      const int ox = static_cast<int>(std::floor(pen)) + x0;
-      const int oy = base + y0;
-      for (int yy = 0; yy < gh; ++yy) {
-        const int ty = oy + yy;
-        if (ty < 0 || ty >= h) continue;
-        for (int xx = 0; xx < gw; ++xx) {
-          const int tx = ox + xx;
-          if (tx < 0 || tx >= w) continue;
-          auto& d = cov[static_cast<std::size_t>(ty * w + tx)];
-          d = std::max<std::uint8_t>(d, glyph[static_cast<std::size_t>(yy * gw + xx)]);
-        }
-      }
-    }
-    pen += static_cast<float>(adv) * scale;
-  }
-}
 
 inline void blend_px(Image& img, int x, int y, Rgba c, int cover) {
   if (x < 0 || y < 0 || x >= img.width() || y >= img.height() || cover <= 0) {
@@ -215,9 +131,11 @@ void ring(Image& img, float cx, float cy, float r, float w, Rgba c) {
 
 // --- text --------------------------------------------------------------------
 
+// The battle HUD draws with the shared gsg::text faces (fix log item 29): one
+// text renderer for the whole game. Mono and MonoBold are JetBrains Mono.
 bool load_battle_fonts(const char* regular_path, const char* bold_path) {
-  const bool a = load_face(mono_face(false), regular_path);
-  const bool b = load_face(mono_face(true), bold_path);
+  const bool a = gsg::text::load_face_file(gsg::text::Face::Mono, regular_path);
+  const bool b = gsg::text::load_face_file(gsg::text::Face::MonoBold, bold_path);
   return a && b;
 }
 
@@ -233,11 +151,7 @@ const TextCache::Entry& TextCache::get(std::string_view text, int px, bool bold)
     cache_.clear();
   }
   Entry e;
-  const MonoFace& f = mono_face(bold);
-  if (f.ready) {
-    mono_raster(f, text, px, e.w, e.h, e.cov);
-    return cache_.emplace(std::move(key), std::move(e)).first->second;
-  }
+  const gsg::text::ScopedFace face(bold ? gsg::text::Face::MonoBold : gsg::text::Face::Mono);
   const auto m = gsg::text::measure(text, px);
   e.w = m.width + 2;
   e.h = std::max(1, gsg::text::cell_height(px));
@@ -249,7 +163,7 @@ const TextCache::Entry& TextCache::get(std::string_view text, int px, bool bold)
 
 int TextCache::draw(Image& img, int x, int y, std::string_view text, int px, Rgba c,
                     bool bold) {
-  const bool mono_bold = bold && mono_face(true).ready;
+  const bool mono_bold = bold && gsg::text::face_loaded(gsg::text::Face::MonoBold);
   const Entry& e = get(text, px, mono_bold);
   img.blit_coverage(x, y, e.w, e.h, e.cov.data(), c);
   if (bold && !mono_bold) {
@@ -261,13 +175,7 @@ int TextCache::draw(Image& img, int x, int y, std::string_view text, int px, Rgb
 int TextCache::width(std::string_view text, int px) { return get(text, px, false).w - 2; }
 
 int TextCache::height(int px) {
-  const MonoFace& f = mono_face(false);
-  if (f.ready) {
-    const float scale = stbtt_ScaleForPixelHeight(&f.info, static_cast<float>(px));
-    int ascent = 0, descent = 0, gap = 0;
-    stbtt_GetFontVMetrics(&f.info, &ascent, &descent, &gap);
-    return static_cast<int>(std::lround(static_cast<float>(ascent - descent) * scale));
-  }
+  const gsg::text::ScopedFace face(gsg::text::Face::Mono);
   return gsg::text::cell_height(px);
 }
 

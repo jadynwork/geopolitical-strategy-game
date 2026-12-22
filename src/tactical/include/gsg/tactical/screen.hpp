@@ -39,8 +39,10 @@ struct BattleScreenOptions {
   double strength_per_soldier = 0.0;
 };
 
-/// Load the monospaced HUD faces used by the battle screen (call once at
-/// start-up). Without them the screen falls back to the game's UI face.
+/// Load the monospaced faces the battle screen draws with: gsg::text's Mono
+/// and MonoBold, shared with the rest of the game. The game loads those
+/// itself; standalone tools call this. Without them the screen falls back to
+/// the UI face.
 bool load_battle_fonts(const char* regular_ttf, const char* bold_ttf);
 
 class BattleScreen {
