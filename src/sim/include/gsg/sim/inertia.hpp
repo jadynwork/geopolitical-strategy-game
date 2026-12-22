@@ -43,59 +43,59 @@ inline constexpr std::size_t k_ratchet_count = static_cast<std::size_t>(Ratchet:
 
 struct InertiaParams {
   // --- Build lag (days before mass scaling) --------------------------------
-  static constexpr double k_lag_economy_days = 365.0;
-  static constexpr double k_lag_legitimacy_days = 180.0;
-  static constexpr double k_lag_military_days = 270.0;
+  static inline double k_lag_economy_days = 365.0;
+  static inline double k_lag_legitimacy_days = 180.0;
+  static inline double k_lag_military_days = 270.0;
   /// τ = base · (k_lag_mass_base + k_lag_mass_slope · mass): 0.5× to 2×.
-  static constexpr double k_lag_mass_base = 0.5;
-  static constexpr double k_lag_mass_slope = 1.5;
+  static inline double k_lag_mass_base = 0.5;
+  static inline double k_lag_mass_slope = 1.5;
 
   // --- Mass from dollar GDP -------------------------------------------------
   /// m = clamp(log10(gdp_usd / k_mass_gdp_floor_usd) / k_mass_log_span, 0, 1):
   /// about 0 at $1B and 1 at $30T.
-  static constexpr double k_mass_gdp_floor_usd = 1.0e9;
-  static constexpr double k_mass_log_span = 4.5;
+  static inline double k_mass_gdp_floor_usd = 1.0e9;
+  static inline double k_mass_log_span = 4.5;
   /// Mass used when a country has no sourced dollar GDP (D-015 gaps).
-  static constexpr double k_mass_default = 0.3;
+  static inline double k_mass_default = 0.3;
 
   // --- Stock dynamics (yearly rates; PLACEHOLDER) --------------------------
-  static constexpr double k_gain_industrial_depth = 0.25;
-  static constexpr double k_gain_trust = 0.30;
-  static constexpr double k_gain_doctrine = 0.30;
-  static constexpr double k_decay_industrial_depth = 0.03;
-  static constexpr double k_decay_trust = 0.04;
-  static constexpr double k_decay_doctrine = 0.05;
-  static constexpr double k_decay_war_exhaustion = 0.25;
+  static inline double k_gain_industrial_depth = 0.25;
+  static inline double k_gain_trust = 0.30;
+  static inline double k_gain_doctrine = 0.30;
+  static inline double k_decay_industrial_depth = 0.03;
+  static inline double k_decay_trust = 0.04;
+  static inline double k_decay_doctrine = 0.05;
+  static inline double k_decay_war_exhaustion = 0.25;
   /// Approval lost each day per unit of war exhaustion (P2d).
-  static constexpr double k_exhaustion_approval = 0.0003;
+  static inline double k_exhaustion_approval = 0.0003;
 
   // --- Shared bandwidth (P2e) ---------------------------------------------
   /// capacity = (base + slope · mass) · (trust_base + trust_slope · trust).
   /// Load is the engines' effort above their calibrated start, times
   /// (1 + k_friction_mass · mass): a big federation spends more of its
   /// bandwidth per unit of effort.
-  static constexpr double k_capacity_base = 0.25;
-  static constexpr double k_capacity_mass_slope = 0.15;
-  static constexpr double k_capacity_trust_base = 0.7;
-  static constexpr double k_capacity_trust_slope = 0.6;
-  static constexpr double k_friction_mass = 0.3;
+  static inline double k_capacity_base = 0.25;
+  static inline double k_capacity_mass_slope = 0.15;
+  static inline double k_capacity_trust_base = 0.7;
+  static inline double k_capacity_trust_slope = 0.6;
+  static inline double k_friction_mass = 0.3;
   /// Political capital lost per day per unit of load above capacity.
-  static constexpr double k_capital_overload = 0.01;
+  static inline double k_capital_overload = 0.01;
   /// Over capacity, the stocks of the engines nobody is pushing wear down
   /// (to their ratchet floor) at this yearly rate per unit of
   /// (load / capacity − 1): the blind spots of a country spread too thin.
-  static constexpr double k_overload_decay = 0.10;
+  static inline double k_overload_decay = 0.10;
   /// Demand flows from the program sliders (world_gdp.cpp) keep their value
   /// at the calibrated sliders, but only this share of any change from there:
   /// lasting output now comes from the stocks, not from spending itself.
-  static constexpr double k_flow_deviation = 0.25;
+  static inline double k_flow_deviation = 0.25;
   /// Small countries build faster: rise rates × (base − slope · mass).
-  static constexpr double k_agility_base = 1.25;
-  static constexpr double k_agility_slope = 0.6;
+  static inline double k_agility_base = 1.25;
+  static inline double k_agility_slope = 0.6;
   /// Unrest recovers faster with trust: rate × (base + slope · trust), against
   /// the same at the calibrated trust (so the start is unchanged).
-  static constexpr double k_recovery_trust_base = 0.6;
-  static constexpr double k_recovery_trust_slope = 0.8;
+  static inline double k_recovery_trust_base = 0.6;
+  static inline double k_recovery_trust_slope = 0.8;
 
   // --- Ratchet thresholds and effects (P2e) --------------------------------
   static constexpr double k_sanction_resistant_up = 0.38;
@@ -111,55 +111,55 @@ struct InertiaParams {
   static constexpr double k_veteran_doctrine_up_2 = 0.55;
   static constexpr double k_veteran_doctrine_down_2 = 0.45;
   /// Trusted borrower: safe debt ratio up, risk-premium slope down.
-  static constexpr double k_trusted_safe_ratio = 0.3;
-  static constexpr double k_trusted_slope_factor = 0.5;
+  static inline double k_trusted_safe_ratio = 0.3;
+  static inline double k_trusted_slope_factor = 0.5;
   /// Sanction-resistant: blocked trade re-routed at once, and adaptation
   /// speed multiplier.
-  static constexpr double k_resistant_diversion = 0.7;
-  static constexpr double k_resistant_adaptation = 2.0;
+  static inline double k_resistant_diversion = 0.7;
+  static inline double k_resistant_adaptation = 2.0;
   /// Veteran doctrine: experience of newly raised companies per tier, and the
   /// readiness floor (readiness ≥ this × doctrine once tier 1 is held).
-  static constexpr double k_veteran_floor_1 = 0.20;
-  static constexpr double k_veteran_floor_2 = 0.35;
-  static constexpr double k_readiness_doctrine = 0.5;
+  static inline double k_veteran_floor_1 = 0.20;
+  static inline double k_veteran_floor_2 = 0.35;
+  static inline double k_readiness_doctrine = 0.5;
   /// Credible deterrent: army ratio an AI needs to attack it (#90 asks 2).
-  static constexpr double k_deterrent_ratio = 3.0;
+  static inline double k_deterrent_ratio = 3.0;
 
   /// Starting doctrine: the experience AI starting companies already get.
-  static constexpr double k_default_doctrine = 0.3;
+  static inline double k_default_doctrine = 0.3;
 
   // --- Targets and adjustment (P2a; PLACEHOLDER) ---------------------------
   /// A stock's target moves this much per unit of effort above (or below)
   /// the engine's effort at calibration: target = anchor + slope · (effort − start).
-  static constexpr double k_target_slope = 0.55;
+  static inline double k_target_slope = 0.55;
   /// Below the calibrated effort the target does not fall (slope 0): AI
   /// governments trim the neutral starting programs (D-017) to almost nothing
   /// in default play, and the USA's year-2 growth already sits 0.02 points
   /// inside the five-year bound (−2.98% against −3%). Neglect is costed by
   /// the bandwidth and trust drains of P2e instead.
-  static constexpr double k_target_slope_down = 0.0;
+  static inline double k_target_slope_down = 0.0;
   /// Yearly share of the gap to the target that a stock closes when it rises
   /// (build) and when it falls (wear). Wear is slow: built capacity outlasts
   /// the spending that built it.
-  static constexpr double k_rate_up_industrial_depth = 0.35;
-  static constexpr double k_rate_up_trust = 0.45;
-  static constexpr double k_rate_up_doctrine = 0.40;
-  static constexpr double k_rate_down = 0.06;
+  static inline double k_rate_up_industrial_depth = 0.35;
+  static inline double k_rate_up_trust = 0.45;
+  static inline double k_rate_up_doctrine = 0.40;
+  static inline double k_rate_down = 0.06;
 
   // --- Output level (P2a) ---------------------------------------------------
   /// Log-level semi-elasticities of potential output to each stock's change
   /// since calibration, like MacroParams::k_level_*: potential and GDP move
   /// together, so the output gap does not pull a built stock back.
-  static constexpr double k_level_industrial_depth = 0.35;
-  static constexpr double k_level_trust = 0.25;
+  static inline double k_level_industrial_depth = 0.35;
+  static inline double k_level_trust = 0.25;
 
   // --- Seeding from the statistics pack (P2a) ------------------------------
   /// depth = (manufacturing VA % + share · capital formation %) / divisor.
-  static constexpr double k_seed_capital_formation_share = 0.5;
-  static constexpr double k_seed_depth_divisor = 70.0;
-  static constexpr double k_seed_depth_default = 0.3;
-  static constexpr double k_seed_stock_min = 0.05;
-  static constexpr double k_seed_stock_max = 0.90;
+  static inline double k_seed_capital_formation_share = 0.5;
+  static inline double k_seed_depth_divisor = 70.0;
+  static inline double k_seed_depth_default = 0.3;
+  static inline double k_seed_stock_min = 0.05;
+  static inline double k_seed_stock_max = 0.90;
   static constexpr double k_days_per_year = 365.0;
 };
 

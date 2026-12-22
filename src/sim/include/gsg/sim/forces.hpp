@@ -387,49 +387,49 @@ inline constexpr int k_max_site_level = 3;
 struct ForcesParams {
   /// People per treasury unit scale: treasury units per $M =
   /// 1e6 * 1000 / (k_usd_per_capita_neutral * population).
-  static constexpr double k_usd_per_capita_neutral = 14356.303230;
+  static inline double k_usd_per_capita_neutral = 14356.303230;
   /// Days between AI procurement / resource / war decisions.
   static constexpr std::uint32_t k_ai_period_days = 30;
   /// Below this share of full troops a company disbands.
-  static constexpr double k_disband_strength = 0.15;
+  static inline double k_disband_strength = 0.15;
   /// Unrest added to a region captured in war.
-  static constexpr double k_capture_unrest = 0.25;
+  static inline double k_capture_unrest = 0.25;
   /// Unrest removed from a rebelling region when its owner beats the rebels,
   /// times the share of territory secured. PLACEHOLDER.
-  static constexpr double k_secure_unrest_relief = 0.20;
+  static inline double k_secure_unrest_relief = 0.20;
   /// Unrest added when the rebels beat the owner's company. PLACEHOLDER.
-  static constexpr double k_rebel_win_unrest = 0.02;
+  static inline double k_rebel_win_unrest = 0.02;
   /// Experience a company gains from a battle when the resolver gives none.
-  static constexpr double k_default_experience_gain = 0.05;
+  static inline double k_default_experience_gain = 0.05;
   /// Share of a company's wounded who return to the line each day, and
   /// share who are invalided out for good (about 4 in 5 come back).
-  static constexpr double k_wound_return_per_day = 0.04;
-  static constexpr double k_wound_invalided_per_day = 0.01;
+  static inline double k_wound_return_per_day = 0.04;
+  static inline double k_wound_invalided_per_day = 0.01;
   /// Daily healing of a lead-squad member's wounds out of combat.
-  static constexpr double k_squad_heal_per_day = 0.03;
+  static inline double k_squad_heal_per_day = 0.03;
   /// Region infrastructure lost for a battle that levels its whole
   /// battlefield (scaled by damage01). PLACEHOLDER.
-  static constexpr double k_battle_infrastructure_damage = 0.05;
+  static inline double k_battle_infrastructure_damage = 0.05;
   /// A battle destroying at least this share of the battlefield knocks the
   /// region's best resource site down one level. PLACEHOLDER.
-  static constexpr double k_battle_site_damage_threshold = 0.25;
+  static inline double k_battle_site_damage_threshold = 0.25;
   /// Materials stock each vehicle lost in battle costs its owner (fix
   /// log item 18), taken from the owner's regions in proportion to their
   /// stocks. A region's default stock is 100. PLACEHOLDER.
-  static constexpr double k_materials_per_vehicle = 2.0;
+  static inline double k_materials_per_vehicle = 2.0;
   /// Army strength removed per soldier killed (strategic feedback).
-  static constexpr double k_strength_per_soldier = 0.001;
+  static inline double k_strength_per_soldier = 0.001;
   /// Daily morale recovery toward k_rest_morale out of combat.
-  static constexpr double k_morale_recovery = 0.01;
-  static constexpr double k_rest_morale = 0.7;
+  static inline double k_morale_recovery = 0.01;
+  static inline double k_rest_morale = 0.7;
   /// Soldiers per regional garrison at readiness 1.
-  static constexpr double k_garrison_troops = 120.0;
+  static inline double k_garrison_troops = 120.0;
   /// Companies an AI country keeps at peace, and the most it raises at war:
   /// k_ai_war_companies_base plus one per k_ai_strength_per_company of army
   /// strength, up to k_ai_max_companies (fix log item 8; was a flat 6).
   static constexpr int k_ai_peace_companies = 3;
   static constexpr int k_ai_war_companies_base = 4;
-  static constexpr double k_ai_strength_per_company = 5.0;
+  static inline double k_ai_strength_per_company = 5.0;
   static constexpr int k_ai_max_companies = 12;
   /// AI war declarations (fix log item 8). PLACEHOLDERS. No AI declares in
   /// the first k_ai_war_grace_days of a game, nor within
@@ -438,15 +438,15 @@ struct ForcesParams {
   /// (every k_ai_period_days).
   static constexpr std::uint64_t k_ai_war_grace_days = 180;
   static constexpr std::uint64_t k_ai_war_cooldown_days = 730;
-  static constexpr double k_ai_war_chance_ally = 0.30;
-  static constexpr double k_ai_war_chance_reclaim = 0.10;
-  static constexpr double k_ai_war_chance_border = 0.05;
-  static constexpr double k_ai_war_chance_opportunism = 0.05;
+  static inline double k_ai_war_chance_ally = 0.30;
+  static inline double k_ai_war_chance_reclaim = 0.10;
+  static inline double k_ai_war_chance_border = 0.05;
+  static inline double k_ai_war_chance_opportunism = 0.05;
   /// A neighbour counts as in turmoil below this approval, or with a region
   /// in rebellion.
-  static constexpr double k_ai_war_turmoil_approval = 0.45;
+  static inline double k_ai_war_turmoil_approval = 0.45;
   /// Army strength the aggressor needs over a hostile neighbour.
-  static constexpr double k_ai_war_strength_ratio = 2.0;
+  static inline double k_ai_war_strength_ratio = 2.0;
   /// P2f crises before war (INERTIA_ARCHITECTURE.md 2.8). A reason that
   /// holds adds k_grievance_step to its grievance each AI period and one that
   /// doesn't takes k_grievance_relief off; at k_crisis_threshold a crisis
@@ -454,13 +454,13 @@ struct ForcesParams {
   /// war follows on a seeded roll of k_crisis_war_chance (reclaiming a
   /// breakaway: k_crisis_war_chance_reclaim). The monthly k_ai_war_chance_*
   /// rolls now apply only to defending an ally.
-  static constexpr double k_grievance_step = 0.25;
-  static constexpr double k_grievance_relief = 0.5;
-  static constexpr double k_grievance_max = 2.0;
-  static constexpr double k_crisis_threshold = 1.0;
+  static inline double k_grievance_step = 0.25;
+  static inline double k_grievance_relief = 0.5;
+  static inline double k_grievance_max = 2.0;
+  static inline double k_crisis_threshold = 1.0;
   static constexpr std::uint64_t k_crisis_days = 60;
-  static constexpr double k_crisis_war_chance = 0.35;
-  static constexpr double k_crisis_war_chance_reclaim = 0.6;
+  static inline double k_crisis_war_chance = 0.35;
+  static inline double k_crisis_war_chance_reclaim = 0.6;
   static constexpr std::size_t k_grievance_keep = 64;
   /// Ready companies an AI needs before it declares.
   static constexpr int k_ai_war_min_companies = 2;
@@ -473,43 +473,43 @@ struct ForcesParams {
   /// Exhaustion per army-strength point lost, as a share of the army:
   /// k_exhaustion_casualties · (killed + half the wounded) · strength per
   /// soldier / army strength.
-  static constexpr double k_exhaustion_casualties = 3.0;
+  static inline double k_exhaustion_casualties = 3.0;
   /// Exhaustion for the owner of a region a battle wrecks, times damage01.
-  static constexpr double k_exhaustion_damage = 0.05;
+  static inline double k_exhaustion_damage = 0.05;
   /// Exhaustion per unit of Materials drawn for lost vehicles, against the
   /// country's Materials stock (strain).
-  static constexpr double k_exhaustion_materials = 0.5;
+  static inline double k_exhaustion_materials = 0.5;
   /// Exhaustion each day at war, times (1 − 0.5 · trust): war weariness.
-  static constexpr double k_exhaustion_per_war_day = 0.0006;
+  static inline double k_exhaustion_per_war_day = 0.0006;
   /// A decisive battle (in a war-goal region or one with a level 2+ site)
   /// adds this times territory secured to the loser's exhaustion.
-  static constexpr double k_exhaustion_decisive = 0.05;
+  static inline double k_exhaustion_decisive = 0.05;
   /// Either side at this exhaustion makes peace (AI wars).
-  static constexpr double k_peace_exhaustion = 0.30;
+  static inline double k_peace_exhaustion = 0.30;
   /// A country the player attacked fights on at least this long before it
   /// takes a peace offer, and refuses while its army is this many times the
   /// player's (it expects to win).
   static constexpr std::uint64_t k_peace_min_war_days = 90;
-  static constexpr double k_peace_winning_ratio = 2.0;
+  static inline double k_peace_winning_ratio = 2.0;
   /// Regions in a war goal, at most.
   static constexpr std::size_t k_war_goal_regions = 3;
   /// Wounded return only in the rear (no neighbouring region at war); the
   /// rate scales with national healthcare: rate · (0.5 + healthcare).
   /// Universal Healthcare multiplies it again.
-  static constexpr double k_universal_healthcare_heal = 1.25;
+  static inline double k_universal_healthcare_heal = 1.25;
   /// Region war damage per unit of a battle's damage01, its output cost
   /// (a fully wrecked region loses this share of its GDP), and the rebuild:
   /// up to k_repair_per_day · (0.5 + materials slider) a day, at
   /// k_repair_materials of the region's Materials per unit rebuilt.
-  static constexpr double k_war_damage_per_battle = 1.0;
-  static constexpr double k_war_damage_output = 0.5;
-  static constexpr double k_repair_per_day = 0.002;
-  static constexpr double k_repair_materials = 50.0;
+  static inline double k_war_damage_per_battle = 1.0;
+  static inline double k_war_damage_output = 0.5;
+  static inline double k_repair_per_day = 0.002;
+  static inline double k_repair_materials = 50.0;
   /// Unrest a rebel fight's destruction adds to the region, times damage01,
   /// against the relief of securing it (careful counter-insurgency wins).
-  static constexpr double k_collateral_unrest = 0.3;
+  static inline double k_collateral_unrest = 0.3;
   /// Armour and mechanized march speed: (0.5 + 0.5 · energy coverage).
-  static constexpr double k_armour_energy_floor = 0.5;
+  static inline double k_armour_energy_floor = 0.5;
   /// AI company ceiling at war grows with mass: k_ai_max_companies is the
   /// cap for the smallest country, plus up to this many for the largest.
   static constexpr int k_ai_mass_companies = 12;
@@ -524,29 +524,29 @@ struct ForcesParams {
   // edge (k_depot_reach_km from a depot), times (0.5 + infrastructure) of
   // the region it leaves from, and fades to nothing over the last
   // k_supply_fade_km.
-  static constexpr double k_supply_reach_km = 300.0;
-  static constexpr double k_depot_reach_km = 800.0;
-  static constexpr double k_supply_fade_km = 200.0;
+  static inline double k_supply_reach_km = 300.0;
+  static inline double k_depot_reach_km = 800.0;
+  static inline double k_supply_fade_km = 200.0;
   /// Depot price and running cost, $M, and how many one country may hold.
-  static constexpr double k_depot_cost_musd = 150.0;
-  static constexpr double k_depot_upkeep_musd_year = 15.0;
+  static inline double k_depot_cost_musd = 150.0;
+  static inline double k_depot_upkeep_musd_year = 15.0;
   static constexpr int k_max_depots = 8;
   /// AI countries at war build depots for companies under k_ai_depot_supply,
   /// up to k_ai_max_depots.
   static constexpr int k_ai_max_depots = 3;
-  static constexpr double k_ai_depot_supply = 0.75;
+  static inline double k_ai_depot_supply = 0.75;
   /// Wounded return and vehicles refit only in the rear and at this supply
   /// or better. Refit rebuilds up to k_refit_vehicles_per_day vehicles a day
   /// per company, each drawing k_materials_per_vehicle of the owner's
   /// Materials (counted as war strain while the owner is at war).
-  static constexpr double k_refit_supply = 0.75;
+  static inline double k_refit_supply = 0.75;
   static constexpr int k_refit_vehicles_per_day = 1;
   /// Morale rests at k_rest_morale · (1 − k_supply_morale · (1 − supply)).
-  static constexpr double k_supply_morale = 0.6;
+  static inline double k_supply_morale = 0.6;
   /// Below k_attrition_supply, this share of the men in the line falls out
   /// sick or hurt each day (they join the wounded), times (1 − supply).
-  static constexpr double k_attrition_supply = 0.5;
-  static constexpr double k_supply_attrition_per_day = 0.004;
+  static inline double k_attrition_supply = 0.5;
+  static inline double k_supply_attrition_per_day = 0.004;
   /// Attrition is taken every this many days (staggered by company id).
   static constexpr std::uint64_t k_attrition_period_days = 10;
 
@@ -554,20 +554,20 @@ struct ForcesParams {
   // on their owner's national stocks, from its regions in proportion to what
   // each holds. A region's default stock is 100; a civilian uses 0.0001 a day.
   /// Food per soldier in the line per day.
-  static constexpr double k_food_per_soldier_day = 0.0003;
+  static inline double k_food_per_soldier_day = 0.0003;
   /// Energy (fuel) per vehicle per day on the march and in combat.
-  static constexpr double k_fuel_per_vehicle_march = 0.05;
-  static constexpr double k_fuel_per_vehicle_combat = 0.1;
+  static inline double k_fuel_per_vehicle_march = 0.05;
+  static inline double k_fuel_per_vehicle_combat = 0.1;
   /// Materials (ammunition) per soldier and per artillery battery in a
   /// battle, on top of D-022's vehicle losses.
-  static constexpr double k_ammo_per_soldier_battle = 0.004;
-  static constexpr double k_ammo_per_battery_battle = 0.5;
+  static inline double k_ammo_per_soldier_battle = 0.004;
+  static inline double k_ammo_per_battery_battle = 0.5;
   /// A national stock under this share of its default (100 a region) leaves
   /// armies short: hungry troops count as under-supplied for morale and
   /// attrition, and short ammunition weakens a company in battle down to
   /// k_ammo_floor of its strength with none at all.
-  static constexpr double k_army_short_coverage = 0.25;
-  static constexpr double k_ammo_floor = 0.5;
+  static inline double k_army_short_coverage = 0.25;
+  static inline double k_ammo_floor = 0.5;
 };
 
 /// Per-country running totals for the HUD (not saved; rebuilt each day).

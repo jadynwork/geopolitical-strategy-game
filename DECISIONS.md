@@ -372,6 +372,26 @@ Not covered yet: espionage, nuclear weapons, international bodies, and a
 scaling test for very large armies. Reopen when equipment and ammunition
 become goods of their own.
 
+## D-038: Rules and tuning read from data files (2026-12-22)
+
+Fix log item 28. Unit specs, the law catalogue and resource site economics
+live in `data/world/rules/units.csv`, `laws.csv` and `sites.csv`, and the
+`double` constants of the `*Params` structs (475 of them) in `tuning.csv` as
+`Struct.k_name,value` rows. The game and the headless runner load the folder
+at startup; a bad file stops startup with the file and row named. The
+compiled values stay as the defaults, so tests and tools run without data,
+and the shipped files hold exactly those values (tests check every field).
+
+The constants became `static inline double`, so the code still reads them by
+name. Fifteen are used in constant expressions (the ratchet band tables, the
+days per year, two resource-stock seeds) and stay `static constexpr` for now;
+integer counts and day thresholds also stay in code. Rules are global and
+not saved: a save loads under the rules in force. Values computed at program
+start from a constant don't see a later file; none do today.
+
+Reopen when a mod or scenario needs its own rules folder, or when a save
+must carry the rules it was played under.
+
 ## D-039: Regimes, factions and elite support (2026-12-22)
 
 Fix log item 20, step 1 (docs/POLITICS_PLAN.md). Every country has a
@@ -391,5 +411,5 @@ regeneration by `0.5 + elite support`, and pulls approval toward itself at
 
 Saved as optional keys `politicsN_regime` and `politicsN_support`. Saves
 without them load unseeded (Hybrid, even support, no faction effects), so
-they play on as before. The constants are `constexpr` until the tuning file
-(D-038) merges; they then move into it.
+they play on as before. The scalar constants are in the tuning file (D-038);
+the per-regime influence and approval-pull tables stay compiled.

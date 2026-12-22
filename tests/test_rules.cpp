@@ -127,3 +127,77 @@ GSG_TEST(rules_bad_files_are_refused_and_change_nothing) {
   // A missing directory keeps the defaults without an error.
   GSG_EXPECT(gsg::load_rules("/nonexistent/rules").ok);
 }
+
+// ---------------------------------------------------------------- tuning
+
+#include "gsg/sim/tuning.hpp"
+#include "gsg/sim/world_state.hpp"
+
+#include <cstdio>
+#include <fstream>
+#include <regex>
+#include <set>
+#include <sstream>
+
+GSG_TEST(tuning_registry_lists_every_runtime_constant) {
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    std::set<std::string> registered;
+    for (const auto& e : gsg::tuning_entries()) registered.insert(std::string(e.name));
+    const auto dir = std::filesystem::path(env).parent_path() / "src" / "sim" / "include" / "gsg" / "sim";
+    std::size_t found = 0;
+    for (const auto& file : std::filesystem::directory_iterator(dir)) {
+      std::ifstream in(file.path());
+      std::stringstream ss;
+      ss << in.rdbuf();
+      const std::string text = ss.str();
+      // Each `struct XParams {` up to the next `};` at line start.
+      const std::regex params(R"(struct (\w+Params) \{([\s\S]*?)\n\};)");
+      for (auto it = std::sregex_iterator(text.begin(), text.end(), params); it != std::sregex_iterator(); ++it) {
+        const std::string body = (*it)[2];
+        const std::regex inl(R"(static inline double (k_\w+))");
+        for (auto m = std::sregex_iterator(body.begin(), body.end(), inl); m != std::sregex_iterator(); ++m) {
+          const std::string name = (*it)[1].str() + "." + (*m)[1].str();
+          ++found;
+          if (!registered.count(name)) {
+            std::fprintf(stderr, "  not in src/sim/src/tuning_registry.cpp: %s\n", name.c_str());
+            GSG_EXPECT(false);
+          }
+        }
+      }
+    }
+    GSG_EXPECT(found == registered.size());
+    GSG_EXPECT(found > 400);
+  }
+}
+
+GSG_TEST(tuning_shipped_file_holds_the_compiled_values) {
+  RulesReset reset;
+  if (const char* env = std::getenv("GSG_DATA_ROOT")) {
+    const auto dir = (std::filesystem::path(env) / "world" / "rules").string();
+    GSG_EXPECT(std::filesystem::exists(dir + "/tuning.csv"));
+    GSG_EXPECT(gsg::load_rules(dir).ok);
+    for (const auto& e : gsg::tuning_entries()) {
+      if (*e.value != e.default_value) {
+        std::fprintf(stderr, "  %s differs from the compiled value\n", std::string(e.name).c_str());
+        GSG_EXPECT(false);
+      }
+    }
+  }
+}
+
+GSG_TEST(tuning_file_sets_constants_and_reset_restores) {
+  RulesReset reset;
+  const double before = gsg::ForcesParams::k_depot_cost_musd;
+  GSG_EXPECT(gsg::load_tuning_csv("# a comment\nname,value\nForcesParams.k_depot_cost_musd,99.5\n").ok);
+  GSG_EXPECT(gsg::ForcesParams::k_depot_cost_musd == 99.5);
+  // Unknown names and bad values refuse the whole file.
+  GSG_EXPECT(!gsg::load_tuning_csv("name,value\nForcesParams.k_depot_cost_musd,1\nNope.k_x,2\n").ok);
+  GSG_EXPECT(gsg::ForcesParams::k_depot_cost_musd == 99.5);
+  GSG_EXPECT(!gsg::load_tuning_csv("name,value\nForcesParams.k_depot_cost_musd,cheap\n").ok);
+  GSG_EXPECT(!gsg::load_tuning_csv("constant,value\n").ok);
+  gsg::reset_rules();
+  GSG_EXPECT(gsg::ForcesParams::k_depot_cost_musd == before);
+  // The written file reads back to the same values.
+  GSG_EXPECT(gsg::load_tuning_csv(gsg::tuning_csv()).ok);
+  for (const auto& e : gsg::tuning_entries()) GSG_EXPECT(*e.value == e.default_value);
+}
