@@ -3,6 +3,7 @@
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/explain.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
@@ -133,6 +134,65 @@ bool apply_decision_value(gsg::WorldState& world, std::string_view country_id,
   return buf;
 }
 
+namespace {
+
+/// The two things moving a strength most, in points a year.
+void show_why(gsg::ui::PlayHud& hud, const gsg::ui::PlayHud::WhyLine& why,
+              const gsg::CountryState& c, gsg::Engine engine) {
+  using gsg::ui::TextStyle;
+  std::vector<gsg::ui::CauseLine> lines;
+  for (auto& term : gsg::stock_causes(c, engine)) {
+    lines.push_back({std::move(term.label), term.amount});
+  }
+  lines = gsg::ui::largest_causes(std::move(lines), why.causes.size(), 0.05);
+  (void)hud.ui.set_label_text(why.lead, lines.empty() ? "Holding steady" : "A year:");
+  for (std::size_t i = 0; i < why.causes.size(); ++i) {
+    std::string text;
+    if (i < lines.size()) {
+      const double v = lines[i].amount;
+      text = (v > 0.0 ? "+" : "") + format_fixed(v, 1) + " " + lines[i].label;
+      (void)hud.ui.set_label_style(why.causes[i], v > 0.0 ? TextStyle::Good : TextStyle::Bad);
+    }
+    (void)hud.ui.set_label_text(why.causes[i], text);
+  }
+}
+
+/// Where the laws in force stop a slider: the floor they set, or else the
+/// ceiling. Below 0 when no law holds it.
+[[nodiscard]] double law_stop(const gsg::GovernmentState& gov, DecisionField field) {
+  const auto lever = [&] {
+    switch (field) {
+      case DecisionField::Tax: return gsg::PolicyLever::TaxRate;
+      case DecisionField::Military: return gsg::PolicyLever::Military;
+      case DecisionField::AntiCorruption: return gsg::PolicyLever::AntiCorruption;
+      case DecisionField::Healthcare: return gsg::PolicyLever::Healthcare;
+      case DecisionField::Energy: return gsg::PolicyLever::Energy;
+      case DecisionField::Materials: return gsg::PolicyLever::Materials;
+      case DecisionField::DebtRepayment: return gsg::PolicyLever::DebtRepayment;
+      default: return gsg::PolicyLever::None;
+    }
+  }();
+  if (lever == gsg::PolicyLever::None) {
+    return -1.0;
+  }
+  double low = 0.0;
+  double high = 1.0;
+  for (const auto& law : gsg::law_catalogue()) {
+    if (!gsg::is_adopted(gov, law.id)) {
+      continue;
+    }
+    for (const auto& band : law.bands) {
+      if (band.lever == lever) {
+        low = std::max(low, band.min);
+        high = std::min(high, band.max);
+      }
+    }
+  }
+  return low > 0.0 ? low : high < 1.0 ? high : -1.0;
+}
+
+} // namespace
+
 // The three strengths the columns build, political capital and the laws (P3a).
 void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                             const gsg::CountryState& player) {
@@ -142,6 +202,7 @@ void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   for (std::size_t k = 0; k < hud.policy_sections.size() && k < std::size(k_section_engine); ++k) {
     gsg::ui::set_meter(hud, hud.policy_sections[k].meters.front(),
                        engine_meter(world, player, k_section_engine[k]));
+    show_why(hud, hud.policy_why[k], player, static_cast<gsg::Engine>(k_section_engine[k]));
   }
 
   const auto& gov = player.government;
@@ -210,6 +271,7 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     (void)hud.ui.set_label_text(row.value, player ? format_decision_value(level) : k_no_data);
     if (auto* bar = hud.ui.find(row.bar)) {
       bar->level = level;
+      bar->mark = player ? law_stop(player->government, k_policy_fields[i]) : -1.0;
     }
   }
   if (player && player->inertia.seeded) {
@@ -220,6 +282,12 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   empty.value = k_no_data;
   for (const auto& card : hud.policy_sections) {
     gsg::ui::set_meter(hud, card.meters.front(), empty);
+  }
+  for (const auto& why : hud.policy_why) {
+    (void)hud.ui.set_label_text(why.lead, "");
+    for (const auto id : why.causes) {
+      (void)hud.ui.set_label_text(id, "");
+    }
   }
   (void)hud.ui.set_label_text(hud.laws.summary, "No laws can be passed");
   for (const auto& law : hud.laws.rows) {

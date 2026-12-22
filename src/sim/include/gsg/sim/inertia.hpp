@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace gsg {
 
@@ -153,6 +154,52 @@ struct InertiaParams {
   static inline double k_level_industrial_depth = 0.35;
   static inline double k_level_trust = 0.25;
 
+  // --- What wears the stocks down (D-044; yearly shares of the stock) -------
+  // These act on top of the targets and are the only way below a ratchet's
+  // floor, so a milestone can be lost, but only to real trouble.
+  /// Trust, per unit of average unrest above the protest threshold (or above
+  /// a region's own normal level, where that is higher).
+  static inline double k_wear_trust_unrest = 0.30;
+  /// Trust, per unit of war exhaustion.
+  static inline double k_wear_trust_exhaustion = 0.20;
+  /// Trust, per unit of tax above, or public spending below, the harsh limits
+  /// (EconomyParams, D-018).
+  static inline double k_wear_trust_harsh = 0.50;
+  /// Industrial depth, per unit of population-weighted war damage.
+  static inline double k_wear_depth_damage = 0.40;
+  /// Industrial depth, per unit of trade cut off and not yet replaced.
+  static inline double k_wear_depth_blocked = 0.25;
+
+  // --- Labour (D-044) -------------------------------------------------------
+  /// Industry builds faster with idle hands and slower at full employment:
+  /// rise rate × (1 − k · output gap), kept within 1 ± k_labour_slack_range.
+  static inline double k_labour_slack = 3.0;
+  static inline double k_labour_slack_range = 0.25;
+
+  /// Of the soldiers a country raises beyond the army it started out carrying,
+  /// the share who leave civilian work for good; the rest are reservists.
+  static inline double k_army_full_time = 0.15;
+
+  // --- Resource sites (D-044) -----------------------------------------------
+  /// The industrial depth target rises by this per unit of a country's best
+  /// world share of oil, gas or minerals from its developed sites.
+  static inline double k_site_depth = 0.25;
+  /// World output of a resource counts as at least this share of what every
+  /// deposit would give fully developed, so the first mine on Earth is not a
+  /// monopoly.
+  static inline double k_site_world_floor = 0.10;
+  /// World share at which a supplier becomes indispensable, and below which
+  /// it no longer is.
+  static inline double k_site_share_up = 0.10;
+  static inline double k_site_share_down = 0.06;
+
+  /// Durable institutions: unrest a region bears before it starts toward
+  /// rebellion rises by this.
+  static inline double k_durable_unrest_tolerance = 0.05;
+  /// War's pressure on jobs and streets eases by this per unit of the
+  /// stability slider.
+  static inline double k_wartime_stability = 0.5;
+
   // --- Seeding from the statistics pack (P2a) ------------------------------
   /// depth = (manufacturing VA % + share · capital formation %) / divisor.
   static inline double k_seed_capital_formation_share = 0.5;
@@ -190,6 +237,12 @@ struct InertiaState {
   /// The program sliders at calibration (saved from v54), in StartSlider
   /// order: the demand flows are measured against them.
   std::array<double, 7> start_sliders{};
+  /// The share of the people under arms that the calibrated economy carries
+  /// (what its starting budget raises),
+  /// below 0 until the first day sets it (optional save keys), and the share of
+  /// the workforce that soldiers beyond it take out of civilian work.
+  double army_start{-1.0};
+  double army_labour{0.0};
 
   [[nodiscard]] friend bool operator==(const InertiaState&, const InertiaState&) = default;
 };
@@ -217,6 +270,30 @@ struct MilestoneEvent {
 /// "Trusted borrower", "Veteran doctrine" and so on.
 [[nodiscard]] std::string_view ratchet_name(Ratchet ratchet) noexcept;
 
+/// What moved a stock (D-044).
+enum class StockCause : std::uint8_t {
+  Programs = 0,      ///< spending above the start
+  Laws,              ///< laws speeding it up
+  Overload,          ///< too many programs at once
+  Labour,            ///< idle hands, or none to spare
+  Sites,             ///< developed oil, gas and minerals
+  Veterans,          ///< experienced companies
+  Fading,            ///< the spending that built it stopped
+  Neglect,           ///< other programs crowd it out
+  Unrest,
+  WarExhaustion,
+  HarshPolicy,
+  WarDamage,
+  BlockedTrade,
+  BrokenLaw,         ///< a law repealed early
+  Count
+};
+inline constexpr std::size_t k_stock_cause_count = static_cast<std::size_t>(StockCause::Count);
+using StockCauses = std::array<double, k_stock_cause_count>;
+
+/// Plain words for the screen ("Government programs", "War damage").
+[[nodiscard]] std::string_view stock_cause_name(StockCause cause) noexcept;
+
 /// Why the stocks moved on the latest day (ephemeral; rebuilt each day).
 struct InertiaExplain {
   double load{0.0};             ///< effort above the start, with friction
@@ -228,6 +305,9 @@ struct InertiaExplain {
   double doctrine_target{0.0};
   double level_factor{1.0};     ///< potential multiplier from the stocks
   double level_change{0.0};     ///< factor today / factor yesterday − 1
+  double site_share{0.0};       ///< best world share of oil, gas or minerals
+  /// The day's change of each stock by cause (Engine order).
+  std::array<StockCauses, k_engine_count> causes{};
 };
 
 /// Ratchet thresholds for one tier: up at `up`, down below `down` (down < up).
@@ -270,8 +350,9 @@ struct RatchetBand {
 [[nodiscard]] double stock_approach(double stock, double target, double rate_up,
                                     double rate_down, double dt_years) noexcept;
 
-/// exp(k_depth · (depth − depth anchor) + k_trust · (trust − trust anchor)).
-/// Exactly 1 when both stocks sit on their anchors.
+/// exp(k_depth · (depth − depth anchor) + k_trust · (trust − trust anchor)),
+/// times (1 − army_labour)^(1 − capital share) for the workers a grown army
+/// takes. Exactly 1 on the anchors with no extra army.
 [[nodiscard]] double inertia_level_factor(const InertiaState& state) noexcept;
 
 /// min(1, capacity / load), 1 when load <= 0. capacity from mass and trust.

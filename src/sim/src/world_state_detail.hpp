@@ -474,6 +474,19 @@ struct MacroTotals {
 }
 
 /// Population-weighted war damage of a country's regions, in [0, 1] (P2d).
+/// How hard war presses on jobs and streets, 1 at the calibrated trust with no
+/// stability spending: (1 − trust) against its start, eased by the stability
+/// slider (INERTIA_ARCHITECTURE.md 2.9).
+[[nodiscard]] inline double wartime_strain(const CountryState& c) noexcept {
+  if (!c.inertia.seeded) {
+    return 1.0;
+  }
+  const double start = std::max(0.05, 1.0 - clamp01(c.inertia.anchor[1]));
+  const double strain = (1.0 - clamp01(c.inertia.institutional_trust)) / start;
+  return std::clamp(strain, 0.0, 2.0) *
+         (1.0 - InertiaParams::k_wartime_stability * clamp01(c.stability_spending));
+}
+
 [[nodiscard]] inline double war_damage_index(const std::vector<RegionState>& regions,
                                              std::string_view country) noexcept {
   double pop = 0.0;
