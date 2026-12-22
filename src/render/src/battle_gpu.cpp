@@ -1174,9 +1174,6 @@ void BattleGpu::record(ID3D12Device* device, ID3D12GraphicsCommandList* list,
             list->SetPipelineState(pso_additive_.Get());
             set_draw(d.alpha, d.depth_bias, 1.f, 0.f);
             break;
-          case GpuPass::GroundShadow:
-            // Units cast real shadows into the sun shadow map instead.
-            continue;
         }
         list->DrawInstanced(d.count, 1, d.first, 0);
       }
