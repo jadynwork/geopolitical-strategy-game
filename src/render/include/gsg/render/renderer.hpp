@@ -7,6 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 
+#include "gsg/render/battle_gpu.hpp"
 #include "gsg/render/globe_gpu.hpp"
 
 #include <Windows.h>
@@ -16,6 +17,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace gsg::render {
@@ -135,6 +137,21 @@ public:
   void present_globe(const GlobeGpuConstants& constants, bool draw_adm1,
                      const std::uint8_t* ui_rgba, int ui_width, int ui_height);
 
+  /// Try to build the DX12 battle pipeline (fix log item 23). Safe to call
+  /// more than once. False: keep presenting the CPU battle image.
+  [[nodiscard]] bool try_init_battle_gpu();
+  [[nodiscard]] const std::string& battle_gpu_error() const noexcept {
+    return battle_gpu_.last_error();
+  }
+
+  /// Draw a battle frame recorded by BattleScreen in GPU mode, uploading the
+  /// static scene first when its version changed, then composite the HUD
+  /// (`ui_rgba`: premultiplied RGBA8 at the swap-chain size) and present.
+  /// Throws on device errors; the caller falls back to the CPU path.
+  void present_battle(const gsg::tactical::GpuStaticScene& scene,
+                      const gsg::tactical::GpuFrame& frame, const std::uint8_t* ui_rgba,
+                      int ui_width, int ui_height);
+
 private:
   template <typename T>
   using ComPtr = Microsoft::WRL::ComPtr<T>;
@@ -188,6 +205,8 @@ private:
 
   GlobeGpu globe_gpu_;
   bool globe_gpu_init_attempted_ = false;
+  BattleGpu battle_gpu_;
+  bool battle_gpu_init_attempted_ = false;
 
   UINT rtv_descriptor_size_ = 0;
   UINT frame_index_ = 0;
