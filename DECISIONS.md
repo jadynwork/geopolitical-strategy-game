@@ -448,6 +448,26 @@ not saved; putting them and a Factions card on screen is for the screen
 layout work. The roster override list grows to 76, adding Gulf and other
 monarchies that are not democracies in practice.
 
+## D-042: Battle ground, light and labels (2026-12-22)
+
+Fix log items 22 and 24, made while Jadyn was away; every number is a
+one-line change. **Town battles** are built from walled mud-brick
+compounds, after the Gao reference. Each block between the two roads holds
+one or two yards with 1 to 3 houses against the walls, a gate onto each
+road and a breach or two. The attackers' corner keeps its open deployment
+tiles, and there is one shipping container instead of two, with 14 loose
+props instead of 30. A final pass joins every closed pocket of open ground
+to the rest of the map by felling a tree, clearing a rock or breaching a
+wall, never cutting a house. Woodland, jungle and arctic maps had such
+pockets before this change. A test now walks every biome over 40 seeds.
+**Light**: the sun sits about 40° up instead of 50°, at 1.42 strength
+instead of 1.22, with sky fill at 0.70 instead of 0.84 and bounce at 0.34
+instead of 0.42. Unit contact shadows are at 0.58 instead of 0.4. The tone
+curve gets a stronger S-curve (0.5 instead of 0.35), and saturation is 0.86
+instead of 0.8. **Labels**: unit labels are placed after the HUD panels and
+step around them and around each other. A label with no free spot is left
+out, unless it belongs to the selected or targeted unit.
+
 ## D-043: Buildings and trees standing on the region map (2026-12-22)
 
 *Decided for Jadyn while away; every number below is a one-line change.*

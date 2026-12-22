@@ -4,6 +4,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
+#include <vector>
 
 using namespace gsg::tactical;
 
@@ -85,6 +87,57 @@ void test_biomes() {
   CHECK(refine_biome(Terrain::Urban, 49.7, 0.2, 0.1) == Terrain::Industrial);
   CHECK(refine_biome(Terrain::Urban, 16.3, 0.2, 0.0) == Terrain::Urban);
   CHECK(refine_biome(Terrain::Desert, 25.0, 0.0, 0.0) == Terrain::Desert);
+}
+
+// Infantry crosses open ground and climbs low cover (battle.cpp passable).
+bool infantry_passable(TileKind k) {
+  return tile_walkable(k) || k == TileKind::Sandbags || k == TileKind::LowWall ||
+         k == TileKind::Barrier || k == TileKind::Crate || k == TileKind::Barrels;
+}
+
+// Fix log item 24: denser compounds must not wall anyone in. Infantry can
+// reach every open tile of every biome from every other.
+void test_maps_are_connected() {
+  const Terrain all[] = {Terrain::Urban, Terrain::Desert, Terrain::Forest,
+                         Terrain::Plains, Terrain::Mountain, Terrain::Industrial,
+                         Terrain::Jungle, Terrain::Arctic, Terrain::Coast};
+  for (Terrain t : all) {
+    for (std::uint64_t seed = 1; seed <= 40; ++seed) {
+      const BattleMap m = generate_map(t, seed);
+      std::vector<char> seen(static_cast<std::size_t>(m.width * m.height), 0);
+      std::vector<Point> stack;
+      int walkable = 0;
+      for (int y = 0; y < m.height; ++y) {
+        for (int x = 0; x < m.width; ++x) {
+          if (infantry_passable(m.at({x, y}).kind)) {
+            ++walkable;
+            if (stack.empty() && !seen[m.idx({x, y})]) {
+              stack.push_back({x, y});
+              seen[m.idx({x, y})] = 1;
+            }
+          }
+        }
+      }
+      int reached = 0;
+      while (!stack.empty()) {
+        const Point p = stack.back();
+        stack.pop_back();
+        ++reached;
+        const Point next[] = {{p.x + 1, p.y}, {p.x - 1, p.y}, {p.x, p.y + 1}, {p.x, p.y - 1}};
+        for (const Point q : next) {
+          if (m.in_bounds(q) && !seen[m.idx(q)] && infantry_passable(m.at(q).kind)) {
+            seen[m.idx(q)] = 1;
+            stack.push_back(q);
+          }
+        }
+      }
+      if (reached != walkable) {
+        std::fprintf(stderr, "  %s seed %llu: %d of %d passable tiles connected\n",
+                     terrain_name(t), static_cast<unsigned long long>(seed), reached, walkable);
+      }
+      CHECK(reached == walkable);
+    }
+  }
 }
 
 void test_spawn_and_squad() {
@@ -334,6 +387,7 @@ int main() {
   test_biomes();
   test_spawn_and_squad();
   test_move_and_ap();
+  test_maps_are_connected();
   test_overwatch_and_reload();
   test_hit_chance_and_cover();
   test_auto_resolve();

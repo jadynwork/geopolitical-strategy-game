@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
+#include <vector>
 
 namespace gsg::tactical {
 
@@ -266,45 +268,120 @@ void gen_urban(Gen& g) {
       g.set(x, road_y + dy, TileKind::Road);
     }
   }
-  // Mud-brick compounds: a building plus a courtyard wall.
-  int tries = 0;
-  while (tries < 260 && m.buildings.size() < 11) {
-    ++tries;
-    const int w = g.rng.range(2, 4);
-    const int h = g.rng.range(2, 4);
-    const int x = g.rng.range(1, m.width - w - 1);
-    const int y = g.rng.range(1, m.height - h - 1);
-    if (!g.area_free(x, y, w, h, 1)) {
+  // Mud-brick compounds (fix log item 24, after the Gao reference): each
+  // block between the roads is a walled yard with houses built against its
+  // walls, a gate onto the road and a breach or two from the fighting. The
+  // attacker's corner stays open ground with ruins.
+  struct Block {
+    int x0, y0, x1, y1;  // inclusive tile bounds between road and map edge
+  };
+  const Block blocks[] = {{1, 1, road_x - 2, road_y - 2},
+                          {road_x + 3, 1, m.width - 2, road_y - 2},
+                          {1, road_y + 3, road_x - 2, m.height - 2},
+                          {road_x + 3, road_y + 3, m.width - 2, m.height - 2}};
+  // Deployment corners, as boxes (in_deploy is a checkerboard inside them).
+  const auto deploy_box = [&](int x, int y) {
+    return (x >= 3 && x <= 12 && y >= m.height - 12 && y <= m.height - 3) ||
+           (x >= m.width - 7 && y <= 5);
+  };
+  const auto put = [&](int x, int y, TileKind k) {
+    if (g.free(x, y) && !deploy_box(x, y)) {
+      g.set(x, y, k);
+    }
+  };
+  for (int bi = 0; bi < 4; ++bi) {
+    const Block& bl = blocks[bi];
+    const int bw = bl.x1 - bl.x0 + 1;
+    const int bh = bl.y1 - bl.y0 + 1;
+    if (bw < 5 || bh < 5) {
       continue;
     }
-    bool deploy = false;
-    for (int yy = y - 1; yy <= y + h; ++yy) {
-      for (int xx = x - 1; xx <= x + w; ++xx) {
-        deploy = deploy || g.in_deploy(xx, yy);
+    // Two yards side by side when the block is wide enough, else one.
+    const bool split_x = bw >= 11 && bw >= bh;
+    const bool split_y = !split_x && bh >= 11;
+    const int yards = split_x || split_y ? 2 : 1;
+    for (int yi = 0; yi < yards; ++yi) {
+      int x0 = bl.x0, y0 = bl.y0, x1 = bl.x1, y1 = bl.y1;
+      if (split_x) {
+        const int mid = bl.x0 + bw / 2;
+        x0 = yi == 0 ? bl.x0 : mid + 1;
+        x1 = yi == 0 ? mid - 1 : bl.x1;
+      } else if (split_y) {
+        const int mid = bl.y0 + bh / 2;
+        y0 = yi == 0 ? bl.y0 : mid + 1;
+        y1 = yi == 0 ? mid - 1 : bl.y1;
       }
+      // Deployment tiles stay open: walls there come out broken (put skips
+      // them) and no house stands on one.
+      // Houses first, against the inside of the wall line.
+      const int houses = (x1 - x0 >= 6 && y1 - y0 >= 6) ? g.rng.range(2, 3) : 1;
+      for (int h = 0, tries = 0; h < houses && tries < 80; ++tries) {
+        const int w = g.rng.range(2, std::min(4, x1 - x0 - 1));
+        const int d = g.rng.range(2, std::min(4, y1 - y0 - 1));
+        const int corner = g.rng.range(0, 3);
+        const int x = (corner & 1) ? x1 - w : x0 + 1;
+        const int y = (corner & 2) ? y1 - d : y0 + 1;
+        bool clear = g.area_free(x, y, w, d, 0);
+        for (int yy = y - 1; clear && yy <= y + d; ++yy) {
+          for (int xx = x - 1; xx <= x + w; ++xx) {
+            clear = clear && !g.in_deploy(xx, yy);
+          }
+        }
+        if (!clear) {
+          continue;
+        }
+        g.building(x, y, w, d, g.rng.roll(35) ? 2 : 1);
+        ++h;
+      }
+      // The yard wall, mud brick, with a gate facing the nearer road and
+      // a breach or two.
+      const int gate_side = (x1 < road_x) ? 1 : 3;  // east or west side
+      const int gate_y = g.rng.range(y0 + 1, y1 - 1);
+      for (int x = x0; x <= x1; ++x) {
+        put(x, y0, TileKind::Wall);
+        put(x, y1, TileKind::Wall);
+      }
+      for (int y = y0 + 1; y < y1; ++y) {
+        const bool gate_e = gate_side == 1 && y == gate_y;
+        const bool gate_w = gate_side == 3 && y == gate_y;
+        if (!gate_w) put(x0, y, TileKind::Wall);
+        if (!gate_e) put(x1, y, TileKind::Wall);
+      }
+      // A gate onto the other road too, so yards never trap a squad.
+      const int gate_x = g.rng.range(x0 + 1, x1 - 1);
+      const int gy = (y1 < road_y) ? y1 : y0;
+      if (m.at({gate_x, gy}).kind == TileKind::Wall) {
+        g.set(gate_x, gy, TileKind::Ground);
+      }
+      for (int k = 0, n = g.rng.range(1, 2); k < n; ++k) {
+        const bool horiz = g.rng.roll(50);
+        const int bx = horiz ? g.rng.range(x0 + 1, x1 - 1) : (g.rng.roll(50) ? x0 : x1);
+        const int by = horiz ? (g.rng.roll(50) ? y0 : y1) : g.rng.range(y0 + 1, y1 - 1);
+        if (m.in_bounds({bx, by}) && m.at({bx, by}).kind == TileKind::Wall) {
+          g.set(bx, by, TileKind::Rubble);
+        }
+      }
+      // Yard clutter: a low wall stub and a crate or barrels.
+      const int cx = g.rng.range(x0 + 1, x1 - 1);
+      const int cy = g.rng.range(y0 + 1, y1 - 1);
+      put(cx, cy, g.rng.roll(50) ? TileKind::Crate : TileKind::Barrels);
     }
-    if (deploy) {
-      continue;
-    }
-    g.building(x, y, w, h, g.rng.roll(30) ? 2 : 1);
-    // Courtyard wall along one side, with a gap, two tiles out.
-    if (g.rng.roll(60)) {
-      const int side = g.rng.range(0, 3);
-      const bool low = g.rng.roll(55);
-      const TileKind wall = low ? TileKind::LowWall : TileKind::Wall;
-      switch (side) {
-        case 0:
-          g.line(x - 1, y + h + 1, x + w, y + h + 1, wall, 25);
-          break;
-        case 1:
-          g.line(x - 1, y - 2, x + w, y - 2, wall, 25);
-          break;
-        case 2:
-          g.line(x - 2, y - 1, x - 2, y + h, wall, 25);
-          break;
-        default:
-          g.line(x + w + 1, y - 1, x + w + 1, y + h, wall, 25);
-          break;
+  }
+  // A wall tile standing alone reads as a post, not a wall: knock it down.
+  for (int y = 0; y < m.height; ++y) {
+    for (int x = 0; x < m.width; ++x) {
+      if (m.at({x, y}).kind != TileKind::Wall) {
+        continue;
+      }
+      int joined = 0;
+      const Point nb[] = {{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}};
+      for (const Point q : nb) {
+        if (m.in_bounds(q) && (m.at(q).kind == TileKind::Wall || m.at(q).kind == TileKind::Building)) {
+          ++joined;
+        }
+      }
+      if (joined == 0) {
+        m.at({x, y}).kind = TileKind::Rubble;
       }
     }
   }
@@ -313,12 +390,12 @@ void gen_urban(Gen& g) {
   g.line(10, m.height - 9, 10, m.height - 6, TileKind::LowWall, 10);
   emplacement(g, m.width - 7, 7, true);
   emplacement(g, m.width - 4, 10, true);
-  // Ruined compound walls across the middle of the sector.
-  for (int i = 0; i < 6; ++i) {
+  // Ruined low walls across the middle of the sector.
+  for (int i = 0; i < 3; ++i) {
     const int x = g.rng.range(4, m.width - 8);
     const int y = g.rng.range(4, m.height - 8);
-    const int len = g.rng.range(3, 6);
-    const TileKind k = g.rng.roll(65) ? TileKind::LowWall : TileKind::Wall;
+    const int len = g.rng.range(2, 4);
+    const TileKind k = TileKind::LowWall;
     if (g.rng.roll(50)) {
       g.line(x, y, x + len, y, k, 20);
     } else {
@@ -336,9 +413,9 @@ void gen_urban(Gen& g) {
   const TileKind props[] = {TileKind::Crate, TileKind::Barrels,
                             TileKind::Sandbags, TileKind::LowWall,
                             TileKind::Barrier, TileKind::Wreck};
-  scatter_cover(g, 30, props, 6);
-  // One or two shipping containers.
-  for (int tries = 0, placed = 0; tries < 60 && placed < 2; ++tries) {
+  scatter_cover(g, 14, props, 6);
+  // One shipping container.
+  for (int tries = 0, placed = 0; tries < 60 && placed < 1; ++tries) {
     const int x = g.rng.range(1, m.width - 6);
     const int y = g.rng.range(3, m.height - 4);
     if (g.area_free(x, y, 3, 1, 0) && !g.in_deploy(x, y) &&
@@ -680,6 +757,107 @@ void gen_coast(Gen& g) {
 
 }  // namespace
 
+
+namespace {
+
+// Infantry moves over open ground and climbs low cover (battle.cpp passable).
+bool infantry_passable(TileKind k) {
+  return tile_walkable(k) || k == TileKind::Sandbags || k == TileKind::LowWall ||
+         k == TileKind::Barrier || k == TileKind::Crate || k == TileKind::Barrels;
+}
+
+// Tiles a path may be cut through to join a closed pocket to the map: trees
+// are felled, rocks and wrecks cleared, a wall breached. Buildings,
+// containers and water are never cut.
+bool cuttable(TileKind k) {
+  return k == TileKind::Tree || k == TileKind::Rock || k == TileKind::Wall ||
+         k == TileKind::Wreck;
+}
+
+// Joins every closed pocket of open ground to the largest one, cutting the
+// fewest tiles, so no squad spawns or ends up somewhere it can never leave
+// (fix log item 24). Deterministic: scans in tile order.
+void connect_pockets(BattleMap& m) {
+  const int n = m.width * m.height;
+  for (int pass = 0; pass < 64; ++pass) {
+    std::vector<int> comp(static_cast<std::size_t>(n), -1);
+    std::vector<int> sizes;
+    for (int i = 0; i < n; ++i) {
+      if (comp[i] >= 0 || !infantry_passable(m.tiles[i].kind)) continue;
+      const int id = static_cast<int>(sizes.size());
+      int size = 0;
+      std::vector<int> stack{i};
+      comp[i] = id;
+      while (!stack.empty()) {
+        const int c = stack.back();
+        stack.pop_back();
+        ++size;
+        const int x = c % m.width, y = c / m.width;
+        const int nb[4][2] = {{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}};
+        for (const auto& q : nb) {
+          if (q[0] < 0 || q[1] < 0 || q[0] >= m.width || q[1] >= m.height) continue;
+          const int qi = q[1] * m.width + q[0];
+          if (comp[qi] < 0 && infantry_passable(m.tiles[qi].kind)) {
+            comp[qi] = id;
+            stack.push_back(qi);
+          }
+        }
+      }
+      sizes.push_back(size);
+    }
+    if (sizes.size() <= 1) return;
+    const int main_id = static_cast<int>(std::max_element(sizes.begin(), sizes.end()) - sizes.begin());
+    // The first pocket that isn't the main area: 0-1 search to the main area.
+    int pocket = -1;
+    for (int c = 0; c < static_cast<int>(sizes.size()); ++c) {
+      if (c != main_id) { pocket = c; break; }
+    }
+    std::vector<int> dist(static_cast<std::size_t>(n), 1 << 30);
+    std::vector<int> prev(static_cast<std::size_t>(n), -1);
+    std::deque<int> dq;
+    for (int i = 0; i < n; ++i) {
+      if (comp[i] == pocket) { dist[i] = 0; dq.push_back(i); }
+    }
+    int goal = -1;
+    while (!dq.empty()) {
+      const int c = dq.front();
+      dq.pop_front();
+      if (comp[c] == main_id) { goal = c; break; }
+      const int x = c % m.width, y = c / m.width;
+      const int nb[4][2] = {{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}};
+      for (const auto& q : nb) {
+        if (q[0] < 0 || q[1] < 0 || q[0] >= m.width || q[1] >= m.height) continue;
+        const int qi = q[1] * m.width + q[0];
+        const TileKind k = m.tiles[qi].kind;
+        const bool open = infantry_passable(k);
+        if (!open && !cuttable(k)) continue;
+        const int nd = dist[c] + (open ? 0 : 1);
+        if (nd < dist[qi]) {
+          dist[qi] = nd;
+          prev[qi] = c;
+          if (open) dq.push_front(qi); else dq.push_back(qi);
+        }
+      }
+    }
+    if (goal < 0) {
+      // Sealed by buildings or water: fill the pocket instead.
+      for (int i = 0; i < n; ++i) {
+        if (comp[i] == pocket) m.tiles[i].kind = TileKind::Rock;
+      }
+      continue;
+    }
+    for (int c = goal; c >= 0; c = prev[c]) {
+      auto& t = m.tiles[c];
+      if (!infantry_passable(t.kind)) {
+        t.kind = t.kind == TileKind::Wall ? TileKind::Rubble : TileKind::Ground;
+        t.height = 0;
+      }
+    }
+  }
+}
+
+}  // namespace
+
 BattleMap generate_map(Terrain terrain, std::uint64_t seed, int width,
                        int height) {
   BattleMap m;
@@ -697,6 +875,7 @@ BattleMap generate_map(Terrain terrain, std::uint64_t seed, int width,
     case Terrain::Coast: gen_coast(g); break;
     default: gen_open(g, terrain); break;
   }
+  connect_pockets(m);
   // Control points: the sector's middle, plus two flanking objectives.
   const Point picks[] = {{m.width / 2, m.height / 2},
                          {m.width / 3, m.height / 3},

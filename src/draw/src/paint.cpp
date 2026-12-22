@@ -6,6 +6,8 @@
 #include "gsg/ui/controls_legend.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <vector>
 
 namespace gsg::draw {
@@ -14,6 +16,14 @@ namespace {
 Rgba button_face(const gsg::ui::Widget& w, const UiTheme& theme) noexcept {
   if (w.pressed) {
     return theme.button_pressed;
+  }
+  if (w.fill_a != 0) {
+    // A coloured button gets a little lighter under the pointer.
+    const int lift = w.hovered ? 24 : 0;
+    const auto up = [lift](std::uint8_t v) {
+      return static_cast<std::uint8_t>(std::min(255, v + lift));
+    };
+    return {up(w.fill_r), up(w.fill_g), up(w.fill_b), w.fill_a};
   }
   if (w.selected && w.hovered) {
     return theme.button_selected_hover;
@@ -83,6 +93,60 @@ void draw_icon(Image& image, int x, int y, gsg::text::Icon icon, int size,
                       coverage.pixels.data(), color);
 }
 
+Rgba bar_color(const gsg::ui::Widget& w, const UiTheme& theme) noexcept {
+  using gsg::ui::TextStyle;
+  if (w.fill_a != 0) {
+    return {w.fill_r, w.fill_g, w.fill_b, w.fill_a};
+  }
+  switch (w.style) {
+    case TextStyle::Good:
+    case TextStyle::Warning:
+    case TextStyle::Bad:
+      return label_color(w, theme);
+    default:
+      return theme.bar;
+  }
+}
+
+/// `color` at `share` (0 to 1) over `under`.
+Rgba mix(Rgba color, Rgba under, double share) noexcept {
+  const auto one = [share](std::uint8_t a, std::uint8_t b) {
+    return static_cast<std::uint8_t>(std::lround(a * share + b * (1.0 - share)));
+  };
+  return {one(color.r, under.r), one(color.g, under.g), one(color.b, under.b), 255};
+}
+
+void paint_bar(Image& image, const gsg::ui::Widget& w, const UiTheme& theme) {
+  const auto& b = w.bounds;
+  if (b.width <= 0 || b.height <= 0) {
+    return;
+  }
+  const Rgba fill = bar_color(w, theme);
+  image.fill_rect(b.x, b.y, b.width, b.height, theme.bar_track);
+  if (w.centered) {
+    const double level = std::clamp(w.level, -1.0, 1.0);
+    const int mid = b.x + b.width / 2;
+    const int len = static_cast<int>(std::lround(std::abs(level) * (b.width / 2)));
+    image.fill_rect(level < 0.0 ? mid - len : mid, b.y, len, b.height, fill);
+    image.fill_rect(mid - 1, b.y - 2, 2, b.height + 4, theme.label_muted);
+    return;
+  }
+  const auto to_px = [&](double v) {
+    return static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * b.width));
+  };
+  const int filled = to_px(w.level);
+  const int heading_for = w.ghost >= 0.0 ? to_px(w.ghost) : 0;
+  if (heading_for > filled) {
+    image.fill_rect(b.x + filled, b.y, heading_for - filled, b.height,
+                    mix(fill, theme.bar_track, 0.4));
+  }
+  image.fill_rect(b.x, b.y, filled, b.height, fill);
+  if (w.mark >= 0.0) {
+    image.fill_rect(b.x + std::min(to_px(w.mark), b.width - 2), b.y - 2, 2,
+                    b.height + 4, theme.label_heading);
+  }
+}
+
 void paint_widget(Image& image, const gsg::ui::Widget& w,
                   const UiTheme& theme) {
   using gsg::ui::WidgetKind;
@@ -110,12 +174,13 @@ void paint_widget(Image& image, const gsg::ui::Widget& w,
     }
     case WidgetKind::Label: {
       const Rgba ink = label_color(w, theme);
-      const int px = gsg::ui::style_pixel_size(w.style);
+      const int px = gsg::ui::text_pixel_size(w);
       draw_text(image, w.bounds.x, w.bounds.y, w.text, ink, px);
       // Same glyphs, one extra pixel of weight, so a heading reads heavier
       // without a second font size in the column.
-      if (w.style == gsg::ui::TextStyle::Heading) {
-        draw_text(image, w.bounds.x + 1, w.bounds.y, w.text, ink);
+      // Big figures (Widget::px) are heavy in every colour.
+      if (w.style == gsg::ui::TextStyle::Heading || w.px > 0) {
+        draw_text(image, w.bounds.x + 1, w.bounds.y, w.text, ink, px);
       }
       break;
     }
@@ -126,6 +191,9 @@ void paint_widget(Image& image, const gsg::ui::Widget& w,
       }
       break;
     }
+    case WidgetKind::Bar:
+      paint_bar(image, w, theme);
+      break;
     case WidgetKind::Button: {
       const Rgba edge = button_edge(w, theme);
       if (edge.a != 0 && w.bounds.width > 2 && w.bounds.height > 2) {
@@ -138,12 +206,19 @@ void paint_widget(Image& image, const gsg::ui::Widget& w,
                         button_face(w, theme));
       }
       const auto metrics = gsg::text::measure(w.text);
+      const int icon_px = metrics.height;
+      const bool icon = w.has_icon && gsg::text::icon_font_enabled();
+      const int icon_w =
+          icon ? gsg::text::measure_icon(w.icon, icon_px).width + 6 : 0;
       const int tx =
-          w.bounds.x +
-          std::max(0, (w.bounds.width - metrics.width) / 2);
+          w.bounds.x + icon_w +
+          std::max(0, (w.bounds.width - metrics.width - icon_w) / 2);
       const int ty =
           w.bounds.y +
           std::max(0, (w.bounds.height - metrics.height) / 2);
+      if (icon) {
+        draw_icon(image, tx - icon_w, ty, w.icon, icon_px, theme.button_text);
+      }
       draw_text(image, tx, ty, w.text, theme.button_text);
       break;
     }
