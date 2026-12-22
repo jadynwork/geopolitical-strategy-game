@@ -182,11 +182,14 @@ struct Camera {
   [[nodiscard]] V3 unproject_ground(float sx, float sy, float ground_y = 0.f) const;
 };
 
+// Fix log item 22: a stronger key light and less fill than before (sun
+// 1.22, sky 0.84, bounce 0.42), so faces in shade drop well below faces in
+// sun, as in the reference art.
 struct Light {
   V3 to_sun = normalize(V3{-0.55f, 0.72f, 0.42f});
-  Col sun = rgb(255, 238, 210) * 1.22f;
-  Col sky = rgb(160, 168, 182) * 0.84f;
-  Col bounce = rgb(215, 175, 125) * 0.42f;
+  Col sun = rgb(255, 236, 204) * 1.42f;
+  Col sky = rgb(150, 162, 184) * 0.70f;
+  Col bounce = rgb(215, 172, 120) * 0.34f;
 };
 
 /// Depth map seen from the sun, covering the battlefield.

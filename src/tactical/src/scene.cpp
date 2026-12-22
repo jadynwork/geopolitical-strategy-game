@@ -385,7 +385,9 @@ void StaticScene::build(const BattleMap& map, std::uint64_t seed) {
 
   // --- lighting -----------------------------------------------------------------
   light = Light{};
-  light.to_sun = normalize(V3{-0.54f, 0.74f, -0.2f});
+  // Late-morning sun about 40 degrees up (was about 50): longer shadows
+  // that show the shape of walls and houses (fix log item 22).
+  light.to_sun = normalize(V3{-0.60f, 0.60f, -0.28f});
   light.sun = light.sun * bio.sun;
   light.sky = light.sky * bio.sky_tint;
   std::vector<const Mesh*> casters{&props};
