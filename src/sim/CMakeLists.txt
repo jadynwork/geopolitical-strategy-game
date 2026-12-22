@@ -32,6 +32,8 @@ add_library(gsg_sim
   src/crisis.cpp
   src/forces.cpp
   src/diplomacy.cpp
+  src/espionage.cpp
+  src/reputation.cpp
   src/offers.cpp
 )
 

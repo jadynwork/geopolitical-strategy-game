@@ -3,6 +3,7 @@
 
 #include "gsg/sim/crisis.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
 
@@ -22,6 +23,7 @@ std::string_view stance_reason_name(StanceReason reason) noexcept {
   case StanceReason::Trust: return "trust";
   case StanceReason::Threat: return "threat";
   case StanceReason::RisingPower: return "rising power";
+  case StanceReason::Reputation: return "reputation";
   }
   return "";
 }
@@ -134,7 +136,9 @@ PairAssessment assess_pair(const WorldState& world, const CountryState& from,
   const double threat_term = AssessmentParams::k_threat * a.threat;
   const double pact_term =
       world.trade_pact(from.id, toward.id) ? AssessmentParams::k_trade_pact : 0.0;
-  const double stance = std::clamp(dep_term + sec_term + trust_term + pact_term - threat_term,
+  const double name_term = AssessmentParams::k_reputation * standing_of(world, toward.id);
+  const double stance = std::clamp(dep_term + sec_term + trust_term + pact_term + name_term -
+                                       threat_term,
                                    -AssessmentParams::k_stance_max,
                                    AssessmentParams::k_stance_max);
   if (std::fabs(stance) < AssessmentParams::k_stance_deadband) {
@@ -152,6 +156,7 @@ PairAssessment assess_pair(const WorldState& world, const CountryState& from,
   consider(dep_term + pact_term, StanceReason::Trade);
   consider(sec_term, StanceReason::Security);
   consider(trust_term, StanceReason::Trust);
+  consider(name_term, StanceReason::Reputation);
   consider(-threat_term, a.rising ? StanceReason::RisingPower : StanceReason::Threat);
   return a;
 }

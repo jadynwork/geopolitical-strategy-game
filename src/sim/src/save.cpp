@@ -350,6 +350,116 @@ void read_offers(const std::unordered_map<std::string, std::string>& map, Offers
   }
 }
 
+/// Spies and world standing (espionage.hpp, reputation.hpp). Optional keys
+/// inside v54: older saves simply have none.
+void write_espionage(std::ostream& out, const EspionageState& s, const ReputationState& rep) {
+  out << "spy_network_count=" << s.networks.size() << '\n';
+  for (std::size_t i = 0; i < s.networks.size(); ++i) {
+    const auto& n = s.networks[i];
+    out << key_for("spy_network", i, "owner") << '=' << n.owner << '\n';
+    out << key_for("spy_network", i, "target") << '=' << n.target << '\n';
+    out << key_for("spy_network", i, "reach") << '=' << n.reach << '\n';
+    out << key_for("spy_network", i, "active") << '=' << (n.active ? 1 : 0) << '\n';
+    out << key_for("spy_network", i, "op") << '=' << static_cast<int>(n.op) << '\n';
+    out << key_for("spy_network", i, "op_ends") << '=' << n.op_ends << '\n';
+    out << key_for("spy_network", i, "rest_until") << '=' << n.rest_until << '\n';
+  }
+  out << "spy_service_count=" << s.services.size() << '\n';
+  for (std::size_t i = 0; i < s.services.size(); ++i) {
+    out << key_for("spy_service", i, "country") << '=' << s.services[i].country << '\n';
+    out << key_for("spy_service", i, "skill") << '=' << s.services[i].skill << '\n';
+    out << key_for("spy_service", i, "master") << '=' << (s.services[i].master ? 1 : 0) << '\n';
+  }
+  out << "spy_report_count=" << s.reports.size() << '\n';
+  for (std::size_t i = 0; i < s.reports.size(); ++i) {
+    const auto& r = s.reports[i];
+    out << key_for("spy_report", i, "day") << '=' << r.day << '\n';
+    out << key_for("spy_report", i, "owner") << '=' << r.owner << '\n';
+    out << key_for("spy_report", i, "target") << '=' << r.target << '\n';
+    out << key_for("spy_report", i, "event") << '=' << static_cast<int>(r.event) << '\n';
+    out << key_for("spy_report", i, "op") << '=' << static_cast<int>(r.op) << '\n';
+    out << key_for("spy_report", i, "traced") << '=' << (r.traced ? 1 : 0) << '\n';
+    out << key_for("spy_report", i, "region") << '=' << r.region << '\n';
+  }
+  out << "standing_count=" << rep.records.size() << '\n';
+  for (std::size_t i = 0; i < rep.records.size(); ++i) {
+    const auto& r = rep.records[i];
+    out << key_for("standing", i, "country") << '=' << r.country << '\n';
+    out << key_for("standing", i, "value") << '=' << r.standing << '\n';
+    out << key_for("standing", i, "deed") << '=' << static_cast<int>(r.deed) << '\n';
+    out << key_for("standing", i, "toward") << '=' << r.toward << '\n';
+    out << key_for("standing", i, "day") << '=' << r.day << '\n';
+  }
+}
+
+void read_espionage(const std::unordered_map<std::string, std::string>& map, EspionageState& s,
+                    ReputationState& rep) {
+  s = {};
+  rep = {};
+  const auto text = [&](const std::string& key) { return require_key(map, key); };
+  const auto u64 = [&](const std::string& key) {
+    return parse_u64(require_key(map, key), key.c_str());
+  };
+  const auto code = [&](const std::string& key, auto count) {
+    const auto v = u64(key);
+    if (v >= static_cast<std::uint64_t>(count)) {
+      throw SaveError(key + " out of range");
+    }
+    return static_cast<decltype(count)>(v);
+  };
+  const auto within = [&](const std::string& key, double low) {
+    const double v = parse_f64(require_key(map, key), key.c_str());
+    if (v < low || v > 1.0) {
+      throw SaveError(key + " out of range");
+    }
+    return v;
+  };
+  if (map.contains("spy_network_count")) {
+    const auto networks = u64("spy_network_count");
+    for (std::size_t i = 0; i < networks; ++i) {
+      SpyNetwork n;
+      n.owner = text(key_for("spy_network", i, "owner"));
+      n.target = text(key_for("spy_network", i, "target"));
+      n.reach = within(key_for("spy_network", i, "reach"), 0.0);
+      n.active = u64(key_for("spy_network", i, "active")) != 0;
+      n.op = code(key_for("spy_network", i, "op"), SpyOp::Count);
+      n.op_ends = u64(key_for("spy_network", i, "op_ends"));
+      n.rest_until = u64(key_for("spy_network", i, "rest_until"));
+      s.networks.push_back(std::move(n));
+    }
+    const auto services = u64("spy_service_count");
+    for (std::size_t i = 0; i < services; ++i) {
+      s.services.push_back({text(key_for("spy_service", i, "country")),
+                            within(key_for("spy_service", i, "skill"), 0.0),
+                            u64(key_for("spy_service", i, "master")) != 0});
+    }
+    const auto reports = u64("spy_report_count");
+    for (std::size_t i = 0; i < reports; ++i) {
+      SpyReport r;
+      r.day = u64(key_for("spy_report", i, "day"));
+      r.owner = text(key_for("spy_report", i, "owner"));
+      r.target = text(key_for("spy_report", i, "target"));
+      r.event = code(key_for("spy_report", i, "event"), SpyEvent::Count);
+      r.op = code(key_for("spy_report", i, "op"), SpyOp::Count);
+      r.traced = u64(key_for("spy_report", i, "traced")) != 0;
+      r.region = text(key_for("spy_report", i, "region"));
+      s.reports.push_back(std::move(r));
+    }
+  }
+  if (map.contains("standing_count")) {
+    const auto n = u64("standing_count");
+    for (std::size_t i = 0; i < n; ++i) {
+      StandingRecord r;
+      r.country = text(key_for("standing", i, "country"));
+      r.standing = within(key_for("standing", i, "value"), -1.0);
+      r.deed = code(key_for("standing", i, "deed"), Deed::Count);
+      r.toward = text(key_for("standing", i, "toward"));
+      r.day = u64(key_for("standing", i, "day"));
+      rep.records.push_back(std::move(r));
+    }
+  }
+}
+
 void read_forces(const std::unordered_map<std::string, std::string>& map, ForcesState& f) {
   f.clear();
   const auto u64 = [&](const std::string& key) { return parse_u64(require_key(map, key), key.c_str()); };
@@ -1101,6 +1211,7 @@ std::string serialize_simulation(const Simulation& sim) {
   write_inertia(out, world);
   write_forces(out, world.forces());
   write_offers(out, world.offers());
+  write_espionage(out, world.espionage(), world.reputation());
   return out.str();
 }
 
@@ -1789,6 +1900,7 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   }
   // else: v2–v46 have no companies, engagements or resource sites
   read_offers(map, world.offers());
+  read_espionage(map, world.espionage(), world.reputation());
   // Runtime parts (region map, resolver) stay with the live game.
   world.forces().adopt_runtime(sim.world().forces());
 

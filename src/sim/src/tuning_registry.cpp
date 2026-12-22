@@ -5,6 +5,7 @@
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/crisis.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/espionage.hpp"
 #include "gsg/sim/external.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/industry.hpp"
@@ -12,6 +13,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/offers.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/war_support.hpp"
@@ -60,6 +62,7 @@ std::vector<TuningEntry> build() {
       {"AssessmentParams.k_allied_projection", &AssessmentParams::k_allied_projection},
       {"AssessmentParams.k_allied_projection_far", &AssessmentParams::k_allied_projection_far},
       {"AssessmentParams.k_supplier_ratio", &AssessmentParams::k_supplier_ratio},
+      {"AssessmentParams.k_reputation", &AssessmentParams::k_reputation},
       {"CrisisParams.k_full_grievance", &CrisisParams::k_full_grievance},
       {"CrisisParams.k_war_scale_max", &CrisisParams::k_war_scale_max},
       {"CrisisParams.k_talks_base", &CrisisParams::k_talks_base},
@@ -98,6 +101,53 @@ std::vector<TuningEntry> build() {
       {"DiplomacyParams.k_materials_gdp_share", &DiplomacyParams::k_materials_gdp_share},
       {"DiplomacyParams.k_deal_pact_discount", &DiplomacyParams::k_deal_pact_discount},
       {"DiplomacyParams.k_deal_relation_bonus", &DiplomacyParams::k_deal_relation_bonus},
+      {"EspionageParams.k_skill_base", &EspionageParams::k_skill_base},
+      {"EspionageParams.k_skill_trust", &EspionageParams::k_skill_trust},
+      {"EspionageParams.k_skill_gain", &EspionageParams::k_skill_gain},
+      {"EspionageParams.k_skill_per_success", &EspionageParams::k_skill_per_success},
+      {"EspionageParams.k_skill_decay", &EspionageParams::k_skill_decay},
+      {"EspionageParams.k_master_up", &EspionageParams::k_master_up},
+      {"EspionageParams.k_master_down", &EspionageParams::k_master_down},
+      {"EspionageParams.k_master_caught", &EspionageParams::k_master_caught},
+      {"EspionageParams.k_slots_mass", &EspionageParams::k_slots_mass},
+      {"EspionageParams.k_reach_rate", &EspionageParams::k_reach_rate},
+      {"EspionageParams.k_ceiling_base", &EspionageParams::k_ceiling_base},
+      {"EspionageParams.k_ceiling_skill", &EspionageParams::k_ceiling_skill},
+      {"EspionageParams.k_ceiling_guard", &EspionageParams::k_ceiling_guard},
+      {"EspionageParams.k_reach_fade", &EspionageParams::k_reach_fade},
+      {"EspionageParams.k_reach_gone", &EspionageParams::k_reach_gone},
+      {"EspionageParams.k_caught_reach", &EspionageParams::k_caught_reach},
+      {"EspionageParams.k_network_gdp_share", &EspionageParams::k_network_gdp_share},
+      {"EspionageParams.k_guard_base", &EspionageParams::k_guard_base},
+      {"EspionageParams.k_guard_policing", &EspionageParams::k_guard_policing},
+      {"EspionageParams.k_guard_trust", &EspionageParams::k_guard_trust},
+      {"EspionageParams.k_guard_skill", &EspionageParams::k_guard_skill},
+      {"EspionageParams.k_guard_corruption", &EspionageParams::k_guard_corruption},
+      {"EspionageParams.k_found_month", &EspionageParams::k_found_month},
+      {"EspionageParams.k_reach_warn", &EspionageParams::k_reach_warn},
+      {"EspionageParams.k_reach_steal", &EspionageParams::k_reach_steal},
+      {"EspionageParams.k_reach_damage", &EspionageParams::k_reach_damage},
+      {"EspionageParams.k_works_base", &EspionageParams::k_works_base},
+      {"EspionageParams.k_works_reach", &EspionageParams::k_works_reach},
+      {"EspionageParams.k_works_skill", &EspionageParams::k_works_skill},
+      {"EspionageParams.k_works_guard", &EspionageParams::k_works_guard},
+      {"EspionageParams.k_traced_quiet", &EspionageParams::k_traced_quiet},
+      {"EspionageParams.k_traced_loud", &EspionageParams::k_traced_loud},
+      {"EspionageParams.k_traced_guard", &EspionageParams::k_traced_guard},
+      {"EspionageParams.k_traced_skill", &EspionageParams::k_traced_skill},
+      {"EspionageParams.k_op_capital", &EspionageParams::k_op_capital},
+      {"EspionageParams.k_op_gdp_share", &EspionageParams::k_op_gdp_share},
+      {"EspionageParams.k_steal_share", &EspionageParams::k_steal_share},
+      {"EspionageParams.k_steal_max", &EspionageParams::k_steal_max},
+      {"EspionageParams.k_steal_min_gap", &EspionageParams::k_steal_min_gap},
+      {"EspionageParams.k_leak_relief", &EspionageParams::k_leak_relief},
+      {"EspionageParams.k_sabotage_damage", &EspionageParams::k_sabotage_damage},
+      {"EspionageParams.k_sabotage_stock", &EspionageParams::k_sabotage_stock},
+      {"EspionageParams.k_unrest_push", &EspionageParams::k_unrest_push},
+      {"EspionageParams.k_found_relation", &EspionageParams::k_found_relation},
+      {"EspionageParams.k_traced_relation_quiet", &EspionageParams::k_traced_relation_quiet},
+      {"EspionageParams.k_traced_relation_loud", &EspionageParams::k_traced_relation_loud},
+      {"EspionageParams.k_ai_relation", &EspionageParams::k_ai_relation},
       {"OfferParams.k_regime_gap", &OfferParams::k_regime_gap},
       {"OfferParams.k_trade_stance", &OfferParams::k_trade_stance},
       {"OfferParams.k_trade_market", &OfferParams::k_trade_market},
@@ -362,6 +412,13 @@ std::vector<TuningEntry> build() {
       {"PoliticsParams.k_crackdown_labour", &PoliticsParams::k_crackdown_labour},
       {"PoliticsParams.k_crackdown_unrest", &PoliticsParams::k_crackdown_unrest},
       {"PoliticsParams.k_crackdown_cooldown", &PoliticsParams::k_crackdown_cooldown},
+      {"ReputationParams.k_recover_per_year", &ReputationParams::k_recover_per_year},
+      {"ReputationParams.k_broke_alliance", &ReputationParams::k_broke_alliance},
+      {"ReputationParams.k_broke_trade", &ReputationParams::k_broke_trade},
+      {"ReputationParams.k_attacked_partner", &ReputationParams::k_attacked_partner},
+      {"ReputationParams.k_attacked_unprovoked", &ReputationParams::k_attacked_unprovoked},
+      {"ReputationParams.k_spies_caught", &ReputationParams::k_spies_caught},
+      {"ReputationParams.k_sabotage_caught", &ReputationParams::k_sabotage_caught},
       {"SettlementParams.k_yield_base", &SettlementParams::k_yield_base},
       {"SettlementParams.k_yield_exhausted", &SettlementParams::k_yield_exhausted},
       {"SettlementParams.k_yield_capital", &SettlementParams::k_yield_capital},

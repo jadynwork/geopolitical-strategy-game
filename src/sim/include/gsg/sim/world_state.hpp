@@ -2,6 +2,7 @@
 
 #include "gsg/data/statistics.hpp"
 #include "gsg/data/types.hpp"
+#include "gsg/sim/espionage.hpp"
 #include "gsg/sim/external.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/industry.hpp"
@@ -10,6 +11,7 @@
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/offers.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/rng.hpp"
 
 #include <array>
@@ -1637,10 +1639,18 @@ public:
   /// What AI countries have offered the player (offers.hpp).
   [[nodiscard]] const OffersState& offers() const noexcept { return offers_; }
   [[nodiscard]] OffersState& offers() noexcept { return offers_; }
+  /// Spy networks and services (espionage.hpp).
+  [[nodiscard]] const EspionageState& espionage() const noexcept { return espionage_; }
+  [[nodiscard]] EspionageState& espionage() noexcept { return espionage_; }
+  /// What the world holds against each country (reputation.hpp).
+  [[nodiscard]] const ReputationState& reputation() const noexcept { return reputation_; }
+  [[nodiscard]] ReputationState& reputation() noexcept { return reputation_; }
 
   void clear() noexcept {
     forces_.clear();
     offers_ = {};
+    espionage_ = {};
+    reputation_ = {};
     countries_.clear();
     regions_.clear();
     relations_.clear();
@@ -1733,7 +1743,8 @@ public:
            a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
            a.wars_ == b.wars_ && a.trade_pacts_ == b.trade_pacts_ &&
            a.player_country_id_ == b.player_country_id_ &&
-           a.forces_ == b.forces_ && a.offers_ == b.offers_;
+           a.forces_ == b.forces_ && a.offers_ == b.offers_ &&
+           a.espionage_ == b.espionage_ && a.reputation_ == b.reputation_;
   }
 
 private:
@@ -1765,6 +1776,8 @@ private:
   std::string player_country_id_;
   ForcesState forces_;
   OffersState offers_;
+  EspionageState espionage_;
+  ReputationState reputation_;
 };
 
 } // namespace gsg

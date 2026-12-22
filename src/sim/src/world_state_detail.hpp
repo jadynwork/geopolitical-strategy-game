@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -545,5 +547,24 @@ struct MacroTotals {
   return supply_factor * cobb_douglas(m.tfp, m.capital, labor, MacroParams::k_capital_share);
 }
 
+
+/// Seeded roll in [0, 1) from names and a day: the same on every platform and
+/// after a load.
+[[nodiscard]] inline double seeded_roll(std::initializer_list<std::string_view> names,
+                                        std::uint64_t day) noexcept {
+  std::uint64_t h = 1469598103934665603ULL ^ (day * 0x9E3779B97F4A7C15ULL);
+  for (const auto s : names) {
+    for (const char ch : s) {
+      h ^= static_cast<unsigned char>(ch);
+      h *= 1099511628211ULL;
+    }
+    h ^= 0xFF;
+    h *= 1099511628211ULL;
+  }
+  h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  h = (h ^ (h >> 27)) * 0x94D049BB133111EBULL;
+  h ^= h >> 31;
+  return static_cast<double>(h >> 11) * (1.0 / 9007199254740992.0);
+}
 
 } // namespace gsg::detail
