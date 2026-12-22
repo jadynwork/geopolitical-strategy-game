@@ -79,11 +79,12 @@ EspionageParams.k_reach_fade,0.7
 EspionageParams.k_reach_gone,0.02
 EspionageParams.k_caught_reach,0.4
 EspionageParams.k_network_gdp_share,5e-05
-EspionageParams.k_guard_base,0.15
+EspionageParams.k_guard_base,0.25
+EspionageParams.k_guard_autocracy,0.25
 EspionageParams.k_guard_policing,0.35
 EspionageParams.k_guard_trust,0.25
 EspionageParams.k_guard_skill,0.25
-EspionageParams.k_guard_corruption,0.25
+EspionageParams.k_guard_corruption,0.2
 EspionageParams.k_found_month,0.05
 EspionageParams.k_reach_warn,0.2
 EspionageParams.k_reach_steal,0.35
@@ -98,9 +99,9 @@ EspionageParams.k_traced_guard,0.5
 EspionageParams.k_traced_skill,0.35
 EspionageParams.k_op_capital,0.5
 EspionageParams.k_op_gdp_share,0.0001
-EspionageParams.k_steal_share,0.25
-EspionageParams.k_steal_max,0.1
-EspionageParams.k_steal_min_gap,0.02
+EspionageParams.k_steal_share,0.1
+EspionageParams.k_steal_max,0.02
+EspionageParams.k_steal_min_gap,0.05
 EspionageParams.k_leak_relief,0.5
 EspionageParams.k_sabotage_damage,0.1
 EspionageParams.k_sabotage_stock,0.25

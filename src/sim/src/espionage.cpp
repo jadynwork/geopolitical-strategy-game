@@ -109,8 +109,8 @@ void gain_skill(WorldState& world, const CountryState& c, double gain) {
   return most;
 }
 
-[[nodiscard]] double research_gap(const CountryState& me, const CountryState& them) noexcept {
-  return std::max(0.0, them.research_level) - std::max(0.0, me.research_level);
+[[nodiscard]] double technology_gap(const CountryState& me, const CountryState& them) noexcept {
+  return them.inertia.industrial_depth - me.inertia.industrial_depth;
 }
 
 void sour(WorldState& world, std::string_view a, std::string_view b, double by) {
@@ -134,9 +134,10 @@ void finish_operation(WorldState& world, SpyNetwork& n) {
   if (seeded_roll({n.owner, n.target, "works"}, day) < odds.works) {
     r.event = SpyEvent::Worked;
     switch (op) {
-      case SpyOp::StealResearch:
-        me->research_level +=
-            std::min(SP::k_steal_max, SP::k_steal_share * std::max(0.0, research_gap(*me, *them)));
+      case SpyOp::StealTechnology:
+        me->inertia.industrial_depth = clamp01(
+            me->inertia.industrial_depth +
+            std::min(SP::k_steal_max, SP::k_steal_share * std::max(0.0, technology_gap(*me, *them))));
         break;
       case SpyOp::LeakPlans: {
         auto& f = world.forces();
@@ -209,9 +210,9 @@ void ai_month(WorldState& world) {
       std::vector<SpyOp> plan;
       if (world.at_war(c.id, player)) plan = {SpyOp::Sabotage, SpyOp::StirUnrest};
       else if (country_personality(c) == GovernmentPersonality::militarist) {
-        plan = {SpyOp::StirUnrest, SpyOp::StealResearch};
+        plan = {SpyOp::StirUnrest, SpyOp::StealTechnology};
       } else {
-        plan = {SpyOp::StealResearch};
+        plan = {SpyOp::StealTechnology};
       }
       for (const SpyOp op : plan) {
         if (start_operation(world, c.id, player, op).done) break;
@@ -229,7 +230,7 @@ void ai_month(WorldState& world) {
 
 std::string_view spy_op_name(SpyOp op) noexcept {
   switch (op) {
-    case SpyOp::StealResearch: return "Steal research";
+    case SpyOp::StealTechnology: return "Steal technology";
     case SpyOp::LeakPlans: return "Leak their war plans";
     case SpyOp::Sabotage: return "Sabotage industry";
     case SpyOp::StirUnrest: return "Stir up unrest";
@@ -258,7 +259,11 @@ double spy_guard(const WorldState& world, std::string_view country) {
   const auto* c = world.find_country(country);
   if (!c) return 0.05;
   const double trust = c->inertia.seeded ? c->inertia.institutional_trust : c->approval;
-  return std::clamp(SP::k_guard_base + SP::k_guard_policing * clamp01(c->policing_spending) +
+  const double watch = c->politics.regime == Regime::Autocracy ? 1.0
+                       : c->politics.regime == Regime::Hybrid  ? 0.5
+                                                               : 0.0;
+  return std::clamp(SP::k_guard_base + SP::k_guard_autocracy * watch +
+                        SP::k_guard_policing * clamp01(c->policing_spending) +
                         SP::k_guard_trust * clamp01(trust) +
                         SP::k_guard_skill * spy_skill(world, country) -
                         SP::k_guard_corruption * clamp01(c->corruption),
@@ -360,7 +365,7 @@ std::vector<SpyOpOption> spy_options(const WorldState& world, std::string_view o
   const double guard = spy_guard(world, target);
   const std::uint64_t day = world.forces().day();
   for (const SpyOp op :
-       {SpyOp::StealResearch, SpyOp::LeakPlans, SpyOp::Sabotage, SpyOp::StirUnrest}) {
+       {SpyOp::StealTechnology, SpyOp::LeakPlans, SpyOp::Sabotage, SpyOp::StirUnrest}) {
     SpyOpOption o;
     o.op = op;
     o.capital = SP::k_op_capital;
@@ -377,8 +382,8 @@ std::vector<SpyOpOption> spy_options(const WorldState& world, std::string_view o
       o.why_not = "Needs a network";
     } else if (reach < need) {
       o.why_not = "Needs " + std::to_string(std::lround(need * 100.0)) + "% reach";
-    } else if (op == SpyOp::StealResearch && research_gap(*me, *them) < SP::k_steal_min_gap) {
-      o.why_not = "They know nothing you do not";
+    } else if (op == SpyOp::StealTechnology && technology_gap(*me, *them) < SP::k_steal_min_gap) {
+      o.why_not = "Their industry is no better";
     } else if (op == SpyOp::LeakPlans && !(case_of(world, target, owner) > 0.0)) {
       o.why_not = "They plan nothing against you";
     } else if (n->op != SpyOp::None) {
@@ -517,7 +522,7 @@ std::string spy_report_text(const WorldState& world, const SpyReport& r,
       case SpyEvent::Worked: {
         std::string text;
         switch (r.op) {
-          case SpyOp::StealResearch: text = "Your agents stole research from " + target; break;
+          case SpyOp::StealTechnology: text = "Your agents stole technology from " + target; break;
           case SpyOp::LeakPlans: text = "Your agents leaked " + possessive(target) + " war plans"; break;
           case SpyOp::Sabotage: text = "Your agents sabotaged industry in " + place; break;
           case SpyOp::StirUnrest: text = "Your agents stirred up unrest in " + place; break;
@@ -538,7 +543,7 @@ std::string spy_report_text(const WorldState& world, const SpyReport& r,
     case SpyEvent::Worked:
       switch (r.op) {
         // A clean theft leaves no trace to report.
-        case SpyOp::StealResearch: return r.traced ? who + " stole your research" : "";
+        case SpyOp::StealTechnology: return r.traced ? who + " stole your technology" : "";
         case SpyOp::LeakPlans: return "Your war plans were leaked" + (r.traced ? " by " + possessive(owner) + " agents" : std::string());
         case SpyOp::Sabotage: return who + " sabotaged industry in " + place;
         case SpyOp::StirUnrest: return who + " stirred up unrest in " + place;

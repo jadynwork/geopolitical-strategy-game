@@ -38,6 +38,7 @@ add_library(gsg_game
   src/crisis.cpp
   src/diplomacy.cpp
   src/hud.cpp
+  src/intel.cpp
   src/menus.cpp
   src/offers.cpp
   src/policy.cpp

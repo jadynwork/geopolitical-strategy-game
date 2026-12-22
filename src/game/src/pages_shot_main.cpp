@@ -108,6 +108,10 @@ int main(int argc, char** argv) {
       }
     }
   }
+  // A spy network a year into its work, so the Intelligence topic has one.
+  if (selection && gsg::start_network(sim.world(), country, selection->place.iso).done) {
+    sim.world().espionage().networks.back().reach = 0.5;
+  }
   if (argc > 8 && selection) {
     auto& world = sim.world();
     const std::string enemy = argv[6];
@@ -125,17 +129,31 @@ int main(int argc, char** argv) {
     for (int d = 0; d < 120; ++d) gsg::apply_forces_day(world);
   }
   fs::create_directories(out_dir);
-  const std::pair<gsg::ui::PlayTab, const char*> pages[] = {
+  using gsg::ui::DiploTopic;
+  struct Page {
+    gsg::ui::PlayTab tab;
+    const char* name;
+    DiploTopic topic = DiploTopic::Relations;
+    bool picked = true;  ///< with the picked country, or without one
+  };
+  const Page pages[] = {
       {gsg::ui::PlayTab::Policy, "policy"},
       {gsg::ui::PlayTab::Military, "military"},
       {gsg::ui::PlayTab::Trade, "trade"},
       {gsg::ui::PlayTab::Diplomacy, "diplomacy"},
+      {gsg::ui::PlayTab::Diplomacy, "diplomacy_own", DiploTopic::Relations, false},
+      {gsg::ui::PlayTab::Diplomacy, "intelligence", DiploTopic::Intelligence},
+      {gsg::ui::PlayTab::Diplomacy, "intelligence_own", DiploTopic::Intelligence, false},
       {gsg::ui::PlayTab::Globe, "overview"},
   };
+  const auto picked_country = selection;
   int failed = 0;
   CrisisFocus crisis_focus;
   bool offer_drawn = false;
-  for (const auto& [tab, name] : pages) {
+  IntelFocus intel_focus;
+  for (const auto& [tab, name, topic, picked] : pages) {
+    selection = picked ? picked_country : std::nullopt;
+    gsg::ui::set_diplo_topic(hud, topic);
     gsg::ui::set_play_tab(hud, tab);
     refresh_top_bar(hud, sim.world(), sim_time);
     refresh_country_card(hud, sim.world(), sim_time, selection, roster, debt_index, gdp_pc_index);
@@ -143,6 +161,7 @@ int main(int argc, char** argv) {
     refresh_milestone_notice(hud, sim.world());
     refresh_policy_rows(hud, sim.world());
     refresh_diplomacy(hud, sim.world(), selection);
+    refresh_intel(hud, sim.world(), selection, intel_focus);
     refresh_offers(hud, sim.world());
     refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
     refresh_info_cards(hud, sim.world());

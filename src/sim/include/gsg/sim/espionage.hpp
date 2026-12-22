@@ -20,7 +20,7 @@
 ///   k_reach_warn   early warning: the case a government is quietly building
 ///                  against you, months before it becomes a crisis, and
 ///                  whether it spies on you.
-///   k_reach_steal  steal research, or leak a rival's war plans (which lowers
+///   k_reach_steal  steal technology, or leak a rival's war plans (which lowers
 ///                  the grievance behind a crisis).
 ///   k_reach_damage sabotage industry, or stir up unrest.
 /// Every operation shows its odds of working and of being traced first. A
@@ -43,7 +43,7 @@ class WorldState;
 
 enum class SpyOp : std::uint8_t {
   None = 0,
-  StealResearch,
+  StealTechnology,
   LeakPlans,
   Sabotage,
   StirUnrest,
@@ -134,11 +134,13 @@ struct EspionageParams {
   static inline double k_network_gdp_share = 0.00005;
 
   // Guard, how hard a country is to spy on.
-  static inline double k_guard_base = 0.15;
+  static inline double k_guard_base = 0.25;
+  /// An autocracy watches everybody; a hybrid regime does so by half.
+  static inline double k_guard_autocracy = 0.25;
   static inline double k_guard_policing = 0.35;
   static inline double k_guard_trust = 0.25;
   static inline double k_guard_skill = 0.25;
-  static inline double k_guard_corruption = 0.25;
+  static inline double k_guard_corruption = 0.20;
   /// Monthly chance a network is found: k_found_month · guard / (0.5 + skill).
   static inline double k_found_month = 0.05;
 
@@ -161,11 +163,12 @@ struct EspionageParams {
   static constexpr std::uint64_t k_op_days = 60;
   static constexpr std::uint64_t k_op_rest_days = 90;
 
-  /// Share of the research gap a theft closes, and the most it brings.
-  static inline double k_steal_share = 0.25;
-  static inline double k_steal_max = 0.10;
-  /// A gap smaller than this is not worth a theft.
-  static inline double k_steal_min_gap = 0.02;
+  /// Share of the lead in industrial depth a theft closes, and the most it
+  /// brings.
+  static inline double k_steal_share = 0.10;
+  static inline double k_steal_max = 0.02;
+  /// A lead smaller than this is not worth a theft.
+  static inline double k_steal_min_gap = 0.05;
   static inline double k_leak_relief = 0.5;
   static inline double k_sabotage_damage = 0.10;
   static inline double k_sabotage_stock = 0.25;
@@ -251,7 +254,7 @@ struct SpyInsight {
 /// forces day.
 void apply_espionage_day(WorldState& world) noexcept;
 
-/// "Steal research"
+/// "Steal technology"
 [[nodiscard]] std::string_view spy_op_name(SpyOp op) noexcept;
 /// One line of news as `viewer` sees it. Empty when it is not theirs to know:
 /// a failed foreign operation, or their enemy's own business.

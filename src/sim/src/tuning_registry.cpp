@@ -119,6 +119,7 @@ std::vector<TuningEntry> build() {
       {"EspionageParams.k_caught_reach", &EspionageParams::k_caught_reach},
       {"EspionageParams.k_network_gdp_share", &EspionageParams::k_network_gdp_share},
       {"EspionageParams.k_guard_base", &EspionageParams::k_guard_base},
+      {"EspionageParams.k_guard_autocracy", &EspionageParams::k_guard_autocracy},
       {"EspionageParams.k_guard_policing", &EspionageParams::k_guard_policing},
       {"EspionageParams.k_guard_trust", &EspionageParams::k_guard_trust},
       {"EspionageParams.k_guard_skill", &EspionageParams::k_guard_skill},

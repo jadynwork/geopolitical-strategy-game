@@ -1129,6 +1129,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::uint64_t day = 0;
     } diplo_reply;
     CrisisFocus crisis_focus;
+    IntelFocus intel_focus;
     // Time was running when an offer came in, so it runs on once answered.
     bool resume_after_offer = false;
     int law_hint = -1;  // law row under the pointer; its effects show instead
@@ -1146,6 +1147,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       refresh_diplomacy(hud, sim.world(), selection);
       refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
+      refresh_intel(hud, sim.world(), selection, intel_focus);
       if (!diplo_reply.text.empty()) {
         const auto* shown = selection && selection->place.found
                                 ? find_sim_country(sim.world(), selection->place.iso)
@@ -1169,6 +1171,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       screen = AppScreen::Playing;
       selection = std::nullopt;
       crisis_focus = {};
+      intel_focus = {};
+      gsg::ui::set_diplo_topic(hud, gsg::ui::DiploTopic::Relations);
       grab_point.reset();
       was_primary_down = false;
       gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Globe);
@@ -2002,6 +2006,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         refresh_policy_rows(hud, sim.world());
         refresh_diplomacy(hud, sim.world(), selection);
         refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
+        refresh_intel(hud, sim.world(), selection, intel_focus);
         bool clicked_ui = false;
         // An offer comes first. A click beside its card puts the offer off; it
         // stays on the Diplomacy page.
@@ -2085,6 +2090,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
               refresh_playing_labels();
               dirty = true;
             } else if (click_crisis_card(hud, sim.world(), selection, crisis_focus, *hit)) {
+              refresh_playing_labels();
+              dirty = true;
+            } else if (click_intel(hud, sim.world(), intel_focus, *hit)) {
               refresh_playing_labels();
               dirty = true;
             } else if (hit == hud.back_to_player_btn) {
@@ -2188,7 +2196,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                     .done;
                   dirty = true;
                 } else if (hit == hud.war_btn) {
-                  (void)gsg::declare_war(sim.world(), player_id, target->id);
+                  // By the rules the menu and the AI use, reputation included.
+                  (void)gsg::perform_diplomacy(sim.world(), player_id, target->id,
+                                               gsg::DiploAction::DeclareWar);
                   dirty = true;
                 } else if (hit == hud.peace_btn) {
                   peace_reply = offer_peace_card(hud, sim.world(), target->id);

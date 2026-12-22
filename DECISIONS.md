@@ -729,3 +729,14 @@ Measured over four years of default play, seed 1: Russia stays between 1.4 and
 five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
 breakaway countries, keep the old rule.
 Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
+
+## D-051: Spy networks and reputation (2026-12-22)
+
+*Decided for Jadyn while away.* Countries build spy networks that take about a
+year to grow, warn of a crisis before it opens, and can steal technology, leak
+war plans, sabotage or stir up unrest, each with its odds shown first. Getting
+caught, breaking an agreement or attacking without cause costs reputation, one
+number that every AI country reads and that takes years to recover. AI
+countries spy only on the player for now. Full note:
+`docs/decisions/2026-12-22-spy-networks-and-reputation.md`. Reopen when AI
+countries should spy on each other, or once playtests can set the odds.

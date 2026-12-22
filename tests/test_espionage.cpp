@@ -146,20 +146,20 @@ GSG_TEST(espionage_operations_open_with_reach_and_say_why_not) {
   GSG_EXPECT(option(world, SpyOp::Sabotage).why_not == "Needs 45% reach");
   auto& n = world.espionage().networks[0];
   n.reach = 0.4;
-  GSG_EXPECT(option(world, SpyOp::StealResearch).why_not == "They know nothing you do not");
+  GSG_EXPECT(option(world, SpyOp::StealTechnology).why_not == "Their industry is no better");
   GSG_EXPECT(option(world, SpyOp::LeakPlans).why_not == "They plan nothing against you");
-  world.find_country("bbb")->research_level = 0.4;
-  GSG_EXPECT(option(world, SpyOp::StealResearch).available);
+  world.find_country("bbb")->inertia.industrial_depth = 0.7;
+  GSG_EXPECT(option(world, SpyOp::StealTechnology).available);
   // Noisy work is traced more often than quiet work.
-  GSG_EXPECT(option(world, SpyOp::Sabotage).traced > option(world, SpyOp::StealResearch).traced);
-  const auto o = option(world, SpyOp::StealResearch);
+  GSG_EXPECT(option(world, SpyOp::Sabotage).traced > option(world, SpyOp::StealTechnology).traced);
+  const auto o = option(world, SpyOp::StealTechnology);
   const double money = world.find_country("aaa")->treasury;
   const double capital = world.find_country("aaa")->government.political_capital;
-  GSG_EXPECT(gsg::start_operation(world, "aaa", "bbb", SpyOp::StealResearch).done);
+  GSG_EXPECT(gsg::start_operation(world, "aaa", "bbb", SpyOp::StealTechnology).done);
   GSG_EXPECT(std::fabs(money - o.money - world.find_country("aaa")->treasury) < 1e-6);
   GSG_EXPECT(std::fabs(capital - o.capital -
                        world.find_country("aaa")->government.political_capital) < 1e-9);
-  GSG_EXPECT(option(world, SpyOp::StealResearch).why_not == "Your agents are busy");
+  GSG_EXPECT(option(world, SpyOp::StealTechnology).why_not == "Your agents are busy");
 }
 
 GSG_TEST(espionage_operations_do_what_they_say) {
@@ -173,13 +173,13 @@ GSG_TEST(espionage_operations_do_what_they_say) {
   EspionageParams::k_traced_quiet = -10.0;
   EspionageParams::k_traced_loud = -10.0;
   int worked = 0;
-  for (const SpyOp op : {SpyOp::StealResearch, SpyOp::LeakPlans, SpyOp::Sabotage,
+  for (const SpyOp op : {SpyOp::StealTechnology, SpyOp::LeakPlans, SpyOp::Sabotage,
                          SpyOp::StirUnrest}) {
     // The clamp leaves 5% either way, so try a few starting days.
     for (std::uint64_t start = 1; start < 20; ++start) {
       auto world = make_world();
       world.forces().set_counters(1, 1, start);
-      world.find_country("bbb")->research_level = 0.4;
+      world.find_country("bbb")->inertia.industrial_depth = 0.7;
       world.forces().grievances().push_back(
           {"bbb", "aaa", gsg::WarReason::BorderHostility, 0.75});
       GSG_EXPECT(gsg::start_network(world, "aaa", "bbb").done);
@@ -193,8 +193,8 @@ GSG_TEST(espionage_operations_do_what_they_say) {
       const auto far = [&]() -> const gsg::RegionState& { return world.regions()[3]; };
       const auto cap = [&]() -> const gsg::RegionState& { return world.regions()[2]; };
       switch (op) {
-        case SpyOp::StealResearch:
-          GSG_EXPECT(std::fabs(world.find_country("aaa")->research_level - 0.1) < 1e-9);
+        case SpyOp::StealTechnology:
+          GSG_EXPECT(std::fabs(world.find_country("aaa")->inertia.industrial_depth - 0.32) < 1e-9);
           break;
         case SpyOp::LeakPlans:
           GSG_EXPECT(std::fabs(world.forces().grievances()[0].value - 0.25) < 1e-9);
