@@ -1,4 +1,5 @@
 #include "gsg/data/loader.hpp"
+#include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/settlement.hpp"
@@ -624,9 +625,11 @@ GSG_TEST(battle_experience_and_lead_squad_carry_over) {
   o.attacker_experience_gain = 0.12;
   o.attacker_squad_known = true;
   o.attacker_squad = {{"SGT. KONE", 0, 0.4, 0.2}, {"PVT. SY", 1, 1.0, 0.08}};
+  // On top of what its recruits brought (D-055).
+  const double recruits = gsg::training_outlook(w, "aaa").recruit;
   const auto id = fight_once(w, o);
   const auto* c = w.forces().find_company(id);
-  GSG_EXPECT(std::abs(c->experience - 0.12) < 1e-9);
+  GSG_EXPECT(std::abs(c->experience - recruits - 0.12) < 1e-9);
   GSG_EXPECT(c->lead_squad.size() == 2);
   GSG_EXPECT(c->lead_squad[0].name == "SGT. KONE");
   const double hurt = c->lead_squad[0].health01;
@@ -641,8 +644,9 @@ GSG_TEST(battle_without_given_experience_uses_the_default) {
   auto w = make_world();
   gsg::EngagementOutcome o;
   o.winner = gsg::EngagementWinner::Defender;
+  const double recruits = gsg::training_outlook(w, "aaa").recruit;
   const auto id = fight_once(w, o);
-  GSG_EXPECT(std::abs(w.forces().find_company(id)->experience -
+  GSG_EXPECT(std::abs(w.forces().find_company(id)->experience - recruits -
                       gsg::ForcesParams::k_default_experience_gain) < 1e-9);
   GSG_EXPECT(w.forces().find_company(id)->lead_squad.empty());
 }
