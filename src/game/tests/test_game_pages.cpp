@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -50,6 +51,64 @@ void test_country_menu(gsg::WorldState& world) {
   expect(!entry(menu, A::SendAid) && !entry(menu, A::SellFood) && !entry(menu, A::ProposeAlliance),
          "closed and pointless actions are left out");
   (void)world.set_war("USA", "FRA", false);
+}
+
+/// Belgium against the Netherlands, then a crisis between two others.
+void test_crisis_card() {
+  const std::string data = GSG_DATA_ROOT_DIR;
+  const auto loaded = gsg::data::load_world(data + "/world/roster/countries.gsd",
+                                            data + "/world/roster/regions.gsd");
+  gsg::Simulation sim{};
+  sim.load_world_data(*loaded.world);
+  auto& world = sim.world();
+  (void)world.seed_starting_programs({});
+  expect(world.set_player_country("BEL"), "player country is set");
+  auto& f = world.forces();
+  f.set_counters(1, 1, 400);
+  world.find_country("BEL")->treasury = 1.0e9;
+  world.find_country("BEL")->government.political_capital = 3.0;
+
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  std::optional<PlaceSelection> none;
+  CrisisFocus focus;
+  refresh_crisis_card(hud, world, none, focus);
+  expect(!hud.crisis.on, "no card in a calm world");
+  expect(!refresh_crisis_notice(hud, world), "no tag either");
+
+  f.crises().push_back({1, "HRV", "SVN", gsg::WarReason::Opportunism, 400, 460, 1.0});
+  refresh_crisis_card(hud, world, none, focus);
+  expect(hud.crisis.on && focus.shown == 1, "someone else's crisis can be seen");
+  expect(!refresh_crisis_notice(hud, world), "but does not raise the tag");
+
+  f.crises().push_back({2, "NLD", "BEL", gsg::WarReason::BorderHostility, 400, 460, 1.0});
+  expect(new_threat_since(world, 399) && !new_threat_since(world, 400),
+         "a new threat is noticed once");
+  refresh_crisis_card(hud, world, none, focus);
+  expect(focus.shown == 2 && focus.others.size() == 1, "a threat against the player comes first");
+  expect(refresh_crisis_notice(hud, world) && hud.notice_is_crisis, "and raises the tag");
+  expect(hud.ui.find(hud.crisis.title)->text == "Netherlands threatens you", "it says who");
+
+  // The list switches crisis, and the tag leads back.
+  expect(click_crisis_card(hud, world, none, focus, hud.crisis.others[0]), "the list is clickable");
+  expect(focus.shown == 1, "it opens the other crisis");
+  focus_on_threat(world, none, focus);
+  refresh_crisis_card(hud, world, none, focus);
+  expect(focus.shown == 2, "the tag leads to the threat");
+
+  const double before = f.crises()[1].grievance;
+  expect(click_crisis_card(hud, world, none, focus, hud.crisis.actions[0][0].button),
+         "talks can be held");
+  expect(f.crises()[1].grievance < before, "talks ease the crisis");
+  expect(!focus.reply.empty() && hud.ui.find(hud.crisis.reply)->text == focus.reply,
+         "the card says how it went");
+  expect(!hud.ui.find(hud.crisis.actions[0][0].button)->visible, "one round at a time");
+  expect(!click_crisis_card(hud, world, none, focus, hud.menu_btn), "other buttons are not ours");
+
+  // With no army ready to march they are bluffing, and calling it settles it.
+  expect(click_crisis_card(hud, world, none, focus, hud.crisis.actions[1][1].button),
+         "the bluff can be called");
+  expect(!gsg::find_crisis(world, 2) && focus.shown == 1, "the crisis is settled");
+  expect(refresh_crisis_notice(hud, world) && !hud.notice_is_crisis, "the tag says how it ended");
 }
 
 void test_politics_line(gsg::WorldState& world) {
@@ -110,6 +169,7 @@ int main() {
   const std::string data = GSG_DATA_ROOT_DIR;
   (void)gsg::text::load_font_file((data + "/fonts/Inter-Variable.ttf").c_str());
   test_start_screens();
+  test_crisis_card();
   const auto loaded = gsg::data::load_world(data + "/world/roster/countries.gsd",
                                             data + "/world/roster/regions.gsd");
   if (!loaded.ok() || !loaded.world) {

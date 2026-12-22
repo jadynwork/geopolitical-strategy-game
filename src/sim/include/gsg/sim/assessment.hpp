@@ -18,6 +18,7 @@ namespace gsg {
 
 class WorldState;
 struct CountryState;
+struct Crisis;
 struct InertiaState;
 
 struct AssessmentParams {
@@ -71,7 +72,7 @@ struct AssessmentParams {
   /// each ally's army.
   static inline double k_allied_projection = 0.5;
   /// The same share for an ally that projects power (Forward Basing or a
-  /// credible deterrent): its army can really get there (D-049).
+  /// credible deterrent): its army can really get there (D-056).
   static inline double k_allied_projection_far = 0.8;
   /// Army ratio an AI needs to attack an Indispensable supplier it trades
   /// with (losing the supplies weighs against the war).
@@ -142,5 +143,10 @@ struct WarReadiness {
 };
 [[nodiscard]] WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
                                          const CountryState& target) noexcept;
+/// The same with the target's posture taken from `crisis` instead of the open
+/// crisis between the two (null for none), to weigh a move before it is made.
+[[nodiscard]] WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
+                                         const CountryState& target,
+                                         const Crisis* crisis) noexcept;
 
 } // namespace gsg

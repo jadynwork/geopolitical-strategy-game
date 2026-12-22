@@ -1,6 +1,7 @@
 // How AI countries read each other's strength (assessment.hpp, phase P2f).
 #include "gsg/sim/assessment.hpp"
 
+#include "gsg/sim/crisis.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
@@ -213,9 +214,29 @@ double credible_defence(const WorldState& world, const CountryState& target,
 
 WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
                            const CountryState& target) noexcept {
+  for (const auto& c : world.forces().crises()) {
+    if (c.aggressor == aggressor.id && c.target == target.id) {
+      return war_readiness(world, aggressor, target, &c);
+    }
+  }
+  return war_readiness(world, aggressor, target, nullptr);
+}
+
+WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
+                           const CountryState& target, const Crisis* crisis) noexcept {
   WarReadiness r;
   r.own = std::max(0.0, aggressor.army_strength);
   r.defence = credible_defence(world, target, aggressor.id);
+  // A crisis between the two: the target's mobilised army counts for more, and
+  // so does a country that has promised to fight beside it (crisis.hpp).
+  if (crisis && crisis->stood_firm) {
+    r.defence += CrisisParams::k_firm_boost * std::max(0.0, target.army_strength);
+  }
+  if (crisis && !crisis->guarantor.empty()) {
+    if (const auto* backer = world.find_country(crisis->guarantor)) {
+      r.defence += CrisisParams::k_guarantee_share * std::max(0.0, backer->army_strength);
+    }
+  }
   r.ratio_needed = ratchet_tier(target, Ratchet::CredibleDeterrent) > 0
                        ? InertiaParams::k_deterrent_ratio
                        : ForcesParams::k_ai_war_strength_ratio;

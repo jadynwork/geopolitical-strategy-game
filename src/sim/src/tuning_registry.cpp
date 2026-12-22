@@ -3,6 +3,7 @@
 #include "gsg/sim/rules.hpp"
 
 #include "gsg/sim/assessment.hpp"
+#include "gsg/sim/crisis.hpp"
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/external.hpp"
 #include "gsg/sim/forces.hpp"
@@ -57,6 +58,31 @@ std::vector<TuningEntry> build() {
       {"AssessmentParams.k_allied_projection", &AssessmentParams::k_allied_projection},
       {"AssessmentParams.k_allied_projection_far", &AssessmentParams::k_allied_projection_far},
       {"AssessmentParams.k_supplier_ratio", &AssessmentParams::k_supplier_ratio},
+      {"CrisisParams.k_full_grievance", &CrisisParams::k_full_grievance},
+      {"CrisisParams.k_war_scale_max", &CrisisParams::k_war_scale_max},
+      {"CrisisParams.k_talks_base", &CrisisParams::k_talks_base},
+      {"CrisisParams.k_talks_trust", &CrisisParams::k_talks_trust},
+      {"CrisisParams.k_talks_stubborn", &CrisisParams::k_talks_stubborn},
+      {"CrisisParams.k_talks_capital", &CrisisParams::k_talks_capital},
+      {"CrisisParams.k_talks_relation", &CrisisParams::k_talks_relation},
+      {"CrisisParams.k_mediate_share", &CrisisParams::k_mediate_share},
+      {"CrisisParams.k_deal_gdp_share", &CrisisParams::k_deal_gdp_share},
+      {"CrisisParams.k_deal_relief", &CrisisParams::k_deal_relief},
+      {"CrisisParams.k_deal_full_share", &CrisisParams::k_deal_full_share},
+      {"CrisisParams.k_deal_floor", &CrisisParams::k_deal_floor},
+      {"CrisisParams.k_deal_relation", &CrisisParams::k_deal_relation},
+      {"CrisisParams.k_deal_approval", &CrisisParams::k_deal_approval},
+      {"CrisisParams.k_deal_memory", &CrisisParams::k_deal_memory},
+      {"CrisisParams.k_firm_capital", &CrisisParams::k_firm_capital},
+      {"CrisisParams.k_firm_gdp_share", &CrisisParams::k_firm_gdp_share},
+      {"CrisisParams.k_firm_boost", &CrisisParams::k_firm_boost},
+      {"CrisisParams.k_firm_provocation", &CrisisParams::k_firm_provocation},
+      {"CrisisParams.k_guarantee_capital", &CrisisParams::k_guarantee_capital},
+      {"CrisisParams.k_guarantee_share", &CrisisParams::k_guarantee_share},
+      {"CrisisParams.k_guarantee_relation", &CrisisParams::k_guarantee_relation},
+      {"CrisisParams.k_bluff_pressure", &CrisisParams::k_bluff_pressure},
+      {"CrisisParams.k_bluff_max", &CrisisParams::k_bluff_max},
+      {"CrisisParams.k_bluff_approval", &CrisisParams::k_bluff_approval},
       {"DiplomacyParams.k_aid_gdp_share", &DiplomacyParams::k_aid_gdp_share},
       {"DiplomacyParams.k_aid_min", &DiplomacyParams::k_aid_min},
       {"DiplomacyParams.k_aid_relation_per_gdp_share", &DiplomacyParams::k_aid_relation_per_gdp_share},
