@@ -23,7 +23,9 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -116,6 +118,9 @@ struct UnitSpec {
 
 using UnitCounts = std::array<std::uint16_t, k_unit_kind_count>;
 
+/// Equipment id per unit type (equipment.hpp); empty = the standard set.
+using GearChoice = std::array<std::string, k_unit_kind_count>;
+
 /// Largest number of units in one company.
 inline constexpr int k_max_units_per_company = 8;
 
@@ -165,6 +170,16 @@ struct Company {
   /// Named lead squad as it came out of its last battle. Empty until the
   /// company has fought one; the battle then names it from its seed.
   std::vector<SquadMember> lead_squad;
+  /// What each unit type fights with (D-055, equipment.hpp).
+  GearChoice gear{};
+  /// Gets a bigger share of the country's training and best recruits, out of
+  /// the other companies' (company_quality.hpp).
+  bool favored{false};
+  /// Its record: battles fought and won, and the last regions it won in,
+  /// newest last.
+  int battles{0};
+  int wins{0};
+  std::vector<std::string> honours;
   /// Spot inside its region (a sector of the region view), in degrees.
   /// Valid only while `site_region` equals `region`: leaving the region
   /// drops it, and the map then places the company itself.
@@ -192,6 +207,34 @@ struct Company {
   [[nodiscard]] friend bool operator==(const Company&, const Company&) = default;
 };
 
+/// Regions a company's record keeps.
+inline constexpr std::size_t k_honours_keep = 3;
+
+/// Spare equipment in a country's depots (D-055).
+struct ArsenalEntry {
+  int sets{0};
+  /// Of all the sets the country owns, those that came from abroad.
+  int bought{0};
+
+  [[nodiscard]] friend bool operator==(const ArsenalEntry&, const ArsenalEntry&) = default;
+};
+/// Country id, then equipment id.
+using Arsenals = std::map<std::string, std::map<std::string, ArsenalEntry, std::less<>>, std::less<>>;
+using Licences = std::map<std::string, std::set<std::string, std::less<>>, std::less<>>;
+
+/// A company that was wiped out: its name and record outlive it.
+struct FallenCompany {
+  std::uint64_t day{0};
+  std::string owner;
+  std::string name;
+  std::string region;
+  double experience{0.0};
+  int battles{0};
+  int wins{0};
+
+  [[nodiscard]] friend bool operator==(const FallenCompany&, const FallenCompany&) = default;
+};
+
 /// A quarter or more of the company's men are wounded. Wounded heal only away
 /// from the front (P2d), so it should rotate out.
 [[nodiscard]] constexpr bool needs_rotation(int troops, int wounded) noexcept {
@@ -215,6 +258,9 @@ struct ForceSide {
   double quality01{0.5};    // readiness x experience
   double morale01{0.7};
   double experience01{0.0}; // the company's experience (0 for a garrison)
+  /// Its gear against standard gear (company_gear_quality). `attack` and
+  /// `defense` already count it; the battle layer scales quality by it.
+  double gear_quality{1.0};
   UnitCounts units{};
   /// The company's lead squad from its last battle (empty = not named yet).
   std::vector<SquadMember> lead_squad;
@@ -715,6 +761,18 @@ public:
   [[nodiscard]] std::vector<std::string>& depots() noexcept { return depots_; }
   [[nodiscard]] bool has_depot(std::string_view region) const noexcept;
 
+  /// Spare equipment and build licences by country (D-055; optional save
+  /// keys). Change them through equipment.hpp.
+  [[nodiscard]] const Arsenals& arsenals() const noexcept { return arsenals_; }
+  [[nodiscard]] Arsenals& arsenals() noexcept { return arsenals_; }
+  [[nodiscard]] const Licences& licences() const noexcept { return licences_; }
+  [[nodiscard]] Licences& licences() noexcept { return licences_; }
+  /// Companies wiped out, newest last (kept to k_fallen_keep; optional save
+  /// keys).
+  [[nodiscard]] const std::vector<FallenCompany>& fallen() const noexcept { return fallen_; }
+  [[nodiscard]] std::vector<FallenCompany>& fallen() noexcept { return fallen_; }
+  static constexpr std::size_t k_fallen_keep = 128;
+
   void clear() noexcept;
 
   [[nodiscard]] friend bool operator==(const ForcesState& a, const ForcesState& b) noexcept {
@@ -724,7 +782,8 @@ public:
            a.name_counters_ == b.name_counters_ && a.declarations_ == b.declarations_ &&
            a.grievances_ == b.grievances_ && a.crises_ == b.crises_ &&
            a.crisis_outcomes_ == b.crisis_outcomes_ &&
-           a.war_goals_ == b.war_goals_ && a.depots_ == b.depots_;
+           a.war_goals_ == b.war_goals_ && a.depots_ == b.depots_ &&
+           a.arsenals_ == b.arsenals_ && a.licences_ == b.licences_ && a.fallen_ == b.fallen_;
   }
 
 private:
@@ -738,6 +797,9 @@ private:
   std::vector<CrisisOutcome> crisis_outcomes_;
   std::vector<WarGoal> war_goals_;
   std::vector<std::string> depots_;
+  Arsenals arsenals_;
+  Licences licences_;
+  std::vector<FallenCompany> fallen_;
   std::uint32_t next_company_id_{1};
   std::uint32_t next_engagement_id_{1};
   std::uint64_t day_{0};
@@ -771,6 +833,10 @@ enum class ForcesError : std::uint8_t {
   NoMap,
   DepotExists,
   TooManyDepots,
+  UnknownEquipment,
+  SameEquipment,
+  NoEquipment,
+  FullStrength,
 };
 [[nodiscard]] std::string_view forces_error_text(ForcesError error) noexcept;
 
@@ -788,11 +854,13 @@ struct PurchaseResult {
 
 /// Buys a new company of `units` in `region` (must be the buyer's own,
 /// not rebelling). Pays from the treasury at once. Empty name = automatic.
+/// `gear` picks the equipment (raise_quote in equipment.hpp gives the price).
 PurchaseResult purchase_company(WorldState& world, std::string_view country,
                                 std::string_view region, const UnitCounts& units,
-                                std::string name = {});
+                                std::string name = {}, const GearChoice& gear = {});
 
 /// Adds units to an existing company (same region rules; not in combat).
+/// They bring the company's own equipment, and recruits (D-055).
 PurchaseResult reinforce_company(WorldState& world, std::uint32_t company,
                                  const UnitCounts& units);
 

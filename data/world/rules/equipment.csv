@@ -1,0 +1,17 @@
+# Equipment (D-055): the cheap and modern choices for each unit type. The
+# standard ones are the figures in units.csv. One set equips one platoon:
+# cost and upkeep in $M, attack and defense at full strength. generation: 1
+# basic, 2 standard, 3 modern (limited by industry). Names up to 18 letters.
+id,unit,name,generation,cost_musd,upkeep_musd_year,attack,defense,speed_km_day,build_days
+surplus_rifles,rifle,Surplus rifles,1,4,2,0.7,0.9,60,7
+modern_infantry,rifle,Modern infantry,3,14,4.5,1.5,1.7,60,21
+armed_pickups,mechanized,Armed pickups,1,9,3,1.3,0.9,110,10
+modern_ifv,mechanized,Modern IFVs,3,75,13,3.2,2.9,90,45
+old_tanks,tank,Old tanks,1,18,6,2.2,1.5,60,25
+modern_tanks,tank,Modern tanks,3,95,16,5,3.7,75,60
+scout_bikes,recon,Scout bikes,1,4,2,0.5,0.4,130,7
+drone_scouts,recon,Drone scouts,3,22,5,1.3,0.9,120,21
+mortar_trucks,artillery,Mortar trucks,1,12,4,1.8,0.6,80,15
+guided_rockets,artillery,Guided rockets,3,80,13,4.5,1.1,80,50
+rocket_launchers,anti_tank,Rocket launchers,1,2,1,0.8,1,60,5
+smart_missiles,anti_tank,Smart missiles,3,12,3,1.8,2.2,60,15
