@@ -569,6 +569,10 @@ void write_inertia(std::ostream& out, const WorldState& world) {
         << '\n';
     out << key_for("inertia", i, "anchor") << '=' << list(n.anchor) << '\n';
     out << key_for("inertia", i, "start_sliders") << '=' << list(n.start_sliders) << '\n';
+    // D-048 (optional keys): army at calibration and the workers it took.
+    if (n.army_start >= 0.0) {
+      out << key_for("inertia", i, "army") << '=' << n.army_start << ',' << n.army_labour << '\n';
+    }
     out << key_for("government", i, "capital") << '=' << c.government.political_capital << '\n';
     out << key_for("government", i, "cooldown") << '=' << c.government.cooldown_days << '\n';
     out << key_for("government", i, "laws") << '=';
@@ -679,6 +683,14 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
       }
     } else {
       n.start_sliders = inertia_start_sliders(c);
+    }
+    if (const auto it = map.find(key_for("inertia", i, "army")); it != map.end()) {
+      const auto army = doubles(key_for("inertia", i, "army"), 2);
+      if (army[0] < 0.0 || army[0] > 1.0 || army[1] < 0.0 || army[1] > 1.0) {
+        throw SaveError("inertia army out of range");
+      }
+      n.army_start = army[0];
+      n.army_labour = army[1];
     }
     c.government.political_capital = f64(key_for("government", i, "capital"));
     if (c.government.political_capital < 0.0) {

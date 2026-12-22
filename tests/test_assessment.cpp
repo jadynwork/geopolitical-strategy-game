@@ -159,3 +159,18 @@ GSG_TEST(assessment_trusted_alliances_outlast_a_dip_in_stance) {
     GSG_EXPECT(w.allied("aaa", "bbb") == (trust > 0.5));
   }
 }
+
+GSG_TEST(assessment_key_supplier_is_costly_to_attack_until_trade_is_cut) {
+  auto w = make_world();
+  at(w, "aaa").army_strength = 5.0;
+  at(w, "bbb").army_strength = 2.0;
+  GSG_EXPECT(!gsg::war_readiness(w, at(w, "aaa"), at(w, "bbb")).deterred);
+  at(w, "bbb")
+      .inertia.ratchet_tier[static_cast<std::size_t>(gsg::Ratchet::IndispensableSupplier)] = 1;
+  auto r = gsg::war_readiness(w, at(w, "aaa"), at(w, "bbb"));
+  GSG_EXPECT(near(r.ratio_needed, gsg::AssessmentParams::k_supplier_ratio));
+  GSG_EXPECT(r.deterred);
+  // With no trade to lose, nothing holds the attacker back.
+  GSG_EXPECT(w.set_sanction("aaa", "bbb", true));
+  GSG_EXPECT(!gsg::war_readiness(w, at(w, "aaa"), at(w, "bbb")).deterred);
+}

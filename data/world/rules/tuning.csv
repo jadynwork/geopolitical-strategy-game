@@ -21,6 +21,7 @@ AssessmentParams.k_rising_gravity,0.02
 AssessmentParams.k_rising_military,0.06
 AssessmentParams.k_rising_full,0.06
 AssessmentParams.k_allied_projection,0.5
+AssessmentParams.k_supplier_ratio,3
 DiplomacyParams.k_aid_gdp_share,0.005
 DiplomacyParams.k_aid_min,10
 DiplomacyParams.k_aid_relation_per_gdp_share,20
@@ -131,6 +132,7 @@ ForcesParams.k_ammo_per_soldier_battle,0.004
 ForcesParams.k_ammo_per_battery_battle,0.5
 ForcesParams.k_army_short_coverage,0.25
 ForcesParams.k_ammo_floor,0.5
+ForcesParams.k_decisive_output_share,0.15
 IndustryParams.k_immediate_diversion,0.5
 IndustryParams.k_adaptation_rate,0.5
 IndustryParams.k_scarcity_inflation,1
@@ -185,6 +187,20 @@ InertiaParams.k_seed_depth_divisor,70
 InertiaParams.k_seed_depth_default,0.3
 InertiaParams.k_seed_stock_min,0.05
 InertiaParams.k_seed_stock_max,0.9
+InertiaParams.k_wear_trust_unrest,0.3
+InertiaParams.k_wear_trust_exhaustion,0.2
+InertiaParams.k_wear_trust_harsh,0.5
+InertiaParams.k_wear_depth_damage,0.4
+InertiaParams.k_wear_depth_blocked,0.25
+InertiaParams.k_labour_slack,3
+InertiaParams.k_labour_slack_range,0.25
+InertiaParams.k_army_full_time,0.15
+InertiaParams.k_site_depth,0.25
+InertiaParams.k_site_world_floor,0.1
+InertiaParams.k_site_share_up,0.1
+InertiaParams.k_site_share_down,0.06
+InertiaParams.k_durable_unrest_tolerance,0.05
+InertiaParams.k_wartime_stability,0.5
 LawParams.k_starting_capital,3
 LawParams.k_capital_cap,10
 LawParams.k_capital_regen,0.004

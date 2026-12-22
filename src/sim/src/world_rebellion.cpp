@@ -274,7 +274,13 @@ void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     const double unrest = clamp01(region.unrest);
     const bool was_rebelling = region.rebelling;
-    if (unrest >= EconomyParams::k_rebellion_unrest_threshold) {
+    // Durable institutions: people give the state more rope (D-048).
+    double limit = EconomyParams::k_rebellion_unrest_threshold;
+    if (const auto* state = find_country(region.country);
+        state != nullptr && ratchet_tier(*state, Ratchet::DurableInstitutions) > 0) {
+      limit += InertiaParams::k_durable_unrest_tolerance;
+    }
+    if (unrest >= limit) {
       ++region.high_unrest_days;
     } else {
       region.high_unrest_days = 0;
