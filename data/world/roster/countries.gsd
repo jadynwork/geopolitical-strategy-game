@@ -24,8 +24,9 @@
 # government seeds the regime for faction politics: republics and
 # constitutional monarchies are democracies, absolute monarchies and one-party
 # states autocracies. regime (democracy, hybrid, autocracy) overrides that for
-# republics that are hybrid or authoritarian in practice, after the Economist
-# Intelligence Unit Democracy Index categories (approximate, game data).
+# republics and monarchies that are hybrid or authoritarian in practice, after
+# the Economist Intelligence Unit Democracy Index categories (approximate, game
+# data).
 # leader is display-only and not saved.
 
 [country]
@@ -94,6 +95,7 @@ debt = 1148.6043
 inflation = 0.0450
 tax_revenue_share = 0.0065
 government = constitutional_monarchy
+regime = autocracy
 leader = Mohamed bin Zayed Al Nahyan (President)
 active_personnel = 63000
 military_gdp_share = 0.0172
@@ -281,6 +283,7 @@ debt = 3469.6419
 inflation = 0.0220
 tax_revenue_share = 0.0282
 government = constitutional_monarchy
+regime = autocracy
 leader = Hamad bin Isa Al Khalifa (King)
 active_personnel = 19000
 military_gdp_share = 0.0311
@@ -1254,6 +1257,7 @@ debt = 307.3156
 inflation = 0.0250
 tax_revenue_share = 0.1552
 government = constitutional_monarchy
+regime = hybrid
 leader = Abdullah II (King)
 active_personnel = 116000
 military_gdp_share = 0.0456
@@ -1327,6 +1331,7 @@ debt = 50.2204
 inflation = 0.0560
 tax_revenue_share = 0.1220
 government = constitutional_monarchy
+regime = autocracy
 leader = Hun Manet (Prime Minister)
 active_personnel = 191000
 military_gdp_share = 0.0145
@@ -1381,6 +1386,7 @@ debt = 598.6970
 inflation = 0.0220
 tax_revenue_share = 0.1681
 government = constitutional_monarchy
+regime = hybrid
 leader = Mishal Al-Ahmad Al-Jaber Al-Sabah (Emir)
 active_personnel = 25000
 military_gdp_share = 0.0469
@@ -1550,6 +1556,7 @@ debt = 220.1487
 inflation = 0.0090
 tax_revenue_share = 0.2268
 government = constitutional_monarchy
+regime = hybrid
 leader = Mohammed VI (King)
 active_personnel = 246000
 military_gdp_share = 0.0354
@@ -2104,6 +2111,7 @@ debt = 2344.0266
 inflation = 0.0360
 tax_revenue_share = 0.1681
 government = constitutional_monarchy
+regime = autocracy
 leader = Tamim bin Hamad Al Thani (Emir)
 active_personnel = 22000
 military_gdp_share = 0.0650
@@ -2463,6 +2471,7 @@ debt = 377.1173
 inflation = 0.0210
 tax_revenue_share = 0.1518
 government = constitutional_monarchy
+regime = hybrid
 leader = Anutin Charnvirakul (Prime Minister)
 active_personnel = 455000
 military_gdp_share = 0.0104

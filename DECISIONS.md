@@ -398,7 +398,7 @@ Fix log item 20, step 1 (docs/POLITICS_PLAN.md). Every country has a
 **regime**: the roster's government type sets it (republics and
 constitutional monarchies Democracy, absolute monarchies and one-party states
 Autocracy, unknown Hybrid), and an optional `regime` key overrides it for
-republics that are hybrid or authoritarian in practice (68 roster entries,
+republics and monarchies that are hybrid or authoritarian in practice (76 roster entries,
 after the EIU Democracy Index categories). Four **factions** (Business,
 Labour, Security, Rural) each hold support in [0, 1] that closes on a target
 at 2 per year; targets come from the sliders, laws and results (tax and
@@ -413,3 +413,34 @@ Saved as optional keys `politicsN_regime` and `politicsN_support`. Saves
 without them load unseeded (Hybrid, even support, no faction effects), so
 they play on as before. The scalar constants are in the tuning file (D-038);
 the per-regime influence and approval-pull tables stay compiled.
+
+## D-040: Elections, coups and crackdowns (2026-12-22)
+
+Fix log item 20, steps 2 and 3. **Democracies vote** every 4 years, the first
+vote staggered across the first 4 years so the world does not vote on one
+day; 180 days of approval under 0.25 call a snap vote 60 days out. The vote
+share is approval plus 0.1 per point of Labour and of Rural support over 0.5,
+with a ±3-point swing from a hash of the country and the day (not the world
+RNG, so saves and the proofs stay comparable). 45% wins: +5 political
+capital (the cap is 10) and +0.03 approval. **Losing is a setback** (the
+recommended rule; Jadyn's answer is pending): political capital to 0, the
+newest law repealed, approval reset to 0.5, and two years in which capital
+regenerates at half speed. The new government governs the way its strongest
+faction wants (Business growth, Labour populist, Security militarist, Rural
+austerity), which changes how an AI country sets its sliders, picks laws and
+weighs war.
+
+**Hybrid regimes and autocracies** risk a coup once elite support stays under
+0.30 with Security under 0.35 for 120 days; then a 15% roll each month. A
+coup zeroes political capital, costs 0.1 approval, adds 0.15 unrest
+everywhere ("Change of government"), raises Security support to 0.7, turns a
+hybrid regime into an autocracy and installs a militarist government. The
+player keeps the country. A **crackdown** (`order_crackdown`, outside
+democracies, every 180 days at most) raises policing by 0.2, costs 0.15
+Labour support and 0.03 unrest, and closes the coup risk.
+
+Saved in the optional `politicsN_clock` key. Events (election ahead, snap
+election, won, lost, coup risk, coup, crackdown) go to a feed for the news,
+not saved; putting them and a Factions card on screen is for the screen
+layout work. The roster override list grows to 76, adding Gulf and other
+monarchies that are not democracies in practice.

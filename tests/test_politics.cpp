@@ -141,6 +141,9 @@ GSG_TEST(politics_saves_round_trip_and_old_saves_load_unseeded) {
   sim.load_world_data(*result.world);
   sim.world().countries()[0].politics.support = {0.1, 0.2, 0.3, 0.4};
   sim.world().countries()[0].politics.regime = gsg::Regime::Autocracy;
+  sim.world().countries()[0].politics.next_election_day = 1234;
+  sim.world().countries()[0].politics.opposition_days = 77;
+  sim.world().countries()[0].politics.personality = 2;
   const auto text = gsg::serialize_simulation(sim);
   GSG_EXPECT(text.find("politics0_regime=2") != std::string::npos);
 
@@ -160,4 +163,91 @@ GSG_TEST(politics_saves_round_trip_and_old_saves_load_unseeded) {
   const auto& p = legacy.world().countries()[0].politics;
   GSG_EXPECT(!p.seeded);
   GSG_EXPECT(p.regime == gsg::Regime::Hybrid);
+}
+
+namespace {
+
+// Runs politics days 1..days (no companies, so the forces counters are free).
+void run_days(gsg::WorldState& world, std::uint64_t from, std::uint64_t days) {
+  for (std::uint64_t d = from; d < from + days; ++d) {
+    world.forces().set_counters(1, 1, d);
+    gsg::apply_politics_day(world);
+  }
+}
+
+std::size_t count_events(const gsg::WorldState& w, gsg::PoliticsEventKind kind) {
+  std::size_t n = 0;
+  for (const auto& e : w.politics_events()) n += e.kind == kind ? 1 : 0;
+  return n;
+}
+
+} // namespace
+
+GSG_TEST(politics_democracy_votes_every_four_years_and_a_popular_government_wins) {
+  auto world = one_country(gsg::Regime::Democracy);
+  world.countries()[0].approval = 0.7;
+  run_days(world, 1, 1);
+  const auto first = world.countries()[0].politics.next_election_day;
+  GSG_EXPECT(first >= 2 && first <= 1462);
+  run_days(world, 2, first - 1);
+  GSG_EXPECT(count_events(world, gsg::PoliticsEventKind::ElectionWon) == 1);
+  GSG_EXPECT(world.countries()[0].politics.next_election_day == first + 1461);
+  GSG_EXPECT(world.countries()[0].government.political_capital >= 5.0);
+}
+
+GSG_TEST(politics_losing_an_election_is_a_setback_not_game_over) {
+  auto world = one_country(gsg::Regime::Democracy);
+  auto& c = world.countries()[0];
+  c.approval = 0.30;  // above the snap line, well under the win line
+  c.government.political_capital = 40.0;
+  c.government.adopted = {"fiscal_rule", "conscription"};
+  c.government.days_in_force = {400, 100};
+  c.politics.next_election_day = 10;
+  run_days(world, 1, 10);
+  const auto& after = world.countries()[0];
+  GSG_EXPECT(count_events(world, gsg::PoliticsEventKind::ElectionLost) == 1);
+  GSG_EXPECT(after.government.political_capital < 1.0);
+  GSG_EXPECT(after.government.adopted.size() == 1);
+  GSG_EXPECT(after.government.adopted[0] == "fiscal_rule");
+  GSG_EXPECT(after.approval == gsg::PoliticsParams::k_loss_approval);
+  GSG_EXPECT(after.politics.opposition_days > 700);
+  GSG_EXPECT(after.politics.personality != gsg::PoliticsState::k_no_personality);
+}
+
+GSG_TEST(politics_long_low_approval_calls_a_snap_election) {
+  auto world = one_country(gsg::Regime::Democracy);
+  world.countries()[0].approval = 0.1;
+  world.countries()[0].politics.next_election_day = 5000;
+  run_days(world, 1, 180);
+  GSG_EXPECT(count_events(world, gsg::PoliticsEventKind::SnapElection) == 1);
+  GSG_EXPECT(world.countries()[0].politics.next_election_day == 180 + 60);
+}
+
+GSG_TEST(politics_shaky_autocracy_risks_a_coup_and_a_crackdown_closes_it) {
+  auto world = one_country(gsg::Regime::Hybrid);
+  auto& c = world.countries()[0];
+  c.military_spending = 0.0;   // the army is starved ...
+  c.tax_rate = 1.0;            // ... business squeezed ...
+  c.inertia.war_exhaustion = 0.6;
+  c.politics.support = {0.1, 0.1, 0.1, 0.1};
+  run_days(world, 1, 120);
+  GSG_EXPECT(gsg::coup_risk(world.countries()[0].politics));
+  GSG_EXPECT(count_events(world, gsg::PoliticsEventKind::CoupRisk) == 1);
+
+  auto calm = world;
+  GSG_EXPECT(gsg::order_crackdown(calm, "aaa") == gsg::CrackdownError::None);
+  GSG_EXPECT(!gsg::coup_risk(calm.countries()[0].politics));
+  GSG_EXPECT(gsg::order_crackdown(calm, "aaa") == gsg::CrackdownError::Cooldown);
+
+  run_days(world, 121, 365 * 3);  // monthly rolls at 15% each
+  GSG_EXPECT(count_events(world, gsg::PoliticsEventKind::Coup) >= 1);
+  const auto& after = world.countries()[0];
+  GSG_EXPECT(after.politics.regime == gsg::Regime::Autocracy);
+  GSG_EXPECT(gsg::country_personality(after) == gsg::GovernmentPersonality::militarist);
+}
+
+GSG_TEST(politics_democracies_cannot_order_a_crackdown) {
+  auto world = one_country(gsg::Regime::Democracy);
+  GSG_EXPECT(gsg::order_crackdown(world, "aaa") == gsg::CrackdownError::Democracy);
+  GSG_EXPECT(gsg::order_crackdown(world, "zzz") == gsg::CrackdownError::UnknownCountry);
 }

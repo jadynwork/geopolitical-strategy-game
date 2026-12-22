@@ -7,7 +7,7 @@ observer States** (**195** total), split into **3,360** sim regions.
 
 | File | Contents |
 |------|----------|
-| `countries.gsd` | One `[country]` per roster entry. `id` is ISO 3166-1 alpha-3, `iso2` is alpha-2, `capital_region` is a region in `regions.gsd`. `corruption`, `debt`, `inflation`, `tax_revenue_share`, `government`, `leader`, `active_personnel`, and `military_gdp_share` are set for every country. `regime` (`hybrid` or `autocracy`) is set on republics that are not democracies in practice, after the EIU Democracy Index categories. |
+| `countries.gsd` | One `[country]` per roster entry. `id` is ISO 3166-1 alpha-3, `iso2` is alpha-2, `capital_region` is a region in `regions.gsd`. `corruption`, `debt`, `inflation`, `tax_revenue_share`, `government`, `leader`, `active_personnel`, and `military_gdp_share` are set for every country. `regime` (`hybrid` or `autocracy`) is set on republics and constitutional monarchies that are not democracies in practice, after the EIU Democracy Index categories. |
 | `regions.gsd` | Sim regions, one per geoBoundaries ADM1 unit (Natural Earth for HUN, NER, OMN, KGZ). `population`, `gdp`, `unemployment`, and `healthcare` are set where a source exists. `unrest` is 0.10 on every region and is not a statistic. |
 | `SOURCES.md` | Each dataset, its license, the retrieval date (2026-12-16), the grouping rule, and the fields that were not imported. |
 | `observed/` | National figures before the game-unit conversion, ADM1 membership, and the list of gaps. |

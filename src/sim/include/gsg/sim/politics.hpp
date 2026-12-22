@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace gsg {
@@ -34,8 +35,43 @@ struct PoliticsState {
   /// False for a country loaded from a save that predates politics: it
   /// keeps the defaults above.
   bool seeded{false};
+  // Step 2: elections and coups (all saved).
+  /// Day of the next election (Democracy); 0 until the first is scheduled.
+  std::uint64_t next_election_day{0};
+  /// Consecutive days with approval under k_snap_approval.
+  std::uint32_t low_approval_days{0};
+  /// Days left in opposition after a lost election (slower capital).
+  std::uint32_t opposition_days{0};
+  /// Consecutive days with elite support under k_coup_elite and Security
+  /// under k_coup_security (Hybrid, Autocracy).
+  std::uint32_t coup_risk_days{0};
+  /// Days until another crackdown may be ordered.
+  std::uint32_t crackdown_cooldown{0};
+  /// A government installed by an election or coup leans this way
+  /// (GovernmentPersonality as a number); k_no_personality keeps the default.
+  std::uint8_t personality{k_no_personality};
+
+  static constexpr std::uint8_t k_no_personality = 0xFF;
 
   [[nodiscard]] friend bool operator==(const PoliticsState&, const PoliticsState&) = default;
+};
+
+enum class PoliticsEventKind : std::uint8_t {
+  ElectionAhead,  ///< k_election_notice_days before the vote
+  SnapElection,   ///< called after a long spell of low approval
+  ElectionWon,
+  ElectionLost,
+  CoupRisk,       ///< the risk opened today
+  Coup,
+  Crackdown,
+};
+
+/// For the news (not saved).
+struct PoliticsEvent {
+  std::uint64_t day{0};
+  std::string country;
+  PoliticsEventKind kind{PoliticsEventKind::ElectionAhead};
+  double vote_share{0.0};  ///< elections only
 };
 
 struct PoliticsParams {
@@ -70,6 +106,34 @@ struct PoliticsParams {
   static inline double k_rural_food = 0.4;         // per unit of food price over 1
   static inline double k_rural_energy = 0.4;       // per unit of energy price over 1
   static inline double k_rural_unrest = 0.5;       // per point of mean unrest
+
+  // Elections (democracies).
+  static inline double k_election_interval_days = 1461.0; // 4 years
+  static inline double k_election_notice_days = 60.0;
+  static inline double k_snap_approval = 0.25;   // approval under this ...
+  static inline double k_snap_days = 180.0;      // ... this long calls a snap vote
+  static inline double k_win_share = 0.45;       // vote share needed to win
+  static inline double k_vote_labour = 0.1;      // per point of Labour support over 0.5
+  static inline double k_vote_rural = 0.1;       // per point of Rural support over 0.5
+  static inline double k_vote_noise = 0.03;      // ± seeded swing on the night
+  static inline double k_win_capital = 5.0;      // political capital for a win (cap 10)
+  static inline double k_win_approval = 0.03;    // and a bounce
+  static inline double k_loss_approval = 0.5;    // the new government's approval
+  static inline double k_opposition_days = 730.0;
+  static inline double k_opposition_regen = 0.5; // capital regeneration in opposition
+
+  // Coups (hybrid regimes and autocracies).
+  static inline double k_coup_elite = 0.30;
+  static inline double k_coup_security = 0.35;
+  static inline double k_coup_days = 120.0;      // risk opens after this long
+  static inline double k_coup_monthly_chance = 0.15;
+  static inline double k_coup_unrest = 0.15;     // added to every region
+  static inline double k_coup_approval = 0.1;    // approval lost
+  static inline double k_coup_security_after = 0.7; // the army backs its own
+  static inline double k_crackdown_policing = 0.2;  // policing slider raised by
+  static inline double k_crackdown_labour = 0.15;   // Labour support lost
+  static inline double k_crackdown_unrest = 0.03;   // added to every region
+  static inline double k_crackdown_cooldown = 180.0;
 };
 
 [[nodiscard]] std::string_view regime_name(Regime regime) noexcept;
@@ -88,7 +152,22 @@ struct PoliticsParams {
                                     Faction faction);
 
 /// One day: support moves toward its targets, and outside democracies
-/// approval drifts toward elite support. Seeded countries only.
+/// approval drifts toward elite support; then elections (democracies) and
+/// coups (hybrid regimes, autocracies). Seeded countries only.
 void apply_politics_day(WorldState& world);
+
+/// Projected vote share if the election were held today (no swing).
+[[nodiscard]] double election_vote_share(const CountryState& country) noexcept;
+/// Days to the next scheduled election, or -1 when none is scheduled.
+[[nodiscard]] long long days_to_election(const WorldState& world, const CountryState& country) noexcept;
+/// True while a coup could happen (the monthly roll is live).
+[[nodiscard]] bool coup_risk(const PoliticsState& politics) noexcept;
+
+enum class CrackdownError : std::uint8_t { None, UnknownCountry, Democracy, Cooldown };
+/// Raise policing, lose Labour, add unrest, and close the coup risk.
+CrackdownError order_crackdown(WorldState& world, std::string_view country_id);
+
+/// "Election won (52%)" and so on, with the country name.
+[[nodiscard]] std::string politics_event_text(const WorldState& world, const PoliticsEvent& event);
 
 } // namespace gsg

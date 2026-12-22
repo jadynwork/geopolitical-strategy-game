@@ -504,6 +504,10 @@ void write_inertia(std::ostream& out, const WorldState& world) {
         out << (k ? "," : "") << c.politics.support[k];
       }
       out << '\n';
+      const auto& p = c.politics;
+      out << key_for("politics", i, "clock") << '=' << p.next_election_day << ','
+          << p.low_approval_days << ',' << p.opposition_days << ',' << p.coup_risk_days << ','
+          << p.crackdown_cooldown << ',' << static_cast<unsigned>(p.personality) << '\n';
     }
   }
 }
@@ -632,6 +636,24 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
         c.politics.support[k] = support[k];
       }
       c.politics.seeded = true;
+      // Step 2 clocks (optional within politics: absent on step-1 saves).
+      if (const auto ck = map.find(key_for("politics", i, "clock")); ck != map.end()) {
+        const auto parts = split_list(ck->second, ',');
+        if (parts.size() != 6) {
+          throw SaveError("politics clock size mismatch");
+        }
+        auto& p = c.politics;
+        p.next_election_day = parse_u64(parts[0], "politics clock");
+        p.low_approval_days = static_cast<std::uint32_t>(parse_u64(parts[1], "politics clock"));
+        p.opposition_days = static_cast<std::uint32_t>(parse_u64(parts[2], "politics clock"));
+        p.coup_risk_days = static_cast<std::uint32_t>(parse_u64(parts[3], "politics clock"));
+        p.crackdown_cooldown = static_cast<std::uint32_t>(parse_u64(parts[4], "politics clock"));
+        const auto personality = parse_u64(parts[5], "politics clock");
+        if (personality > 0xFF) {
+          throw SaveError("politics personality out of range");
+        }
+        p.personality = static_cast<std::uint8_t>(personality);
+      }
     }
   }
   for (std::size_t i = 0; i < world.regions().size(); ++i) {

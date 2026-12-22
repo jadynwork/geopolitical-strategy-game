@@ -1473,6 +1473,9 @@ enum class GovernmentPersonality : std::uint8_t {
 /// Personality for an ISO code or country id. ASCII case is ignored.
 /// The same text always returns the same personality.
 [[nodiscard]] GovernmentPersonality government_personality(std::string_view iso_or_id) noexcept;
+/// The country's personality: the one a new government brought in (an
+/// election or a coup, politics.hpp), else government_personality of its ISO.
+[[nodiscard]] GovernmentPersonality country_personality(const CountryState& country) noexcept;
 
 class WorldState {
 public:
@@ -1611,6 +1614,11 @@ public:
     return milestones_;
   }
   static constexpr std::size_t k_milestone_keep = 32;
+  /// Elections, coups and crackdowns, newest last (not saved; politics.hpp).
+  [[nodiscard]] const std::vector<PoliticsEvent>& politics_events() const noexcept {
+    return politics_events_;
+  }
+  void push_politics_event(PoliticsEvent event);
   [[nodiscard]] const ForcesState& forces() const noexcept { return forces_; }
   [[nodiscard]] ForcesState& forces() noexcept { return forces_; }
 
@@ -1730,6 +1738,7 @@ private:
   std::vector<char> sanctions_; // 0/1; from * n + toward
   std::vector<char> wars_;      // 0/1; same pair order as relations_
   std::vector<MilestoneEvent> milestones_;
+  std::vector<PoliticsEvent> politics_events_;
   std::vector<char> trade_pacts_; // 0/1; same pair order as relations_
   /// Empty = no player country (default new game / older saves).
   std::string no_ai_laws_id_;
