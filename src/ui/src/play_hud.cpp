@@ -64,6 +64,7 @@ constexpr int k_card_title_px = 20;
 constexpr int k_card_line = 25;
 constexpr int k_card_btn_h = 32;
 constexpr int k_offer_row_h = 30;
+constexpr int k_offers_min_w = 360;
 constexpr int k_offer_btn_w = 64;
 constexpr int k_offer_btn_h = 22;
 constexpr int k_menu_pad = 10;
@@ -479,6 +480,21 @@ int place_offers(PlayHud& hud, int x, int y, int w) {
   return y + h + k_card_gap;
 }
 
+/// Offers go under the page's other cards, or to their right when a long
+/// peace card would push them off the window.
+int place_offers_beside(PlayHud& hud, int top, int page_w) {
+  int rows = 0;
+  for (const auto& row : hud.offers.rows) rows += content_ok(hud, row.button) ? 1 : 0;
+  const int w = std::min(k_diplo_w, page_w);
+  const int right = k_diplo_w + k_card_gap;
+  const bool fits = hud.page_bottom + heading_band() + 10 + rows * k_offer_row_h <= hud.page_end;
+  if (fits || page_w < right + k_offers_min_w) {
+    return place_offers(hud, k_margin, hud.page_bottom, w);
+  }
+  const int bottom = place_offers(hud, k_margin + right, top, std::min(w, page_w - right));
+  return std::max(hud.page_bottom, bottom);
+}
+
 /// The decision card in the middle of the window, a little above centre.
 void place_decision(PlayHud& hud, int width, int height) {
   auto& ui = hud.ui;
@@ -751,8 +767,7 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
     case PlayTab::Diplomacy:
       hud.page_bottom = place_diplo(hud, k_margin, top, std::min(k_diplo_w, page_w));
       hud.page_bottom = place_peace(hud, k_margin, hud.page_bottom, std::min(k_diplo_w, page_w));
-      hud.page_bottom =
-          place_offers(hud, k_margin, hud.page_bottom, std::min(k_diplo_w, page_w));
+      hud.page_bottom = place_offers_beside(hud, top, page_w);
       break;
     case PlayTab::Trade:
       hud.page_bottom = place_cards(hud, hud.trade, k_margin, top, page_w);

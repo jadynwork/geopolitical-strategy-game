@@ -172,6 +172,14 @@ void test_peace_card(gsg::WorldState& world) {
   expect(on(hud.peace.panel) && on(hud.peace_btn), "terms they accept can be offered");
   expect(text(hud.peace.answer).starts_with("France accepts: "), "the card gives their answer");
   expect(on(hud.peace.more_btn), "more regions than rows can be paged");
+  ui::set_offers(hud, {{"France: peace", "60 days"}, {"Cuba: peace", "41 days"},
+                       {"Canada: trade agreement", "30 days"}});
+  ui::layout_play_hud(hud, 1280, 720);
+  const auto peace_box = hud.ui.find(hud.peace.panel)->bounds;
+  const auto offers_box = hud.ui.find(hud.offers.panel)->bounds;
+  expect(offers_box.y + offers_box.height <= 720 && offers_box.x >= peace_box.x + peace_box.width,
+         "offers move beside a long peace card rather than off the window");
+  ui::set_offers(hud, {});
   expect(!on(hud.peace.best_btn), "the card starts on the best deal");
   expect(peace_card_click(hud, world, "FRA", hud.peace.more_btn), "paging is a card click");
   show();
