@@ -448,7 +448,7 @@ not saved; putting them and a Factions card on screen is for the screen
 layout work. The roster override list grows to 76, adding Gulf and other
 monarchies that are not democracies in practice.
 
-## D-043 — Buildings and trees standing on the region map (fix log item 21)
+## D-043: Buildings and trees standing on the region map (2026-12-22)
 
 *Decided for Jadyn while away; every number below is a one-line change.*
 
