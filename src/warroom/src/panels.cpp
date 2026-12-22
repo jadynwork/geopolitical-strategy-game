@@ -476,6 +476,39 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
     }
     rows.push_back(std::move(row));
   }
+  // A threat against the player, and how the last one that involved it ended.
+  for (const auto& c : world.forces().crises()) {
+    if (c.target != player || rows.size() >= 3) continue;
+    tacmap::NewsRow row;
+    row.color = tacmap::k_tone_bad;
+    row.text = name(c.aggressor) + " threatens you";
+    const auto today = world.forces().day();
+    row.value = std::to_string(c.day_ends > today ? c.day_ends - today : 0) + " days";
+    rows.push_back(std::move(row));
+  }
+  const auto& ended = world.forces().crisis_outcomes();
+  for (auto it = ended.rbegin(); it != ended.rend(); ++it) {
+    if (world.forces().day() > it->day + 60) break;
+    if ((it->target != player && it->guarantor != player) || it->how == CrisisEnd::War ||
+        it->how == CrisisEnd::TargetStruck) {
+      continue;
+    }
+    tacmap::NewsRow row;
+    row.color = tacmap::k_tone_good;
+    row.text = name(it->aggressor) + " backed down";
+    switch (it->how) {
+    case CrisisEnd::Deterred: row.value = "deterred"; break;
+    case CrisisEnd::Talks: row.value = "talks"; break;
+    case CrisisEnd::Deal: row.value = "paid off"; break;
+    case CrisisEnd::BluffCalled: row.value = "bluffing"; break;
+    case CrisisEnd::CauseGone: row.value = "settled"; break;
+    case CrisisEnd::Passed:
+    case CrisisEnd::War:
+    case CrisisEnd::TargetStruck: break;
+    }
+    rows.push_back(std::move(row));
+    break;
+  }
   // Peaces signed in the last 60 days, and whether land changed hands.
   const auto& peaces = world.forces().peaces();
   int shown_peaces = 0;

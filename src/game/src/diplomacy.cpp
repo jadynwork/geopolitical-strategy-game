@@ -66,12 +66,6 @@ using Lines = std::vector<std::pair<std::string, TextStyle>>;
   return c ? display_or_id(c->name, c->id) : id;
 }
 
-[[nodiscard]] std::string days_left(const gsg::WorldState& world, const gsg::Crisis& crisis) {
-  const auto today = world.forces().day();
-  const auto left = crisis.day_ends > today ? crisis.day_ends - today : 0;
-  return std::to_string(left) + (left == 1 ? " day left" : " days left");
-}
-
 /// "France, Germany and 3 more".
 [[nodiscard]] std::string name_list(const std::vector<std::string>& names) {
   constexpr std::size_t k_named = 3;
@@ -120,13 +114,6 @@ void show_overview(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   } else {
     lines.emplace_back("At war with " + name_list(wars), TextStyle::Bad);
   }
-  for (const auto& crisis : world.forces().crises()) {
-    if (crisis.target == me || crisis.aggressor == me) {
-      lines.emplace_back(gsg::crisis_text(world, crisis) + ", " + days_left(world, crisis),
-                         TextStyle::Warning);
-      break;
-    }
-  }
   lines.emplace_back(allies.empty() ? "No allies yet" : "Allied with " + name_list(allies),
                      TextStyle::Body);
   if (!sanctions.empty()) {
@@ -137,7 +124,8 @@ void show_overview(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
                               "Click a country on the map to deal with it");
 }
 
-/// How the target sees the player, any crisis, and the war between them (P3d).
+/// How the target sees the player, and the war between them (P3d). A crisis has
+/// its own card (crisis.hpp).
 void show_target(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                  const gsg::CountryState& target) {
   const auto& me = world.player_country();
@@ -162,21 +150,6 @@ void show_target(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   gsg::ui::set_meter(hud, hud.diplo_stance, view);
 
   Lines lines;
-  // A crisis between the target and the player first, else any of the target's.
-  const gsg::Crisis* crisis = nullptr;
-  for (const auto& c : world.forces().crises()) {
-    const bool with_me = (c.aggressor == target.id && c.target == me) ||
-                         (c.aggressor == me && c.target == target.id);
-    if (with_me || ((c.aggressor == target.id || c.target == target.id) && !crisis)) {
-      crisis = &c;
-      if (with_me) break;
-    }
-  }
-  if (crisis) {
-    lines.emplace_back(gsg::crisis_text(world, *crisis) + ", " + days_left(world, *crisis),
-                       TextStyle::Warning);
-  }
-
   for (const auto& meter : hud.diplo_exhaustion) {
     gsg::ui::set_meter_visible(hud, meter, wartime);
   }
@@ -562,6 +535,12 @@ std::string country_menu_summary(const gsg::WorldState& world, const std::string
   if (world.trade_pact(me, target)) text += ", trade agreement";
   if (world.sanctioning(me, target)) text += ", under your sanctions";
   if (world.sanctioning(target, me)) text += ", sanctions you";
+  for (const auto& c : world.forces().crises()) {
+    if (c.aggressor == target && c.target == me) {
+      text += ", threatens you";
+      break;
+    }
+  }
   return text;
 }
 

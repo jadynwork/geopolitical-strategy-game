@@ -548,6 +548,16 @@ over the GPU view.
   `<scene>_cpu.bmp` and `<scene>_gpu.bmp`, printed into the log with the
   globe previews.
 
+## D-045: Crises the player can answer (2026-12-22)
+
+A country threatened by an AI country can hold talks, pay, mobilise or call the
+bluff, and anyone else can mediate or promise to defend it. Each answer uses a
+different strength (trust, treasury, army) and shows the chance of war it leads
+to. AI countries behave as before when the player does nothing. Extends D-028
+and D-032. Full note:
+`docs/decisions/2026-12-22-crises-the-player-can-answer.md`. Reopen when AI
+countries should answer crises themselves, or when the player can start one.
+
 ## D-046: Wars end in land settlements (2026-12-22)
 
 *Decided for Jadyn while away; every number is in the tuning file.*

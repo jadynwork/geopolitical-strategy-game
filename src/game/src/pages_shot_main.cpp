@@ -1,9 +1,10 @@
 // Draws each play page of a new game to a PPM, the same way the game window
 // does, so page layout can be checked without Windows:
-//   gsg_pages_shot <out_dir> [country_id] [days] [width] [height] [selected_id] [taken] [lost]
-// `selected_id` is a country picked on the globe (Map and Diplomacy pages).
-// With `taken` or `lost`, the two are at war and hold that many of each
-// other's regions, which fills the peace card.
+//   gsg_pages_shot <out_dir> [country_id] [days] [width] [height] [selected_id] [threat_from] [taken] [lost]
+// `selected_id` is a country picked on the globe (Map and Diplomacy pages), "-"
+// for none. `threat_from` opens a crisis: that country threatens the player,
+// "-" for none. With `taken` or `lost`, the player and `selected_id` are at war
+// and hold that many of each other's regions, which fills the peace card.
 #include "gsg/data/loader.hpp"
 #include "gsg/data/statistics.hpp"
 #include "gsg/draw/image.hpp"
@@ -29,7 +30,7 @@ using namespace gsg::game;
 int main(int argc, char** argv) {
   namespace fs = std::filesystem;
   if (argc < 2) {
-    std::fprintf(stderr, "usage: %s <out_dir> [country_id] [days] [width] [height] [selected_id] [taken] [lost]\n", argv[0]);
+    std::fprintf(stderr, "usage: %s <out_dir> [country_id] [days] [width] [height] [selected_id] [threat_from] [taken] [lost]\n", argv[0]);
     return 2;
   }
   const fs::path out_dir = argv[1];
@@ -87,7 +88,13 @@ int main(int argc, char** argv) {
   const auto debt_index = load_stat_index(world_dir, "gov_gross_debt_pct_gdp");
   const auto gdp_pc_index = load_stat_index(world_dir, "gdp_per_capita_usd");
   std::optional<PlaceSelection> selection;
-  if (argc > 6) {
+  if (argc > 7 && std::string(argv[7]) != "-" && !gsg::crisis_against(sim.world(), country)) {
+    auto& forces = sim.world().forces();
+    const auto today = forces.day();
+    forces.crises().push_back({1, argv[7], country, gsg::WarReason::Opportunism, today,
+                               today + gsg::ForcesParams::k_crisis_days, 1.0});
+  }
+  if (argc > 6 && std::string(argv[6]) != "-") {
     selection.emplace();
     selection->place.found = true;
     selection->place.iso = argv[6];
@@ -99,7 +106,7 @@ int main(int argc, char** argv) {
       }
     }
   }
-  if (argc > 7) {
+  if (argc > 8 && selection) {
     auto& world = sim.world();
     const std::string enemy = argv[6];
     (void)gsg::declare_war(world, country, enemy);
@@ -111,8 +118,8 @@ int main(int argc, char** argv) {
         }
       }
     };
-    take(country, enemy, std::atoi(argv[7]));
-    take(enemy, country, argc > 8 ? std::atoi(argv[8]) : 0);
+    take(country, enemy, std::atoi(argv[8]));
+    take(enemy, country, argc > 9 ? std::atoi(argv[9]) : 0);
     for (int d = 0; d < 120; ++d) gsg::apply_forces_day(world);
   }
   fs::create_directories(out_dir);
@@ -124,6 +131,7 @@ int main(int argc, char** argv) {
       {gsg::ui::PlayTab::Globe, "overview"},
   };
   int failed = 0;
+  CrisisFocus crisis_focus;
   for (const auto& [tab, name] : pages) {
     gsg::ui::set_play_tab(hud, tab);
     refresh_top_bar(hud, sim.world(), sim_time);
@@ -132,6 +140,7 @@ int main(int argc, char** argv) {
     refresh_milestone_notice(hud, sim.world());
     refresh_policy_rows(hud, sim.world());
     refresh_diplomacy(hud, sim.world(), selection);
+    refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
     refresh_info_cards(hud, sim.world());
     gsg::ui::layout_play_hud(hud, width, height);
     refresh_cause_panels(causes, hud.ui, sim.world());

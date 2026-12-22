@@ -11,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -666,6 +667,93 @@ void test_diplomacy_page() {
   expect(shown_widget(hud, hud.peace_btn), "offer peace returns while it applies");
 }
 
+gsg::ui::CrisisCardView sample_crisis() {
+  gsg::ui::CrisisCardView v;
+  v.title = "Democratic Republic of the Congo threatens Central African Republic";
+  v.cause = "You are on hostile terms. Better relations would end it";
+  v.defence_label = "Central African Republic's defence";
+  v.risk = {"35%", 0.35, -1.0, -1.0, gsg::ui::TextStyle::Bad, gsg::ui::Trend::None,
+            "42 days left", gsg::ui::TextStyle::Muted};
+  v.defence = {"40%", 0.40, -1.0, -1.0, gsg::ui::TextStyle::Body, gsg::ui::Trend::None,
+               "At 100% they back down", gsg::ui::TextStyle::Muted};
+  v.actions[0] = {{"Hold talks", "Risk 35% to 23%", gsg::ui::TextStyle::Good,
+                   "0.5 political capital", true, false},
+                  {"Pay them off", "Risk 35% to 0%", gsg::ui::TextStyle::Good,
+                   "$7.6B, costs approval", true, false}};
+  v.actions[1] = {{"Mobilise the army", "Risk 35% to 45%", gsg::ui::TextStyle::Bad,
+                   "1.0 political capital, $1.5B", true, false},
+                  {"Call their bluff", "90% risk of war today", gsg::ui::TextStyle::Bad,
+                   "Or they back down for a year", true, true}};
+  v.reply = "Your army is ready, but Netherlands is not impressed";
+  v.others = {"Croatia threatens Slovenia", "Tanzania threatens Malawi", "Algeria threatens Libya",
+              "one too many"};
+  return v;
+}
+
+void test_crisis_card() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  fill_sample_labels(hud);
+  for (const auto& m : hud.diplo_exhaustion) gsg::ui::set_meter_visible(hud, m, true);
+  const auto& card = hud.crisis;
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  expect(!shown_widget(hud, card.panel), "no crisis card while the world is calm");
+
+  for (const auto& [w, h] : {std::pair{1280, 720}, std::pair{1024, 640}, std::pair{1920, 1080}}) {
+    gsg::ui::set_crisis_card(hud, sample_crisis());
+    gsg::ui::layout_play_hud(hud, w, h);
+    const auto* panel = widget_of(hud, card.panel);
+    expect(shown_widget(hud, card.panel), "crisis card shows");
+    expect(panel && panel->bounds.x + panel->bounds.width <= hud.ui.to_layout(w) - 12 &&
+               panel->bounds.y + panel->bounds.height <= hud.ui.to_layout(h) - 12,
+           "crisis card fits the window");
+    expect_clear(panel, widget_of(hud, hud.diplo_panel), "crisis card is clear of the other card");
+    std::vector<gsg::ui::WidgetId> parts = {card.title, card.cause, card.risk.bar,
+                                            card.defence.bar, card.reply, card.others[2]};
+    for (const auto& side : card.actions) {
+      for (const auto& a : side) {
+        parts.insert(parts.end(), {a.button, a.effect, a.cost});
+        const auto* b = widget_of(hud, a.button);
+        expect(b && gsg::text::measure(b->text).width <= b->bounds.width,
+               "crisis button text fits");
+        const auto* cost = widget_of(hud, a.cost);
+        expect(cost && !cost->text.ends_with("..."), "what an answer costs is never cut");
+      }
+    }
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+      expect_inside(panel, widget_of(hud, parts[i]), "crisis content stays inside its card");
+      for (std::size_t j = 0; j < i; ++j) {
+        expect_clear(widget_of(hud, parts[j]), widget_of(hud, parts[i]),
+                     "crisis content does not overlap");
+      }
+    }
+  }
+
+  // A closed answer is a grey name and a reason, not a button.
+  auto view = sample_crisis();
+  view.actions[0][0].enabled = false;
+  view.actions[0][0].cost = "Next round in 12 days";
+  view.others.clear();
+  gsg::ui::set_crisis_card(hud, view);
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  expect(!shown_widget(hud, card.actions[0][0].button) &&
+             widget_of(hud, card.actions[0][0].effect)->text == "Hold talks",
+         "a closed answer is not a button");
+  expect(!shown_widget(hud, card.others[0]), "no list without other crises");
+  layout_at_720(hud, gsg::ui::PlayTab::Policy);
+  expect(!shown_widget(hud, card.panel), "crisis card stays on its page");
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  gsg::ui::hide_crisis_card(hud);
+  expect(!shown_widget(hud, card.panel) && !shown_widget(hud, card.actions[1][1].button),
+         "crisis card goes when the crisis does");
+
+  gsg::ui::set_notice(hud, "Netherlands threatens you, 42 days left", gsg::ui::TextStyle::Bad);
+  const int red = widget_of(hud, hud.notice_panel)->fill_r;
+  expect(gsg::ui::is_notice(hud, hud.notice_label) && !gsg::ui::is_notice(hud, hud.menu_btn),
+         "the tag can be clicked");
+  gsg::ui::set_notice(hud, "United Kingdom became a trusted borrower");
+  expect(widget_of(hud, hud.notice_panel)->fill_r < red, "good news is not red");
+}
+
 void test_country_menu() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   layout_at_720(hud, gsg::ui::PlayTab::Globe);
@@ -832,6 +920,7 @@ void test_play_hud_layout() {
   test_title_label_size();
   test_section_icons();
   test_diplomacy_page();
+  test_crisis_card();
   test_country_menu();
   test_military_and_trade_pages();
   test_window_scale();
