@@ -187,6 +187,12 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     }
     out << '\n';
   }
+  // Supply depots (fix log item 17). Optional keys: saves without them load
+  // with no depots, so they need no version bump.
+  out << "depot_count=" << f.depots().size() << '\n';
+  for (std::size_t i = 0; i < f.depots().size(); ++i) {
+    out << key_for("depot", i, "region") << '=' << f.depots()[i] << '\n';
+  }
   out << "war_declaration_count=" << f.war_declarations().size() << '\n';
   for (std::size_t i = 0; i < f.war_declarations().size(); ++i) {
     const auto& d = f.war_declarations()[i];
@@ -413,6 +419,15 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       lv[k] = static_cast<std::uint8_t>(v);
     }
     f.sites()[region] = lv;
+  }
+  if (const auto dc = map.find("depot_count"); dc != map.end()) {
+    const auto n_depot = static_cast<std::size_t>(parse_u64(dc->second, "depot_count"));
+    auto& depots = f.depots();
+    for (std::size_t i = 0; i < n_depot; ++i) {
+      depots.push_back(require_key(map, key_for("depot", i, "region")));
+    }
+    std::sort(depots.begin(), depots.end());
+    depots.erase(std::unique(depots.begin(), depots.end()), depots.end());
   }
   const auto n_names = static_cast<std::size_t>(u64("name_counter_count"));
   for (std::size_t i = 0; i < n_names; ++i) {

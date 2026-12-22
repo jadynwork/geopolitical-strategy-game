@@ -512,6 +512,40 @@ struct ForcesParams {
   static constexpr int k_ai_mass_companies = 12;
   /// Declarations kept (newest last).
   static constexpr std::size_t k_war_declaration_keep = 32;
+
+  // --- HQ and supply (fix log item 17; INERTIA_ARCHITECTURE.md 2.9).
+  // PLACEHOLDERS. A country's supply network is every region it or an ally
+  // holds (not in rebellion) that connects to its capital, the national HQ,
+  // or to one of its supply depots. Companies on the network are fully
+  // supplied. Beyond it, supply reaches k_supply_reach_km from the network's
+  // edge (k_depot_reach_km from a depot), times (0.5 + infrastructure) of
+  // the region it leaves from, and fades to nothing over the last
+  // k_supply_fade_km.
+  static constexpr double k_supply_reach_km = 300.0;
+  static constexpr double k_depot_reach_km = 800.0;
+  static constexpr double k_supply_fade_km = 200.0;
+  /// Depot price and running cost, $M, and how many one country may hold.
+  static constexpr double k_depot_cost_musd = 150.0;
+  static constexpr double k_depot_upkeep_musd_year = 15.0;
+  static constexpr int k_max_depots = 8;
+  /// AI countries at war build depots for companies under k_ai_depot_supply,
+  /// up to k_ai_max_depots.
+  static constexpr int k_ai_max_depots = 3;
+  static constexpr double k_ai_depot_supply = 0.75;
+  /// Wounded return and vehicles refit only in the rear and at this supply
+  /// or better. Refit rebuilds up to k_refit_vehicles_per_day vehicles a day
+  /// per company, each drawing k_materials_per_vehicle of the owner's
+  /// Materials (counted as war strain while the owner is at war).
+  static constexpr double k_refit_supply = 0.75;
+  static constexpr int k_refit_vehicles_per_day = 1;
+  /// Morale rests at k_rest_morale · (1 − k_supply_morale · (1 − supply)).
+  static constexpr double k_supply_morale = 0.6;
+  /// Below k_attrition_supply, this share of the men in the line falls out
+  /// sick or hurt each day (they join the wounded), times (1 − supply).
+  static constexpr double k_attrition_supply = 0.5;
+  static constexpr double k_supply_attrition_per_day = 0.004;
+  /// Attrition is taken every this many days (staggered by company id).
+  static constexpr std::uint64_t k_attrition_period_days = 10;
 };
 
 /// Per-country running totals for the HUD (not saved; rebuilt each day).
@@ -602,6 +636,13 @@ public:
   [[nodiscard]] const std::vector<WarGoal>& war_goals() const noexcept { return war_goals_; }
   [[nodiscard]] std::vector<WarGoal>& war_goals() noexcept { return war_goals_; }
 
+  /// Regions holding a supply depot, sorted (fix log item 17; saved as
+  /// optional keys, so older saves load with none). A depot serves whoever
+  /// holds its region: a captured depot changes sides.
+  [[nodiscard]] const std::vector<std::string>& depots() const noexcept { return depots_; }
+  [[nodiscard]] std::vector<std::string>& depots() noexcept { return depots_; }
+  [[nodiscard]] bool has_depot(std::string_view region) const noexcept;
+
   void clear() noexcept;
 
   [[nodiscard]] friend bool operator==(const ForcesState& a, const ForcesState& b) noexcept {
@@ -610,7 +651,7 @@ public:
            a.next_engagement_id_ == b.next_engagement_id_ && a.day_ == b.day_ &&
            a.name_counters_ == b.name_counters_ && a.declarations_ == b.declarations_ &&
            a.grievances_ == b.grievances_ && a.crises_ == b.crises_ &&
-           a.war_goals_ == b.war_goals_;
+           a.war_goals_ == b.war_goals_ && a.depots_ == b.depots_;
   }
 
 private:
@@ -622,6 +663,7 @@ private:
   std::vector<Grievance> grievances_;
   std::vector<Crisis> crises_;
   std::vector<WarGoal> war_goals_;
+  std::vector<std::string> depots_;
   std::uint32_t next_company_id_{1};
   std::uint32_t next_engagement_id_{1};
   std::uint64_t day_{0};
@@ -653,6 +695,8 @@ enum class ForcesError : std::uint8_t {
   NoDeposit,
   MaxLevel,
   NoMap,
+  DepotExists,
+  TooManyDepots,
 };
 [[nodiscard]] std::string_view forces_error_text(ForcesError error) noexcept;
 

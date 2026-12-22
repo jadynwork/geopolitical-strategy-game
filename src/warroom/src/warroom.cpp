@@ -29,6 +29,7 @@ constexpr int k_raise_action = 300;
 constexpr int k_close_raise = 301;
 constexpr int k_site_base = 400;     // + ResourceKind
 constexpr int k_close_res = 450;
+constexpr int k_build_depot = 460;
 constexpr int k_fight = 500;
 constexpr int k_auto = 501;
 
@@ -384,6 +385,14 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
                     ? std::string(resource_name(kind)) + " site built in " + region_name(world, where) + " for " +
                           money_text(per > 0.0 ? r.cost_money / per : 0.0) + "."
                     : std::string(forces_error_text(r.error));
+    } else if (id == k_build_depot) {
+      const auto where = buy_region(world);
+      const auto r = build_depot(world, world.player_country(), where);
+      const double per = money_per_musd(world, world.player_country());
+      status_ = r.error == ForcesError::None
+                    ? "Supply depot built in " + region_name(world, where) + " for " +
+                          money_text(per > 0.0 ? r.cost_money / per : 0.0) + "."
+                    : std::string(forces_error_text(r.error));
     } else if (id == k_fight) {
       if (const auto* e = player_engagement(world)) {
         if (manual_available_) {
@@ -483,6 +492,13 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   }
   panels_ready_ = true;
   if (selected_ != 0 && !f.find_company(selected_)) selected_ = 0;
+  // The player's supply, traced again only when the day or the depots change.
+  if (supply_day_ != f.day() || supply_depots_ != f.depots().size() || supply_.country != player) {
+    supply_ = trace_supply(world, player);
+    supply_day_ = f.day();
+    supply_depots_ = f.depots().size();
+  }
+  const SupplyMap& player_supply = supply_;
 
   std::unordered_map<std::string_view, const RegionState*> regions;
   regions.reserve(world.regions().size() * 2);
@@ -706,6 +722,12 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
                    : here.detail.empty() ? region_name(world, c.region) + ", " + here.name
                                          : here.name + ": " + here.detail;
     }
+    if (side == Side::Own && map) {
+      // Fix log item 17: say when a company is short of supply.
+      const double sup = player_supply.at(*map, c.region);
+      if (sup < ForcesParams::k_attrition_supply) m.subtitle += " // OUT OF SUPPLY";
+      else if (sup < ForcesParams::k_refit_supply) m.subtitle += " // LOW SUPPLY";
+    }
     // Sector move target, and whether it is the contact (an attack).
     MapSite move_to;
     bool move_attack = false;
@@ -868,6 +890,20 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       hq.miniature = Miniature::Gun;
       hq.side = Side::Own;
       scene.companies.push_back(std::move(hq));
+    }
+    // The player's other supply depots.
+    for (const auto& d : f.depots()) {
+      const auto* dr = find_region(world, d);
+      if (!dr || dr->country != player || d == pc->capital_region || !project_region(d, q)) continue;
+      tacmap::CompanyMarker dm;
+      dm.id = -2;
+      dm.ground = {q.x - 60.f, q.y + 30.f};
+      dm.title = "Supply Depot";
+      dm.subtitle = dr->name;
+      dm.glyph = Glyph::Headquarters;
+      dm.miniature = Miniature::Gun;
+      dm.side = Side::Own;
+      scene.companies.push_back(std::move(dm));
     }
   }
 
@@ -1377,6 +1413,30 @@ void WarRoom::paint_resources(draw::Image& image, const WorldState& world) {
       r.button_enabled = cost <= treasury_musd;
     } else {
       r.sub = "Fully built";
+    }
+    v.rows.push_back(std::move(r));
+  }
+  {
+    // Fix log item 17: a supply depot extends how far armies are supplied
+    // past held ground, and keeps a cut-off pocket supplied.
+    tacmap::CardRow r;
+    r.has_glyph = true;
+    r.glyph = Glyph::Headquarters;
+    const bool here = world.forces().has_depot(where);
+    const int held = depots_held(world, player);
+    r.left = "Supply depot";
+    r.right = here ? "built" : std::to_string(held) + "/" + std::to_string(ForcesParams::k_max_depots) + " held";
+    if (!here) {
+      const double cost = ForcesParams::k_depot_cost_musd;
+      r.sub = "Supplies armies up to " + std::to_string(static_cast<int>(ForcesParams::k_depot_reach_km)) +
+              " km past your lines, -" + money_text(ForcesParams::k_depot_upkeep_musd_year) + "/yr";
+      r.sub_color = cost <= treasury_musd ? Rgba{130, 220, 170, 255} : Rgba{150, 170, 182, 255};
+      r.button = "BUILD " + money_text(cost);
+      r.button_id = k_build_depot;
+      r.button_enabled = cost <= treasury_musd && held < ForcesParams::k_max_depots;
+    } else {
+      r.sub = "Supplies armies up to " + std::to_string(static_cast<int>(ForcesParams::k_depot_reach_km)) +
+              " km past your lines";
     }
     v.rows.push_back(std::move(r));
   }

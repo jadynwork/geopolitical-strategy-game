@@ -7,6 +7,7 @@
 // the cursor, and a projection from latitude/longitude to the screen.
 
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/supply.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "gsg/tacmap/overlay.hpp"
 
@@ -172,6 +173,10 @@ private:
   // Hit areas from the last paint.
   std::vector<tacmap::MarkerHit> marker_hits_;
   std::vector<Hit> button_hits_;   // ids: see warroom.cpp
+  /// The player's supply trace (fix log item 17), cached per day.
+  SupplyMap supply_;
+  std::uint64_t supply_day_{~std::uint64_t{0}};
+  std::size_t supply_depots_{0};
   int hovered_id_ = 0;
   bool panels_ready_ = false;
   tacmap::RectF engagement_rect_{};

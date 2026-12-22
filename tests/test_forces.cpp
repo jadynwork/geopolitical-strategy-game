@@ -356,11 +356,13 @@ GSG_TEST(forces_save_load_round_trip) {
       GSG_EXPECT(gsg::order_sector(w, second.id, 10.0, 20.0, 10.3, 20.1) == gsg::ForcesError::None);
     }
     w.forces().sites()[w.regions().front().id] = gsg::SiteLevels{1, 0, 2, 0, 0};
+    w.forces().depots().push_back(w.regions().front().id); // fix log item 17
     for (int i = 0; i < 3; ++i) sim.tick_one_day();
     const auto text = gsg::serialize_simulation(sim);
     GSG_EXPECT(text.find("version=54") != std::string::npos);
     gsg::Simulation loaded{};
     gsg::deserialize_simulation(loaded, text);
+    GSG_EXPECT(loaded.world().forces().depots().size() == 1);
     GSG_EXPECT(loaded.world().forces() == sim.world().forces());
     GSG_EXPECT(loaded == sim);
     sim.tick_one_day();

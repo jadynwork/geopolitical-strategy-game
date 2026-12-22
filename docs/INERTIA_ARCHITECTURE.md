@@ -389,6 +389,7 @@ function after a load, so the Diplomacy page can say why.
 
 - Refit: a company below establishment rebuilds vehicles in the rear by drawing
   Materials at #91's `k_materials_per_vehicle`, instead of only by buying.
+  (Done with fix log item 17, D-036: refit also needs supply, see 2.9.)
 - **Materials strain** = Materials drawn for the war over the last 90 days ÷
   national Materials stock. It feeds `war_exhaustion` and slows war-damage
   repair, so a long war competes with reconstruction for the same stock.
@@ -425,6 +426,10 @@ No sim changes, so it can land in any order before the overlay PR (5).
   establishment or strength is under 60% (derived, not saved). Wounded return
   and vehicles refit only when it stands in a rear region (no neighbouring
   region at war with its owner); at the front only the 1% invalided rate runs.
+- **Supply (D-036).** The capital (HQ) and built depots are supply sources;
+  held, connected ground is fully supplied, and supply reaches a limited
+  distance into enemy ground. Healing and refit need supply 0.75; out of
+  supply, morale rests lower and men fall out.
 - **Energy and armour.** Tank and mechanized march speed scales with the owner's
   Energy coverage (stock against a reserve), so low Energy slows armoured tempo.
 - **Stability and wartime unrest.** War's unemployment pressure and unrest are

@@ -1,4 +1,5 @@
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/supply.hpp"
 
 #include "gsg/sim/world_state.hpp"
 #include "gsg/sim/assessment.hpp"
@@ -431,6 +432,24 @@ void heal_wounded(Company& c, double return_scale, bool rear) noexcept {
   }
 }
 
+/// Fix log item 17: a company in the rear and in supply rebuilds lost
+/// vehicles from its owner's Materials, a few a day. Strains the stock as
+/// war use while the owner is at war.
+void refit_vehicles(WorldState& w, Company& c, bool at_war) {
+  const int missing = c.full_vehicles() - c.vehicles;
+  if (missing <= 0) return;
+  double stock = 0.0;
+  for (const auto& r : w.regions()) {
+    if (r.country == c.owner && r.materials > 0.0) stock += r.materials;
+  }
+  const int afford = static_cast<int>(stock / ForcesParams::k_materials_per_vehicle);
+  const int n = std::min({missing, ForcesParams::k_refit_vehicles_per_day, afford});
+  if (n <= 0) return;
+  const double used = consume_vehicle_materials(w, c.owner, n);
+  c.vehicles += n;
+  if (at_war) add_materials_exhaustion(w, c.owner, used);
+}
+
 /// Fix log item 7: the fighting wrecks the town it is fought in. Lowers the
 /// region's infrastructure and, after a destructive battle, knocks its best
 /// resource site down a level.
@@ -622,6 +641,8 @@ std::string_view forces_error_text(ForcesError e) noexcept {
   case ForcesError::NoDeposit: return "no deposit of that kind here";
   case ForcesError::MaxLevel: return "site is at its highest level";
   case ForcesError::NoMap: return "region map not loaded";
+  case ForcesError::DepotExists: return "this region already has a supply depot";
+  case ForcesError::TooManyDepots: return "you hold the most supply depots allowed";
   }
   return "error";
 }
@@ -800,6 +821,11 @@ CountryForcesSummary ForcesState::summary_of(std::string_view country) const {
   return it == summaries_.end() ? CountryForcesSummary{} : it->second;
 }
 
+bool ForcesState::has_depot(std::string_view region) const noexcept {
+  return std::binary_search(depots_.begin(), depots_.end(), region,
+                            [](const auto& a, const auto& b) { return std::string_view(a) < std::string_view(b); });
+}
+
 void ForcesState::clear() noexcept {
   companies_.clear();
   engagements_.clear();
@@ -809,6 +835,7 @@ void ForcesState::clear() noexcept {
   grievances_.clear();
   crises_.clear();
   war_goals_.clear();
+  depots_.clear();
   next_company_id_ = 1;
   next_engagement_id_ = 1;
   day_ = 0;
@@ -2037,6 +2064,8 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         if (!spot.empty()) (void)purchase_company(world, country.id, spot, u);
       }
     }
+    // Fix log item 17: supply depots behind an army at war.
+    if (map && at_war_any) ai_build_depot(world, country.id);
     // Resources: develop the best affordable deposit.
     if (map && !at_war_any) {
       const CountryState& c2 = world.countries()[ci];
@@ -2273,7 +2302,7 @@ bool declare_war(WorldState& world, std::string_view from, std::string_view to) 
 void apply_forces_day(WorldState& world) noexcept {
   auto& f = world.forces();
   f.set_counters(f.next_company_id(), f.next_engagement_id(), f.day() + 1);
-  if (f.companies().empty() && f.sites().empty() && f.engagements().empty()) {
+  if (f.companies().empty() && f.sites().empty() && f.engagements().empty() && f.depots().empty()) {
     f.summaries().clear();
     return;
   }
@@ -2305,12 +2334,54 @@ void apply_forces_day(WorldState& world) noexcept {
       return scale;
     };
 
-    // Training, morale, upkeep.
+    // Fix log item 17: each owner's supply network, traced once a day.
+    std::unordered_map<std::string, SupplyMap> supply;
+    std::optional<SupplyIndex> supply_index;
+    const auto supply_at = [&](const Company& c) {
+      if (!f.map()) return 1.0;
+      auto it = supply.find(c.owner);
+      if (it == supply.end()) {
+        if (!supply_index) supply_index.emplace(world);
+        it = supply.emplace(c.owner, trace_supply(world, *supply_index, c.owner)).first;
+      }
+      return it->second.at(*f.map(), c.region);
+    };
+    std::unordered_map<std::string, bool> owner_at_war;
+    const auto at_war_any = [&](const std::string& owner) {
+      const auto it = owner_at_war.find(owner);
+      if (it != owner_at_war.end()) return it->second;
+      bool war = false;
+      for (const auto& other : world.countries()) {
+        if (other.id != owner && world.at_war(owner, other.id)) {
+          war = true;
+          break;
+        }
+      }
+      owner_at_war.emplace(owner, war);
+      return war;
+    };
+
+    // Training, supply, morale, upkeep.
     for (auto& c : f.companies()) {
       if (c.training_days > 0) --c.training_days;
-      heal_wounded(c, return_scale(c.owner), !at_front(world, idx, c));
+      const double sup = supply_at(c);
+      const bool rear = !at_front(world, idx, c) && sup >= ForcesParams::k_refit_supply;
+      heal_wounded(c, return_scale(c.owner) * sup, rear);
+      if (rear && c.engagement == 0) refit_vehicles(world, c, at_war_any(c.owner));
+      if (sup < ForcesParams::k_attrition_supply && c.troops > 0 &&
+          (f.day() + c.id) % ForcesParams::k_attrition_period_days == 0) {
+        // Out of supply: men fall out sick or hurt, counted every few days so
+        // a small company loses whole men.
+        const int out = std::min(
+            c.troops, static_cast<int>(std::lround(c.troops * ForcesParams::k_supply_attrition_per_day *
+                                                   ForcesParams::k_attrition_period_days * (1.0 - sup))));
+        c.troops -= out;
+        c.wounded += out;
+      }
       if (c.engagement == 0) {
-        c.morale += (ForcesParams::k_rest_morale - c.morale) * ForcesParams::k_morale_recovery;
+        const double rest =
+            ForcesParams::k_rest_morale * (1.0 - ForcesParams::k_supply_morale * (1.0 - sup));
+        c.morale += (rest - c.morale) * ForcesParams::k_morale_recovery;
         if (c.order == CompanyOrder::Retreat && c.path.empty()) c.order = CompanyOrder::Hold;
       }
       double upkeep = 0.0;
@@ -2322,6 +2393,13 @@ void apply_forces_day(WorldState& world) noexcept {
       s.troops += c.troops;
       s.vehicles += c.vehicles;
       s.upkeep_musd_year += upkeep;
+    }
+    // Depots cost their holder upkeep.
+    for (const auto& d : f.depots()) {
+      const auto it = idx.find(d);
+      if (it == idx.end()) continue;
+      const auto& holder = world.regions()[it->second].country;
+      if (!holder.empty()) sums[holder].upkeep_musd_year += ForcesParams::k_depot_upkeep_musd_year;
     }
     for (auto& [owner, s] : sums) {
       const double m = money_per_musd_for_pop(pop[owner]) * s.upkeep_musd_year / 365.0;
