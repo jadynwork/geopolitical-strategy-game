@@ -65,6 +65,14 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text);
                                    const gsg::CountryState& country, double units);
 
 /// "1 May 2026".
+/// What the next change of government depends on, for any country: "Election in
+/// 5 months", "Coup risk: the army may seize power". Empty when there is nothing to say.
+struct PoliticsLine {
+  std::string text;
+  gsg::ui::TextStyle tone = gsg::ui::TextStyle::Body;
+};
+[[nodiscard]] PoliticsLine politics_line(const gsg::WorldState& world, const gsg::CountryState& c);
+
 [[nodiscard]] std::string format_date(const gsg::CalendarDate& date);
 
 /// Mean unrest over the regions a country owns, 0 to 1.

@@ -6,6 +6,7 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/politics.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/text/utf8.hpp"
 #include "gsg/ui/cause_list.hpp"
@@ -91,6 +92,7 @@ struct Report {
   std::string value = k_no_data;
   TextStyle tone = TextStyle::Heading;
   std::string note;
+  TextStyle note_tone = TextStyle::Muted;
   double scale = 1.0;
   bool money = false;
   const char* unit = "%";
@@ -122,12 +124,18 @@ struct Report {
     if (card.graph == static_cast<int>(k_graph_approval)) {
       r.value = format_percent(c.approval);
       r.tone = tone_low_bad(c.approval, 0.40, 0.25);
-      r.note = "of the people back you";
-    } else if (c.inertia.seeded) {
-      r.value = format_percent(c.inertia.doctrine);
-      const NextMilestone next = next_milestone(c, 2);
-      if (next.at >= 0.0) {
-        r.note = std::string(next.name) + " at " + format_percent(next.at);
+      const PoliticsLine politics = politics_line(world, c);
+      // The Map page's card has the forecast too; there is no room for it here.
+      r.note = politics.text.empty() ? "of the people back you"
+                                     : politics.text.substr(0, politics.text.find_first_of(",:"));
+      r.note_tone = politics.tone == TextStyle::Body ? TextStyle::Muted : politics.tone;
+    } else {
+      r.value = format_fixed(c.army_strength, 0);
+      const auto& h = trends()[k_trend_army];
+      if (h.size() > k_trend_days) {
+        const double now = h.at(h.size() - 1).value_or(0.0);
+        const double change = now - h.at(h.size() - 1 - k_trend_days).value_or(now);
+        r.note = std::fabs(change) < 0.5 ? "steady" : signed_text(change, 0, "") + " in 30 days";
       }
     }
   } else {
@@ -184,11 +192,32 @@ struct Report {
   return r;
 }
 
+/// Cards with lines under the graph; the others give the graph the room.
+[[nodiscard]] bool has_lines(const CauseUi& card) {
+  return card.topic || card.graph == static_cast<int>(k_graph_approval);
+}
+
+/// Who backs the government: the four groups of its politics.
+void show_factions(gsg::ui::Ui& ui, const CauseUi& card, const gsg::CountryState& c) {
+  static constexpr const char* k_names[] = {"Business leaders", "Workers", "Security forces",
+                                            "Farmers and villages"};
+  static_assert(std::size(k_names) == gsg::k_faction_count);
+  for (std::size_t i = 0; i < card.rows.size(); ++i) {
+    const bool used = c.politics.seeded && i < gsg::k_faction_count;
+    const double share = used ? c.politics.support[i] : 0.0;
+    (void)ui.set_label_text(card.rows[i].name, used ? k_names[i] : "");
+    (void)ui.set_label_style(card.rows[i].name, TextStyle::Body);
+    (void)ui.set_label_text(card.rows[i].amount, used ? format_percent(share) : "");
+    (void)ui.set_label_style(card.rows[i].amount, share >= 0.5 ? TextStyle::Good
+                                                               : tone_low_bad(share, 0.40, 0.30));
+  }
+}
+
 /// Height a card needs for its figure, graph and causes.
 [[nodiscard]] int content_height(const gsg::ui::Ui& ui, const CauseUi& card) {
   int h = k_figure_h + k_card_pad;
   if (card.graph >= 0) {
-    h += card.topic ? k_plot_h + 7 : k_lone_plot_h;
+    h += has_lines(card) ? k_plot_h + 7 : k_lone_plot_h;
   }
   for (const auto& row : card.rows) {
     const auto* name = ui.find(row.name);
@@ -212,8 +241,8 @@ void show_card(gsg::ui::Ui& ui, const CauseUi& card, bool on) {
 [[nodiscard]] PlayerGraphs make_player_graphs() {
   PlayerGraphs graphs;
   graphs[k_graph_treasury].name = "Treasury";
-  graphs[k_graph_doctrine].name = "Doctrine";
-  graphs[k_graph_doctrine].min_span = 0.10;
+  graphs[k_graph_army].name = "Army";
+  graphs[k_graph_army].min_span = 5.0;
   graphs[k_graph_unrest].name = "Unrest";
   graphs[k_graph_unrest].min_span = 0.10;
   graphs[k_graph_approval].name = "Approval";
@@ -243,8 +272,16 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
   if (!player) {
     return;
   }
-  graphs[k_graph_treasury].history.push(player->treasury);
-  graphs[k_graph_doctrine].history.push(player->inertia.doctrine);
+  auto& money = graphs[k_graph_treasury].history;
+  if (economy_ran && money.size() == 2) {
+    // The first day sets the budget up, so the sum before it is not a level
+    // the treasury ever fell or rose from. Two samples take its place.
+    money.clear();
+    money.push(player->treasury);
+    money.push(player->treasury);
+  }
+  money.push(player->treasury);
+  graphs[k_graph_army].history.push(player->army_strength);
   graphs[k_graph_unrest].history.push(mean_unrest(world, player->id));
   graphs[k_graph_approval].history.push(player->approval);
   if (economy_ran) {
@@ -275,7 +312,13 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
     if (!panel || !panel->visible || graph.history.empty()) {
       continue;
     }
+    // The graph is drawn on the window, past the UI painter, so it applies the
+    // UI scale itself.
+    const auto px = [&ui](int v) { return static_cast<int>(std::lround(v * ui.scale())); };
     gsg::ui::Rect plot = plot_rect(panel->bounds);
+    plot = {px(plot.x), px(plot.y), px(plot.width), px(plot.height)};
+    const int stroke = std::max(2, px(2));
+    const int dot = px(2);
     const int floor_y = plot.y + plot.height;
     const auto samples = graph.history.oldest_to_newest();
     const auto [lo, hi] = std::minmax_element(samples.begin(), samples.end());
@@ -294,7 +337,7 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
       for (int s = 0; s <= steps; ++s) {
         const int x = a.x + dx * s / steps;
         const int y = a.y + dy * s / steps;
-        image.fill_rect(x, y + 2, 1, floor_y - y - 2, k_area);
+        image.fill_rect(x, y + stroke, 1, floor_y - y - stroke, k_area);
       }
     }
     // The line goes on after the whole area, so the area never covers it.
@@ -305,12 +348,12 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
       const int dy = b.y - a.y;
       const int steps = std::max({std::abs(dx), std::abs(dy), 1});
       for (int s = 0; s <= steps; ++s) {
-        image.fill_rect(a.x + dx * s / steps, a.y + dy * s / steps, 2, 2, k_line);
+        image.fill_rect(a.x + dx * s / steps, a.y + dy * s / steps, stroke, stroke, k_line);
       }
     }
     if (!points.empty()) {
       // Today.
-      image.fill_rect(points.back().x - 2, points.back().y - 2, 5, 5, k_line);
+      image.fill_rect(points.back().x - dot, points.back().y - dot, 2 * dot + 1, 2 * dot + 1, k_line);
     }
   }
 }
@@ -332,7 +375,7 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
   add("Economy", PlayTab::Policy, CauseTopic::Gdp, -1);
   add("Inflation", PlayTab::Policy, CauseTopic::Inflation, -1);
   add("Interest rate", PlayTab::Policy, CauseTopic::InterestRate, -1);
-  add("Doctrine", PlayTab::Military, std::nullopt, graph(k_graph_doctrine));
+  add("Army strength", PlayTab::Military, std::nullopt, graph(k_graph_army));
   add("Unrest", PlayTab::Military, CauseTopic::Unrest, graph(k_graph_unrest));
   add("Trade income", PlayTab::Trade, CauseTopic::Trade, -1);
   add("Currency", PlayTab::Trade, CauseTopic::ExchangeRate, -1);
@@ -353,6 +396,7 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
 void show_page_charts(gsg::ui::PlayHud& hud, const PlayerGraphs& graphs,
                       CausePanels& causes, int width) {
   auto& ui = hud.ui;
+  width = ui.to_layout(width);
   for (const auto& graph : graphs) {
     (void)ui.set_visible(graph.panel, false);
     (void)ui.set_visible(graph.label, false);
@@ -398,7 +442,7 @@ void show_page_charts(gsg::ui::PlayHud& hud, const PlayerGraphs& graphs,
     if (card.graph >= 0) {
       const auto& graph = graphs[static_cast<std::size_t>(card.graph)];
       // Without causes under it, the graph takes the rest of the card.
-      const int plot_h = card.topic ? k_plot_h : top + h - k_card_pad - y;
+      const int plot_h = has_lines(card) ? k_plot_h : top + h - k_card_pad - y;
       (void)ui.set_z(graph.panel, 21);
       (void)ui.set_fill(graph.panel, 16, 21, 29, 255);
       (void)ui.set_bounds(graph.panel, {left, y, right - left, plot_h});
@@ -461,6 +505,11 @@ void refresh_cause_panels(CausePanels& causes, gsg::ui::Ui& ui,
     (void)ui.set_label_text(card.value, r.value);
     (void)ui.set_label_style(card.value, r.tone);
     (void)ui.set_label_text(card.note, r.note);
+    (void)ui.set_label_style(card.note, r.note_tone);
+    if (player && card.graph == static_cast<int>(k_graph_approval)) {
+      show_factions(ui, card, *player);
+      continue;
+    }
 
     // Amounts too small to show as anything but zero are left out.
     std::vector<gsg::ui::CauseLine> lines;
@@ -474,7 +523,10 @@ void refresh_cause_panels(CausePanels& causes, gsg::ui::Ui& ui,
       const auto& row = card.rows[i];
       if (i >= lines.size()) {
         const bool none = i == 0 && card.topic;
-        (void)ui.set_label_text(row.name, none ? "Nothing is moving it" : "");
+        (void)ui.set_label_text(row.name, !none                                  ? ""
+                                          : *card.topic == gsg::CauseTopic::Trade
+                                              ? "Right-click a country on the map to trade"
+                                              : "Nothing is moving it");
         (void)ui.set_label_style(row.name, none ? TextStyle::Muted : TextStyle::Body);
         (void)ui.set_label_text(row.amount, "");
         continue;

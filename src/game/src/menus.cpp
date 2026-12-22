@@ -37,43 +37,44 @@ namespace gsg::game {
 
 MainMenuUi build_main_menu(int width, int height) {
   MainMenuUi menu;
-  const int card_w = 420;
-  const int pad = 24;
+  menu.ui.set_scale(gsg::ui::scale_for_window(width, height));
+  // One pixel over, so a rounded-down size leaves no gap at the edges.
+  const int full_w = menu.ui.to_layout(width) + 1;
+  const int full_h = menu.ui.to_layout(height) + 1;
+  constexpr int k_name_px = 46;
+  constexpr int k_button_w = 340;
+  constexpr int k_button_h = 48;
+  constexpr int k_pitch = k_button_h + 12;
   const int cell = gsg::text::cell_height();
-  // Title, then a rule under it. Space above the title is kept close to the
-  // space under it, so the header does not sit against the card's top edge.
-  const int top_pad = 18;
-  const int title_cell = gsg::text::cell_height(gsg::ui::k_title_px);
-  const int title_band = top_pad + title_cell + 12;
-  const int button_h = 40;
-  const int pitch = button_h + 12;
-  const int first_rel = title_band + 20;
-  const int status_rel = first_rel + 2 * pitch + button_h + 22;
-  const int card_h = status_rel + cell + pad;
-  const int panel_x = std::max(pad, (width - card_w) / 2);
-  const int panel_y = std::max(pad, (height - card_h) / 2);
-  // Backdrop: a deep navy field with a thin accent bar along the top, behind
-  // the card.
-  const auto backdrop = menu.ui.add_panel({0, 0, width, height}, 0);
-  (void)menu.ui.set_fill(backdrop, 12, 16, 22, 255);
-  const auto accent_bar = menu.ui.add_panel({0, 0, width, 4}, 1);
-  (void)menu.ui.set_fill(accent_bar, 120, 176, 232, 255);
+  const int name_h = gsg::text::cell_height(k_name_px);
+  const int total = name_h + 14 + cell + 40 + 3 * k_pitch + 10 + cell;
+  int y = std::max(24, (full_h - total) / 2);
 
-  (void)menu.ui.add_panel({panel_x, panel_y, card_w, card_h}, 10, title_band);
-  menu.title = menu.ui.add_label(panel_x + pad, panel_y + top_pad,
-                                 "Geopolitical Strategy Game", 11,
-                                 gsg::ui::TextStyle::Title);
+  const auto backdrop = menu.ui.add_panel({0, 0, full_w, full_h}, 0);
+  (void)menu.ui.set_fill(backdrop, 12, 16, 22, 255);
+  const auto accent_bar = menu.ui.add_panel({0, 0, full_w, 4}, 1);
+  (void)menu.ui.set_fill(accent_bar, 120, 176, 232, 255);
+  const auto centered = [&](std::string text, int top, int px, gsg::ui::TextStyle style) {
+    const int w = gsg::text::measure(text, px).width;
+    const auto id = menu.ui.add_label((full_w - w) / 2, top, std::move(text), 11, style);
+    (void)menu.ui.set_text_size(id, px);
+    return id;
+  };
+  menu.title = centered("Geopolitical Strategy Game", y, k_name_px, gsg::ui::TextStyle::Title);
+  y += name_h + 14;
+  (void)centered("Lead any country in the world, one day at a time", y, 0, gsg::ui::TextStyle::Muted);
+  y += cell + 40;
+  const int x = (full_w - k_button_w) / 2;
+  const auto button = [&](const char* text) {
+    const auto id = menu.ui.add_button({x, y, k_button_w, k_button_h}, text, 12);
+    y += k_pitch;
+    return id;
+  };
+  menu.new_game = button("New Game");
+  menu.load_game = button("Load Game");
+  menu.quit = button("Quit");
   // Status doubles as the place for load or save messages.
-  menu.status = menu.ui.add_label(panel_x + pad, panel_y + status_rel,
-                                  "Build 1.0", 11, gsg::ui::TextStyle::Muted);
-  const int button_w = card_w - pad * 2;
-  const int first_y = panel_y + first_rel;
-  menu.new_game = menu.ui.add_button(
-      {panel_x + pad, first_y, button_w, button_h}, "New Game", 12);
-  menu.load_game = menu.ui.add_button(
-      {panel_x + pad, first_y + pitch, button_w, button_h}, "Load Game", 12);
-  menu.quit = menu.ui.add_button(
-      {panel_x + pad, first_y + 2 * pitch, button_w, button_h}, "Quit", 12);
+  menu.status = menu.ui.add_label(x, y + 10, "Build 1.0", 11, gsg::ui::TextStyle::Muted);
   // The main action is drawn in the accent colour.
   if (auto* start = menu.ui.find(menu.new_game)) {
     start->selected = true;
@@ -87,36 +88,45 @@ void layout_main_menu(MainMenuUi& menu, int width, int height) {
 
 CountrySelectUi build_country_select(int width, int height) {
   CountrySelectUi sel;
-  const int panel_w = 440;
-  const int panel_h = 508;
-  const int pad = 24;
-  const int panel_x = std::max(pad, (width - panel_w) / 2);
-  const int panel_y = std::max(pad, (height - panel_h) / 2);
+  sel.ui.set_scale(gsg::ui::scale_for_window(width, height));
+  width = sel.ui.to_layout(width);
+  height = sel.ui.to_layout(height);
+  constexpr int k_cols = 3;
+  constexpr int k_rows = k_country_page_size / k_cols;
+  static_assert(k_rows * k_cols == k_country_page_size);
+  constexpr int k_pad = 24;
+  constexpr int k_gap = 8;
+  constexpr int k_row_h = 36;
+  constexpr int k_nav_h = 36;
+  constexpr int k_head = 56;
+  const int panel_w = std::min(960, width - 2 * k_pad);
+  const int panel_h = k_head + 44 + k_rows * (k_row_h + k_gap) + 16 + k_nav_h + k_pad;
+  const int panel_x = (width - panel_w) / 2;
+  const int panel_y = std::max(k_pad, (height - panel_h) / 2);
   // Rule below the title, above the search and page line.
-  (void)sel.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10, 56);
-  sel.title = sel.ui.add_label(panel_x + pad, panel_y + pad,
-                               "Choose your country", 11,
+  (void)sel.ui.add_panel({panel_x, panel_y, panel_w, panel_h}, 10, k_head);
+  sel.title = sel.ui.add_label(panel_x + k_pad, panel_y + 16, "Choose your country", 11,
                                gsg::ui::TextStyle::Title);
-  sel.line_y = panel_y + 64;
-  sel.left_x = panel_x + pad;
-  sel.right_x = panel_x + panel_w - pad;
-  sel.search = sel.ui.add_label(sel.left_x, sel.line_y, "", 11,
-                                gsg::ui::TextStyle::Muted);
+  sel.line_y = panel_y + k_head + 14;
+  sel.left_x = panel_x + k_pad;
+  sel.right_x = panel_x + panel_w - k_pad;
+  sel.search = sel.ui.add_label(sel.left_x, sel.line_y, "", 11, gsg::ui::TextStyle::Body);
   sel.page_label = sel.ui.add_label(sel.left_x, sel.line_y, "Page 1", 11,
                                     gsg::ui::TextStyle::Muted);
   sel.country_buttons.reserve(static_cast<std::size_t>(k_country_page_size));
-  const int list_w = panel_w - pad * 2;
+  const int col_w = (panel_w - 2 * k_pad - (k_cols - 1) * k_gap) / k_cols;
+  const int list_y = panel_y + k_head + 44;
+  // Down each column, so names read in order the way a list does.
   for (int i = 0; i < k_country_page_size; ++i) {
-    const int by = panel_y + 92 + i * 29;
-    sel.country_buttons.push_back(
-        sel.ui.add_button({panel_x + pad, by, list_w, 25}, "-", 12));
+    sel.country_buttons.push_back(sel.ui.add_button(
+        {sel.left_x + (i / k_rows) * (col_w + k_gap), list_y + (i % k_rows) * (k_row_h + k_gap),
+         col_w, k_row_h},
+        "-", 12));
   }
-  const int nav_y = panel_y + panel_h - pad - 32;
-  sel.prev = sel.ui.add_button({panel_x + pad, nav_y, 100, 32}, "Prev", 12);
-  sel.next =
-      sel.ui.add_button({panel_x + pad + 108, nav_y, 100, 32}, "Next", 12);
-  sel.back = sel.ui.add_button(
-      {panel_x + panel_w - pad - 100, nav_y, 100, 32}, "Back", 12);
+  const int nav_y = panel_y + panel_h - k_pad - k_nav_h;
+  sel.back = sel.ui.add_button({sel.left_x, nav_y, 120, k_nav_h}, "Back", 12);
+  sel.next = sel.ui.add_button({sel.right_x - 120, nav_y, 120, k_nav_h}, "Next page", 12);
+  sel.prev = sel.ui.add_button({sel.right_x - 248, nav_y, 120, k_nav_h}, "Previous page", 12);
   return sel;
 }
 
@@ -159,17 +169,21 @@ void refresh_country_page(CountrySelectUi& sel,
 
   // Left: what is typed, or a hint. Right: the page, kept at the right edge.
   std::string search_text =
-      query.empty() ? std::string("Type a name or code to search")
+      query.empty() ? std::string("Type to search")
                     : "Search: " + query + "_   " +
                           std::to_string(matches.size()) + " found";
   (void)sel.ui.set_label_text(sel.search, search_text);
   char page_buf[64];
-  std::snprintf(page_buf, sizeof(page_buf), "Page %d / %d", clamped + 1,
+  std::snprintf(page_buf, sizeof(page_buf), "Page %d of %d", clamped + 1,
                 page_count);
   (void)sel.ui.set_label_text(sel.page_label, page_buf);
   const int page_w = gsg::text::measure(page_buf).width;
   (void)sel.ui.set_bounds(sel.page_label,
                           {sel.right_x - page_w, sel.line_y, 0, 0});
+
+  // A step that leads nowhere is not offered.
+  (void)sel.ui.set_visible(sel.prev, clamped > 0);
+  (void)sel.ui.set_visible(sel.next, clamped + 1 < page_count);
 
   const int start = clamped * k_country_page_size;
   for (int i = 0; i < k_country_page_size; ++i) {
@@ -180,10 +194,7 @@ void refresh_country_page(CountrySelectUi& sel,
     }
     if (slot >= 0 && slot < static_cast<int>(matches.size())) {
       const auto& c = choices[matches[static_cast<std::size_t>(slot)]];
-      char label[96];
-      std::snprintf(label, sizeof(label), "%s (%s)", c.name.c_str(),
-                    c.id.c_str());
-      widget->text = label;
+      widget->text = c.name.empty() ? c.id : c.name;
       widget->visible = true;
     } else {
       widget->text = "-";

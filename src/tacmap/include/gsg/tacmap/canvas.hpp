@@ -47,11 +47,15 @@ using Polygon = std::vector<Pt>;
 
 class Canvas {
 public:
-  explicit Canvas(draw::Image& image) noexcept : image_(image) {}
+  /// Everything drawn is multiplied by `scale`, so a card laid out for a
+  /// small window can be painted larger on a big one.
+  explicit Canvas(draw::Image& image, float scale = 1.f) noexcept
+      : image_(image), scale_(scale > 0.f ? scale : 1.f) {}
 
   [[nodiscard]] draw::Image& image() noexcept { return image_; }
-  [[nodiscard]] int width() const noexcept { return image_.width(); }
-  [[nodiscard]] int height() const noexcept { return image_.height(); }
+  /// Size of the image in the units things are drawn in.
+  [[nodiscard]] float width() const noexcept { return static_cast<float>(image_.width()) / scale_; }
+  [[nodiscard]] float height() const noexcept { return static_cast<float>(image_.height()) / scale_; }
 
   /// Non-zero fill of one or more closed contours.
   void fill(const std::vector<Polygon>& contours, Rgba color);
@@ -89,6 +93,7 @@ public:
 private:
   void blit(const text::CoverageBuffer& cov, int x0, int y0, Rgba color);
   draw::Image& image_;
+  float scale_ = 1.f;
 };
 
 /// Smooth curve through points (Catmull-Rom), `steps` samples per segment.

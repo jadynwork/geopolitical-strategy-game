@@ -237,6 +237,20 @@ void test_bars() {
   expect(image.get(45, 14) == theme.label_bad && image.get(20, 14) == theme.bar_track &&
              image.get(90, 14) == theme.bar_track,
          "a centred bar fills from the middle");
+
+  // On a large window everything is drawn at the page's scale.
+  gsg::draw::Image large(240, 80);
+  large.clear(theme.background);
+  bar->centered = false;
+  bar->level = 0.4;
+  bar->ghost = -1.0;
+  bar->mark = -1.0;
+  bar->style = gsg::ui::TextStyle::Body;
+  ui.set_scale(2.0);
+  gsg::draw::paint_ui(large, ui, theme);
+  expect(large.get(98, 34) == theme.bar && large.get(102, 34) == theme.bar_track &&
+             large.get(218, 34) == theme.bar_track && large.get(222, 34) == theme.background,
+         "bars scale with the page");
 }
 
 void test_ppm_roundtrip() {

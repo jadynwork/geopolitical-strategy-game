@@ -50,9 +50,9 @@ constexpr int k_z_menu_panel = 40;
 constexpr int k_z_menu_label = 41;
 constexpr int k_z_menu_button = 42;
 constexpr int k_menu_pad = 10;
-constexpr int k_menu_btn_w = 190;
-constexpr int k_menu_btn_h = 18;
-constexpr int k_menu_pitch = 22;
+constexpr int k_menu_btn_w = 180;
+constexpr int k_menu_btn_h = 26;
+constexpr int k_menu_pitch = 31;
 constexpr int k_menu_header_pitch = 22;
 constexpr int k_menu_detail_gap = 10;
 constexpr int k_menu_close_w = 22;
@@ -182,32 +182,46 @@ void place_meter(Ui& ui, const Meter& m, int x, int y, int w) {
   (void)ui.set_bounds(m.bar, {x, y + cell + 4, w, k_meter_bar_h});
 }
 
-[[nodiscard]] int tile_rows(const PlayCard& card) {
+/// Tiles or meters of a card that its data has not hidden.
+template <class Part>
+[[nodiscard]] int shown_count(const PlayHud& hud, const std::vector<Part>& parts) {
+  return static_cast<int>(std::count_if(parts.begin(), parts.end(), [&](const Part& p) {
+    return content_ok(hud, p.value);
+  }));
+}
+
+[[nodiscard]] int tile_rows(const PlayHud& hud, const PlayCard& card) {
   const int cols = std::max(1, card.tile_cols);
-  return (static_cast<int>(card.tiles.size()) + cols - 1) / cols;
+  return (shown_count(hud, card.tiles) + cols - 1) / cols;
 }
 
 /// Height of a card's tiles and meters, without the heading.
-[[nodiscard]] int body_height(const PlayCard& card) {
-  return tile_rows(card) * k_tile_h +
-         static_cast<int>(card.meters.size()) * k_meter_h;
+[[nodiscard]] int body_height(const PlayHud& hud, const PlayCard& card) {
+  return tile_rows(hud, card) * k_tile_h + shown_count(hud, card.meters) * k_meter_h;
 }
 
-[[nodiscard]] int card_height(const PlayCard& card, int extra = 0) {
-  return heading_band() + k_body_gap + extra + body_height(card) + k_pad - 4;
+[[nodiscard]] int card_height(const PlayHud& hud, const PlayCard& card, int extra = 0) {
+  return heading_band() + k_body_gap + extra + body_height(hud, card) + k_pad - 4;
 }
 
 /// Tiles, then meters, from `y` down. Returns the y below them.
-int place_body(Ui& ui, const PlayCard& card, int x, int y, int w) {
+int place_body(PlayHud& hud, const PlayCard& card, int x, int y, int w) {
   const int cols = std::max(1, card.tile_cols);
-  for (std::size_t i = 0; i < card.tiles.size(); ++i) {
-    const int at = static_cast<int>(i);
+  int at = 0;
+  for (const Tile& tile : card.tiles) {
+    if (!content_ok(hud, tile.value)) {
+      continue;
+    }
     const Column c = page_column(x + k_pad, w - 2 * k_pad, at % cols, cols, 8);
-    place_tile(ui, card.tiles[i], c.x, y + (at / cols) * k_tile_h, c.w);
+    place_tile(hud.ui, tile, c.x, y + (at / cols) * k_tile_h, c.w);
+    ++at;
   }
-  y += tile_rows(card) * k_tile_h;
+  y += tile_rows(hud, card) * k_tile_h;
   for (const Meter& m : card.meters) {
-    place_meter(ui, m, x + k_pad, y, w - 2 * k_pad);
+    if (!content_ok(hud, m.value)) {
+      continue;
+    }
+    place_meter(hud.ui, m, x + k_pad, y, w - 2 * k_pad);
     y += k_meter_h;
   }
   return y;
@@ -218,9 +232,13 @@ void place_globe_page(PlayHud& hud, int x, int y, int w) {
   auto& ui = hud.ui;
   const int band = heading_band();
   const int cell = gsg::text::cell_height();
-  const bool note = has_text(ui, hud.country_note);
-  const int extra = note ? k_text_line + 4 : 0;
-  const int h = card_height(hud.country, extra);
+  const WidgetId notes[] = {hud.country_note, hud.country_politics};
+  int extra = 0;
+  for (const WidgetId id : notes) {
+    extra += has_text(ui, id) ? k_text_line : 0;
+  }
+  extra += extra > 0 ? 4 : 0;
+  const int h = card_height(hud, hud.country, extra);
   place_panel(ui, hud.country.panel, {x, y, w, h}, band);
   (void)ui.set_bounds(hud.country_swatch,
                       {x + k_pad, y + k_pad + (cell - k_swatch_h) / 2,
@@ -228,16 +246,20 @@ void place_globe_page(PlayHud& hud, int x, int y, int w) {
   const int name_x = x + k_pad + k_swatch_w + 8;
   fit_label(ui, hud.country.title, x + w - k_pad - name_x);
   (void)ui.set_bounds(hud.country.title, {name_x, y + k_pad, 0, 0});
-  fit_label(ui, hud.country_note, w - 2 * k_pad);
-  (void)ui.set_bounds(hud.country_note, {x + k_pad, y + band + k_body_gap - 2, 0, 0});
-  (void)place_body(ui, hud.country, x, y + band + k_body_gap + extra, w);
+  int note_y = y + band + k_body_gap - 2;
+  for (const WidgetId id : notes) {
+    fit_label(ui, id, w - 2 * k_pad);
+    (void)ui.set_bounds(id, {x + k_pad, note_y, 0, 0});
+    note_y += has_text(ui, id) ? k_text_line : 0;
+  }
+  (void)place_body(hud, hud.country, x, y + band + k_body_gap + extra, w);
   y += h + k_card_gap;
 
   if (hud.region_on) {
-    const int rh = card_height(hud.region);
+    const int rh = card_height(hud, hud.region);
     place_panel(ui, hud.region.panel, {x, y, w, rh}, band);
     place_heading(ui, hud.region.icon, hud.region.title, x, y);
-    (void)place_body(ui, hud.region, x, y + band + k_body_gap, w);
+    (void)place_body(hud, hud.region, x, y + band + k_body_gap, w);
     y += rh + k_card_gap;
   }
   (void)ui.set_bounds(hud.back_to_player_btn, {x, y, w, k_btn_h});
@@ -254,9 +276,16 @@ int place_laws(PlayHud& hud, int x, int y, int w) {
   place_heading(ui, card.icon, card.title, x, y);
   const auto* title = ui.find(card.title);
   const int title_end = title ? title->bounds.x + title->bounds.width : x;
-  fit_label(ui, card.summary, x + w - k_pad - title_end - 20);
-  (void)ui.set_bounds(card.summary, {x + w - k_pad - text_width(ui, card.summary),
-                                     y + k_pad, 0, 0});
+  int summary_r = x + w - k_pad;
+  if (content_ok(hud, card.crackdown_btn)) {
+    const int bw = text_width(ui, card.crackdown_btn) + 24;
+    (void)ui.set_bounds(card.crackdown_btn,
+                        {summary_r - bw, y + (heading_band() - k_law_btn_h) / 2, bw, k_law_btn_h});
+    summary_r -= bw + 12;
+  }
+  fit_label(ui, card.summary, summary_r - title_end - 20);
+  (void)ui.set_bounds(card.summary,
+                      {summary_r - text_width(ui, card.summary), y + k_pad, 0, 0});
   const int body = y + heading_band() + 5;
   const int text_dy = (k_law_row_h - cell) / 2;
   const int btn_dy = (k_law_row_h - k_law_btn_h) / 2;
@@ -271,8 +300,13 @@ int place_laws(PlayHud& hud, int x, int y, int w) {
     (void)ui.set_bounds(row.name, {col.x, ry + text_dy, 0, 0});
     // The status sits by the button, or takes its place when there is none.
     const int status_r = content_ok(hud, row.action) ? btn_x - 10 : col.x + col.w;
-    (void)ui.set_bounds(row.status, {status_r - text_width(ui, row.status),
-                                     ry + text_dy, 0, 0});
+    const int status_x = status_r - text_width(ui, row.status);
+    (void)ui.set_bounds(row.status, {status_x, ry + text_dy, 0, 0});
+    const int effect_x = col.x + text_width(ui, row.name) + 12;
+    if (text_width(ui, row.effect) > status_x - 10 - effect_x) {
+      (void)ui.set_label_text(row.effect, "");  // whole or not at all
+    }
+    (void)ui.set_bounds(row.effect, {effect_x, ry + text_dy, 0, 0});
   }
   return y + h + k_card_gap;
 }
@@ -290,10 +324,10 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
   for (std::size_t k = 0; k < hud.policy_sections.size(); ++k) {
     const PlayCard& card = hud.policy_sections[k];
     const Column col = page_column(x, w, static_cast<int>(k), k_page_cols, k_card_gap);
-    const int h = card_height(card, static_cast<int>(k_per_col) * k_policy_row_h);
+    const int h = card_height(hud, card, static_cast<int>(k_per_col) * k_policy_row_h);
     place_panel(ui, card.panel, {col.x, y, col.w, h}, heading_band());
     place_heading(ui, card.icon, card.title, col.x, y);
-    int ry = place_body(ui, card, col.x, y + heading_band() + k_body_gap, col.w);
+    int ry = place_body(hud, card, col.x, y + heading_band() + k_body_gap, col.w);
     // Name, bar, value, then the two steppers at the column's right.
     const int plus_x = col.x + col.w - k_pad - k_step_w;
     const int minus_x = plus_x - 4 - k_step_w;
@@ -322,7 +356,7 @@ int place_cards(PlayHud& hud, const std::vector<PlayCard>& cards, int x, int y,
                 int w) {
   int h = 0;
   for (const PlayCard& card : cards) {
-    h = std::max(h, card_height(card));
+    h = std::max(h, card_height(hud, card));
   }
   for (std::size_t k = 0; k < cards.size(); ++k) {
     const PlayCard& card = cards[k];
@@ -330,7 +364,7 @@ int place_cards(PlayHud& hud, const std::vector<PlayCard>& cards, int x, int y,
                                    static_cast<int>(cards.size()), k_card_gap);
     place_panel(hud.ui, card.panel, {col.x, y, col.w, h}, heading_band());
     place_heading(hud.ui, card.icon, card.title, col.x, y);
-    (void)place_body(hud.ui, card, col.x, y + heading_band() + k_body_gap, col.w);
+    (void)place_body(hud, card, col.x, y + heading_band() + k_body_gap, col.w);
   }
   return y + h + k_card_gap;
 }
@@ -431,25 +465,30 @@ void place_top_bar(PlayHud& hud, int width) {
   x += k_swatch_w + 8;
   constexpr int k_stat_icon = 18;
   constexpr int k_stat_gap = 18;
+  // The name sits under its number, so it only costs room when it is wider.
+  const auto stat_w = [&](const TopStat& s) {
+    return std::max(text_width(ui, s.value) + 4 + cell, text_width(ui, s.name));
+  };
   int stats_w = 0;
   for (const TopStat& s : hud.top_stats) {
-    stats_w += k_stat_icon + 5 + text_width(ui, s.value) + 4 + cell + k_stat_gap;
+    stats_w += k_stat_icon + 7 + stat_w(s) + k_stat_gap;
   }
   fit_label(ui, hud.player_label, std::max(40, right - stats_w - 6 - x));
   (void)ui.set_bounds(hud.player_label, {x, text_y, 0, 0});
   x += text_width(ui, hud.player_label) + 24;
   for (const TopStat& s : hud.top_stats) {
     place_icon(ui, s.icon, x, k_top_margin + (k_top_h - k_stat_icon) / 2, k_stat_icon);
-    x += k_stat_icon + 5;
+    x += k_stat_icon + 7;
     const auto* value = ui.find(s.value);
     const int value_h = value ? value->bounds.height : cell;
-    (void)ui.set_bounds(s.value, {x, k_top_margin + (k_top_h - value_h) / 2, 0, 0});
-    x += text_width(ui, s.value) + 4;
+    const int value_y = k_top_margin + (k_top_h - value_h - cell) / 2;
+    (void)ui.set_bounds(s.value, {x, value_y, 0, 0});
+    (void)ui.set_bounds(s.name, {x, value_y + value_h, 0, 0});
     const auto* trend = ui.find(s.trend);
     if (trend && trend->bounds.height > 0) {
-      place_icon(ui, s.trend, x, text_y, cell);
+      place_icon(ui, s.trend, x + text_width(ui, s.value) + 4, value_y + (value_h - cell) / 2, cell);
     }
-    x += cell + k_stat_gap;
+    x += stat_w(s) + k_stat_gap;
   }
 }
 
@@ -505,6 +544,9 @@ std::string elide(std::string_view text, int max_width, int px) {
 }
 
 void layout_play_hud(PlayHud& hud, int width, int height) {
+  hud.ui.set_scale(scale_for_window(width, height));
+  width = hud.ui.to_layout(width);
+  height = hud.ui.to_layout(height);
   place_top_bar(hud, width);
   const int top = place_tab_bar(hud, width);
   const int page_w = std::max(320, width - k_margin * 2);
@@ -629,6 +671,12 @@ void set_back_to_player(PlayHud& hud, bool on, std::string_view text) {
   set_content_visible(hud, hud.back_to_player_btn, on);
 }
 
+void set_tile_visible(PlayHud& hud, const Tile& tile, bool on) {
+  for (const WidgetId id : {tile.icon, tile.value, tile.label}) {
+    set_content_visible(hud, id, on);
+  }
+}
+
 void set_meter_visible(PlayHud& hud, const Meter& meter, bool on) {
   for (const WidgetId id : {meter.label, meter.note, meter.trend, meter.value, meter.bar}) {
     set_content_visible(hud, id, on);
@@ -642,9 +690,7 @@ void set_region_card(PlayHud& hud, bool on) {
     set_content_visible(hud, id, on);
   }
   for (const Tile& t : card.tiles) {
-    for (const WidgetId id : {t.icon, t.value, t.label}) {
-      set_content_visible(hud, id, on);
-    }
+    set_tile_visible(hud, t, on);
   }
   for (const Meter& m : card.meters) {
     set_meter_visible(hud, m, on);
@@ -744,9 +790,11 @@ PlayHud build_play_hud(int width, int height) {
   hud.player_label = label("-", TextStyle::Heading);
   static constexpr Icon k_stat_icons[] = {Icon::Coins, Icon::Users, Icon::Flame,
                                           Icon::Shield};
+  static constexpr const char* k_stat_names[] = {"Treasury", "Approval", "Unrest", "Army"};
   for (std::size_t i = 0; i < hud.top_stats.size(); ++i) {
     TopStat& s = hud.top_stats[i];
     s.icon = icon(k_stat_icons[i]);
+    s.name = label(k_stat_names[i], TextStyle::Muted);
     s.value = label("-", TextStyle::Heading);
     (void)ui.set_text_size(s.value, 16);
     s.trend = icon(Icon::TrendingUp);
@@ -794,6 +842,7 @@ PlayHud build_play_hud(int width, int height) {
   std::erase(made, hud.country.icon);  // the flag swatch takes its place
   hud.country_swatch = swatch();
   hud.country_note = label("", TextStyle::Muted);
+  hud.country_politics = label("");
   hud.region = card("-", Icon::Flag, 1, {{Icon::Users, "People"}}, {"Unrest"});
   hud.back_to_player_btn = button("Back");
   claim_page(PlayTab::Globe);
@@ -825,26 +874,28 @@ PlayHud build_play_hud(int width, int height) {
   hud.laws.summary = label("", TextStyle::Muted);
   for (auto& law : hud.laws.rows) {
     law.name = label("");
+    law.effect = label("", TextStyle::Muted);
     law.status = label("", TextStyle::Muted);
     law.action = button("Enact");
   }
+  hud.laws.crackdown_btn = button("Order a crackdown");
+  (void)ui.set_fill(hud.laws.crackdown_btn, 110, 40, 44, 255);
   claim_page(PlayTab::Policy);
 
   // P3c: doctrine, credibility (what the AI reads), war exhaustion and the
   // companies that need to rotate out to heal.
-  hud.military.push_back(card("Strength", Icon::Shield, 2,
-                              {{Icon::Shield, "Army"},
-                               {Icon::Users, "Companies"},
+  hud.military.push_back(card("Forces", Icon::Shield, 2,
+                              {{Icon::Users, "Companies"},
+                               {Icon::Coins, "Companies cost a year"},
+                               {Icon::Cash, "Military budget"},
                                {Icon::Target, "Defence with allies"},
-                               {Icon::Flag, "Busy keeping order"}},
-                              {}));
-  hud.military.push_back(card("Condition", Icon::Target, 1, {},
-                              {"Readiness", "Doctrine", "War exhaustion"}));
-  hud.military.push_back(card("Upkeep", Icon::Cash, 2,
-                              {{Icon::Cash, "Military budget"},
                                {Icon::TrendingUp, "Experience of recruits"},
+                               {Icon::Flag, "Busy keeping order"},
                                {Icon::AlertTriangle, "Companies need rest"}},
                               {}));
+  hud.military.push_back(card("Condition", Icon::Target, 1, {},
+                              {"Readiness", "Doctrine", "War exhaustion",
+                               "Public support for the war"}));
   claim_page(PlayTab::Military);
 
   // P3e: goods in and out, supply chains, and what makes them resilient.
@@ -878,7 +929,8 @@ PlayHud build_play_hud(int width, int height) {
   claim_page(PlayTab::Diplomacy);
 
   // Hidden until the data behind them says otherwise.
-  hud.content_hidden = {hud.back_to_player_btn, hud.lift_btn, hud.peace_btn};
+  hud.content_hidden = {hud.back_to_player_btn, hud.lift_btn, hud.peace_btn,
+                        hud.laws.crackdown_btn};
   set_region_card(hud, false);
   set_notice(hud, "");
   for (const Meter& m : hud.diplo_exhaustion) {
@@ -930,12 +982,17 @@ void open_country_menu(PlayHud& hud, int x, int y, int screen_w, int screen_h,
                        const std::vector<CountryMenuEntry>& entries) {
   auto& m = hud.country_menu;
   auto& ui = hud.ui;
+  // Everything below is in layout pixels; the anchor stays as it was given.
+  screen_w = ui.to_layout(screen_w);
+  screen_h = ui.to_layout(screen_h);
   const bool same_target = m.open && m.target == target;
   close_country_menu(hud);
   m.open = true;
   m.target = std::string(target);
   m.anchor_x = x;
   m.anchor_y = y;
+  x = ui.to_layout(x);
+  y = ui.to_layout(y);
   if (!same_target) {
     (void)ui.set_label_text(m.result, "");
   }
@@ -954,6 +1011,10 @@ void open_country_menu(PlayHud& hud, int x, int y, int screen_w, int screen_h,
     row.action = (!e.header && e.enabled) ? e.action : -1;
     if (auto* b = ui.find(row.button)) {
       b->text = e.label;
+      b->fill_r = 110;
+      b->fill_g = 40;
+      b->fill_b = 44;
+      b->fill_a = e.danger ? 255 : 0;
     }
     (void)ui.set_label_text(row.label, e.label);
     (void)ui.set_label_style(row.label, e.header ? TextStyle::Accent : TextStyle::Muted);
@@ -1038,7 +1099,7 @@ bool country_menu_contains(const PlayHud& hud, int x, int y) {
     return false;
   }
   const Widget* w = hud.ui.find(m.panel);
-  return w && w->visible && w->bounds.contains(x, y);
+  return w && w->visible && w->bounds.contains(hud.ui.to_layout(x), hud.ui.to_layout(y));
 }
 
 void set_country_menu_result(PlayHud& hud, std::string_view text, bool good) {

@@ -1,4 +1,4 @@
-#include "gsg/warroom/warroom.hpp"
+#include "common.hpp"
 
 #include <algorithm>
 #include <array>
@@ -21,56 +21,6 @@ using tacmap::RectF;
 using tacmap::Side;
 using draw::Rgba;
 
-// Button ids.
-constexpr int k_cmd_base = 100;      // + Command
-constexpr int k_basket_minus = 200;  // + kind * 2
-constexpr int k_basket_plus = 201;   // + kind * 2
-constexpr int k_raise_action = 300;
-constexpr int k_close_raise = 301;
-constexpr int k_site_base = 400;     // + ResourceKind
-constexpr int k_close_res = 450;
-constexpr int k_build_depot = 460;
-constexpr int k_fight = 500;
-constexpr int k_auto = 501;
-
-constexpr std::array<const char*, static_cast<std::size_t>(Command::Count)> k_cmd_labels{
-    "[MOVE COMPANY]", "[DEFEND SECTOR]", "[RETREAT]", "[REINFORCE]",
-    "[ORDER WAYPOINT]", "[RAISE COMPANY]", "[RESOURCES]"};
-
-[[nodiscard]] const RegionState* find_region(const WorldState& w, std::string_view id) {
-  for (const auto& r : w.regions()) {
-    if (r.id == id) return &r;
-  }
-  return nullptr;
-}
-
-[[nodiscard]] std::string region_name(const WorldState& w, std::string_view id) {
-  const auto* r = find_region(w, id);
-  return r ? r->name : std::string(id);
-}
-
-[[nodiscard]] std::string title_case_terrain(Terrain t) {
-  switch (t) {
-  case Terrain::Urban: return "Urban";
-  case Terrain::Desert: return "Desert";
-  case Terrain::Forest: return "Forest";
-  case Terrain::Mountain: return "Mountains";
-  default: return "Plains";
-  }
-}
-
-[[nodiscard]] Glyph glyph_for(CompanyRole role) {
-  switch (role) {
-  case CompanyRole::Mechanized: return Glyph::Mechanized;
-  case CompanyRole::Armored: return Glyph::Armored;
-  case CompanyRole::Recon: return Glyph::Recon;
-  case CompanyRole::Artillery: return Glyph::Artillery;
-  case CompanyRole::AntiTank: return Glyph::AntiTank;
-  case CompanyRole::Infantry: break;
-  }
-  return Glyph::Infantry;
-}
-
 [[nodiscard]] Miniature miniature_for(CompanyRole role) {
   switch (role) {
   case CompanyRole::Mechanized: return Miniature::Apc;
@@ -80,51 +30,6 @@ constexpr std::array<const char*, static_cast<std::size_t>(Command::Count)> k_cm
   default: break;
   }
   return Miniature::Soldier;
-}
-
-[[nodiscard]] Glyph glyph_for(ResourceKind k) {
-  switch (k) {
-  case ResourceKind::Oil: return Glyph::Oil;
-  case ResourceKind::Gas: return Glyph::Gas;
-  case ResourceKind::Minerals: return Glyph::Minerals;
-  case ResourceKind::Farmland: return Glyph::Farmland;
-  case ResourceKind::Timber: return Glyph::Timber;
-  case ResourceKind::Count: break;
-  }
-  return Glyph::Oil;
-}
-
-[[nodiscard]] std::string money_text(double musd) {
-  char buf[48];
-  const double a = std::fabs(musd);
-  if (a >= 1000.0) {
-    std::snprintf(buf, sizeof(buf), "$%.1fB", musd / 1000.0);
-  } else if (a >= 10.0) {
-    std::snprintf(buf, sizeof(buf), "$%.0fM", musd);
-  } else {
-    std::snprintf(buf, sizeof(buf), "$%.1fM", musd);
-  }
-  return buf;
-}
-
-[[nodiscard]] std::string force_detail(const Company& c) {
-  char buf[64];
-  if (c.vehicles > 0) {
-    std::snprintf(buf, sizeof(buf), "%d Men, %d Vehicles", c.troops, c.vehicles);
-  } else {
-    std::snprintf(buf, sizeof(buf), "%d Men", c.troops);
-  }
-  return buf;
-}
-
-[[nodiscard]] std::string short_name(const std::string& name) {
-  // "3rd Infantry Company" -> "3RD INFANTRY CO."
-  std::string up = tacmap::upper(name);
-  const std::string tail = " COMPANY";
-  if (up.size() > tail.size() && up.compare(up.size() - tail.size(), tail.size(), tail) == 0) {
-    up = up.substr(0, up.size() - tail.size()) + " CO.";
-  }
-  return up;
 }
 
 [[nodiscard]] Side side_of(const WorldState& w, std::string_view owner) {
@@ -137,13 +42,6 @@ constexpr std::array<const char*, static_cast<std::size_t>(Command::Count)> k_cm
 
 [[nodiscard]] bool in_rect(const RectF& r, int x, int y) {
   return r.contains(static_cast<float>(x), static_cast<float>(y));
-}
-
-[[nodiscard]] const Engagement* player_engagement(const WorldState& w) {
-  for (const auto& e : w.forces().engagements()) {
-    if (e.awaiting_player) return &e;
-  }
-  return nullptr;
 }
 
 } // namespace
@@ -478,6 +376,17 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   for (const auto& h : button_hits_) {
     if (in_rect(h.rect, pointer_x_, pointer_y_)) hovered_id_ = h.id;
   }
+  // Badge under the pointer, from the last frame's layout; panels cover it.
+  int hovered_marker = 0;
+  if (hovered_id_ == 0) {
+    for (const auto& h : marker_hits_) {
+      if (in_rect(h.rect, pointer_x_, pointer_y_)) hovered_marker = h.id;
+    }
+    for (const auto& r : panel_rects_) {
+      if (in_rect(r, pointer_x_, pointer_y_)) hovered_marker = 0;
+    }
+  }
+  last_time_s_ = time_s;
   button_hits_.clear();
   // Last frame's panels: badges keep out from under them.
   const std::vector<tacmap::RectF> last_panels = panel_rects_;
@@ -532,8 +441,6 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     return rings;
   };
   constexpr std::uint32_t k_engagement_key = 0x80000000u;
-  engagement_site_.clear();
-  engagement_site_detail_.clear();
 
   tacmap::OverlayScene scene;
   // Full badges, miniatures and order boxes belong to the region view (a
@@ -707,32 +614,26 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     m.glyph = glyph_for(role);
     m.miniature = miniature_for(role);
     m.strength01 = static_cast<float>(c.strength01());
-    if (side == Side::Enemy) {
-      m.subtitle = "[" + std::to_string(c.troops) + " HOSTILES]";
-      const auto* oc = world.find_country(c.owner);
-      if (oc) m.title = oc->name + " " + c.name;
-      m.strength01 = -1.f;
-    } else if (c.training_days > 0) {
-      m.subtitle = (here.name.empty() ? region_name(world, c.region) : here.name) + " // training " +
-                   std::to_string(c.training_days) + "d";
-    } else if (side == Side::Own && needs_rotation(c)) {
+    m.men = c.troops;
+    m.hovered = hovered_marker == m.id;
+    if (side == Side::Own) {
+      m.status = company_status(world, c);
       // Wounded heal only away from the front (P2d).
-      m.needs_rest = true;
-      m.subtitle = std::to_string(c.wounded) + " wounded // needs rest";
-    } else {
-      m.subtitle = here.name.empty() ? region_name(world, c.region)
-                   : here.detail.empty() ? region_name(world, c.region) + ", " + here.name
-                                         : here.name + ": " + here.detail;
-    }
-    if (side == Side::Own && map) {
+      if (needs_rotation(c)) {
+        m.needs_rest = true;
+        m.status = std::to_string(c.wounded) + " wounded, needs rest away from the front";
+      }
       // Fix log item 17: say when a company is short of supply.
-      const double sup = player_supply.at(*map, c.region);
-      if (sup < ForcesParams::k_attrition_supply) m.subtitle += " // OUT OF SUPPLY";
-      else if (sup < ForcesParams::k_refit_supply) m.subtitle += " // LOW SUPPLY";
+      const double sup = map ? player_supply.at(*map, c.region) : 1.0;
+      if (sup < ForcesParams::k_refit_supply) {
+        m.low_supply = true;
+        m.status = sup < ForcesParams::k_attrition_supply ? "Out of supply, losing men" : "Low on supply";
+      }
+    } else if (const auto* oc = world.find_country(c.owner)) {
+      m.status = oc->name;
     }
     // Sector move target, and whether it is the contact (an attack).
     MapSite move_to;
-    bool move_attack = false;
     std::uint32_t move_engagement = 0;
     const bool moving_local = placed && c.site_moving && c.path.empty();
     if (moving_local) {
@@ -743,54 +644,8 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
         if (e.region != c.region || move_to.name.empty()) continue;
         MapSite es;
         if (site_of(e.region, engagement_key(e.region, e.id), es) && es.name == move_to.name) {
-          move_attack = true;
           move_engagement = e.id;
         }
-      }
-    }
-    if (m.selected) {
-      const auto dest = company_destination(c);
-      const auto* dg = map->find(dest);
-      if (moving_local) {
-        const std::string where = move_to.name.empty() ? std::string("NEW POSITION") : tacmap::upper(move_to.name);
-        m.order_lines.push_back(std::string("ORDER: ") + (move_attack ? "ATTACK " : "MOVE TO ") + where);
-        if (!move_to.detail.empty()) m.order_lines.push_back("(" + tacmap::upper(move_to.detail) + ") //");
-        const double days = company_eta_days(world, c);
-        char eta[48];
-        if (days < 1.0) {
-          std::snprintf(eta, sizeof(eta), "ETA: %.0fh // IN TRANSIT", std::max(1.0, std::ceil(days * 24.0)));
-        } else {
-          std::snprintf(eta, sizeof(eta), "ETA: %.0fd // IN TRANSIT", std::ceil(days));
-        }
-        m.order_lines.emplace_back(eta);
-      } else if (!c.path.empty()) {
-        char eta[48];
-        std::snprintf(eta, sizeof(eta), "ETA: %.0fd //", std::ceil(company_eta_days(world, c)));
-        m.order_lines.push_back("ORDER: " + std::string(c.order == CompanyOrder::Retreat ? "FALL BACK TO " : "MOVE TO ") +
-                                tacmap::upper(region_name(world, dest)));
-        m.order_lines.push_back("(" + tacmap::upper(dg ? title_case_terrain(dg->terrain) : "") + ") //");
-        m.order_lines.push_back(eta);
-        m.order_lines.emplace_back(c.order == CompanyOrder::Retreat ? "RETREATING" : "REDEPLOYING");
-      } else if (attacking) {
-        const auto e = engagement_of.find(c.engagement);
-        const bool attacker = e == engagement_of.end() || e->second->attacker == c.id;
-        m.order_lines.push_back(std::string("ORDER: ") + (attacker ? "ATTACK " : "DEFEND ") +
-                                tacmap::upper(contact_site.name.empty() ? region_name(world, c.region)
-                                                                        : contact_site.name));
-        if (!contact_site.detail.empty()) m.order_lines.push_back("(" + tacmap::upper(contact_site.detail) + ") //");
-        m.order_lines.emplace_back(e != engagement_of.end() && e->second->awaiting_player ? "IN CONTACT // AWAITING ORDERS"
-                                                                                        : "IN CONTACT");
-      } else if (c.engagement != 0) {
-        m.order_lines = {"ORDER: ENGAGED IN " + tacmap::upper(region_name(world, c.region)), "AWAITING ORDERS"};
-      } else if (c.training_days > 0) {
-        m.order_lines = {"TRAINING: " + std::to_string(c.training_days) + "d LEFT", force_detail(c)};
-      } else {
-        m.order_lines = {std::string("ORDER: ") + (c.order == CompanyOrder::Defend ? "DEFEND " : "HOLD ") +
-                             tacmap::upper(region_name(world, c.region)),
-                         force_detail(c)};
-      }
-      if (m.needs_rest) {
-        m.order_lines.push_back("WOUNDED: " + std::to_string(c.wounded) + " // HEAL AWAY FROM THE FRONT");
       }
     }
     if (attacking) in_contact.push_back({c.engagement, ground, m.selected});
@@ -886,8 +741,8 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       tacmap::CompanyMarker hq;
       hq.id = -1;
       hq.ground = {q.x - 60.f, q.y + 30.f};
-      hq.title = "HQ & Supply Depot";
-      hq.subtitle = cap->name;
+      hq.title = "Headquarters";
+      hq.hovered = hovered_marker == hq.id;
       hq.glyph = Glyph::Headquarters;
       hq.miniature = Miniature::Gun;
       hq.side = Side::Own;
@@ -900,8 +755,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       tacmap::CompanyMarker dm;
       dm.id = -2;
       dm.ground = {q.x - 60.f, q.y + 30.f};
-      dm.title = "Supply Depot";
-      dm.subtitle = dr->name;
+      dm.title = "Supply depot";
       dm.glyph = Glyph::Headquarters;
       dm.miniature = Miniature::Gun;
       dm.side = Side::Own;
@@ -926,7 +780,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
         }
       }
       scene.hint = {{static_cast<float>(pointer_x_), static_cast<float>(pointer_y_)},
-                    contact ? "[MOVE / ATTACK]" : "[MOVE]", true};
+                    contact ? "Attack" : "Move here", true};
     }
   }
   // Preview of the route under the cursor for the selected company.
@@ -949,7 +803,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
         }
         if (p.points.size() >= 2) scene.paths.push_back(std::move(p));
       }
-      hint = path.empty() ? "[NO ROUTE]" : (enemy ? "[ATTACK]" : "[MOVE / REINFORCE]");
+      hint = path.empty() ? "No route" : (enemy ? "Attack" : "Move here");
     }
     if (!hint.empty()) {
       scene.hint = {{static_cast<float>(pointer_x_), static_cast<float>(pointer_y_)}, hint, true};
@@ -964,31 +818,18 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   }
 
   // Contacts: pending player engagements and fresh battle reports.
-  // Contact names: the enemy side carries its country ("NIGER 1ST INFANTRY CO.").
-  auto contact_name = [&](const std::string& name, const std::string& country) {
-    std::string n = short_name(name);
-    if (country != player) {
-      if (const auto* oc = world.find_country(country)) n = tacmap::upper(oc->name) + " " + n;
-    }
-    return n;
-  };
   std::unordered_map<std::uint32_t, Pt> contact_at;
-  auto add_contact = [&](const std::string& region, std::uint32_t engagement, const std::string& a,
-                         const std::string& d) -> MapSite {
+  auto add_contact = [&](const std::string& region, std::uint32_t engagement) {
     MapSite s;
     Pt q;
     if (!site_of(region, engagement_key(region, engagement), s) || !proj.project(s.lat, s.lon, q.x, q.y)) {
-      return MapSite{};
+      return;
     }
     tacmap::ContactMarker k;
-    // Region view: the reticle sits up-left of the sector name, the red
-    // text under it (the name stays readable between them).
+    // Region view: the reticle sits up-left of the place name.
     k.at = scene.flags ? Pt{q.x - 78.f, q.y - 52.f} : Pt{q.x - 70.f, q.y - 6.f};
     contact_at[engagement] = k.at;
     engagement_sites_[engagement] = s;
-    const std::string where = tacmap::upper(s.name.empty() ? region_name(world, region) : s.name);
-    k.line1 = scene.flags ? "ENGAGEMENT COMMENCING AT " + where + " //" : "CONTACT IN " + where;
-    k.line2 = a + " VS " + d;
     scene.contacts.push_back(std::move(k));
     tacmap::RegionHighlight h;
     h.rings = s.ring.empty() ? (proj.region_outline ? proj.region_outline(region)
@@ -998,23 +839,15 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     // Region view: the contested sector, or the whole state, is a front.
     h.front = scene.flags;
     if (!h.rings.empty()) scene.regions.push_back(std::move(h));
-    return s;
   };
   for (const auto& e : f.engagements()) {
     if (e.attacker_country != player && e.defender_country != player) continue;
-    const auto in = engagement_input(world, e);
-    const auto name = add_contact(e.region, e.id, contact_name(in.attacker.name, e.attacker_country),
-                                  contact_name(in.defender.name, e.defender_country));
-    if (e.awaiting_player && engagement_site_.empty()) {
-      engagement_site_ = name.name;
-      engagement_site_detail_ = name.detail;
-    }
+    add_contact(e.region, e.id);
   }
   for (const auto& r : f.recent_reports()) {
     if (r.attacker_country != player && r.defender_country != player) continue;
     if (f.day() > r.day + 2) continue;
-    (void)add_contact(r.region, r.id, contact_name(r.attacker_name, r.attacker_country),
-                      contact_name(r.defender_name, r.defender_country));
+    add_contact(r.region, r.id);
   }
   // Sector moves: dashed routes, an attack ending at the contact's reticle.
   for (const auto& r : sector_routes) {
@@ -1070,458 +903,11 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       Pt q;
       const auto* g = map->find(id);
       if (!g || !project_region(id, q)) continue;
-      scene.labels.push_back({{q.x + 70.f, q.y + 26.f}, region_name(world, id), title_case_terrain(g->terrain), false});
+      scene.labels.push_back({{q.x + 70.f, q.y + 26.f}, region_name(world, id), "", false});
     }
   }
 
   marker_hits_ = tacmap::paint_overlay(image, scene);
-}
-
-void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
-  if (!panels_ready_) return;
-  panels_ready_ = false;
-  const auto& player = world.player_country();
-  const auto& f = world.forces();
-  const auto& map = f.map();
-  const float W = static_cast<float>(image.width());
-  const float H = static_cast<float>(image.height());
-  // ------------------------------------------------------------ panels
-  const float right_w = std::min(480.f, W * 0.30f);
-  const float right_x = W - right_w - 16.f;
-  float right_y = 104.f;
-
-  if (const auto* e = player_engagement(world)) {
-    const auto in = engagement_input(world, *e);
-    tacmap::EngagementPanelView v;
-    v.flags = region_view_;
-    v.title = "COMPANY ENGAGEMENT //";
-    const auto* g = map->find(e->region);
-    // "SECTOR B-4: INDUSTRIAL OUTSKIRTS" in the region view, else the region
-    // and its terrain class.
-    const std::string terrain_word = g ? title_case_terrain(g->terrain) : std::string("plains");
-    v.subtitle = engagement_site_.empty()
-                     ? tacmap::upper(region_name(world, e->region)) + ": " + tacmap::upper(terrain_word)
-                     : tacmap::upper(engagement_site_) + ": " +
-                           tacmap::upper(engagement_site_detail_.empty() ? region_name(world, e->region) + " " +
-                                                                               terrain_word
-                                                                         : engagement_site_detail_);
-    const bool player_attacks = in.player_is_attacker;
-    const auto& mine = player_attacks ? in.attacker : in.defender;
-    const auto& theirs = player_attacks ? in.defender : in.attacker;
-    auto line = [&](const ForceSide& s, Side side) {
-      tacmap::ForceLine l;
-      l.name = s.name;
-      char buf[64];
-      if (side == Side::Enemy) {
-        std::snprintf(buf, sizeof(buf), "%d Hostiles%s", s.troops,
-                      s.vehicles > 0 ? (", " + std::to_string(s.vehicles) + " Vehicles").c_str() : "");
-      } else {
-        std::snprintf(buf, sizeof(buf), "%d Men, %d Vehicles", s.troops, s.vehicles);
-      }
-      l.detail = buf;
-      l.side = side;
-      if (s.company != 0) {
-        l.glyph = glyph_for(company_role(s.units));
-      } else {
-        l.glyph = Glyph::Militia;
-      }
-      return l;
-    };
-    v.attacker = line(mine, Side::Own);
-    v.defender = line(theirs, Side::Enemy);
-    if (theirs.company != 0) {
-      if (const auto* oc = world.find_country(theirs.country)) v.defender.name = oc->name + " " + theirs.name;
-    }
-    v.intro = tacmap::wrap_text(
-        "Engagement split into company-sized tactical combat. You can fight this company "
-        "battle yourself or auto-resolve:",
-        right_w - 40.f, 17);
-    v.fight_available = manual_available_;
-    v.fight_lines = manual_available_
-                        ? std::vector<std::string>{"Command Lead Squad (8-10 units)", "on tactical grid alongside",
-                                                   short_name(mine.name) + " AI units.",
-                                                   "Results feed back to strategy:",
-                                                   "casualties, equipment, territory."}
-                        : std::vector<std::string>{"Tactical layer not installed", "in this build."};
-    // Estimate from the same resolver and seed the Auto-resolve button uses:
-    // the tactical rules in the game, the strategic fallback without them.
-    if (estimate_engagement_ != e->id || estimate_seed_ != e->seed) {
-      estimate_ = world.forces().has_resolver() ? world.forces().resolver()(in)
-                                                : auto_resolve_engagement(in);
-      estimate_engagement_ = e->id;
-      estimate_seed_ = e->seed;
-    }
-    const auto& est = estimate_;
-    const int my_cas = player_attacks ? est.attacker_killed + est.attacker_wounded
-                                      : est.defender_killed + est.defender_wounded;
-    // Losses as a share of national army strength, the way the sim takes
-    // them (the killed leave national strength); the company share when the
-    // player's country has no strength left to compare against.
-    const int my_killed = player_attacks ? est.attacker_killed : est.defender_killed;
-    const auto* own = world.find_country(player);
-    char cas[64];
-    if (own != nullptr && own->army_strength > 0.0) {
-      const double pct = 100.0 * my_killed * ForcesParams::k_strength_per_soldier / own->army_strength;
-      std::snprintf(cas, sizeof(cas), "Est. loss: -%.2f%% Army Strength.", pct);
-    } else {
-      const double pct = mine.troops > 0 ? 100.0 * my_cas / mine.troops : 0.0;
-      std::snprintf(cas, sizeof(cas), "Estimated casualties: %.0f-%.0f%%.", std::max(0.0, pct - 5.0), pct + 5.0);
-    }
-    v.auto_lines = {"Simulate engagement immediately", "based on numbers & terrain.", cas};
-    const std::string co = short_name(mine.name);
-    v.feedback_lines = {"STRATEGIC FEEDBACK LINK:"};
-    for (const auto& l : tacmap::wrap_text(co + " losses will impact national Army Strength. Winning takes " +
-                                               region_name(world, e->region) +
-                                               " and its resource sites. Captured regions start restless.",
-                                           right_w - 40.f, 17)) {
-      v.feedback_lines.push_back(l);
-    }
-    v.hovered_button = hovered_id_ == k_fight ? tacmap::k_button_fight
-                       : hovered_id_ == k_auto ? tacmap::k_button_auto
-                                               : 0;
-    const RectF area{right_x, right_y, right_w, H - right_y - 80.f};
-    const auto hits = tacmap::paint_engagement_panel(image, area, v);
-    for (const auto& h : hits) {
-      button_hits_.push_back({h.id == tacmap::k_button_fight ? k_fight : k_auto, h.rect});
-    }
-    engagement_rect_ = {area.x, area.y, area.w, std::min(area.h, tacmap::engagement_panel_height(v))};
-    panel_rects_.push_back(engagement_rect_);
-  } else if (raise_open_) {
-    paint_raise(image, world);
-  } else if (resources_open_) {
-    paint_resources(image, world);
-  }
-
-  // Command bar, bottom centre.
-  tacmap::CommandBarView bar;
-  const auto* sel = f.find_company(selected_);
-  const bool own_sel = sel && sel->owner == player;
-  for (std::size_t i = 0; i < k_cmd_labels.size(); ++i) {
-    bar.buttons.emplace_back(k_cmd_labels[i]);
-    const auto c = static_cast<Command>(i);
-    const bool needs_sel = c == Command::Move || c == Command::Defend || c == Command::Retreat ||
-                           c == Command::Reinforce || c == Command::Waypoint;
-    bar.enabled.push_back(!needs_sel || own_sel);
-  }
-  if (armed_) bar.active = static_cast<int>(*armed_);
-  else if (raise_open_) bar.active = static_cast<int>(reinforce_mode_ ? Command::Reinforce : Command::Raise);
-  else if (resources_open_) bar.active = static_cast<int>(Command::Resources);
-  if (hovered_id_ >= k_cmd_base && hovered_id_ < k_cmd_base + static_cast<int>(Command::Count)) {
-    bar.hovered = hovered_id_ - k_cmd_base;
-  }
-  {
-    draw::Image probe(1, 1);
-    const auto widths = tacmap::paint_command_bar(probe, {0.f, 1.f}, bar);
-    float total = 0.f;
-    for (const auto& h : widths) total = std::max(total, h.rect.x + h.rect.w);
-    const float x0 = std::max(16.f, (W - total) * 0.5f);
-    const auto hits = tacmap::paint_command_bar(image, {x0, H - 14.f}, bar);
-    for (const auto& h : hits) {
-      const bool enabled = bar.enabled.empty() || bar.enabled[static_cast<std::size_t>(h.id)];
-      if (enabled) button_hits_.push_back({k_cmd_base + h.id, h.rect});
-    }
-    if (!hits.empty()) {
-      RectF r = hits.front().rect;
-      r.x -= 10.f;
-      r.y -= 7.f;
-      r.w = hits.back().rect.x + hits.back().rect.w - r.x + 10.f;
-      r.h += 14.f;
-      panel_rects_.push_back(r);
-    }
-  }
-
-  // Status line above the bar.
-  if (!status_.empty()) {
-    tacmap::Canvas cv(image);
-    const int w = tacmap::Canvas::text_width(status_, 16, text::Face::Mono);
-    cv.text(status_, (W - w) * 0.5f, H - 96.f, 16, {214, 236, 244, 255}, text::Face::Mono);
-  }
-  paint_reports(image, world);
-}
-
-void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
-  const float W = static_cast<float>(image.width());
-  const float w = std::min(480.f, W * 0.30f);
-  const auto& player = world.player_country();
-  const auto* pc = world.find_country(player);
-  if (!pc) return;
-  const double per = money_per_musd(world, player);
-  const double treasury_musd = per > 0.0 ? pc->treasury / per : 0.0;
-  tacmap::CardView v;
-  const auto* co = world.forces().find_company(selected_);
-  const std::string where = reinforce_mode_ && co ? co->region : buy_region(world);
-  v.title = reinforce_mode_ && co ? "REINFORCE // " + tacmap::upper(co->name) : "RAISE COMPANY //";
-  v.subtitle = "IN " + tacmap::upper(region_name(world, where)) + " // TREASURY " + money_text(treasury_musd);
-  int existing = reinforce_mode_ && co ? co->unit_count() : 0;
-  int total = existing;
-  for (const auto n : basket_) total += n;
-  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    const auto& s = unit_spec(static_cast<UnitKind>(k));
-    tacmap::CardRow r;
-    char left[64];
-    std::snprintf(left, sizeof(left), "%dx %s", static_cast<int>(basket_[k]), std::string(s.name).c_str());
-    r.left = left;
-    r.right = money_text(s.cost_musd) + " ea";
-    r.button = "+";
-    r.button_id = k_basket_plus + static_cast<int>(k) * 2;
-    r.button_enabled = total < k_max_units_per_company;
-    r.button2 = "-";
-    r.button2_id = k_basket_minus + static_cast<int>(k) * 2;
-    r.button2_enabled = basket_[k] > 0;
-    r.has_glyph = true;
-    const auto kind = static_cast<UnitKind>(k);
-    UnitCounts one{};
-    one[k] = 1;
-    r.glyph = glyph_for(company_role(one));
-    (void)kind;
-    r.left_color = basket_[k] > 0 ? Rgba{226, 240, 246, 255} : Rgba{150, 166, 176, 255};
-    // What one unit is: men, vehicles, fighting power, running cost.
-    char sub[120];
-    std::snprintf(sub, sizeof(sub), "%d men%s, atk %.0f def %.0f, %s/yr", s.troops,
-                  s.vehicles > 0 ? (", " + std::to_string(s.vehicles) + " veh").c_str() : "", s.attack, s.defense,
-                  money_text(s.upkeep_musd_year).c_str());
-    r.sub = sub;
-    v.rows.push_back(std::move(r));
-  }
-  const double cost = units_cost_musd(basket_);
-  int men = 0, veh = 0, days = 0;
-  double upkeep = 0.0;
-  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    const auto& s = unit_spec(static_cast<UnitKind>(k));
-    men += basket_[k] * s.troops;
-    veh += basket_[k] * s.vehicles;
-    upkeep += basket_[k] * s.upkeep_musd_year;
-    if (basket_[k] > 0) days = std::max(days, s.build_days);
-  }
-  // What the money buys and what it costs afterwards, in plain words.
-  double atk = 0.0, def = 0.0;
-  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    const auto& s = unit_spec(static_cast<UnitKind>(k));
-    atk += basket_[k] * s.attack;
-    def += basket_[k] * s.defense;
-  }
-  double avg_atk = 0.0;
-  int n_own = 0;
-  for (const auto& c : world.forces().companies()) {
-    if (c.owner != player) continue;
-    double a = 0.0;
-    for (std::size_t k = 0; k < k_unit_kind_count; ++k) a += c.units[k] * unit_spec(static_cast<UnitKind>(k)).attack;
-    avg_atk += a * c.strength01();
-    ++n_own;
-  }
-  if (n_own > 0) avg_atk /= n_own;
-  const auto sum = world.forces().summary_of(player);
-  const double income = sum.resource_revenue_musd_year;
-  const double upkeep_after = sum.upkeep_musd_year + upkeep;
-  const Rgba good{130, 220, 170, 255};
-  const Rgba warn{240, 190, 100, 255};
-  const Rgba bad{240, 120, 110, 255};
-  const Rgba plain{170, 186, 196, 255};
-  char f1[128], f2[128], f3[128], f4[128], f5[128];
-  if (cost <= 0.0) {
-    std::snprintf(f1, sizeof(f1), "Add units with + to build a company.");
-    v.footer = {f1, std::string("Units: ") + std::to_string(total) + " of " + std::to_string(k_max_units_per_company) + "."};
-    v.footer_colors = {plain, plain};
-  } else {
-    std::snprintf(f1, sizeof(f1), "YOU GET: %d men, %d vehicles, ready in %d days.", men, veh, days);
-    if (avg_atk > 0.0) {
-      std::snprintf(f2, sizeof(f2), "POWER: atk %.0f def %.0f (%.1fx your average company)", atk, def, atk / avg_atk);
-    } else {
-      std::snprintf(f2, sizeof(f2), "POWER: atk %.0f def %.0f", atk, def);
-    }
-    std::snprintf(f3, sizeof(f3), "COST: %s now, then %s/yr upkeep.", money_text(cost).c_str(),
-                  money_text(upkeep).c_str());
-    const double after = treasury_musd - cost;
-    if (after >= 0.0) {
-      std::snprintf(f4, sizeof(f4), "TREASURY: %s -> %s after.", money_text(treasury_musd).c_str(),
-                    money_text(after).c_str());
-    } else {
-      std::snprintf(f4, sizeof(f4), "NOT ENOUGH MONEY: %s short.", money_text(-after).c_str());
-    }
-    // Upkeep comes out of the treasury every day; show its weight.
-    const double share = treasury_musd > 0.0 ? upkeep_after / treasury_musd : 1.0;
-    if (income > 0.0) {
-      std::snprintf(f5, sizeof(f5), "ARMY UPKEEP after: %s/yr (resources earn %s/yr).",
-                    money_text(upkeep_after).c_str(), money_text(income).c_str());
-    } else {
-      std::snprintf(f5, sizeof(f5), "ARMY UPKEEP after: %s/yr, %.0f%% of treasury a year.",
-                    money_text(upkeep_after).c_str(), share * 100.0);
-    }
-    v.footer = {f1, f2, f3, f4, f5};
-    v.footer_colors = {plain, plain, plain, after >= 0.0 ? plain : bad,
-                       (income > 0.0 ? upkeep_after <= income : share <= 0.25) ? good : warn};
-  }
-  v.action = (reinforce_mode_ ? "[ REINFORCE  " : "[ RAISE COMPANY  ") + money_text(cost) + " ]";
-  v.action_id = k_raise_action;
-  v.action_enabled = cost > 0.0 && cost <= treasury_musd && !where.empty();
-  v.hovered = hovered_id_;
-  const RectF area{W - w - 16.f, 104.f, w, 0.f};
-  const auto hits = tacmap::paint_card(image, area, v);
-  for (const auto& h : hits) button_hits_.push_back({h.id, h.rect});
-  panel_rects_.push_back({area.x, area.y, area.w, tacmap::card_height(v)});
-}
-
-void WarRoom::paint_resources(draw::Image& image, const WorldState& world) {
-  const float W = static_cast<float>(image.width());
-  const float w = std::min(480.f, W * 0.30f);
-  const auto& player = world.player_country();
-  const auto* pc = world.find_country(player);
-  const auto& map = world.forces().map();
-  if (!pc || !map) return;
-  const double per = money_per_musd(world, player);
-  const double treasury_musd = per > 0.0 ? pc->treasury / per : 0.0;
-  const std::string where = buy_region(world);
-  const auto* g = map->find(where);
-  const auto* reg = find_region(world, where);
-  tacmap::CardView v;
-  v.title = "RESOURCES // " + tacmap::upper(region_name(world, where));
-  v.subtitle = "TREASURY " + money_text(treasury_musd) + " // CLICK YOUR REGIONS";
-  SiteLevels levels{};
-  if (const auto it = world.forces().sites().find(where); it != world.forces().sites().end()) {
-    levels = it->second;
-  }
-  const double scale = g ? std::clamp(g->area_km2 / 20000.0, 0.25, 4.0) : 1.0;
-  bool any = false;
-  for (std::size_t k = 0; g && k < k_resource_kind_count; ++k) {
-    if (g->deposits[k] <= 0.0) continue;
-    any = true;
-    const auto kind = static_cast<ResourceKind>(k);
-    tacmap::CardRow r;
-    char left[64];
-    std::snprintf(left, sizeof(left), "%s  L%d/%d  deposit %.0f%%", std::string(resource_name(kind)).c_str(),
-                  levels[k], k_max_site_level, g->deposits[k] * 100.0);
-    r.left = left;
-    const double infra = reg ? reg->infrastructure : 0.5;
-    const double rev = site_revenue_musd_year(kind, g->deposits[k], levels[k], infra) * scale;
-    r.right = levels[k] > 0 ? "+" + money_text(rev) + "/yr" : "not built";
-    r.has_glyph = true;
-    r.glyph = glyph_for(kind);
-    if (levels[k] < k_max_site_level) {
-      const double cost = site_cost_musd(kind, levels[k]) * scale;
-      // The outcome of the next level: extra income and payback time.
-      const double next = site_revenue_musd_year(kind, g->deposits[k], levels[k] + 1, infra) * scale;
-      const double gain = next - rev;
-      char sub[120];
-      if (gain > 0.0) {
-        std::snprintf(sub, sizeof(sub), "Level %d: +%s/yr more, pays back in %.1f yrs", levels[k] + 1,
-                      money_text(gain).c_str(), cost / gain);
-      } else {
-        std::snprintf(sub, sizeof(sub), "Level %d adds no income here", levels[k] + 1);
-      }
-      r.sub = sub;
-      r.sub_color = cost <= treasury_musd ? Rgba{130, 220, 170, 255} : Rgba{150, 170, 182, 255};
-      r.button = "BUILD " + money_text(cost);
-      r.button_id = k_site_base + static_cast<int>(k);
-      r.button_enabled = cost <= treasury_musd;
-    } else {
-      r.sub = "Fully built";
-    }
-    v.rows.push_back(std::move(r));
-  }
-  {
-    // Fix log item 17: a supply depot extends how far armies are supplied
-    // past held ground, and keeps a cut-off pocket supplied.
-    tacmap::CardRow r;
-    r.has_glyph = true;
-    r.glyph = Glyph::Headquarters;
-    const bool here = world.forces().has_depot(where);
-    const int held = depots_held(world, player);
-    r.left = "Supply depot";
-    r.right = here ? "built" : std::to_string(held) + "/" + std::to_string(ForcesParams::k_max_depots) + " held";
-    if (!here) {
-      const double cost = ForcesParams::k_depot_cost_musd;
-      r.sub = "Supplies armies up to " + std::to_string(static_cast<int>(ForcesParams::k_depot_reach_km)) +
-              " km past your lines, -" + money_text(ForcesParams::k_depot_upkeep_musd_year) + "/yr";
-      r.sub_color = cost <= treasury_musd ? Rgba{130, 220, 170, 255} : Rgba{150, 170, 182, 255};
-      r.button = "BUILD " + money_text(cost);
-      r.button_id = k_build_depot;
-      r.button_enabled = cost <= treasury_musd && held < ForcesParams::k_max_depots;
-    } else {
-      r.sub = "Supplies armies up to " + std::to_string(static_cast<int>(ForcesParams::k_depot_reach_km)) +
-              " km past your lines";
-    }
-    v.rows.push_back(std::move(r));
-  }
-  if (!any) {
-    tacmap::CardRow r;
-    r.left = "No deposits here. Try another region.";
-    r.left_color = {170, 186, 196, 255};
-    v.rows.push_back(r);
-  }
-  v.hovered = hovered_id_;
-  const auto sum = world.forces().summary_of(player);
-  const double net = sum.resource_revenue_musd_year - sum.upkeep_musd_year;
-  v.footer = {"Sites pay whoever holds the region, every day.",
-              "RESOURCE INCOME +" + money_text(sum.resource_revenue_musd_year) + "/yr (all regions)",
-              "ARMY UPKEEP -" + money_text(sum.upkeep_musd_year) + "/yr (" + std::to_string(sum.companies) +
-                  " companies, " + std::to_string(sum.troops) + " men)",
-              std::string("NET ") + (net >= 0.0 ? "+" : "-") + money_text(std::fabs(net)) + "/yr from forces and sites"};
-  v.footer_colors = {Rgba{150, 170, 182, 255}, Rgba{130, 220, 170, 255}, Rgba{240, 190, 100, 255},
-                     net >= 0.0 ? Rgba{130, 220, 170, 255} : Rgba{240, 120, 110, 255}};
-  const RectF area{W - w - 16.f, 104.f, w, 0.f};
-  const auto hits = tacmap::paint_card(image, area, v);
-  for (const auto& h : hits) button_hits_.push_back({h.id, h.rect});
-  panel_rects_.push_back({area.x, area.y, area.w, tacmap::card_height(v)});
-}
-
-void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
-  const auto& player = world.player_country();
-  std::vector<const EngagementReport*> mine;
-  for (auto it = world.forces().recent_reports().rbegin(); it != world.forces().recent_reports().rend(); ++it) {
-    if (it->attacker_country == player || it->defender_country == player) mine.push_back(&*it);
-    if (mine.size() >= 4) break;
-  }
-  // Wars declared by AI countries in the last 90 days (fix log item 8), with
-  // their reason, newest first.
-  std::vector<const WarDeclaration*> wars;
-  const auto& decl = world.forces().war_declarations();
-  for (auto it = decl.rbegin(); it != decl.rend() && wars.size() < 2; ++it) {
-    if (world.forces().day() <= it->day + 90) wars.push_back(&*it);
-  }
-  if (mine.empty() && wars.empty()) return;
-  tacmap::CardView v;
-  v.title = mine.empty() ? "WORLD NEWS" : "BATTLE REPORTS";
-  for (const auto* d : wars) {
-    const auto name = [&](const std::string& id) {
-      const auto* c = world.find_country(id);
-      return c ? c->name : id;
-    };
-    tacmap::CardRow row;
-    row.left = "WAR  " + name(d->aggressor) + " v " + name(d->target);
-    row.left_color = Rgba{236, 180, 110, 255};
-    switch (d->reason) {
-    case WarReason::DefendAlly: row.right = "ally"; break;
-    case WarReason::ReclaimBreakaway: row.right = "breakaway"; break;
-    case WarReason::BorderHostility: row.right = "border"; break;
-    case WarReason::Opportunism: row.right = "turmoil"; break;
-    }
-    v.rows.push_back(std::move(row));
-  }
-  for (const auto* r : mine) {
-    const bool we_attacked = r->attacker_country == player;
-    const bool att_won = r->outcome.winner == EngagementWinner::Attacker;
-    const bool we_won = (we_attacked && att_won) ||
-                        (!we_attacked && r->outcome.winner == EngagementWinner::Defender);
-    tacmap::CardRow row;
-    row.left = (we_won ? "WON  " : (r->outcome.winner == EngagementWinner::Inconclusive ? "HELD " : "LOST ")) +
-               region_name(world, r->region) + (r->region_captured ? " (taken)" : "");
-    row.left_color = we_won ? Rgba{120, 220, 160, 255} : Rgba{236, 120, 110, 255};
-    const int ours = we_attacked ? r->outcome.attacker_killed + r->outcome.attacker_wounded
-                                 : r->outcome.defender_killed + r->outcome.defender_wounded;
-    row.right = std::to_string(ours) + " cas.";
-    v.rows.push_back(std::move(row));
-  }
-  const float W = static_cast<float>(image.width());
-  const float H = static_cast<float>(image.height());
-  const float w = std::min(380.f, W * 0.24f);
-  const float h = tacmap::card_height(v);
-  const RectF area{W - w - 16.f, H - h - 90.f, w, 0.f};
-  if (engagement_rect_.w > 0.f && area.overlaps({engagement_rect_.x, engagement_rect_.y, engagement_rect_.w,
-                                                  engagement_rect_.h})) {
-    return;
-  }
-  (void)tacmap::paint_card(image, area, v);
-  panel_rects_.push_back({area.x, area.y, area.w, h});
 }
 
 } // namespace gsg::warroom

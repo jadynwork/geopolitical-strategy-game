@@ -7,6 +7,7 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/politics.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/text/utf8.hpp"
 #include "gsg/ui/cause_list.hpp"
@@ -132,6 +133,37 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
   return per > 0.0 ? units / per : 0.0;
 }
 
+[[nodiscard]] PoliticsLine politics_line(const gsg::WorldState& world,
+                                          const gsg::CountryState& c) {
+  using gsg::ui::TextStyle;
+  if (!c.politics.seeded) {
+    return {};
+  }
+  if (c.politics.regime != gsg::Regime::Democracy) {
+    if (gsg::coup_risk(c.politics)) {
+      return {"Coup risk: the army may seize power", TextStyle::Bad};
+    }
+    if (c.politics.coup_risk_days > 0) {
+      return {"Coup brewing: the army is losing patience", TextStyle::Warning};
+    }
+    return {};
+  }
+  const long long days = gsg::days_to_election(world, c);
+  if (days < 0) {
+    return {};
+  }
+  const auto count = [](long long n, const char* unit) {
+    return std::to_string(n) + " " + unit + (n == 1 ? "" : "s");
+  };
+  const std::string when = days >= 730  ? count(days / 365, "year")
+                           : days >= 60 ? count(days / 30, "month")
+                                        : count(days, "day");
+  const bool losing = gsg::election_vote_share(c) < gsg::PoliticsParams::k_win_share;
+  const bool soon = days < 365;
+  return {"Election in " + when + (!soon ? "" : losing ? ", you would lose" : ", you would win"),
+          soon && losing ? TextStyle::Warning : TextStyle::Body};
+}
+
 [[nodiscard]] std::string format_date(const gsg::CalendarDate& date) {
   static constexpr const char* k_months[] = {
       "January", "February", "March",     "April",   "May",      "June",
@@ -183,7 +215,7 @@ void mark_speed_buttons(gsg::ui::PlayHud& hud, std::uint32_t speed) {
 /// panel nor the globe.
 void layout_playing_legend(gsg::ui::PlayHud& hud, gsg::ui::ControlsLegend& legend,
                            int width, int height) {
-  gsg::ui::layout_controls_legend(hud.ui, legend, width, height);
+  gsg::ui::layout_controls_legend(hud.ui, legend, hud.ui.to_layout(width), hud.ui.to_layout(height));
 }
 
 void refresh_top_bar(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
