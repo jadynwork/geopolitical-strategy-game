@@ -431,6 +431,11 @@ void test_globe_page() {
 void test_policy_page() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
+  for (const auto& why : hud.policy_why) {
+    (void)hud.ui.set_label_text(why.lead, "A year:");
+    (void)hud.ui.set_label_text(why.causes[0], "-12.5 Too many programs at once");
+    (void)hud.ui.set_label_text(why.causes[1], "-10.5 Fading without spending");
+  }
   layout_at_720(hud, gsg::ui::PlayTab::Policy);
   expect(hud.policy_sections.size() == 3, "policy page has three cards");
   const gsg::ui::Widget* left = nullptr;
@@ -444,6 +449,15 @@ void test_policy_page() {
     }
     left = panel;
     const gsg::ui::Widget* above = widget_of(hud, card.meters[0].bar);
+    const auto& why = hud.policy_why[k];
+    for (const auto id : {why.lead, why.causes[0], why.causes[1]}) {
+      expect_inside(panel, widget_of(hud, id), "the reasons stay inside their card");
+      expect_clear(above, widget_of(hud, id), "the reasons sit under the strength");
+    }
+    expect_clear(widget_of(hud, why.lead), widget_of(hud, why.causes[0]), "reasons do not overlap");
+    expect_clear(widget_of(hud, why.causes[0]), widget_of(hud, why.causes[1]),
+                 "reasons do not overlap");
+    above = widget_of(hud, why.lead);
     for (std::size_t r = k * 5; r < k * 5 + 5; ++r) {
       const auto& row = hud.rows[r];
       const gsg::ui::WidgetId items[] = {row.name, row.bar, row.value, row.minus, row.plus};

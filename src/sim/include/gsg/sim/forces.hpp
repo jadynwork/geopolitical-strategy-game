@@ -80,6 +80,8 @@ inline constexpr std::uint32_t k_no_region = 0xFFFFFFFFu;
 [[nodiscard]] std::shared_ptr<RegionMap> load_region_map(const std::string& path);
 
 /// Great-circle distance in km between two regions' centroids.
+/// Output scale of a region's resource sites by its area (0.25 to 4).
+[[nodiscard]] double region_output_scale(const RegionGeo& geo) noexcept;
 [[nodiscard]] double region_distance_km(const RegionGeo& a, const RegionGeo& b) noexcept;
 /// Great-circle distance between two points in degrees, km.
 [[nodiscard]] double distance_km(double lat1, double lon1, double lat2, double lon2) noexcept;
@@ -522,6 +524,11 @@ struct ForcesParams {
   /// A decisive battle (in a war-goal region or one with a level 2+ site)
   /// adds this times territory secured to the loser's exhaustion.
   static inline double k_exhaustion_decisive = 0.05;
+  /// A region with this share of its country's output is worth fighting for:
+  /// losing a battle there is decisive (D-048). Not in countries with fewer
+  /// regions than k_decisive_min_regions, where every region would count.
+  static inline double k_decisive_output_share = 0.15;
+  static constexpr int k_decisive_min_regions = 4;
   /// Either side at this exhaustion makes peace (AI wars).
   static inline double k_peace_exhaustion = 0.30;
   /// A country the player attacked fights on at least this long before it

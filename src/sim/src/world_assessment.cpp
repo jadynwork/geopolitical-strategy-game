@@ -240,6 +240,12 @@ WarReadiness war_readiness(const WorldState& world, const CountryState& aggresso
   r.ratio_needed = ratchet_tier(target, Ratchet::CredibleDeterrent) > 0
                        ? InertiaParams::k_deterrent_ratio
                        : ForcesParams::k_ai_war_strength_ratio;
+  // A country the world can't do without is costly to attack, unless trade
+  // with it is cut anyway (2.4, 2.7).
+  if (ratchet_tier(target, Ratchet::IndispensableSupplier) > 0 &&
+      !world.sanctioning(aggressor.id, target.id) && !world.sanctioning(target.id, aggressor.id)) {
+    r.ratio_needed = std::max(r.ratio_needed, AssessmentParams::k_supplier_ratio);
+  }
   r.deterred = !(r.own > 0.0 && r.own >= r.ratio_needed * r.defence);
   return r;
 }
