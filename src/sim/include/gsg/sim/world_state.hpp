@@ -120,7 +120,7 @@ namespace gsg {
 ///   Roster `military_gdp_share` maps onto M: 0.02 of GDP is the default 0.25.
 ///   Roster `active_personnel` maps onto army_strength at 10,000 people per point.
 ///   Missing either field keeps the placeholder (M 0.25, army 10).
-///   Once a new game is seeded (D-050), the army moves toward its starting size
+///   Once a new game is seeded (D-058), the army moves toward its starting size
 ///   times M over its starting M, at k_army_build_rate of that size a day, for
 ///   the player and AIs alike. The rules below are for placeholder worlds and
 ///   breakaway countries.

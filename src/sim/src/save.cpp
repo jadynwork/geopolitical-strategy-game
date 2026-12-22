@@ -529,7 +529,7 @@ void write_inertia(std::ostream& out, const WorldState& world) {
         << '\n';
     out << key_for("inertia", i, "anchor") << '=' << list(n.anchor) << '\n';
     out << key_for("inertia", i, "start_sliders") << '=' << list(n.start_sliders) << '\n';
-    // D-050 (optional keys): the starting army, its budget, and the workers
+    // D-058 (optional keys): the starting army, its budget, and the workers
     // soldiers beyond it took.
     if (n.army_start >= 0.0) {
       out << key_for("inertia", i, "army_base") << '=' << n.army_start << ','

@@ -437,7 +437,7 @@ GSG_TEST(inertia_only_soldiers_beyond_the_starting_army_cost_workers) {
   GSG_EXPECT(loaded.world().countries()[0].inertia == n);
 }
 
-// D-050: armies stay at their real size until the military budget changes.
+// D-058: armies stay at their real size until the military budget changes.
 GSG_TEST(army_follows_its_budget_not_the_number_of_regions) {
   {
     auto w = make_small_world();
