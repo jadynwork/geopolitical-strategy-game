@@ -159,6 +159,7 @@ WorldState WorldState::from_world_data(const data::WorldData& data) {
     }
   }
   world.rebuild_relations();
+  seed_arsenals(world);
   return world;
 }
 
@@ -507,6 +508,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_resources_day();
   apply_forces_day(*this);
   apply_espionage_day(*this);
+  apply_nuclear_day(*this);
   apply_reputation_day(*this);
   apply_offers_day(*this);
 }

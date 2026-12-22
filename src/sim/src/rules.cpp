@@ -71,6 +71,7 @@ struct Store {
   std::array<UnitSpec, k_unit_kind_count> units{k_default_specs};
   std::array<SiteEconomy, k_resource_kind_count> sites{k_default_sites};
   std::vector<LawDef> laws{k_default_laws.begin(), k_default_laws.end()};
+  std::vector<StartingArsenal> arsenals{default_starting_arsenals()};
   /// Text the loaded tables point into; kept for the life of the program so
   /// a view taken before a reload stays valid.
   std::deque<std::string> text;
@@ -156,6 +157,7 @@ constexpr std::string_view k_units_header =
     "unit,name,short_name,troops,vehicles,cost_musd,upkeep_musd_year,attack,defense,"
     "speed_km_day,build_days";
 constexpr std::string_view k_sites_header = "resource,cost_musd,revenue_musd_year";
+constexpr std::string_view k_arsenals_header = "country,warheads";
 constexpr std::string_view k_laws_header =
     "id,name,engine,political_capital_cost,lever_1,min_1,max_1,lever_2,min_2,max_2,"
     "gain_multiplier,lag_multiplier,approval_daily_delta,effect";
@@ -319,6 +321,29 @@ RulesLoadResult load_laws_csv(std::string_view text) {
   return {};
 }
 
+std::span<const StartingArsenal> starting_arsenals() noexcept { return store().arsenals; }
+
+RulesLoadResult load_arsenals_csv(std::string_view text) {
+  constexpr std::string_view file = "arsenals.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::string err;
+  if (!rows_of(text, k_arsenals_header, rows, err)) return fail(file, 0, err);
+  std::vector<StartingArsenal> arsenals;
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const auto& c = rows[r];
+    if (c.size() != 2 || c[0].empty()) return fail(file, r + 1, "needs a country and a number");
+    StartingArsenal a{c[0], 0.0};
+    if (!number(c[1], a.warheads)) return fail(file, r + 1, "bad number");
+    if (a.warheads < 1.0 || a.warheads > 1.0e5) return fail(file, r + 1, "value out of range");
+    for (const auto& other : arsenals) {
+      if (other.country == a.country) return fail(file, r + 1, "country listed twice");
+    }
+    arsenals.push_back(std::move(a));
+  }
+  store().arsenals = std::move(arsenals);
+  return {};
+}
+
 RulesLoadResult load_rules(const std::string& dir) {
   const auto read = [&](const char* name, std::string& out) {
     std::ifstream in(dir + "/" + name, std::ios::binary);
@@ -336,6 +361,7 @@ RulesLoadResult load_rules(const std::string& dir) {
   if (read("units.csv", text)) note(load_unit_specs_csv(text));
   if (read("laws.csv", text)) note(load_laws_csv(text));
   if (read("sites.csv", text)) note(load_sites_csv(text));
+  if (read("arsenals.csv", text)) note(load_arsenals_csv(text));
   if (read("tuning.csv", text)) note(load_tuning_csv(text));
   return first;
 }
@@ -344,6 +370,7 @@ void reset_rules() noexcept {
   auto& s = store();
   s.units = k_default_specs;
   s.sites = k_default_sites;
+  s.arsenals = default_starting_arsenals();
   s.laws.assign(k_default_laws.begin(), k_default_laws.end());
   reset_tuning();
 }
@@ -369,6 +396,13 @@ std::string sites_csv() {
     const auto& s = store().sites[k];
     out += std::string(k_resource_ids[k]) + "," + num(s.cost_musd) + "," + num(s.revenue_musd_year) + "\n";
   }
+  return out;
+}
+
+std::string arsenals_csv() {
+  std::string out = "# Starting nuclear arsenals (D-052).\n";
+  out += std::string(k_arsenals_header) + "\n";
+  for (const auto& a : store().arsenals) out += a.country + "," + num(a.warheads) + "\n";
   return out;
 }
 

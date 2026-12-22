@@ -155,6 +155,12 @@ void finish_operation(WorldState& world, SpyNetwork& n) {
         break;
       }
       case SpyOp::Sabotage:
+        // A weapons program is the first thing to go for (nuclear.hpp).
+        for (auto& a : world.nuclear().arsenals) {
+          if (a.country == n.target && a.pursuing) {
+            a.program = std::max(0.0, a.program - NuclearParams::k_sabotage_setback);
+          }
+        }
         if (auto* region = mark_of(world, n.target, op)) {
           region->war_damage = clamp01(region->war_damage + SP::k_sabotage_damage);
           region->materials *= 1.0 - clamp01(SP::k_sabotage_stock);

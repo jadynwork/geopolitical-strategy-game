@@ -21,6 +21,11 @@ std::string_view deed_text(Deed deed) noexcept {
     case Deed::AttackedUnprovoked: return "Attacked without cause";
     case Deed::SpiesCaught: return "Spies were caught";
     case Deed::SabotageCaught: return "Saboteurs were caught";
+    case Deed::SecretWeapons: return "Secret nuclear program";
+    case Deed::BuiltWeapons: return "Built nuclear weapons";
+    case Deed::NuclearThreat: return "Threatened nuclear war";
+    case Deed::NuclearUse: return "Used nuclear weapons";
+    case Deed::CutArsenal: return "Cut its nuclear arsenal";
     case Deed::Count: break;
   }
   return "";
@@ -34,6 +39,11 @@ double deed_cost(Deed deed) noexcept {
     case Deed::AttackedUnprovoked: return RP::k_attacked_unprovoked;
     case Deed::SpiesCaught: return RP::k_spies_caught;
     case Deed::SabotageCaught: return RP::k_sabotage_caught;
+    case Deed::SecretWeapons: return RP::k_secret_weapons;
+    case Deed::BuiltWeapons: return RP::k_built_weapons;
+    case Deed::NuclearThreat: return RP::k_nuclear_threat;
+    case Deed::NuclearUse: return RP::k_nuclear_use;
+    case Deed::CutArsenal: return RP::k_cut_arsenal;
     case Deed::Count: break;
   }
   return 0.0;
@@ -65,6 +75,8 @@ void record_deed(WorldState& world, std::string_view country, Deed deed,
     it = all.insert(all.end(), std::move(r));
   }
   it->standing = std::clamp(it->standing - cost, -1.0, 1.0);
+  // A good deed doesn't make the world forget a bad one.
+  if (cost < 0.0 && it->standing < 0.0) return;
   it->deed = deed;
   it->toward = std::string(toward);
   it->day = world.forces().day();

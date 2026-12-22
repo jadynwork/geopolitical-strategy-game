@@ -144,6 +144,8 @@ struct WarReadiness {
   double own{0.0};
   double defence{0.0};
   double ratio_needed{0.0};
+  /// Nuclear shield over the target, already counted above (nuclear.hpp).
+  double nuclear{0.0};
   bool deterred{true};
 };
 [[nodiscard]] WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,

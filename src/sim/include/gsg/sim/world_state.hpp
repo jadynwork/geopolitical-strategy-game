@@ -10,6 +10,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/offers.hpp"
 #include "gsg/sim/reputation.hpp"
 #include "gsg/sim/rng.hpp"
@@ -1642,6 +1643,9 @@ public:
   /// Spy networks and services (espionage.hpp).
   [[nodiscard]] const EspionageState& espionage() const noexcept { return espionage_; }
   [[nodiscard]] EspionageState& espionage() noexcept { return espionage_; }
+  /// Nuclear arsenals, programs and warnings (nuclear.hpp).
+  [[nodiscard]] const NuclearState& nuclear() const noexcept { return nuclear_; }
+  [[nodiscard]] NuclearState& nuclear() noexcept { return nuclear_; }
   /// What the world holds against each country (reputation.hpp).
   [[nodiscard]] const ReputationState& reputation() const noexcept { return reputation_; }
   [[nodiscard]] ReputationState& reputation() noexcept { return reputation_; }
@@ -1650,6 +1654,7 @@ public:
     forces_.clear();
     offers_ = {};
     espionage_ = {};
+    nuclear_ = {};
     reputation_ = {};
     countries_.clear();
     regions_.clear();
@@ -1744,7 +1749,8 @@ public:
            a.wars_ == b.wars_ && a.trade_pacts_ == b.trade_pacts_ &&
            a.player_country_id_ == b.player_country_id_ &&
            a.forces_ == b.forces_ && a.offers_ == b.offers_ &&
-           a.espionage_ == b.espionage_ && a.reputation_ == b.reputation_;
+           a.espionage_ == b.espionage_ && a.reputation_ == b.reputation_ &&
+           a.nuclear_ == b.nuclear_;
   }
 
 private:
@@ -1777,6 +1783,7 @@ private:
   ForcesState forces_;
   OffersState offers_;
   EspionageState espionage_;
+  NuclearState nuclear_;
   ReputationState reputation_;
 };
 

@@ -3,6 +3,7 @@
 
 #include "gsg/sim/crisis.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/reputation.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
@@ -250,6 +251,12 @@ WarReadiness war_readiness(const WorldState& world, const CountryState& aggresso
   if (ratchet_tier(target, Ratchet::IndispensableSupplier) > 0 &&
       !world.sanctioning(aggressor.id, target.id) && !world.sanctioning(target.id, aggressor.id)) {
     r.ratio_needed = std::max(r.ratio_needed, AssessmentParams::k_supplier_ratio);
+  }
+  // Nuclear weapons behind the target, its own or an ally's (D-052).
+  r.nuclear = nuclear_shield(world, target.id, aggressor.id).strength;
+  if (r.nuclear > 0.0) {
+    r.ratio_needed *= 1.0 + NuclearParams::k_shield_ratio * r.nuclear;
+    r.defence = std::max(r.defence, NuclearParams::k_shield_floor * r.nuclear * r.own);
   }
   r.deterred = !(r.own > 0.0 && r.own >= r.ratio_needed * r.defence);
   return r;

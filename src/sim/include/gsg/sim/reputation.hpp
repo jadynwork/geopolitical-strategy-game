@@ -30,6 +30,11 @@ enum class Deed : std::uint8_t {
   AttackedUnprovoked, ///< went to war with nothing against the target
   SpiesCaught,        ///< a spy network was found
   SabotageCaught,     ///< caught doing damage, not only listening
+  SecretWeapons,      ///< a secret nuclear program was found out
+  BuiltWeapons,       ///< built nuclear weapons
+  NuclearThreat,      ///< threatened to use them
+  NuclearUse,         ///< used them first
+  CutArsenal,         ///< a month of cutting its arsenal: earns standing
   Count,
 };
 
@@ -63,6 +68,11 @@ struct ReputationParams {
   static inline double k_attacked_unprovoked = 0.25;
   static inline double k_spies_caught = 0.03;
   static inline double k_sabotage_caught = 0.12;
+  static inline double k_secret_weapons = 0.15;
+  static inline double k_built_weapons = 0.15;
+  static inline double k_nuclear_threat = 0.08;
+  static inline double k_nuclear_use = 2.0;
+  static inline double k_cut_arsenal = -0.01;
 };
 
 /// Standing of a country, 0 when it has no record.
@@ -71,7 +81,7 @@ struct ReputationParams {
 [[nodiscard]] const StandingRecord* standing_record(const WorldState& world,
                                                     std::string_view country) noexcept;
 
-/// What a deed costs.
+/// What a deed costs. Below zero for a deed that earns standing.
 [[nodiscard]] double deed_cost(Deed deed) noexcept;
 
 /// `country` did `deed` to `toward`.

@@ -352,6 +352,84 @@ void read_offers(const std::unordered_map<std::string, std::string>& map, Offers
 
 /// Spies and world standing (espionage.hpp, reputation.hpp). Optional keys
 /// inside v54: older saves simply have none.
+/// Nuclear weapons (D-052).
+void write_nuclear(std::ostream& out, const NuclearState& s) {
+  out << "nuclear_count=" << s.arsenals.size() << '\n';
+  for (std::size_t i = 0; i < s.arsenals.size(); ++i) {
+    const auto& a = s.arsenals[i];
+    out << key_for("nuclear", i, "country") << '=' << a.country << '\n';
+    out << key_for("nuclear", i, "warheads") << '=' << a.warheads << '\n';
+    out << key_for("nuclear", i, "posture") << '=' << static_cast<int>(a.posture) << '\n';
+    out << key_for("nuclear", i, "program") << '=' << a.program << '\n';
+    out << key_for("nuclear", i, "pursuing") << '=' << (a.pursuing ? 1 : 0) << '\n';
+    out << key_for("nuclear", i, "exposed") << '=' << (a.exposed ? 1 : 0) << '\n';
+  }
+  out << "nuclear_warning_count=" << s.warnings.size() << '\n';
+  for (std::size_t i = 0; i < s.warnings.size(); ++i) {
+    out << key_for("nuclear_warning", i, "from") << '=' << s.warnings[i].from << '\n';
+    out << key_for("nuclear_warning", i, "to") << '=' << s.warnings[i].to << '\n';
+    out << key_for("nuclear_warning", i, "until") << '=' << s.warnings[i].until << '\n';
+  }
+  out << "nuclear_event_count=" << s.events.size() << '\n';
+  for (std::size_t i = 0; i < s.events.size(); ++i) {
+    const auto& e = s.events[i];
+    out << key_for("nuclear_event", i, "day") << '=' << e.day << '\n';
+    out << key_for("nuclear_event", i, "kind") << '=' << static_cast<int>(e.kind) << '\n';
+    out << key_for("nuclear_event", i, "country") << '=' << e.country << '\n';
+    out << key_for("nuclear_event", i, "target") << '=' << e.target << '\n';
+    out << key_for("nuclear_event", i, "region") << '=' << e.region << '\n';
+  }
+}
+
+/// A save from before nuclear weapons gets today's arsenals.
+void read_nuclear(const std::unordered_map<std::string, std::string>& map, WorldState& world) {
+  auto& s = world.nuclear();
+  s = {};
+  if (!map.contains("nuclear_count")) {
+    seed_arsenals(world);
+    return;
+  }
+  const auto text = [&](const std::string& key) { return require_key(map, key); };
+  const auto u64 = [&](const std::string& key) {
+    return parse_u64(require_key(map, key), key.c_str());
+  };
+  const auto positive = [&](const std::string& key, double high) {
+    const double v = parse_f64(require_key(map, key), key.c_str());
+    if (!(v >= 0.0 && v <= high)) throw SaveError(key + " out of range");
+    return v;
+  };
+  const auto code = [&](const std::string& key, auto count) {
+    const auto v = u64(key);
+    if (v >= static_cast<std::uint64_t>(count)) throw SaveError(key + " out of range");
+    return static_cast<decltype(count)>(v);
+  };
+  const auto arsenals = u64("nuclear_count");
+  for (std::size_t i = 0; i < arsenals; ++i) {
+    Arsenal a;
+    a.country = text(key_for("nuclear", i, "country"));
+    a.warheads = positive(key_for("nuclear", i, "warheads"), 1.0e6);
+    a.posture = code(key_for("nuclear", i, "posture"), NuclearPosture::Count);
+    a.program = positive(key_for("nuclear", i, "program"), 1.0);
+    a.pursuing = u64(key_for("nuclear", i, "pursuing")) != 0;
+    a.exposed = u64(key_for("nuclear", i, "exposed")) != 0;
+    s.arsenals.push_back(std::move(a));
+  }
+  const auto warnings = u64("nuclear_warning_count");
+  for (std::size_t i = 0; i < warnings; ++i) {
+    s.warnings.push_back({text(key_for("nuclear_warning", i, "from")),
+                          text(key_for("nuclear_warning", i, "to")),
+                          u64(key_for("nuclear_warning", i, "until"))});
+  }
+  const auto events = u64("nuclear_event_count");
+  for (std::size_t i = 0; i < events; ++i) {
+    s.events.push_back({u64(key_for("nuclear_event", i, "day")),
+                        code(key_for("nuclear_event", i, "kind"), NuclearEventKind::Count),
+                        text(key_for("nuclear_event", i, "country")),
+                        text(key_for("nuclear_event", i, "target")),
+                        text(key_for("nuclear_event", i, "region"))});
+  }
+}
+
 void write_espionage(std::ostream& out, const EspionageState& s, const ReputationState& rep) {
   out << "spy_network_count=" << s.networks.size() << '\n';
   for (std::size_t i = 0; i < s.networks.size(); ++i) {
@@ -1212,6 +1290,7 @@ std::string serialize_simulation(const Simulation& sim) {
   write_forces(out, world.forces());
   write_offers(out, world.offers());
   write_espionage(out, world.espionage(), world.reputation());
+  write_nuclear(out, world.nuclear());
   return out.str();
 }
 
@@ -1901,6 +1980,7 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   // else: v2–v46 have no companies, engagements or resource sites
   read_offers(map, world.offers());
   read_espionage(map, world.espionage(), world.reputation());
+  read_nuclear(map, world);
   // Runtime parts (region map, resolver) stay with the live game.
   world.forces().adopt_runtime(sim.world().forces());
 
