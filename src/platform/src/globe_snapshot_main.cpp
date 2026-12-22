@@ -300,6 +300,7 @@ int main(int argc, char** argv) {
     if (!features.load(std::string(GSG_TERRAIN_DIR) + "/world/features.bin", err)) {
       std::cerr << "features: " << err << "\n";
     }
+    gsg::app::scatter_real_theater_props(terrain, &features);
     // Border data once: admin areas for coasts, outlines, war room.
     const auto border_data = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
     gsg::terrain::AdminSet admin;
@@ -539,6 +540,12 @@ int main(int argc, char** argv) {
                                 gsg::render::GlobeTextureSlot::TheaterHeight,
                                 gsg::app::dxgi_format(theater->height.format),
                                 theater->height.width, theater->height.height, hm);
+        std::uint32_t buildings = 0;
+        const auto props = gsg::app::prop_instances(*theater, buildings);
+        globe.set_props(g.device.Get(), g.list.Get(), g.queue.Get(), props, buildings);
+        log("props: " + std::to_string(buildings) + " buildings, " +
+            std::to_string(props.size() - buildings) + " trees" +
+            (globe.last_error().empty() ? std::string() : " (" + globe.last_error() + ")"));
         g.submit_and_wait();
         globe.release_staging();
         uploaded = theater->id;

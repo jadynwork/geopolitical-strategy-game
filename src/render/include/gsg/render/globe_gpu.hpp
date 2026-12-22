@@ -105,6 +105,23 @@ struct GlobeGpuColorVertex {
   float b = 1.f;
 };
 
+/// One building or tree standing on the sector map (see VSProp). Buildings
+/// are drawn as boxes, trees as low-poly crowns, both with ground shadows.
+struct GlobeGpuPropInstance {
+  float lat = 0.f;
+  float lon = 0.f;
+  float yaw = 0.f;     ///< Radians, east = 0, counter-clockwise
+  float kind = 0.f;    ///< 0 building, 1 tree
+  float width_m = 0.f;
+  float depth_m = 0.f;
+  float height_m = 0.f;
+  float pad0 = 0.f;
+  float r = 1.f;
+  float g = 1.f;
+  float b = 1.f;
+  float pad1 = 0.f;
+};
+
 /// DirectX 12 shaded sphere + line-list borders + world-space solar backdrop.
 /// Border line vertices store the other segment endpoint in NORMAL; PSLine
 /// rejects far-side source segments and back-hemisphere chord samples using
@@ -262,6 +279,12 @@ public:
                        std::span<const GlobeGpuColorVertex> vertices,
                        std::span<const std::uint32_t> indices);
 
+  /// Buildings then trees for the active theater (`building_count` of them
+  /// are buildings). Drawn while the theater is on and the camera is close.
+  void set_props(ID3D12Device* device, ID3D12GraphicsCommandList* upload_list,
+                 ID3D12CommandQueue* queue, std::span<const GlobeGpuPropInstance> props,
+                 std::uint32_t building_count);
+  void clear_props();
   /// Why try_init failed (shader compiler output or the failing step).
   [[nodiscard]] const std::string& last_error() const noexcept { return last_error_; }
 
@@ -323,6 +346,14 @@ private:
   ComPtr<ID3D12PipelineState> pso_patch_;
   ComPtr<ID3D12PipelineState> pso_thick_;
   GpuMesh patch_;
+  GpuMesh prop_mesh_;     ///< Unit box, then unit tree crown
+  GpuMesh props_;         ///< Per-instance data (vertex_count = instances)
+  UINT prop_box_indices_ = 0;
+  UINT prop_tree_indices_ = 0;
+  UINT prop_tree_first_vertex_ = 0;
+  UINT prop_buildings_ = 0;
+  ComPtr<ID3D12PipelineState> pso_prop_;
+  ComPtr<ID3D12PipelineState> pso_prop_shadow_;
   GpuMesh sector_lines_;
   GpuMesh admin_lines_;
   GpuMesh state_lines_;

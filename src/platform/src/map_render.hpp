@@ -40,6 +40,19 @@ void build_thick_lines(std::span<const std::array<globe::Vec3, 2>> edges,
 /// as admin areas (coasts and state lines); countries with no regions count as one.
 void build_admin_set(const borders::Dataset& dataset, terrain::AdminSet& out);
 
+/// Seed for a theater's props, from its id (same props every run).
+[[nodiscard]] std::uint32_t prop_seed(const std::string& theater_id) noexcept;
+
+/// Scatter buildings and trees on every real imagery pack (synthesized
+/// theaters get theirs on the stream's worker). Call once after loading.
+void scatter_real_theater_props(terrain::TerrainSet& terrain,
+                                const terrain::FeatureSet* features);
+
+/// A theater's props as GPU instances, buildings first; `buildings` gets
+/// how many of them are buildings.
+[[nodiscard]] std::vector<render::GlobeGpuPropInstance> prop_instances(
+    const terrain::Theater& theater, std::uint32_t& buildings);
+
 /// Theater whose detail should be streamed for this camera, or nullptr.
 /// Real imagery packs only (see TheaterStream for any region).
 [[nodiscard]] const terrain::Theater* theater_for_camera(

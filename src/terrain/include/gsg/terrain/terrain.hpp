@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gsg/terrain/dds.hpp"
+#include "gsg/terrain/props.hpp"
 
 #include <array>
 #include <cstdint>
@@ -55,6 +56,8 @@ struct Theater {
   std::vector<std::array<LatLon, 2>> admin_edges;
   /// State / province names to draw on the sector map.
   std::vector<AreaLabel> areas;
+  /// Buildings and trees standing on the map (scatter_props; may be empty).
+  std::vector<Prop> props;
 
   [[nodiscard]] bool contains(double lat, double lon) const noexcept {
     return lat >= south && lat <= north && lon >= west && lon <= east;

@@ -447,3 +447,38 @@ election, won, lost, coup risk, coup, crackdown) go to a feed for the news,
 not saved; putting them and a Factions card on screen is for the screen
 layout work. The roster override list grows to 76, adding Gulf and other
 monarchies that are not democracies in practice.
+
+## D-043 — Buildings and trees standing on the region map (fix log item 21)
+
+*Decided for Jadyn while away; every number below is a one-line change.*
+
+The close region map was a flat photo. Each theater now gets **props**:
+buildings and trees placed from its own imagery (`gsg/terrain/props.hpp`)
+and drawn by the DX12 globe as real 3D geometry with ground shadows.
+
+**Where they go.** At 10–15 m a pixel a mud-brick town and a rocky desert
+look alike, so buildings only go inside Natural Earth towns, urban outlines
+and airports, grown through connected built-up texture for up to 2.5 km (the
+real town runs past the Natural Earth point). Inside a town every 36 m cell
+gets one building if its pixel is a lit, textured, non-green roof. Trees go
+on dark green crowns that are darker than the ground all round them, which
+leaves out rivers, marsh edges and smooth desert. At most 60,000 buildings
+and 50,000 trees per theater; Gao gets about 8,900 and 10,500, Kupyansk
+(synthesized) about 22,000 and 50,000, in about a second on one core. Real
+packs are scattered at load ("Placing buildings and trees"), synthesized
+ones on the stream's worker thread.
+
+**How they look.** Buildings are boxes 12–26 m by 10–22 m, one or two
+storeys (3–7 m) with a few 10–20 m blocks in the densest cores, turned to
+the local street grid. Trees are faceted crowns 6–13 m across. Heights use
+the map's vertical exaggeration (3x up close) so props stand in step with
+the hills, and roof and crown colours come from the imagery under them. They
+grow out of the ground between map detail 0.70 and 0.86 and are not drawn
+further out. Light is the map's fixed north-west hill-shade light, so props,
+relief and shadows agree; shadows are the same mesh squashed onto the
+ground, darkening each pixel once (stencil bit 2; the line passes now read
+only bit 1).
+
+This was checked on Linux by placement previews and tests
+(`gsg_terrain_props_preview`, `test_props`). The drawing itself can only be
+seen in the Windows CI's WARP snapshots (11 and 13 are the close views).
