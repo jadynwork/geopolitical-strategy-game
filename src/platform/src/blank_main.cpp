@@ -1556,6 +1556,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       return bopt;
     };
+    // Fix log item 23: the battle view draws on DX12 when its pipeline
+    // builds (real sun shadows, same look as the CPU renderer). The CPU
+    // renderer stays as the fallback; GSG_BATTLE_CPU=1 forces it.
+    bool battle_gpu_ok = true;
+    bool battle_gpu_tried = false;
+    auto enable_battle_gpu = [&](gsg::tactical::BattleScreen& b) {
+      if (!battle_gpu_tried) {
+        battle_gpu_tried = true;
+        const char* force_cpu = std::getenv("GSG_BATTLE_CPU");
+        if (force_cpu != nullptr && force_cpu[0] == '1') {
+          battle_gpu_ok = false;
+          std::cerr << "Battle view: CPU renderer (GSG_BATTLE_CPU=1)\n";
+        } else {
+          battle_gpu_ok = renderer.try_init_battle_gpu();
+          if (!battle_gpu_ok) {
+            std::cerr << "Battle view: CPU renderer, DX12 pipeline failed: "
+                      << renderer.battle_gpu_error() << '\n';
+          }
+        }
+      }
+      b.set_gpu_mode(battle_gpu_ok);
+    };
 
     while (window.pump_events()) {
       const auto now = clock::now();
@@ -1626,8 +1648,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         if (!window.is_minimized()) {
           battle->render(framebuffer);
-          renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
-                                framebuffer.height());
+          bool presented = false;
+          if (battle->gpu_mode()) {
+            try {
+              renderer.present_battle(battle->gpu_static_scene(), battle->gpu_frame(),
+                                      framebuffer.bytes().data(), framebuffer.width(),
+                                      framebuffer.height());
+              presented = true;
+            } catch (const std::exception& e) {
+              std::cerr << "Battle view: DX12 failed (" << e.what()
+                        << "), back to the CPU renderer\n";
+              battle_gpu_ok = false;
+              battle->set_gpu_mode(false);
+              battle->render(framebuffer);
+            }
+          }
+          if (!presented) {
+            renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
+                                  framebuffer.height());
+          }
         }
         continue;
       }
@@ -1774,6 +1813,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           auto setup = gsg::tactical::make_sample_setup(
               static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
           battle = std::make_unique<gsg::tactical::BattleScreen>(setup, bopt);
+          enable_battle_gpu(*battle);
           battle_engagement = 0;
           continue;
         }
@@ -1801,6 +1841,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
             sim_time.pause();
             battle = std::make_unique<gsg::tactical::BattleScreen>(setup, battle_options());
+            enable_battle_gpu(*battle);
             battle_engagement = 0;
             continue;
           }
@@ -1931,6 +1972,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 to_battle_setup(input, rmap ? rmap->find(input.region) : nullptr);
             battle = std::make_unique<gsg::tactical::BattleScreen>(
                 setup, battle_options());
+            enable_battle_gpu(*battle);
             battle_engagement = *manual;
             last_tick = clock::now();
             continue;

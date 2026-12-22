@@ -520,6 +520,34 @@ This was checked on Linux by placement previews and tests
 (`gsg_terrain_props_preview`, `test_props`). The drawing itself can only be
 seen in the Windows CI's WARP snapshots (11 and 13 are the close views).
 
+## D-044: Battle view on DX12, CPU renderer kept as fallback (2026-12-22)
+
+Fix log item 23. The battle screen now records its 3D view as plain data
+(`gsg/tactical/gpu_frame.hpp`: the static ground and props once per map, the
+units and ground overlays as a draw list each frame) when it runs in GPU
+mode, and `gsg::render::BattleGpu` draws it on DX12. The HUD stays on the
+CPU, drawn on a transparent image with premultiplied alpha and composited
+over the GPU view.
+
+- **Same look, ported rather than redesigned.** The HLSL is a line-by-line
+  port of the CPU shading: the material detail and bump functions, the same
+  integer hash noise, sun, sky and bounce terms, ground ambient occlusion
+  (uploaded as a texture), the unit lift and outline, and the tone curve,
+  grade and vignette. A side-by-side CI capture keeps the two comparable.
+- **Real shadows for everything.** The CPU path shadowed only props, with a
+  flat blob under units. The GPU path renders a 4096² sun shadow map each
+  frame from props and every moving mesh, sampled with a 3×3 grid of
+  bilinear comparisons, so soldiers and vehicles cast real shadows on the
+  ground, walls and each other.
+- **Fallback.** The game tries the DX12 pipeline on the first battle. If it
+  fails to build, or a frame throws, the window logs why and goes back to
+  the CPU renderer for the rest of the session. `GSG_BATTLE_CPU=1` forces
+  the CPU renderer.
+- **Checked without a PC.** `gsg_battle_snapshot` renders five biomes both
+  ways on the WARP software adapter in the Windows CI job and writes
+  `<scene>_cpu.bmp` and `<scene>_gpu.bmp`, printed into the log with the
+  globe previews.
+
 ## D-045: Crises the player can answer (2026-12-22)
 
 A country threatened by an AI country can hold talks, pay, mobilise or call the
