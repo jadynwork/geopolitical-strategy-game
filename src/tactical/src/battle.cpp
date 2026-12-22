@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
-#include <queue>
 
 namespace gsg::tactical {
 
@@ -22,7 +21,7 @@ const char* action_error_text(ActionError error) noexcept {
     case ActionError::OutOfRange: return "Out of range";
     case ActionError::NoLineOfSight: return "No line of sight";
     case ActionError::InvalidTarget: return "Invalid target";
-    case ActionError::Unreachable: return "Can't reach that tile";
+    case ActionError::Unreachable: return "Can't get there this turn";
     case ActionError::NoGrenades: return "No grenades left";
     case ActionError::NoMedkits: return "No medkits left";
     case ActionError::FullAmmo: return "Magazine is full";
@@ -67,14 +66,6 @@ Weapon weapon_for(UnitRole role, bool militia) noexcept {
 
 namespace {
 
-int sgn(int v) { return (v > 0) - (v < 0); }
-
-float tile_dist(Point a, Point b) {
-  const float dx = static_cast<float>(a.x - b.x);
-  const float dy = static_cast<float>(a.y - b.y);
-  return std::sqrt(dx * dx + dy * dy);
-}
-
 const char* k_surnames[] = {
     "DIAKITE", "COULIBALY", "TRAORE",  "CISSE",   "KEITA",   "SOW",
     "DEMBELE", "TOURE",     "SANGARE", "KONATE",  "BALLO",   "DIARRA",
@@ -96,6 +87,7 @@ const char* rank_for(UnitRole role, int slot) {
 Battle::Battle(const EngagementSetup& setup)
     : setup_(setup), rng_(setup.seed * 0x2545F4914F6CDD1DULL + 17) {
   map_ = generate_map(setup_.terrain, setup_.seed);
+  ground_.build(map_);
   for (int y = 0; y < map_.height; ++y) {
     for (int x = 0; x < map_.width; ++x) {
       const TileKind k = map_.at(Point{x, y}).kind;
@@ -138,13 +130,17 @@ Unit* Battle::mut_unit(int id) noexcept {
   return &units_[static_cast<std::size_t>(id)];
 }
 
-const Unit* Battle::unit_at(Point p) const noexcept {
+const Unit* Battle::unit_at(Pos p) const noexcept {
+  const Unit* best = nullptr;
+  float best_d = 1e9f;
   for (const auto& u : units_) {
-    if (u.alive && !u.routed && u.pos == p) {
-      return &u;
+    const float d = dist(u.pos, p);
+    if (u.active() && d < u.radius() && d < best_d) {
+      best = &u;
+      best_d = d;
     }
   }
-  return nullptr;
+  return best;
 }
 
 std::vector<int> Battle::player_squad() const {
@@ -215,7 +211,59 @@ std::vector<UnitRole> mix_roles(const ForceDesc& f, int count, bool enemy) {
   return roles;
 }
 
-} // namespace
+/// Cells of the largest connected area where a body of `radius` fits.
+std::vector<std::uint8_t> largest_area(const Ground& g, float radius) {
+  const auto& clear = g.clearance_cells();
+  const int w = g.cells_w();
+  const int h = g.cells_h();
+  std::vector<std::int32_t> area(clear.size(), 0);
+  std::vector<int> stack;
+  std::int32_t next = 0;
+  std::int32_t best = 0;
+  int best_n = 0;
+  for (std::size_t i = 0; i < clear.size(); ++i) {
+    if (area[i] != 0 || clear[i] < radius) {
+      continue;
+    }
+    ++next;
+    int n = 0;
+    area[i] = next;
+    stack.push_back(static_cast<int>(i));
+    while (!stack.empty()) {
+      const int c = stack.back();
+      stack.pop_back();
+      ++n;
+      const int x = c % w;
+      const int y = c / w;
+      auto visit = [&](int qx, int qy) {
+        if (qx < 0 || qy < 0 || qx >= w || qy >= h) {
+          return;
+        }
+        const auto q = static_cast<std::size_t>(qy * w + qx);
+        if (area[q] == 0 && clear[q] >= radius) {
+          area[q] = next;
+          stack.push_back(static_cast<int>(q));
+        }
+      };
+      visit(x + 1, y);
+      visit(x - 1, y);
+      visit(x, y + 1);
+      visit(x, y - 1);
+    }
+    if (n > best_n) {
+      best_n = n;
+      best = next;
+    }
+  }
+  std::vector<std::uint8_t> out(clear.size(), 0);
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    out[i] = best != 0 && area[i] == best ? 1 : 0;
+  }
+  return out;
+}
+
+}  // namespace
+
 void Battle::spawn_forces() {
   const ForceDesc& mine = setup_.player_is_attacker ? setup_.attacker
                                                     : setup_.defender;
@@ -223,54 +271,71 @@ void Battle::spawn_forces() {
                                                       : setup_.attacker;
   Rng pick{setup_.seed ^ 0xA11CE5ULL};
 
-  // Free tiles in a zone, preferring tiles next to cover.
-  std::vector<std::uint8_t> taken(map_.tiles.size(), 0);
-  const float mid_x = static_cast<float>(map_.width) * 0.5f;
-  const float mid_y = static_cast<float>(map_.height) * 0.5f;
-  auto place = [&](auto in_zone, bool prefer_cover, float pull_to_middle = 0.f) -> Point {
-    Point best{-1, -1};
-    int best_score = std::numeric_limits<int>::min();
+  // Open ground every vehicle spot can be driven to from the others: the
+  // largest connected area with room for one.
+  const std::vector<std::uint8_t> drivable = largest_area(ground_, k_vehicle_radius);
+
+  // Free spots in a zone, preferring ones right up against cover.
+  struct Taken {
+    Pos p;
+    float r;
+  };
+  std::vector<Taken> taken;
+  const Pos mid{static_cast<float>(map_.width) * 0.5f, static_cast<float>(map_.height) * 0.5f};
+  auto fits = [&](Pos p, float r) {
+    if (ground_.clearance(p, r + 0.1f) < r ||
+        (r > k_infantry_radius && drivable[static_cast<std::size_t>(ground_.cell_of(p))] == 0)) {
+      return false;
+    }
+    return std::none_of(taken.begin(), taken.end(),
+                        [&](const Taken& t) { return dist(t.p, p) < t.r + r + 0.05f; });
+  };
+  auto place = [&](auto in_zone, bool prefer_cover, float pull_to_middle = 0.f) -> Pos {
+    const float r = prefer_cover ? k_infantry_radius : k_vehicle_radius;
+    Pos best{-1.f, -1.f};
+    float best_score = -1e9f;
     for (int tries = 0; tries < 400; ++tries) {
-      const Point p{pick.range(0, map_.width - 1),
-                    pick.range(0, map_.height - 1)};
-      if (!in_zone(p) || !tile_walkable(map_.at(p).kind) ||
-          taken[map_.idx(p)] != 0) {
+      Pos p{pick.unit() * static_cast<float>(map_.width),
+            pick.unit() * static_cast<float>(map_.height)};
+      if (!in_zone(tile_of(p))) {
         continue;
       }
-      int score = pick.range(0, 6);
       if (prefer_cover) {
-        score += 10 * static_cast<int>(best_cover_at(p));
+        p = ground_.snap_to_cover(p, r);
+      }
+      if (!fits(p, r)) {
+        continue;
+      }
+      float score = 6.f * pick.unit();
+      if (prefer_cover) {
+        score += 10.f * static_cast<float>(static_cast<int>(best_cover_at(p)));
       }
       // Spread out: grenades punish clusters.
-      for (int dy = -1; dy <= 1; ++dy) {
-        for (int dx = -1; dx <= 1; ++dx) {
-          const Point q{p.x + dx, p.y + dy};
-          if (map_.in_bounds(q) && taken[map_.idx(q)] != 0) {
-            score -= 7;
-          }
+      for (const Taken& t : taken) {
+        if (dist(t.p, p) < 1.6f) {
+          score -= 7.f;
         }
       }
-      if (pull_to_middle > 0.f) {
-        const float dx = static_cast<float>(p.x) - mid_x;
-        const float dy = static_cast<float>(p.y) - mid_y;
-        score -= static_cast<int>(pull_to_middle * std::sqrt(dx * dx + dy * dy));
-      }
+      score -= pull_to_middle * dist(p, mid);
       if (score > best_score) {
         best_score = score;
         best = p;
       }
     }
-    if (best.x < 0) {
-      // Fallback: first free walkable tile anywhere.
-      for (std::size_t i = 0; i < map_.tiles.size(); ++i) {
-        if (tile_walkable(map_.tiles[i].kind) && taken[i] == 0) {
-          best = {static_cast<int>(i) % map_.width,
-                  static_cast<int>(i) / map_.width};
+    if (best.x < 0.f) {
+      // Fallback: the first spot with room, anywhere.
+      const int n = ground_.cells_w() * ground_.cells_h();
+      for (int i = 0; i < n; ++i) {
+        if (fits(ground_.cell_center(i), r)) {
+          best = ground_.cell_center(i);
           break;
         }
       }
     }
-    taken[map_.idx(best)] = 1;
+    if (best.x < 0.f) {
+      best = mid;
+    }
+    taken.push_back({best, r});
     return best;
   };
 
@@ -345,17 +410,17 @@ void Battle::spawn_forces() {
       // Main battle tank: tougher and slower than an IFV.
       u.max_hp = 22;
       u.armor = 3;
-      u.mobility = 6;
+      u.mobility = 6.f;
       u.grenades = 0;
     } else if (role == UnitRole::Vehicle) {
       u.max_hp = militia ? 10 : 16;
       u.armor = militia ? 1 : 2;
-      u.mobility = 8;
+      u.mobility = 8.f;
       u.grenades = 0;
     } else {
       u.max_hp = static_cast<int>(
           std::lround((militia ? 7.f : 8.f) + quality * 4.f));
-      u.mobility = role == UnitRole::Assault ? 7 : role == UnitRole::Heavy ? 5 : 6;
+      u.mobility = role == UnitRole::Assault ? 7.f : role == UnitRole::Heavy ? 5.f : 6.f;
       u.grenades = role == UnitRole::Assault ? 2 : 1;
       u.medkits = role == UnitRole::Medic ? 3 : role == UnitRole::Lead ? 1 : 0;
     }
@@ -374,7 +439,7 @@ void Battle::spawn_forces() {
     u.name = m.name;
     u.experience01 = std::clamp(m.experience01, 0.f, 1.f);
     u.number = slot;
-    u.pos = place(player_zone, true);
+    u.pos = place(player_zone, !u.is_vehicle());
     add_unit(std::move(u));
   }
 
@@ -433,70 +498,7 @@ void Battle::spawn_forces() {
   }
 }
 
-// --- line of sight and cover -------------------------------------------------
-
-bool Battle::line_of_sight(Point from, Point to) const {
-  if (from == to) {
-    return true;
-  }
-  const float x0 = static_cast<float>(from.x) + 0.5f;
-  const float y0 = static_cast<float>(from.y) + 0.5f;
-  const float x1 = static_cast<float>(to.x) + 0.5f;
-  const float y1 = static_cast<float>(to.y) + 0.5f;
-  const float len = tile_dist(from, to);
-  const int steps = static_cast<int>(len * 4.f) + 1;
-  for (int i = 1; i < steps; ++i) {
-    const float t = static_cast<float>(i) / static_cast<float>(steps);
-    const Point p{static_cast<int>(std::floor(x0 + (x1 - x0) * t)),
-                  static_cast<int>(std::floor(y0 + (y1 - y0) * t))};
-    if (p == from || p == to) {
-      continue;
-    }
-    if (!map_.in_bounds(p)) {
-      return false;
-    }
-    if (tile_blocks_sight(map_.at(p).kind)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-Cover Battle::cover_against(Point defender, Point attacker) const {
-  const int dx = attacker.x - defender.x;
-  const int dy = attacker.y - defender.y;
-  Cover best = Cover::None;
-  auto check = [&](Point p) {
-    if (map_.in_bounds(p)) {
-      const Cover c = tile_cover(map_.at(p).kind);
-      if (static_cast<int>(c) > static_cast<int>(best)) {
-        best = c;
-      }
-    }
-  };
-  if (dx != 0 && std::abs(dx) * 3 >= std::abs(dy)) {
-    check({defender.x + sgn(dx), defender.y});
-  }
-  if (dy != 0 && std::abs(dy) * 3 >= std::abs(dx)) {
-    check({defender.x, defender.y + sgn(dy)});
-  }
-  return best;
-}
-
-Cover Battle::best_cover_at(Point p) const {
-  Cover best = Cover::None;
-  static constexpr Point k_dirs[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-  for (Point d : k_dirs) {
-    const Point q{p.x + d.x, p.y + d.y};
-    if (map_.in_bounds(q)) {
-      const Cover c = tile_cover(map_.at(q).kind);
-      if (static_cast<int>(c) > static_cast<int>(best)) {
-        best = c;
-      }
-    }
-  }
-  return best;
-}
+// --- shooting ----------------------------------------------------------------
 
 HitChance Battle::hit_chance(int attacker, int target) const {
   const Unit* a = unit(attacker);
@@ -506,25 +508,25 @@ HitChance Battle::hit_chance(int attacker, int target) const {
   return hit_chance_from(attacker, a->pos, target);
 }
 
-HitChance Battle::hit_chance_from(int attacker, Point from, int target) const {
+HitChance Battle::hit_chance_from(int attacker, Pos from, int target) const {
   HitChance h;
   const Unit* a = unit(attacker);
   const Unit* t = unit(target);
   if (a == nullptr || t == nullptr || !t->active() || !hostile(a->side, t->side)) {
     return h;
   }
-  const float dist = tile_dist(from, t->pos);
-  if (dist > static_cast<float>(sight_range()) || !line_of_sight(from, t->pos)) {
+  const float range = dist(from, t->pos);
+  if (range > sight_range() || !line_of_sight(from, t->pos)) {
     return h;
   }
   h.visible = true;
   h.base_aim = a->aim + a->weapon.aim_bonus;
-  const float over = dist - static_cast<float>(a->weapon.optimal_range);
+  const float over = range - static_cast<float>(a->weapon.optimal_range);
   if (over > 0.f) {
     h.range_mod = -static_cast<int>(std::lround(over * 3.f));
   } else if (a->role == UnitRole::Assault) {
     h.range_mod = std::min(15, static_cast<int>(std::lround(-over * 3.f)));
-  } else if (a->role == UnitRole::Marksman && dist < 4.f) {
+  } else if (a->role == UnitRole::Marksman && range < 4.f) {
     h.range_mod = -10;
   }
   h.cover = t->is_vehicle() ? Cover::None : cover_against(t->pos, from);
@@ -544,140 +546,298 @@ HitChance Battle::hit_chance_from(int attacker, Point from, int target) const {
 // --- movement ----------------------------------------------------------------
 
 namespace {
-// Low cover can be vaulted on the way (extra cost) but not stood on.
-bool vaultable(TileKind k) {
-  return k == TileKind::Sandbags || k == TileKind::LowWall || k == TileKind::Barrier ||
-         k == TileKind::Crate || k == TileKind::Barrels;
-}
-bool passable(TileKind k) { return tile_walkable(k) || vaultable(k); }
+// Paths may brush an obstacle by this much: the fine cells are coarser than
+// the exact footprints, and a gap a soldier fits through must stay open.
+constexpr float k_brush = 0.06f;
+// Climbing over low cover is this much slower than walking.
+constexpr float k_climb = 2.5f;
 }  // namespace
 
-std::vector<std::uint16_t> Battle::distance_field(const Unit& u) const {
-  constexpr std::uint16_t inf = std::numeric_limits<std::uint16_t>::max();
-  std::vector<std::uint16_t> dist(map_.tiles.size(), inf);
-  using Node = std::pair<int, int>;  // cost, index
-  std::priority_queue<Node, std::vector<Node>, std::greater<>> open;
-  dist[map_.idx(u.pos)] = 0;
-  open.push({0, static_cast<int>(map_.idx(u.pos))});
-  std::vector<std::uint8_t> occupied(map_.tiles.size(), 0);
-  for (const auto& o : units_) {
-    if (o.active() && o.id != u.id) {
-      occupied[map_.idx(o.pos)] = 1;
-    }
+int MoveField::ap_for(float length) const noexcept {
+  const float extra = length - stride;
+  return extra <= 1e-3f ? 0 : static_cast<int>(std::ceil((extra - 1e-3f) / per_ap));
+}
+
+bool Battle::can_stand(int unit_id, Pos p) const {
+  const Unit* u = unit(unit_id);
+  if (u == nullptr || ground_.clearance(p, u->radius() + 0.1f) < u->radius() - 0.01f) {
+    return false;
   }
-  const int budget = u.mobility * 2 * 10;
-  static constexpr int k_dx[] = {1, -1, 0, 0, 1, 1, -1, -1};
-  static constexpr int k_dy[] = {0, 0, 1, -1, 1, -1, 1, -1};
-  while (!open.empty()) {
-    const auto [cost, index] = open.top();
-    open.pop();
-    if (cost > dist[static_cast<std::size_t>(index)]) {
+  return std::none_of(units_.begin(), units_.end(), [&](const Unit& o) {
+    return o.active() && o.id != u->id && dist(o.pos, p) < o.radius() + u->radius() - 0.02f;
+  });
+}
+
+namespace {
+
+/// Straight walk between two points over open ground only. Strides ahead by
+/// the room to spare around each point, so open ground costs little; close to
+/// something, where the fine cells are too coarse, it measures exactly.
+bool walkable_line(const Ground& g, const MoveField& f, Pos a, Pos b) {
+  constexpr float k_min_step = 0.2f;
+  const float len = dist(a, b);
+  if (len < 1e-4f) {
+    return true;
+  }
+  const Pos d = (b - a) * (1.f / len);
+  for (float t = k_min_step;;) {
+    const bool last = t >= len;
+    const Pos p = last ? b : a + d * t;
+    const int cell = g.cell_of(p);
+    const float slack = dist(p, g.cell_center(cell));
+    float room = f.room[static_cast<std::size_t>(cell)] - slack;  // at least this much
+    if (room < 0.f) {
+      if (room + 2.f * slack < 0.f) {
+        return false;
+      }
+      room = g.clearance(p, f.need + 0.1f) - f.need;
+      for (const auto& o : f.blockers) {
+        room = std::min(room, dist(p, o.at) - o.radius);
+      }
+      if (room < 0.f) {
+        return false;
+      }
+    }
+    if (last) {
+      return true;
+    }
+    t += std::max(k_min_step, room);
+  }
+}
+
+}  // namespace
+
+// Lazy Theta*: Dijkstra over the fine cells, but each cell's way back is the
+// last corner it can walk straight to, so distances are true walking
+// distances at any angle rather than counts of steps.
+MoveField Battle::move_field(int unit_id) const {
+  MoveField f;
+  const Unit* u = unit(unit_id);
+  if (u == nullptr || !u->active()) {
+    return f;
+  }
+  f.unit = unit_id;
+  f.origin = u->pos;
+  f.stride = u->stride;
+  f.per_ap = u->mobility;
+  f.ap = u->ap;
+  const float budget = f.range();
+  const int w = ground_.cells_w();
+  const int h = ground_.cells_h();
+  const auto n = static_cast<std::size_t>(w * h);
+  f.cost.assign(n, MoveField::k_unreachable);
+  f.from.assign(n, -1);
+  f.pass.assign(n, 0);
+  f.room.assign(n, -1.f);
+  if (budget <= 0.f) {
+    return f;
+  }
+  const float need = u->radius() - k_brush;
+  f.need = need;
+  const auto& all = ground_.clearance_cells();
+  const auto& hard = ground_.hard_clearance_cells();
+  for (std::size_t i = 0; i < n; ++i) {
+    f.room[i] = all[i] - need;
+    f.pass[i] = all[i] >= need ? 1 : !u->is_vehicle() && hard[i] >= need ? 2 : 0;
+  }
+  // Soldiers slip past their own, but not through the enemy or a hull.
+  constexpr float res = static_cast<float>(Ground::k_res);
+  for (const auto& o : units_) {
+    if (!o.active() || o.id == u->id ||
+        (!o.is_vehicle() && !u->is_vehicle() && !hostile(o.side, u->side))) {
       continue;
     }
-    const Point p{index % map_.width, index / map_.width};
-    for (int k = 0; k < 8; ++k) {
-      const Point q{p.x + k_dx[k], p.y + k_dy[k]};
-      if (!map_.in_bounds(q) || occupied[map_.idx(q)] != 0) {
-        continue;
-      }
-      const TileKind qk = map_.at(q).kind;
-      // Vehicles can't vault; infantry climbs over low cover.
-      if (u.is_vehicle() ? !tile_walkable(qk) : !passable(qk)) {
-        continue;
-      }
-      const bool diag = k >= 4;
-      if (diag) {
-        // No cutting corners past obstacles, and no diagonal vaults.
-        if (!tile_walkable(map_.at({p.x + k_dx[k], p.y}).kind) ||
-            !tile_walkable(map_.at({p.x, p.y + k_dy[k]}).kind) || !tile_walkable(qk)) {
-          continue;
+    const float r = (o.radius() + u->radius()) * 0.85f;
+    f.blockers.push_back({o.pos, r});
+    const float reach = r + Ground::k_clear_cap - need;  // as far as `room` looks
+    const int x0 = std::max(0, static_cast<int>((o.pos.x - reach) * res));
+    const int x1 = std::min(w - 1, static_cast<int>((o.pos.x + reach) * res));
+    const int y0 = std::max(0, static_cast<int>((o.pos.y - reach) * res));
+    const int y1 = std::min(h - 1, static_cast<int>((o.pos.y + reach) * res));
+    for (int y = y0; y <= y1; ++y) {
+      for (int x = x0; x <= x1; ++x) {
+        const auto i = static_cast<std::size_t>(y * w + x);
+        const float gap = dist(ground_.cell_center(y * w + x), o.pos) - r;
+        f.room[i] = std::min(f.room[i], gap);
+        if (gap < 0.f) {
+          f.pass[i] = 0;
         }
       }
-      const int nc = cost + (diag ? 14 : 10) + (tile_walkable(qk) ? 0 : 15);
-      if (nc > budget) {
-        continue;
-      }
-      if (nc < dist[map_.idx(q)]) {
-        dist[map_.idx(q)] = static_cast<std::uint16_t>(nc);
-        open.push({nc, static_cast<int>(map_.idx(q))});
-      }
     }
   }
-  return dist;
-}
 
-std::vector<std::uint8_t> Battle::reachable(int unit_id) const {
-  std::vector<std::uint8_t> out(map_.tiles.size(), 0);
-  const Unit* u = unit(unit_id);
-  if (u == nullptr || !u->active() || u->ap <= 0) {
-    return out;
-  }
-  const auto dist = distance_field(*u);
-  const int per_ap = u->mobility * 10;
-  for (std::size_t i = 0; i < dist.size(); ++i) {
-    if (dist[i] == 0 || dist[i] == std::numeric_limits<std::uint16_t>::max() ||
-        !tile_walkable(map_.tiles[i].kind)) {
-      continue;
-    }
-    const int cost = (dist[i] + per_ap - 1) / per_ap;
-    if (cost <= u->ap) {
-      out[i] = static_cast<std::uint8_t>(cost);
-    }
-  }
-  return out;
-}
-
-PathPlan Battle::plan_move(int unit_id, Point dest) const {
-  PathPlan plan;
-  const Unit* u = unit(unit_id);
-  if (u == nullptr || !map_.in_bounds(dest) || dest == u->pos ||
-      !tile_walkable(map_.at(dest).kind)) {
-    return plan;
-  }
-  const auto dist = distance_field(*u);
-  constexpr std::uint16_t inf = std::numeric_limits<std::uint16_t>::max();
-  if (dist[map_.idx(dest)] == inf) {
-    return plan;
-  }
-  const int per_ap = u->mobility * 10;
-  plan.ap_cost = (dist[map_.idx(dest)] + per_ap - 1) / per_ap;
-  if (plan.ap_cost > u->ap) {
-    plan.ap_cost = 0;
-    return plan;
-  }
-  // Walk back down the field.
-  Point p = dest;
-  plan.path.push_back(p);
+  const int start = ground_.cell_of(u->pos);
+  // Where a cell's way back leads: a corner cell, or the unit itself.
+  auto point_of = [&](std::int32_t c) { return c < 0 ? u->pos : ground_.cell_center(c); };
+  auto cost_of = [&](std::int32_t c) { return c < 0 ? 0.f : f.cost[static_cast<std::size_t>(c)]; };
   static constexpr int k_dx[] = {1, -1, 0, 0, 1, 1, -1, -1};
   static constexpr int k_dy[] = {0, 0, 1, -1, 1, -1, 1, -1};
-  while (p != u->pos) {
-    Point best = p;
-    int best_cost = dist[map_.idx(p)];
+  constexpr float cell = 1.f / res;
+  constexpr float diag = 1.41421356f / res;
+  // No squeezing diagonally past a corner.
+  auto cuts_corner = [&](int x, int y, int k) {
+    return k >= 4 && (f.pass[static_cast<std::size_t>(y * w + x + k_dx[k])] == 0 ||
+                      f.pass[static_cast<std::size_t>((y + k_dy[k]) * w + x)] == 0);
+  };
+  std::vector<std::uint8_t> done(n, 0);
+  // Bucket queue: cells wait in bands of distance narrower than one step, so
+  // taking them band by band is as good as sorting them.
+  constexpr float k_band = 0.125f;
+  std::vector<std::vector<std::int32_t>> bands(static_cast<std::size_t>(budget / k_band) + 2);
+  std::size_t band = 0;
+  auto push = [&](float c, std::int32_t q) {
+    bands[std::max(band, static_cast<std::size_t>(c / k_band))].push_back(q);
+  };
+  f.cost[static_cast<std::size_t>(start)] = dist(u->pos, ground_.cell_center(start));
+  f.pass[static_cast<std::size_t>(start)] = 1;
+  push(0.f, start);
+  while (band < bands.size()) {
+    if (bands[band].empty()) {
+      ++band;
+      continue;
+    }
+    const std::int32_t s = bands[band].back();
+    bands[band].pop_back();
+    const auto si = static_cast<std::size_t>(s);
+    if (done[si] != 0) {
+      continue;
+    }
+    const int x = s % w;
+    const int y = s / w;
+    if (s != start && f.pass[si] == 1 &&
+        !walkable_line(ground_, f, point_of(f.from[si]), ground_.cell_center(s))) {
+      // The shortcut runs into something: step from the best neighbour.
+      f.cost[si] = MoveField::k_unreachable;
+      for (int k = 0; k < 8; ++k) {
+        const int qx = x + k_dx[k];
+        const int qy = y + k_dy[k];
+        if (qx < 0 || qy < 0 || qx >= w || qy >= h) {
+          continue;
+        }
+        const std::int32_t q = qy * w + qx;
+        const auto qi = static_cast<std::size_t>(q);
+        if (done[qi] == 0 || cuts_corner(x, y, k)) {
+          continue;
+        }
+        const float c = f.cost[qi] + (k >= 4 ? diag : cell);
+        if (c < f.cost[si]) {
+          f.cost[si] = c;
+          f.from[si] = q;
+        }
+      }
+      if (f.cost[si] > budget) {
+        f.cost[si] = MoveField::k_unreachable;
+        continue;
+      }
+    }
+    done[si] = 1;
+    // From open ground, look back past this cell to the corner before it.
+    // While climbing, go cell by cell.
+    const bool climbing = f.pass[si] == 2;
+    const bool from_climb = f.from[si] >= 0 && f.pass[static_cast<std::size_t>(f.from[si])] == 2;
+    const std::int32_t corner = s == start ? -1 : climbing || from_climb ? s : f.from[si];
+    const Pos corner_p = point_of(corner);
+    const float corner_c = cost_of(corner);
     for (int k = 0; k < 8; ++k) {
-      const Point q{p.x + k_dx[k], p.y + k_dy[k]};
-      if (!map_.in_bounds(q)) {
+      const int qx = x + k_dx[k];
+      const int qy = y + k_dy[k];
+      if (qx < 0 || qy < 0 || qx >= w || qy >= h) {
         continue;
       }
-      const int c = dist[map_.idx(q)];
-      if (c == inf) {
+      const std::int32_t q = qy * w + qx;
+      const auto qi = static_cast<std::size_t>(q);
+      if (done[qi] != 0 || f.pass[qi] == 0 || cuts_corner(x, y, k)) {
         continue;
       }
-      const int step = (k >= 4 ? 14 : 10) + (tile_walkable(map_.at(p).kind) ? 0 : 15);
-      if (c + step == dist[map_.idx(p)] && c < best_cost) {
-        best = q;
-        best_cost = c;
+      float c;
+      std::int32_t back;
+      if (f.pass[qi] == 2) {
+        c = f.cost[si] + (k >= 4 ? diag : cell) * k_climb;
+        back = s;
+      } else {
+        c = corner_c + dist(corner_p, ground_.cell_center(q));
+        back = corner;
+      }
+      if (c < f.cost[qi] && c <= budget) {
+        f.cost[qi] = c;
+        f.from[qi] = back;
+        push(c, q);
       }
     }
-    if (best == p) {
-      plan.path.clear();
-      plan.ap_cost = 0;
-      return plan;
-    }
-    p = best;
-    plan.path.push_back(p);
   }
+  // Cells queued on a shortcut that was never confirmed are out of range.
+  for (std::size_t i = 0; i < n; ++i) {
+    if (done[i] == 0) {
+      f.cost[i] = MoveField::k_unreachable;
+    }
+  }
+  return f;
+}
+
+float Battle::reach_cost(const MoveField& f, Pos dest, std::int32_t& last) const {
+  float best = MoveField::k_unreachable;
+  last = -1;
+  if (f.unit < 0 || f.cost.empty()) {
+    return best;
+  }
+  if (walkable_line(ground_, f, f.origin, dest)) {
+    return dist(f.origin, dest);
+  }
+  const int w = ground_.cells_w();
+  const int h = ground_.cells_h();
+  const int c = ground_.cell_of(dest);
+  auto consider = [&](std::int32_t from, float base, Pos p) {
+    const float d = base + dist(p, dest);
+    if (d < best && walkable_line(ground_, f, p, dest)) {
+      best = d;
+      last = from;
+    }
+  };
+  for (int dy = -1; dy <= 1; ++dy) {
+    for (int dx = -1; dx <= 1; ++dx) {
+      const int x = c % w + dx;
+      const int y = c / w + dy;
+      if (x < 0 || y < 0 || x >= w || y >= h) {
+        continue;
+      }
+      const std::int32_t q = y * w + x;
+      const auto qi = static_cast<std::size_t>(q);
+      if (f.cost[qi] >= MoveField::k_unreachable) {
+        continue;
+      }
+      consider(q, f.cost[qi], ground_.cell_center(q));
+      const std::int32_t b = f.from[qi];
+      if (b >= 0 && f.pass[qi] == 1) {
+        consider(b, f.cost[static_cast<std::size_t>(b)], ground_.cell_center(b));
+      }
+    }
+  }
+  return best;
+}
+
+PathPlan Battle::plan_move(const MoveField& f, Pos dest) const {
+  PathPlan plan;
+  if (f.unit < 0 || dist(f.origin, dest) < 0.05f || !can_stand(f.unit, dest)) {
+    return plan;
+  }
+  std::int32_t last = -1;
+  const float length = reach_cost(f, dest, last);
+  if (length > f.range() + 1e-3f) {
+    return plan;
+  }
+  plan.length = length;
+  plan.ap_cost = f.ap_for(length);
+  plan.path.push_back(dest);
+  for (std::int32_t c = last; c >= 0; c = f.from[static_cast<std::size_t>(c)]) {
+    plan.path.push_back(ground_.cell_center(c));
+  }
+  plan.path.push_back(f.origin);
   std::reverse(plan.path.begin(), plan.path.end());
   return plan;
+}
+
+PathPlan Battle::plan_move(int unit_id, Pos dest) const {
+  return plan_move(move_field(unit_id), dest);
 }
 
 std::vector<int> Battle::visible_targets(int unit_id) const {
@@ -688,7 +848,7 @@ std::vector<int> Battle::visible_targets(int unit_id) const {
   }
   for (const auto& t : units_) {
     if (t.active() && hostile(u->side, t.side) &&
-        tile_dist(u->pos, t.pos) <= static_cast<float>(sight_range()) &&
+        dist(u->pos, t.pos) <= sight_range() &&
         line_of_sight(u->pos, t.pos)) {
       out.push_back(t.id);
     }
@@ -715,25 +875,38 @@ ActionError Battle::check_actor(int unit_id) const {
   return ActionError::None;
 }
 
-ActionError Battle::move(int unit_id, Point dest) {
-  if (const auto e = check_actor(unit_id); e != ActionError::None) {
+ActionError Battle::move(int unit_id, Pos dest) {
+  // A unit out of action points can still walk off what is left of its stride.
+  if (const auto e = check_actor(unit_id);
+      e != ActionError::None &&
+      !(e == ActionError::NoAp && unit(unit_id)->stride > 0.05f)) {
     return e;
   }
-  const PathPlan plan = plan_move(unit_id, dest);
-  if (plan.path.size() < 2 || plan.ap_cost <= 0) {
+  return walk(unit_id, plan_move(unit_id, dest));
+}
+
+ActionError Battle::walk(int unit_id, const PathPlan& plan) {
+  if (!plan.ok()) {
     return ActionError::Unreachable;
   }
   Unit& u = *mut_unit(unit_id);
   u.ap -= plan.ap_cost;
+  u.stride = std::max(0.f, u.stride + static_cast<float>(plan.ap_cost) * u.mobility - plan.length);
   u.overwatch = false;
-  std::vector<Point> walked;
-  walked.push_back(plan.path.front());
-  for (std::size_t i = 1; i < plan.path.size(); ++i) {
-    u.pos = plan.path[i];
-    walked.push_back(u.pos);
-    reaction_fire(u, walked);
-    if (!u.active()) {
-      break;
+  // Walk it in short steps: anyone on overwatch fires the moment the unit
+  // comes into view, wherever along the way that is.
+  constexpr float k_step = 0.5f;
+  std::vector<Pos> walked{plan.path.front()};
+  for (std::size_t i = 1; i < plan.path.size() && u.active(); ++i) {
+    const Pos a = plan.path[i - 1];
+    const Pos b = plan.path[i];
+    const int steps = std::max(1, static_cast<int>(std::ceil(dist(a, b) / k_step)));
+    for (int k = 1; k <= steps && u.active(); ++k) {
+      u.pos = k == steps ? b : a + (b - a) * (static_cast<float>(k) / static_cast<float>(steps));
+      reaction_fire(u, walked);
+    }
+    if (walked.back() != u.pos) {
+      walked.push_back(u.pos);
     }
   }
   if (walked.size() >= 2) {
@@ -748,7 +921,7 @@ ActionError Battle::move(int unit_id, Point dest) {
   return ActionError::None;
 }
 
-void Battle::reaction_fire(Unit& mover, std::vector<Point>& walked) {
+void Battle::reaction_fire(Unit& mover, std::vector<Pos>& walked) {
   for (auto& o : units_) {
     if (!mover.active()) {
       return;
@@ -766,6 +939,9 @@ void Battle::reaction_fire(Unit& mover, std::vector<Point>& walked) {
       continue;
     }
     // Flush the walked path so the animation shows the shot mid-move.
+    if (walked.back() != mover.pos) {
+      walked.push_back(mover.pos);
+    }
     if (walked.size() >= 2) {
       BattleEvent mv;
       mv.kind = BattleEvent::Kind::Move;
@@ -853,6 +1029,7 @@ ActionError Battle::fire(int unit_id, int target_id) {
     return ActionError::NoLineOfSight;
   }
   u.ap = 0;  // firing ends the unit's turn
+  u.stride = 0.f;
   u.overwatch = false;
   resolve_shot(u, *t, false, 0, BattleEvent::Kind::Shot);
   check_morale();
@@ -869,6 +1046,7 @@ ActionError Battle::set_overwatch(int unit_id) {
     return ActionError::NoAmmo;
   }
   u.ap = 0;
+  u.stride = 0.f;
   u.overwatch = true;
   BattleEvent ev;
   ev.kind = BattleEvent::Kind::Overwatch;
@@ -895,6 +1073,7 @@ ActionError Battle::suppress(int unit_id, int target_id) {
     return ActionError::NoLineOfSight;
   }
   u.ap = 0;
+  u.stride = 0.f;
   u.ammo -= 2;
   u.overwatch = false;
   t->suppressed_by = u.id;
@@ -909,7 +1088,7 @@ ActionError Battle::suppress(int unit_id, int target_id) {
   return ActionError::None;
 }
 
-ActionError Battle::throw_grenade(int unit_id, Point at) {
+ActionError Battle::throw_grenade(int unit_id, Pos at) {
   if (const auto e = check_actor(unit_id); e != ActionError::None) {
     return e;
   }
@@ -917,11 +1096,10 @@ ActionError Battle::throw_grenade(int unit_id, Point at) {
   if (u.grenades <= 0) {
     return ActionError::NoGrenades;
   }
-  if (!map_.in_bounds(at) ||
-      tile_dist(u.pos, at) > static_cast<float>(grenade_range())) {
+  if (!map_.in_bounds(tile_of(at)) || dist(u.pos, at) > grenade_range()) {
     return ActionError::OutOfRange;
   }
-  if (!line_of_sight(u.pos, at) && !tile_blocks_sight(map_.at(at).kind)) {
+  if (!line_of_sight(u.pos, at) && !tile_blocks_sight(map_.at(tile_of(at)).kind)) {
     return ActionError::NoLineOfSight;
   }
   u.ap -= 1;
@@ -934,25 +1112,32 @@ ActionError Battle::throw_grenade(int unit_id, Point at) {
   ev.at = at;
   ev.text = u.name + " throws a frag grenade";
   events_.push_back(ev);
-  for (int dy = -1; dy <= 1; ++dy) {
-    for (int dx = -1; dx <= 1; ++dx) {
-      const Point p{at.x + dx, at.y + dy};
-      if (!map_.in_bounds(p)) {
+  // Loose cover inside the blast is blown apart.
+  const Point c = tile_of(at);
+  bool broke = false;
+  for (int dy = -2; dy <= 2; ++dy) {
+    for (int dx = -2; dx <= 2; ++dx) {
+      const Point p{c.x + dx, c.y + dy};
+      if (!map_.in_bounds(p) || !tile_destructible(map_.at(p).kind) ||
+          dist(center_of(p), at) > blast_radius()) {
         continue;
       }
-      if (tile_destructible(map_.at(p).kind)) {
-        map_.at(p).kind = TileKind::Rubble;
-        BattleEvent ce;
-        ce.kind = BattleEvent::Kind::CoverDestroyed;
-        ce.at = p;
-        ce.unit = u.id;
-        events_.push_back(ce);
-      }
+      map_.at(p).kind = TileKind::Rubble;
+      broke = true;
+      BattleEvent ce;
+      ce.kind = BattleEvent::Kind::CoverDestroyed;
+      ce.at = center_of(p);
+      ce.unit = u.id;
+      events_.push_back(ce);
     }
   }
+  if (broke) {
+    ground_.build(map_);
+  }
   for (auto& t : units_) {
-    if (!t.active() || std::abs(t.pos.x - at.x) > 1 ||
-        std::abs(t.pos.y - at.y) > 1) {
+    // A vehicle is caught when the burst reaches its hull.
+    if (!t.active() ||
+        dist(t.pos, at) > blast_radius() + (t.is_vehicle() ? 0.4f : 0.f)) {
       continue;
     }
     BattleEvent hit;
@@ -985,7 +1170,7 @@ ActionError Battle::use_medkit(int unit_id, int target_id) {
   }
   if (t == nullptr || !t->active() || hostile(u.side, t->side) ||
       t->is_vehicle() || t->hp >= t->max_hp ||
-      std::max(std::abs(t->pos.x - u.pos.x), std::abs(t->pos.y - u.pos.y)) > 1) {
+      dist(t->pos, u.pos) > treat_range()) {
     return ActionError::InvalidTarget;
   }
   u.ap -= 1;
@@ -1040,6 +1225,7 @@ void Battle::start_side_turn() {
   for (auto& u : units_) {
     if (u.side == active_ && u.active()) {
       u.ap = 2;
+      u.stride = 0.f;
       u.overwatch = false;
     }
     // Suppression lasts until the suppressor's side moves again.
@@ -1063,6 +1249,7 @@ void Battle::end_turn() {
   for (auto& u : units_) {
     if (u.side == active_) {
       u.ap = 0;
+      u.stride = 0.f;
     }
   }
   for (int guard = 0; guard < 3; ++guard) {
@@ -1183,7 +1370,7 @@ std::vector<int> Battle::control_state() const {
     bool f = false;
     bool e = false;
     for (const auto& u : units_) {
-      if (!u.active() || tile_dist(u.pos, cp.at) > 3.5f) {
+      if (!u.active() || dist(u.pos, center_of(cp.at)) > 3.5f) {
         continue;
       }
       (friendly(u.side) ? f : e) = true;
@@ -1213,7 +1400,7 @@ float Battle::territory_secured01() const {
     bool f = false;
     bool e = false;
     for (const auto& u : units_) {
-      if (u.active() && tile_dist(u.pos, map_.control_points[i].at) <= 3.5f) {
+      if (u.active() && dist(u.pos, center_of(map_.control_points[i].at)) <= 3.5f) {
         (friendly(u.side) ? f : e) = true;
       }
     }

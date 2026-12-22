@@ -50,16 +50,17 @@ rasterizer are written in this repo.
   one region: a sector map that follows real state borders, with rivers,
   towns, roads, coasts, fields and mountains in every biome, and companies
   placed in their sectors.
-- **Tactical battles.** An isometric turn-based squad battle: move grid with
-  cover shields, line of sight, action points, reaction fire, and maps for
-  urban, desert, forest, plains, mountain, industrial, jungle, arctic and coast
+- **Tactical battles.** An isometric turn-based squad battle.
+  There is no grid: each unit walks anywhere within its reach, shown as an
+  outline on the ground, and takes cover behind what is really there. Line of
+  sight, action points, reaction fire, and maps for urban, desert, forest, plains, mountain, industrial, jungle, arctic and coast
   ground. Results feed back into the strategic map. Press `V` at any time to
   drop into the region in view.
 - **Save and load.** One save slot (`gsg_save.txt`). The simulation is
   deterministic, so the same choices from the same save give the same result.
 
-Units and props in battle are simple low-poly models built in code. They are
-placeholders until the core loop is settled.
+Units and props in battle are models built in code (soldiers, a BMP-2, BTR-60,
+T-72 and gun trucks); there are no imported assets.
 
 ## Status
 

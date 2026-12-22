@@ -2,6 +2,8 @@
 #include "gsg/tactical/battle.hpp"
 #include "gsg/tactical/engagement.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -69,7 +71,7 @@ void test_map() {
 }
 
 void test_biomes() {
-  // Every biome spawns a full squad on walkable tiles and resolves.
+  // Every biome spawns a full squad with room to stand, and resolves.
   for (Terrain t : {Terrain::Forest, Terrain::Industrial, Terrain::Jungle, Terrain::Arctic,
                     Terrain::Coast, Terrain::Mountain}) {
     auto setup = make_sample_setup(3);
@@ -77,7 +79,7 @@ void test_biomes() {
     const Battle b{setup};
     CHECK(b.player_squad().size() >= 8);
     for (const auto& u : b.units()) {
-      CHECK(tile_walkable(b.map().at(u.pos).kind));
+      CHECK(b.can_stand(u.id, u.pos));
     }
     const EngagementResult r = auto_resolve(setup);
     CHECK(r.turns >= 1 && r.turns <= 24);
@@ -89,14 +91,8 @@ void test_biomes() {
   CHECK(refine_biome(Terrain::Desert, 25.0, 0.0, 0.0) == Terrain::Desert);
 }
 
-// Infantry crosses open ground and climbs low cover (battle.cpp passable).
-bool infantry_passable(TileKind k) {
-  return tile_walkable(k) || k == TileKind::Sandbags || k == TileKind::LowWall ||
-         k == TileKind::Barrier || k == TileKind::Crate || k == TileKind::Barrels;
-}
-
 // Fix log item 24: denser compounds must not wall anyone in. Infantry can
-// reach every open tile of every biome from every other.
+// walk or climb from any open ground to any other, in every biome.
 void test_maps_are_connected() {
   const Terrain all[] = {Terrain::Urban, Terrain::Desert, Terrain::Forest,
                          Terrain::Plains, Terrain::Mountain, Terrain::Industrial,
@@ -104,38 +100,47 @@ void test_maps_are_connected() {
   for (Terrain t : all) {
     for (std::uint64_t seed = 1; seed <= 40; ++seed) {
       const BattleMap m = generate_map(t, seed);
-      std::vector<char> seen(static_cast<std::size_t>(m.width * m.height), 0);
-      std::vector<Point> stack;
-      int walkable = 0;
-      for (int y = 0; y < m.height; ++y) {
-        for (int x = 0; x < m.width; ++x) {
-          if (infantry_passable(m.at({x, y}).kind)) {
-            ++walkable;
-            if (stack.empty() && !seen[m.idx({x, y})]) {
-              stack.push_back({x, y});
-              seen[m.idx({x, y})] = 1;
-            }
-          }
-        }
+      Ground g;
+      g.build(m);
+      const auto& clear = g.hard_clearance_cells();
+      const float need = k_infantry_radius - 0.06f;
+      std::vector<char> seen(clear.size(), 0);
+      std::vector<int> stack;
+      int open = 0;
+      // Start from the roomiest spot on the map.
+      std::size_t from = 0;
+      for (std::size_t i = 0; i < clear.size(); ++i) {
+        open += clear[i] >= need ? 1 : 0;
+        from = clear[i] > clear[from] ? i : from;
       }
+      stack.push_back(static_cast<int>(from));
+      seen[from] = 1;
       int reached = 0;
       while (!stack.empty()) {
-        const Point p = stack.back();
+        const int c = stack.back();
         stack.pop_back();
         ++reached;
-        const Point next[] = {{p.x + 1, p.y}, {p.x - 1, p.y}, {p.x, p.y + 1}, {p.x, p.y - 1}};
+        const int x = c % g.cells_w();
+        const int y = c / g.cells_w();
+        const Point next[] = {{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}};
         for (const Point q : next) {
-          if (m.in_bounds(q) && !seen[m.idx(q)] && infantry_passable(m.at(q).kind)) {
-            seen[m.idx(q)] = 1;
-            stack.push_back(q);
+          if (q.x < 0 || q.y < 0 || q.x >= g.cells_w() || q.y >= g.cells_h()) {
+            continue;
+          }
+          const auto i = static_cast<std::size_t>(q.y * g.cells_w() + q.x);
+          if (!seen[i] && clear[i] >= need) {
+            seen[i] = 1;
+            stack.push_back(static_cast<int>(i));
           }
         }
       }
-      if (reached != walkable) {
-        std::fprintf(stderr, "  %s seed %llu: %d of %d passable tiles connected\n",
-                     terrain_name(t), static_cast<unsigned long long>(seed), reached, walkable);
+      // A nook of a few cells between trunks is not somewhere to be stuck:
+      // nobody can start there.
+      if (reached * 100 < open * 98) {
+        std::fprintf(stderr, "  %s seed %llu: %d of %d open cells connected\n",
+                     terrain_name(t), static_cast<unsigned long long>(seed), reached, open);
       }
-      CHECK(reached == walkable);
+      CHECK(reached * 100 >= open * 98);
     }
   }
 }
@@ -147,9 +152,9 @@ void test_spawn_and_squad() {
   int enemies = 0;
   int allies = 0;
   for (const auto& u : b.units()) {
-    CHECK(b.map().in_bounds(u.pos));
-    CHECK(tile_walkable(b.map().at(u.pos).kind));
-    CHECK(b.unit_at(u.pos) == &u);  // no two units share a tile
+    CHECK(b.map().in_bounds(tile_of(u.pos)));
+    CHECK(b.can_stand(u.id, u.pos));  // clear of walls and of each other
+    CHECK(b.unit_at(u.pos) == &u);
     CHECK(u.hp > 0 && u.hp <= u.max_hp);
     enemies += u.side == Side::Enemy ? 1 : 0;
     allies += u.side == Side::Allied ? 1 : 0;
@@ -160,41 +165,193 @@ void test_spawn_and_squad() {
   CHECK(!b.finished());
 }
 
+// A patrol on open farmland: nobody shoots, so moves run to the end.
+Battle quiet_battle(std::uint64_t seed, Terrain terrain = Terrain::Desert) {
+  auto setup = make_sample_setup(seed);
+  setup.terrain = terrain;
+  setup.patrol = true;
+  return Battle{setup};
+}
+
 void test_move_and_ap() {
-  Battle b{make_sample_setup(7)};
+  Battle b = quiet_battle(7);
   const int id = b.player_squad().front();
   const Unit start = *b.unit(id);
-  const auto reach = b.reachable(id);
-  CHECK(reach.size() == static_cast<std::size_t>(b.map().width * b.map().height));
-  // Find a 1-AP tile and walk there.
-  Point dest{-1, -1};
-  for (int y = 0; y < b.map().height && dest.x < 0; ++y) {
-    for (int x = 0; x < b.map().width; ++x) {
-      const Point p{x, y};
-      if (reach[b.map().idx(p)] == 1 && !(p.x == start.pos.x && p.y == start.pos.y)) {
-        dest = p;
-        break;
+  const MoveField f = b.move_field(id);
+  CHECK(f.cost.size() == b.ground().clearance_cells().size());
+  // Any spot will do, not just tile centres.
+  Pos dest{-1.f, -1.f};
+  for (int k = 0; k < 64 && dest.x < 0.f; ++k) {
+    const float a = static_cast<float>(k) * 0.37f;
+    const Pos p{start.pos.x + std::cos(a) * 3.3f, start.pos.y + std::sin(a) * 3.3f};
+    const PathPlan plan = b.plan_move(f, p);
+    if (plan.ok() && plan.length < 4.f) {
+      dest = p;
+    }
+  }
+  CHECK(dest.x >= 0.f);
+  const PathPlan plan = b.plan_move(id, dest);
+  CHECK(plan.ap_cost == 1);
+  CHECK(plan.path.front() == start.pos && plan.path.back() == dest);
+  CHECK(plan.length >= dist(start.pos, dest) - 1e-3f);
+  CHECK(b.move(id, dest) == ActionError::None);
+  CHECK(b.unit(id)->pos == dest);
+  CHECK(b.unit(id)->ap == start.ap - 1);
+  // The rest of that action's distance is still there to use, for free.
+  const float left = b.unit(id)->stride;
+  CHECK(std::fabs(left - (start.mobility - plan.length)) < 1e-3f);
+  const PathPlan back = b.plan_move(id, dest + (start.pos - dest) * 0.3f);
+  if (back.ok() && back.length < left) {
+    CHECK(back.ap_cost == 0);
+    CHECK(b.move(id, back.path.back()) == ActionError::None);
+    CHECK(b.unit(id)->ap == start.ap - 1);
+  }
+  // It does not carry over to an action that ends the turn, or to next turn.
+  CHECK(b.set_overwatch(id) == ActionError::None);
+  CHECK(b.unit(id)->stride == 0.f);
+  CHECK(b.move(id, start.pos) == ActionError::NoAp);
+
+  // Out of turn: enemies cannot act on the player's turn.
+  Battle c{make_sample_setup(7)};
+  for (const auto& u : c.units()) {
+    if (u.side == Side::Enemy && u.active()) {
+      CHECK(c.set_overwatch(u.id) == ActionError::NotYourTurn);
+      break;
+    }
+  }
+}
+
+// No grid: on clear ground a unit reaches the same distance in every
+// direction, and walks straight there.
+void test_movement_has_no_grid() {
+  int checked = 0;
+  for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+    const Battle b = quiet_battle(seed);
+    for (int id : b.player_squad()) {
+      const Unit& u = *b.unit(id);
+      const MoveField f = b.move_field(id);
+      for (int k = 0; k < 48; ++k) {
+        const float a = 6.2831853f * static_cast<float>(k) / 48.f;
+        const Pos dir{std::cos(a), std::sin(a)};
+        // Only directions with nothing in the way.
+        bool clear = true;
+        for (float t = 0.2f; t < u.mobility + 1.f && clear; t += 0.2f) {
+          clear = b.can_stand(id, u.pos + dir * t);
+        }
+        if (!clear) {
+          continue;
+        }
+        ++checked;
+        const PathPlan in = b.plan_move(f, u.pos + dir * (u.mobility - 0.02f));
+        const PathPlan out = b.plan_move(f, u.pos + dir * (u.mobility + 0.05f));
+        CHECK(in.ok() && in.ap_cost == 1);
+        CHECK(in.path.size() == 2);  // straight there
+        CHECK(out.ok() && out.ap_cost == 2);
       }
     }
   }
-  CHECK(dest.x >= 0);
-  if (dest.x >= 0) {
-    const PathPlan plan = b.plan_move(id, dest);
-    CHECK(plan.ap_cost == 1);
-    CHECK(!plan.path.empty());
-    CHECK(b.move(id, dest) == ActionError::None);
-    const Unit* u = b.unit(id);
-    if (u->alive && !u->routed) {
-      // Reaction fire can kill the mover; a survivor ends on the tile.
-      CHECK(u->pos.x == dest.x && u->pos.y == dest.y);
-      CHECK(u->ap == start.ap - 1);
+  CHECK(checked > 200);
+}
+
+// Every planned path keeps out of walls, is as long as it says, and costs
+// more when it climbs.
+void test_paths_are_walkable() {
+  int long_way = 0;
+  for (Terrain t : {Terrain::Urban, Terrain::Forest, Terrain::Industrial, Terrain::Coast}) {
+    for (std::uint64_t seed = 1; seed <= 5; ++seed) {
+      const Battle b = quiet_battle(seed, t);
+      Rng r{seed * 31 + 7};
+      for (int id : b.player_squad()) {
+        const Unit& u = *b.unit(id);
+        const MoveField f = b.move_field(id);
+        for (int k = 0; k < 40; ++k) {
+          const Pos dest{u.pos.x + (r.unit() - 0.5f) * 20.f, u.pos.y + (r.unit() - 0.5f) * 20.f};
+          const PathPlan plan = b.plan_move(f, dest);
+          if (!plan.ok()) {
+            continue;
+          }
+          float len = 0.f;
+          float tightest = 9.f;
+          for (std::size_t i = 0; i + 1 < plan.path.size(); ++i) {
+            const Pos a = plan.path[i];
+            const Pos c = plan.path[i + 1];
+            len += dist(a, c);
+            for (float q = 0.f; q <= 1.f; q += 0.05f) {
+              const Pos p = a + (c - a) * q;
+              for (const Obstacle& o : b.ground().obstacles()) {
+                if (u.is_vehicle() || !o.low) {
+                  tightest = std::min(tightest, dist(p, o.nearest(p)));
+                }
+              }
+            }
+          }
+          CHECK(plan.length >= len - 0.02f);
+          CHECK(plan.length <= f.range() + 0.01f);
+          // Never through a wall. Bodies may brush a corner, not enter it.
+          CHECK(tightest > (u.is_vehicle() ? 0.5f : 0.18f));
+          long_way += len > dist(u.pos, dest) + 0.5f ? 1 : 0;
+        }
+      }
     }
   }
-  // Out of turn: enemies cannot act on the player's turn.
-  for (const auto& u : b.units()) {
-    if (u.side == Side::Enemy && u.active()) {
-      CHECK(b.set_overwatch(u.id) == ActionError::NotYourTurn);
-      break;
+  CHECK(long_way > 20);  // some of them had to walk round something
+}
+
+void test_cover_and_sight() {
+  // One low wall and one high wall, each three tiles long, on empty ground.
+  BattleMap m;
+  m.width = 24;
+  m.height = 24;
+  m.terrain = Terrain::Desert;
+  m.tiles.assign(24 * 24, Tile{});
+  for (int x = 5; x <= 7; ++x) {
+    m.at({x, 10}).kind = TileKind::LowWall;
+    m.at({x + 8, 10}).kind = TileKind::Wall;
+  }
+  Ground g;
+  g.build(m);
+  const Pos low = g.snap_to_cover({6.3f, 11.0f}, k_infantry_radius);
+  CHECK(std::fabs(low.x - 6.3f) < 1e-4f && low.y < 11.05f);  // right up to the wall
+  CHECK(g.clearance(low) >= k_infantry_radius);
+  CHECK(g.best_cover_at(low) == Cover::Half);
+  CHECK(g.cover_against(low, {6.3f, 3.f}) == Cover::Half);   // from the front
+  CHECK(g.cover_against(low, {9.5f, 5.f}) == Cover::Half);   // at an angle
+  CHECK(g.cover_against(low, {6.3f, 18.f}) == Cover::None);  // from behind
+  CHECK(g.cover_against(low, {14.f, 10.8f}) == Cover::None); // along the wall
+  CHECK(g.line_of_sight(low, {6.3f, 3.f}));                  // over the top
+  const Pos high = g.snap_to_cover({14.5f, 11.0f}, k_infantry_radius);
+  CHECK(!g.line_of_sight(high, {14.5f, 3.f}));               // not through it
+  const Pos corner = g.snap_to_cover({15.6f, 11.0f}, k_infantry_radius);
+  CHECK(g.line_of_sight(corner, {16.6f, 3.f}));               // past the end
+  CHECK(g.cover_against(corner, {15.6f, 3.f}) == Cover::Full);
+  // Out in the open there is nothing to snap to.
+  const Pos open{3.21f, 3.87f};
+  CHECK(g.snap_to_cover(open, k_infantry_radius) == open);
+  CHECK(g.best_cover_at(open) == Cover::None);
+  // Sight is mutual, everywhere.
+  Ground town;
+  town.build(generate_map(Terrain::Urban, 4));
+  Rng r{5};
+  for (int i = 0; i < 4000; ++i) {
+    const Pos a{r.unit() * 24.f, r.unit() * 24.f};
+    const Pos c{r.unit() * 24.f, r.unit() * 24.f};
+    CHECK(town.line_of_sight(a, c) == town.line_of_sight(c, a));
+  }
+}
+
+// Whole battles never leave anyone standing in a wall or in someone else.
+void test_nobody_overlaps() {
+  for (Terrain t : {Terrain::Urban, Terrain::Forest, Terrain::Industrial}) {
+    auto setup = make_sample_setup(21);
+    setup.terrain = t;
+    Battle b{setup};
+    for (int turn = 0; turn < 12 && !b.finished(); ++turn) {
+      b.run_ai_turn();
+      for (const auto& u : b.units()) {
+        if (u.active()) {
+          CHECK(b.can_stand(u.id, u.pos));
+        }
+      }
     }
   }
 }
@@ -222,10 +379,8 @@ void test_hit_chance_and_cover() {
       }
     }
   }
-  // Line of sight is symmetric on open ground.
-  const Point a{0, 0};
-  const Point c{0, 0};
-  CHECK(b.line_of_sight(a, c));
+  const Pos a{0.5f, 0.5f};
+  CHECK(b.line_of_sight(a, a));
 }
 
 void test_auto_resolve() {
@@ -387,6 +542,10 @@ int main() {
   test_biomes();
   test_spawn_and_squad();
   test_move_and_ap();
+  test_movement_has_no_grid();
+  test_paths_are_walkable();
+  test_cover_and_sight();
+  test_nobody_overlaps();
   test_maps_are_connected();
   test_overwatch_and_reload();
   test_hit_chance_and_cover();

@@ -26,14 +26,20 @@ int main(int argc, char** argv) {
   for (auto& u : b.units()) {
     Mesh m;
     if (u.is_vehicle()) {
-      if (u.side == Side::Enemy || u.group == "ALLIED TECHNICAL") build_technical(m, u.side == Side::Enemy, false);
-      else build_apc(m, false);
+      VehicleLook look;
+      look.kind = u.side == Side::Enemy || u.group == "ALLIED TECHNICAL" ? VehicleKind::Pickup : VehicleKind::Btr;
+      look.insurgent = u.side == Side::Enemy;
+      build_vehicle(m, look);
     } else {
-      SoldierLook look{u.militia, u.role, static_cast<std::uint32_t>(u.id * 13 + 5)};
-      SoldierPose pose; pose.crouch = b.best_cover_at(u.pos) != Cover::None ? 1.f : 0.f;
+      SoldierLook look;
+      look.militia = u.militia;
+      look.role = u.role;
+      look.seed = static_cast<std::uint32_t>(u.id * 13 + 5);
+      SoldierPose pose;
+      pose.crouch = b.best_cover_at(u.pos) != Cover::None ? 1.f : 0.f;
       build_soldier(m, look, pose);
     }
-    Xf xf; xf.pos = {u.pos.x + 0.5f, 0.f, u.pos.y + 0.5f};
+    Xf xf; xf.pos = {u.pos.x, 0.f, u.pos.y};
     xf.yaw = u.side == Side::Enemy ? 2.4f : -0.8f;
     units.append(m, xf);
   }

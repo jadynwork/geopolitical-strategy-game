@@ -37,7 +37,7 @@ Jadyn's question: the region view gives the RTS feel, but the squad view one ste
 - **Population (P):** demographics per region, groups, inequality, mood, state-driven events.
 - **Stability and rebellion (P):** drivers vs responses; stages grumbling → protests → strikes/riots → insurgency → civil war/secession; rebel regions take their industry, tax, units.
 - **Diplomacy (P):** relations from history/trade/ideology/actions; treaties with obligations; sanctions through the trade model; espionage; international bodies; war needs justification; reputation (nukes, broken promises).
-- **Military (P):** force structure, procurement, logistics, mobilization, nuclear deterrence, war support. Tactical: grid, AP, cover, LOS, fog; units from the strategic army; terrain from region; one shared combat rule set for played and auto-resolved fights; early headless scaling benchmark; compact flat-array unit records.
+- **Military (P):** force structure, procurement, logistics, mobilization, nuclear deterrence, war support. Tactical: turn-based free movement (no grid since D-049), AP, cover, LOS, fog; units from the strategic army; terrain from region; one shared combat rule set for played and auto-resolved fights; early headless scaling benchmark; compact flat-array unit records.
 - **AI (P):** goals, budget, memory; same rules and economy as the player; stated war reasons; difficulty from smarts not cheats; every decision logs its reason.
 - **Modes (P):** sandbox, scenarios, loss and optional victory conditions, history screen.
 - **UI (P):** globe with overlays and side panels; tables, graphs over time, cause-chain view; advisor/news feed; sound later.

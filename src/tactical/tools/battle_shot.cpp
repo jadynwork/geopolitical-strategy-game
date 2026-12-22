@@ -52,12 +52,12 @@ int main(int argc, char** argv) {
   gsg::draw::Image img(w, h);
   screen.render(img);
   screen.debug_select(2);
-  const int hx = argc > 6 ? std::atoi(argv[5]) : -1;
-  const int hy = argc > 6 ? std::atoi(argv[6]) : -1;
-  if (hx >= 0) {
-    screen.debug_hover_tile(hx, hy);
+  const float hx = argc > 6 ? static_cast<float>(std::atof(argv[5])) : -1.f;
+  const float hy = argc > 6 ? static_cast<float>(std::atof(argv[6])) : -1.f;
+  if (hx >= 0.f) {
+    screen.debug_hover(hx, hy);
   } else {
-    screen.debug_hover_cover_tile();
+    screen.debug_hover_cover();
   }
   screen.debug_ambient(8);
   screen.render(img);
