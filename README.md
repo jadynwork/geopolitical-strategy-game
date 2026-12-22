@@ -219,7 +219,7 @@ peace, the player country, `--world DIR` for another data pack, and
 | `data/terrain/` | World colour and elevation, imagery theaters, map features |
 | `data/fonts/` | Inter and a Tabler Icons subset, with licences |
 | `tests/` | Simulation tests and the balance diagnostic |
-| `docs/` | Economy plan and decision records |
+| `docs/` | Game design (`DESIGN.md`), economy plan and decision records |
 
 ## CI
 
