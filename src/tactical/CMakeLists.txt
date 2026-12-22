@@ -77,3 +77,8 @@ add_executable(gsg_tactical_tests tests/test_tactical.cpp)
 target_link_libraries(gsg_tactical_tests PRIVATE gsg_tactical_core)
 target_compile_options(gsg_tactical_tests PRIVATE ${_gsg_tac_warn})
 add_test(NAME gsg_tactical_rules COMMAND gsg_tactical_tests)
+
+add_executable(gsg_tactical_gpu_record_tests tests/test_gpu_record.cpp)
+target_link_libraries(gsg_tactical_gpu_record_tests PRIVATE gsg_tactical)
+target_compile_options(gsg_tactical_gpu_record_tests PRIVATE ${_gsg_tac_warn})
+add_test(NAME gsg_tactical_gpu_record COMMAND gsg_tactical_gpu_record_tests)

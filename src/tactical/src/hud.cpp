@@ -20,6 +20,23 @@ inline void blend_px(Image& img, int x, int y, Rgba c, int cover) {
   b[i] = static_cast<std::uint8_t>((c.r * a + b[i] * (255 - a)) / 255);
   b[i + 1] = static_cast<std::uint8_t>((c.g * a + b[i + 1] * (255 - a)) / 255);
   b[i + 2] = static_cast<std::uint8_t>((c.b * a + b[i + 2] * (255 - a)) / 255);
+  // Coverage accumulates in alpha, so a HUD drawn on a transparent image is
+  // premultiplied and composites over the GPU battle view (fix log item 23).
+  // Over an opaque image alpha stays 255 and nothing changes.
+  b[i + 3] = static_cast<std::uint8_t>(a + b[i + 3] * (255 - a) / 255);
+}
+
+// Text coverage, blended like blend_px (opaque colour, alpha from coverage).
+void blit_text(Image& img, int x0, int y0, int w, int h, const std::uint8_t* cov, Rgba c) {
+  c.a = 255;
+  for (int row = 0; row < h; ++row) {
+    for (int col = 0; col < w; ++col) {
+      const std::uint8_t k = cov[static_cast<std::size_t>(row * w + col)];
+      if (k != 0) {
+        blend_px(img, x0 + col, y0 + row, c, k);
+      }
+    }
+  }
 }
 
 }  // namespace
@@ -165,9 +182,9 @@ int TextCache::draw(Image& img, int x, int y, std::string_view text, int px, Rgb
                     bool bold) {
   const bool mono_bold = bold && gsg::text::face_loaded(gsg::text::Face::MonoBold);
   const Entry& e = get(text, px, mono_bold);
-  img.blit_coverage(x, y, e.w, e.h, e.cov.data(), c);
+  blit_text(img, x, y, e.w, e.h, e.cov.data(), c);
   if (bold && !mono_bold) {
-    img.blit_coverage(x + 1, y, e.w, e.h, e.cov.data(), c);
+    blit_text(img, x + 1, y, e.w, e.h, e.cov.data(), c);
   }
   return e.w - 2 + (bold && !mono_bold ? 1 : 0);
 }
