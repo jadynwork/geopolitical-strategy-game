@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gsg/text/icons.hpp"
+#include "gsg/ui/market_page.hpp"
 #include "gsg/ui/ui.hpp"
 
 #include <array>
@@ -119,7 +120,7 @@ enum class PlayTab : std::uint8_t {
   Policy,
   Military,
   Diplomacy,
-  Trade,
+  Trade,  ///< the Market page
 };
 
 inline constexpr std::size_t k_play_tab_count = 5;
@@ -407,7 +408,10 @@ struct PlayHud {
 
   /// One column each.
   std::vector<PlayCard> military;
+  /// Under the market's shelf: one card with the country's trade figures.
   std::vector<PlayCard> trade;
+  MarketPage market;
+  Rect market_strip{};  ///< where the trade figures go, set by the layout
 
   /// Widgets that belong to one page: visible only while `tab` is that page
   /// and they are not in `content_hidden`.
@@ -418,6 +422,16 @@ struct PlayHud {
 };
 
 [[nodiscard]] PlayHud build_play_hud(int width, int height);
+
+/// The Market page (market_page.hpp): makes its widgets, fills them, and places
+/// them from (x, y) across `w`, returning the first free row. build_play_hud
+/// and layout_play_hud call the first and the last.
+void build_market_page(PlayHud& hud);
+void set_market(PlayHud& hud, const MarketView& view);
+int place_market_page(PlayHud& hud, int x, int y, int w);
+
+/// What a click on this widget asks of the market, or nullopt for any other.
+[[nodiscard]] std::optional<MarketClick> market_click(const PlayHud& hud, WidgetId id);
 
 /// Reposition the top bar, tab bar and the cards of the current page for a
 /// new window size. Does not reset label text.

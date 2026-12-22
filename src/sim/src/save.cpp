@@ -350,6 +350,40 @@ void read_offers(const std::unordered_map<std::string, std::string>& map, Offers
   }
 }
 
+/// Market contracts (market.hpp). Optional keys inside v54.
+void write_market(std::ostream& out, const MarketState& s) {
+  out << "market_hired_count=" << s.hired.size() << '\n';
+  for (std::size_t i = 0; i < s.hired.size(); ++i) {
+    const auto& h = s.hired[i];
+    out << key_for("market_hired", i, "company") << '=' << h.company << '\n';
+    out << key_for("market_hired", i, "name") << '=' << h.name << '\n';
+    out << key_for("market_hired", i, "hirer") << '=' << h.hirer << '\n';
+    out << key_for("market_hired", i, "home") << '=' << h.home << '\n';
+    out << key_for("market_hired", i, "home_region") << '=' << h.home_region << '\n';
+    out << key_for("market_hired", i, "day_ends") << '=' << h.day_ends << '\n';
+  }
+}
+
+void read_market(const std::unordered_map<std::string, std::string>& map, MarketState& s) {
+  if (!map.contains("market_hired_count")) {
+    return;
+  }
+  const auto u64 = [&](const std::string& key) {
+    return parse_u64(require_key(map, key), key.c_str());
+  };
+  const auto n = u64("market_hired_count");
+  for (std::size_t i = 0; i < n; ++i) {
+    HiredCompany h;
+    h.company = static_cast<std::uint32_t>(u64(key_for("market_hired", i, "company")));
+    h.name = require_key(map, key_for("market_hired", i, "name"));
+    h.hirer = require_key(map, key_for("market_hired", i, "hirer"));
+    h.home = require_key(map, key_for("market_hired", i, "home"));
+    h.home_region = require_key(map, key_for("market_hired", i, "home_region"));
+    h.day_ends = u64(key_for("market_hired", i, "day_ends"));
+    s.hired.push_back(std::move(h));
+  }
+}
+
 void read_forces(const std::unordered_map<std::string, std::string>& map, ForcesState& f) {
   f.clear();
   const auto u64 = [&](const std::string& key) { return parse_u64(require_key(map, key), key.c_str()); };
@@ -1096,6 +1130,7 @@ std::string serialize_simulation(const Simulation& sim) {
   write_inertia(out, world);
   write_forces(out, world.forces());
   write_offers(out, world.offers());
+  write_market(out, world.market());
   return out.str();
 }
 
@@ -1784,6 +1819,7 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   }
   // else: v2–v46 have no companies, engagements or resource sites
   read_offers(map, world.offers());
+  read_market(map, world.market());
   // Runtime parts (region map, resolver) stay with the live game.
   world.forces().adopt_runtime(sim.world().forces());
 

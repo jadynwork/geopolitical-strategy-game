@@ -310,32 +310,16 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   gsg::ui::set_tile(hud, forces[6], std::to_string(tired), TextStyle::Warning);
 }
 
-void refresh_trade_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
-                        const gsg::CountryState& c) {
-  // Exports and imports share one scale, so the longer bar is the bigger flow.
-  const double most = std::max(c.goods_exports, c.goods_imports);
-  const auto flow = [&](double amount) {
-    MeterView v;
-    v.level = most > 0.0 ? amount / most : 0.0;
-    v.value = format_fixed(amount, 0) + " units";
-    return v;
-  };
-  gsg::ui::set_meter(hud, hud.trade[0].meters[0], flow(c.goods_exports));
-  gsg::ui::set_meter(hud, hud.trade[0].meters[1], flow(c.goods_imports));
-
-  // Supply chains (stage 6a) and what makes them resilient (P2e).
-  MeterView none;
-  none.value = k_no_data;
+void refresh_trade_strip(gsg::ui::PlayHud& hud, const gsg::CountryState& c) {
+  const auto& tiles = hud.trade[0].tiles;
+  gsg::ui::set_tile(hud, tiles[0], format_fixed(c.goods_exports, 0));
+  gsg::ui::set_tile(hud, tiles[1], format_fixed(c.goods_imports, 0));
+  // Supply chains (stage 6a) and how fast they can be rerouted (P2e).
   const double supplied = c.industry.supply_factor;
-  const double missing = c.industry_explain.missing;
-  gsg::ui::set_meter(hud, hud.trade[1].meters[0],
-                     c.industry.active() ? share_meter(supplied, tone_low_bad(supplied, 0.98, 0.90))
-                                         : none);
-  gsg::ui::set_meter(hud, hud.trade[1].meters[1],
-                     c.industry.trades() ? share_meter(missing, tone_high_bad(missing, 0.02, 0.10))
-                                         : none);
-  gsg::ui::set_meter(hud, hud.trade[2].meters[0], engine_meter(world, c, 0));
-  gsg::ui::set_meter(hud, hud.trade[2].meters[1], share_meter(gsg::immediate_diversion(c)));
+  const auto tone = tone_low_bad(supplied, 0.98, 0.90);
+  gsg::ui::set_tile(hud, tiles[2], c.industry.active() ? format_percent(supplied) : k_no_data,
+                    tone == TextStyle::Body ? TextStyle::Heading : tone);
+  gsg::ui::set_tile(hud, tiles[3], format_percent(gsg::immediate_diversion(c)));
 }
 
 void clear_cards(gsg::ui::PlayHud& hud, const std::vector<gsg::ui::PlayCard>& cards) {
@@ -353,7 +337,7 @@ void clear_cards(gsg::ui::PlayHud& hud, const std::vector<gsg::ui::PlayCard>& ca
 
 } // namespace
 
-// Military and trade pages.
+// The Military page, and the trade figures on the Market page.
 void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   const auto* c = world.find_country(world.player_country());
   if (!c) {
@@ -362,7 +346,7 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     return;
   }
   refresh_military_page(hud, world, *c);
-  refresh_trade_page(hud, world, *c);
+  refresh_trade_strip(hud, *c);
 }
 
 } // namespace gsg::game

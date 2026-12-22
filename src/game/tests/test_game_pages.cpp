@@ -1,8 +1,10 @@
 // Page contents that need a live world: the country menu, the start screens and
 // the politics line.
 #include "gsg/data/loader.hpp"
+#include "gsg/game/market.hpp"
 #include "gsg/game/menus.hpp"
 #include "gsg/game/play_pages.hpp"
+#include "gsg/sim/market.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/text/raster.hpp"
 
@@ -51,6 +53,77 @@ void test_country_menu(gsg::WorldState& world) {
   expect(!entry(menu, A::SendAid) && !entry(menu, A::SellFood) && !entry(menu, A::ProposeAlliance),
          "closed and pointless actions are left out");
   (void)world.set_war("USA", "FRA", false);
+}
+
+void test_market(gsg::WorldState& world) {
+  using Click = gsg::ui::MarketClick;
+  using W = Click::What;
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  const auto& page = hud.market;
+  const auto text = [&](gsg::ui::WidgetId id) { return hud.ui.find(id)->text; };
+  const auto hidden = [&](gsg::ui::WidgetId id) {
+    return std::find(hud.content_hidden.begin(), hud.content_hidden.end(), id) !=
+           hud.content_hidden.end();
+  };
+  gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Trade);
+  MarketFocus focus;
+  focus.aisle = MarketAisle::Troops;
+
+  // The country menu leads here with that country first.
+  const auto menu = country_menu_entries(world, "CAN");
+  expect(std::any_of(menu.begin(), menu.end(),
+                     [](const auto& e) { return e.action == k_open_market_action; }),
+         "the country menu opens the market");
+  expect(world.set_trade_pact("USA", "CAN", true), "a trade agreement is signed");
+  focus.partner = "CAN";
+  refresh_market(hud, world, focus);
+  expect(text(page.rows[0].who) == "Canada" && !hidden(page.rows[0].button),
+         "a partner's company is for hire");
+
+  const double before = world.find_country("USA")->treasury;
+  expect(!click_market(world, focus, {W::Row, 0}).empty(), "hiring says what happened");
+  expect(world.market().hired.size() == 1 && world.find_country("USA")->treasury < before,
+         "the company is hired and paid for");
+  refresh_market(hud, world, focus);
+  expect(!hidden(page.deals[0].text) && text(page.deals[0].text).ends_with("from Canada"),
+         "the contract is listed");
+  expect(!click_market(world, focus, {W::Deal, 0}).empty() && world.market().hired.empty(),
+         "a hired company can be sent home");
+
+  // Without the agreement the row says what is missing.
+  (void)world.set_trade_pact("USA", "CAN", false);
+  const double stance = world.stance_toward("CAN", "USA");
+  (void)world.set_stance("CAN", "USA", 0.0);
+  (void)world.set_stance("USA", "CAN", 0.0);
+  refresh_market(hud, world, focus);
+  expect(hidden(page.rows[0].button) && text(page.rows[0].reason) == "Needs a trade agreement",
+         "a closed row says what would open it");
+  expect(click_market(world, focus, {W::Row, 0}).empty() && world.market().hired.empty(),
+         "a closed row does nothing");
+  (void)world.set_stance("CAN", "USA", stance);
+
+  // Goods: one click moves them and the money.
+  focus = {};
+  (void)click_market(world, focus, {W::Aisle, static_cast<std::size_t>(MarketAisle::Goods)});
+  expect(focus.aisle == MarketAisle::Goods, "an aisle is opened");
+  refresh_market(hud, world, focus);
+  if (!hidden(page.rows[0].button)) {
+    const double money = world.find_country("USA")->treasury;
+    expect(click_market(world, focus, {W::Row, 0}).starts_with("Bought food from "),
+           "buying says what was bought");
+    expect(world.find_country("USA")->treasury < money, "and it is paid for");
+  } else {
+    expect(false, "somebody sells food");
+  }
+  expect(click_market(world, focus, {W::More, 0}).empty(), "More only turns the page");
+
+  using B = gsg::MarketBlock;
+  for (int b = static_cast<int>(B::War); b <= static_cast<int>(B::TooMany); ++b) {
+    for (const bool selling : {false, true}) {
+      const auto why = market_block_text(static_cast<B>(b), selling);
+      expect(!why.empty() && why.size() <= 32, "each reason is short");
+    }
+  }
 }
 
 void test_offers(gsg::WorldState& world) {
@@ -361,6 +434,8 @@ int main() {
   sim.load_world_data(*loaded.world);
   expect(sim.world().set_player_country("USA"), "player country is set");
   test_country_menu(sim.world());
+  gsg::seed_starting_forces(sim.world());
+  test_market(sim.world());
   test_offers(sim.world());
   test_politics_line(sim.world());
   (void)sim.world().seed_starting_programs({});

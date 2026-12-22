@@ -69,6 +69,9 @@ struct Widget {
   double mark = -1.0;
   /// Bar only: `level` runs from -1 to 1 and fills from the middle.
   bool centered = false;
+  /// Clicks and hovers go to whatever is under it (text on a card that is a
+  /// button).
+  bool click_through = false;
   /// Pixels from the top of a panel to a 1px rule. 0 draws none.
   int divider = 0;
 

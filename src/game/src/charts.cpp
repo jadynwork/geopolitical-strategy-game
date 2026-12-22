@@ -542,7 +542,7 @@ void refresh_cause_panels(CausePanels& causes, gsg::ui::Ui& ui,
         const bool none = i == 0 && card.topic;
         (void)ui.set_label_text(row.name, !none                                  ? ""
                                           : *card.topic == gsg::CauseTopic::Trade
-                                              ? "Right-click a country on the map to trade"
+                                              ? "Trade agreements and sales show up here"
                                               : "Nothing is moving it");
         (void)ui.set_label_style(row.name, none ? TextStyle::Muted : TextStyle::Body);
         (void)ui.set_label_text(row.amount, "");

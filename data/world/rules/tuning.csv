@@ -60,6 +60,14 @@ DiplomacyParams.k_energy_gdp_share,0.04
 DiplomacyParams.k_materials_gdp_share,0.03
 DiplomacyParams.k_deal_pact_discount,0.1
 DiplomacyParams.k_deal_relation_bonus,0.02
+MarketParams.k_distrust_relation,-0.15
+MarketParams.k_partner_relation,0.35
+MarketParams.k_basic_price,1.25
+MarketParams.k_ally_price,0.9
+MarketParams.k_hire_fee_share,0.35
+MarketParams.k_hire_min_strength,0.8
+MarketParams.k_hire_loss_relation,0.15
+MarketParams.k_ai_hire_reserve,6.0
 OfferParams.k_regime_gap,0.1
 OfferParams.k_trade_stance,0.5
 OfferParams.k_trade_market,0.35

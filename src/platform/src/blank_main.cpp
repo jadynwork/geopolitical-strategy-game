@@ -1130,6 +1130,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::uint64_t day = 0;
     } diplo_reply;
     CrisisFocus crisis_focus;
+    MarketFocus market_focus;
     // Time was running when an offer came in, so it runs on once answered.
     bool resume_after_offer = false;
     int law_hint = -1;  // law row under the pointer; its effects show instead
@@ -1160,6 +1161,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
       refresh_offers(hud, sim.world());
       refresh_info_cards(hud, sim.world());
+      refresh_market(hud, sim.world(), market_focus);
       // Place the top bar from the strings just written so a longer frame
       // time cannot sit on top of Regions or the Save button.
       gsg::ui::layout_play_hud(hud, window.width(), window.height());
@@ -1170,6 +1172,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       screen = AppScreen::Playing;
       selection = std::nullopt;
       crisis_focus = {};
+      market_focus = {};
       grab_point.reset();
       was_primary_down = false;
       gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Globe);
@@ -2047,14 +2050,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           } else if (const auto action =
                          hit ? gsg::ui::country_menu_action(hud, *hit) : std::nullopt) {
             const std::string target = hud.country_menu.target;
-            const auto act = static_cast<gsg::DiploAction>(*action);
-            const auto res = gsg::perform_diplomacy(
-                sim.world(), sim.world().player_country(), target, act);
-            gsg::ui::set_country_menu_result(
-                hud, country_action_text(sim.world(), target, act, res), res.done);
-            refresh_country_menu();
-            refresh_diplomacy(hud, sim.world(), selection);
-            gsg::ui::layout_play_hud(hud, window.width(), window.height());
+            if (*action == k_open_market_action) {
+              market_focus.partner = target;
+              market_focus.first = 0;
+              gsg::ui::close_country_menu(hud);
+              gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Trade);
+              refresh_playing_labels();
+            } else {
+              const auto act = static_cast<gsg::DiploAction>(*action);
+              const auto res = gsg::perform_diplomacy(
+                  sim.world(), sim.world().player_country(), target, act);
+              gsg::ui::set_country_menu_result(
+                  hud, country_action_text(sim.world(), target, act, res), res.done);
+              refresh_country_menu();
+              refresh_diplomacy(hud, sim.world(), selection);
+              gsg::ui::layout_play_hud(hud, window.width(), window.height());
+            }
           } else if (!gsg::ui::country_menu_contains(hud, pointer.click_x,
                                                      pointer.click_y)) {
             gsg::ui::close_country_menu(hud);
@@ -2089,8 +2100,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             } else if (hit == hud.menu_btn) {
               return_to_menu();
             } else if (auto tab = gsg::ui::tab_for_button(hud, *hit); tab) {
+              market_focus.partner.clear();
               gsg::ui::set_play_tab(hud, *tab);
-              gsg::ui::layout_play_hud(hud, window.width(), window.height());
+              refresh_playing_labels();
+              dirty = true;
+            } else if (const auto want = gsg::ui::market_click(hud, *hit); want) {
+              const std::string result = click_market(sim.world(), market_focus, *want);
+              if (!result.empty()) {
+                (void)hud.ui.set_label_text(hud.message_label, result);
+              }
+              refresh_playing_labels();
               dirty = true;
             } else if (const auto row = gsg::ui::offer_row_for_button(hud, *hit); row) {
               const auto& open = sim.world().offers().open;
