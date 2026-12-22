@@ -391,7 +391,8 @@ void close_crisis(WorldState& world, std::uint32_t id, CrisisEnd how) {
       case CrisisEnd::Passed:
       case CrisisEnd::CauseGone: o.respite_until = day + CP::k_respite_talks_days; break;
       case CrisisEnd::Deal:
-      case CrisisEnd::War: break;
+      case CrisisEnd::War:
+      case CrisisEnd::TargetStruck: break;
     }
   }
   std::erase_if(f.grievances(), [&](const Grievance& g) {
@@ -513,6 +514,7 @@ std::string crisis_outcome_text(const WorldState& world, const CrisisOutcome& o,
       return me ? "You talked " + a + " down" : a + " and " + t + " talked it out";
     case CrisisEnd::Deal: return a + " took the money and left " + t + " alone";
     case CrisisEnd::BluffCalled: return (me ? std::string("You") : t) + " called " + whose + " bluff";
+    case CrisisEnd::TargetStruck: return (me ? std::string("You") : t) + " attacked " + a + " first";
   }
   return {};
 }

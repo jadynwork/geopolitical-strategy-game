@@ -164,8 +164,8 @@ CrisisResult perform_crisis_move(WorldState& world, std::string_view actor,
                               std::string_view target) noexcept;
 
 /// The crisis is over: record how it ended, set the grievance it leaves, and
-/// drop it. When it ended in war (already declared), the country that backed
-/// the target joins in. Used by the AI turn and by CallBluff.
+/// drop it. When the aggressor attacked (war already declared), the country
+/// that backed the target joins in; not when the target struck first. Used by the AI turn and by CallBluff.
 void close_crisis(WorldState& world, std::uint32_t id, CrisisEnd how);
 
 /// How a crisis that ends without war was settled, from what was done in it.

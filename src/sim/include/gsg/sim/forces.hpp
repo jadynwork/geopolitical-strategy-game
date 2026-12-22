@@ -374,6 +374,7 @@ enum class CrisisEnd : std::uint8_t {
   Talks,       ///< talked down
   Deal,        ///< paid off
   BluffCalled, ///< faced down on the spot
+  TargetStruck, ///< the threatened country went to war first
 };
 
 /// A crisis that is over: news, and the peace it bought (optional save keys).

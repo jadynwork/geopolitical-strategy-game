@@ -2009,7 +2009,11 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
     std::vector<std::pair<std::uint32_t, CrisisEnd>> ended;
     for (const auto& c : f.crises()) {
       if (world.at_war(c.aggressor, c.target)) {
-        ended.emplace_back(c.id, CrisisEnd::War);
+        const bool attacked = std::any_of(
+            f.war_goals().begin(), f.war_goals().end(), [&](const WarGoal& g) {
+              return g.aggressor == c.aggressor && g.target == c.target;
+            });
+        ended.emplace_back(c.id, attacked ? CrisisEnd::War : CrisisEnd::TargetStruck);
       } else if (f.day() >= c.day_ends + ForcesParams::k_ai_period_days) {
         ended.emplace_back(c.id, peaceful_end(world, c));
       }

@@ -256,7 +256,9 @@ bool refresh_crisis_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& world) 
     if (day > it->day + k_news_days) break;
     if (it->target != me && it->guarantor != me) continue;
     gsg::ui::set_notice(hud, gsg::crisis_outcome_text(world, *it, me),
-                        it->how == gsg::CrisisEnd::War ? TextStyle::Bad : TextStyle::Good);
+                        it->how == gsg::CrisisEnd::War || it->how == gsg::CrisisEnd::TargetStruck
+                            ? TextStyle::Bad
+                            : TextStyle::Good);
     return true;
   }
   return false;

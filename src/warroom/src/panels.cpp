@@ -489,7 +489,10 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
   const auto& ended = world.forces().crisis_outcomes();
   for (auto it = ended.rbegin(); it != ended.rend(); ++it) {
     if (world.forces().day() > it->day + 60) break;
-    if ((it->target != player && it->guarantor != player) || it->how == CrisisEnd::War) continue;
+    if ((it->target != player && it->guarantor != player) || it->how == CrisisEnd::War ||
+        it->how == CrisisEnd::TargetStruck) {
+      continue;
+    }
     tacmap::NewsRow row;
     row.color = tacmap::k_tone_good;
     row.text = name(it->aggressor) + " backed down";
@@ -500,7 +503,8 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
     case CrisisEnd::BluffCalled: row.value = "bluffing"; break;
     case CrisisEnd::CauseGone: row.value = "settled"; break;
     case CrisisEnd::Passed:
-    case CrisisEnd::War: break;
+    case CrisisEnd::War:
+    case CrisisEnd::TargetStruck: break;
     }
     rows.push_back(std::move(row));
     break;

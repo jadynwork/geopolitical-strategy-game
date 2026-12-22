@@ -431,7 +431,7 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       o.target = require_key(map, key_for("crisis_outcome", i, "target"));
       o.reason = war_reason(key_for("crisis_outcome", i, "reason"));
       const auto how = u64(key_for("crisis_outcome", i, "how"));
-      if (how > static_cast<std::uint64_t>(CrisisEnd::BluffCalled)) {
+      if (how > static_cast<std::uint64_t>(CrisisEnd::TargetStruck)) {
         throw SaveError("crisis outcome out of range");
       }
       o.how = static_cast<CrisisEnd>(how);

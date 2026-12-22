@@ -297,6 +297,19 @@ GSG_TEST(crisis_backing_a_country_deters_or_brings_you_into_its_war) {
   GSG_EXPECT(lost.forces().crises().empty());
 }
 
+GSG_TEST(crisis_the_target_can_strike_first) {
+  auto w = make_crisis();
+  w.forces().crises()[0].guarantor = "ccc";
+  GSG_EXPECT(gsg::declare_war(w, "aaa", "bbb"));
+  run_days(w, 1);
+  GSG_EXPECT(w.forces().crises().empty());
+  const auto& o = w.forces().crisis_outcomes()[0];
+  GSG_EXPECT(o.how == CrisisEnd::TargetStruck);
+  GSG_EXPECT(gsg::crisis_outcome_text(w, o, "aaa") == "You attacked bbb first");
+  // The promise was to defend.
+  GSG_EXPECT(!w.at_war("ccc", "bbb"));
+}
+
 GSG_TEST(crisis_left_alone_ends_in_war_or_passes) {
   auto w = make_crisis();
   run_days(w, static_cast<int>(ForcesParams::k_crisis_days));
