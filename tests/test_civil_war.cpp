@@ -183,7 +183,7 @@ GSG_TEST(civil_war_is_fought_town_by_town_until_the_last_one_falls) {
   auto w = make_world();
   rise(w);
   w.forces().set_auto_resolve_player(false);
-  (void)station(w, "aaa_2");
+  w.forces().find_company(station(w, "aaa_2"))->troops = 200;  // enough that the rebels wait
   int battles = 0;
   std::string first;
   std::uint64_t last_day = 0;
@@ -224,6 +224,7 @@ GSG_TEST(civil_war_rebels_attack_a_company_that_defends) {
   w.forces().find_company(id)->order = gsg::CompanyOrder::Defend;
   // Told to defend, it starts nothing during the insurgency.
   while (region(w, "aaa_2").rebelling_days < gsg::EconomyParams::k_civil_war_rebelling_days - 1) {
+    w.forces().find_company(id)->troops = 200;  // enough that the rebels wait
     revolt_day(w);
     GSG_EXPECT(w.forces().engagements().empty());
   }
@@ -252,6 +253,41 @@ GSG_TEST(civil_war_rebels_attack_a_company_that_defends) {
   GSG_EXPECT(region(w, "aaa_2").unrest < before);
 }
 
+GSG_TEST(civil_war_rebels_come_for_a_company_they_outnumber) {
+  auto w = make_world();
+  rise(w);
+  w.forces().set_auto_resolve_player(false);
+  const auto id = station(w, "aaa_2");
+  w.forces().find_company(id)->troops = 10;
+  revolt_day(w);
+  GSG_EXPECT(w.forces().engagements().size() == 1);
+  GSG_EXPECT(w.forces().engagements().front().attacker == 0);
+  GSG_EXPECT(w.forces().engagements().front().place == "Bigton");
+}
+
+GSG_TEST(civil_war_rebel_numbers_follow_anger_and_losses) {
+  auto w = make_world();
+  rise(w);
+  auto& r = region(w, "aaa_2");
+  const int angry = gsg::rebel_troops(w.forces(), r);
+  r.unrest = 0.6;
+  const int calmer = gsg::rebel_troops(w.forces(), r);
+  GSG_EXPECT(calmer < angry);
+  // Beaten men are gone from the next fight, then others take their place
+  // while the cause persists.
+  gsg::begin_regroup(w.forces(), "aaa_2", 20);
+  const int beaten = gsg::rebel_troops(w.forces(), r);
+  GSG_EXPECT(calmer - beaten >= 19 && calmer - beaten <= 21);
+  r.unrest = 0.9;
+  const double fallen = gsg::find_uprising(w.forces(), "aaa_2")->fallen;
+  auto fixed = w;
+  region(fixed, "aaa_2").unrest_causes = {};
+  revolt_day(w);
+  revolt_day(fixed);
+  GSG_EXPECT(gsg::find_uprising(w.forces(), "aaa_2")->fallen < fallen);
+  GSG_EXPECT(gsg::find_uprising(fixed.forces(), "aaa_2")->fallen == fallen);
+}
+
 GSG_TEST(civil_war_support_drains_once_the_cause_is_fixed) {
   auto w = make_world();
   rise(w);
@@ -266,6 +302,26 @@ GSG_TEST(civil_war_support_drains_once_the_cause_is_fixed) {
   // Still hurting: more people join. Fixed: the uprising loses its reason.
   GSG_EXPECT(region(w, "aaa_2").rebel_strength > region(fixed, "aaa_2").rebel_strength);
   GSG_EXPECT(region(fixed, "aaa_2").unrest < region(w, "aaa_2").unrest - 0.1);
+}
+
+GSG_TEST(civil_war_starts_where_people_are_worst_off) {
+  auto world = make_world();
+  gsg::NationalAverage average;
+  average.gdp = 100.0;
+  average.unemployment = 0.06;
+  auto better = region(world, "aaa_2");
+  better.gdp = 140.0;
+  better.unemployment = 0.03;
+  auto worse = better;
+  worse.gdp = 50.0;
+  worse.unemployment = 0.15;
+  const double low = gsg::region_hardship(better, average);
+  const double high = gsg::region_hardship(worse, average);
+  GSG_EXPECT(low < high);
+  GSG_EXPECT(low >= CivilWarParams::k_hardship_min);
+  GSG_EXPECT(high <= CivilWarParams::k_hardship_max);
+  better.war_damage = 0.4;
+  GSG_EXPECT(gsg::region_hardship(better, average) > low);
 }
 
 GSG_TEST(civil_war_survives_save_and_load) {

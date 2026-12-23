@@ -154,6 +154,11 @@ private:
   void paint_raise(draw::Image& image, const WorldState& world);
   void paint_resources(draw::Image& image, const WorldState& world);
   void paint_reports(draw::Image& image, const WorldState& world);
+  // Civil war (uprising.cpp): the revolt in the region the player picked, or
+  // where the selected company stands; its card; and its Send button.
+  [[nodiscard]] const Uprising* shown_uprising(const WorldState& world) const;
+  void paint_uprising(draw::Image& image, const WorldState& world, const Uprising& u);
+  void send_relief(WorldState& world);
   // Region view: move the selected company to the sector under (x, y) when
   // it lies in the company's own region. False when not a sector move.
   bool sector_move(WorldState& world, int x, int y, const std::string& region);

@@ -78,12 +78,20 @@ struct CivilWarParams {
   /// Unrest left when the last place is retaken: just under the level where
   /// a rebellion ends.
   static inline double k_retaken_unrest = 0.35;
+  /// Locals who take up arms beside the soldiers who changed sides: this many
+  /// in a region of k_fighters_population people at full unrest, more or
+  /// fewer with its size.
+  static inline double k_local_fighters = 85.0;
+  static inline double k_fighters_population = 3.0e6;
+  /// Fighters a day who come forward to replace the fallen at full unrest,
+  /// while the main cause persists. Nobody does once it is fixed.
+  static inline double k_rally_per_day = 1.5;
   /// Rebel fighters' quality while they are militia, and once the civil war
   /// stage has organised them around the soldiers who changed sides.
-  static inline double k_militia_quality = 0.35;
-  static inline double k_organised_quality = 0.45;
-  /// Vehicles the rebels field per point of army strength they hold, and at
-  /// most.
+  static inline double k_militia_quality = 0.45;
+  static inline double k_organised_quality = 0.7;
+  /// Once organised the rebels field a gun truck, and more vehicles for each
+  /// point of army strength they hold, up to the most.
   static inline double k_vehicles_per_strength = 1.0;
   static constexpr int k_max_vehicles = 2;
 };
@@ -104,6 +112,8 @@ struct Uprising {
   std::uint64_t day_started{0};
   /// Rebel strength the day it began. Recruiting is measured against it.
   double first_strength{0.0};
+  /// Local fighters killed or wounded and not yet replaced.
+  double fallen{0.0};
   /// The main town first.
   std::vector<UprisingPlace> places;
   /// No battle starts here before this day.
@@ -176,7 +186,7 @@ struct NationalAverage {
 
 /// Rebel fighters a rebelling region puts in the field for one battle. 0 when
 /// the region has no rebel force.
-[[nodiscard]] int rebel_troops(const RegionState& region) noexcept;
+[[nodiscard]] int rebel_troops(const ForcesState& forces, const RegionState& region) noexcept;
 [[nodiscard]] int rebel_vehicles(const RegionState& region) noexcept;
 [[nodiscard]] double rebel_quality(const RegionState& region) noexcept;
 
@@ -208,7 +218,7 @@ struct RebelContactPlan {
 void settle_place(WorldState& world, std::string_view region, std::string_view place,
                   bool government_won);
 /// The region regroups after a battle.
-void begin_regroup(ForcesState& forces, std::string_view region) noexcept;
+void begin_regroup(ForcesState& forces, std::string_view region, int rebel_casualties) noexcept;
 
 /// One day of every uprising: the ledger of causes, new and finished
 /// uprisings, recruits, support and undefended places. Runs late in

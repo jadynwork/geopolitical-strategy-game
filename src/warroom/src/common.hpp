@@ -3,6 +3,7 @@
 // Helpers shared by the war room's map (warroom.cpp) and its panels
 // (panels.cpp). Private to this library.
 
+#include "gsg/tacmap/uprising.hpp"
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
@@ -24,6 +25,7 @@ constexpr int k_close_res = 450;
 constexpr int k_build_depot = 460;
 constexpr int k_fight = 500;
 constexpr int k_auto = 501;
+constexpr int k_send_relief = 600;
 
 [[nodiscard]] inline const RegionState* find_region(const WorldState& w, std::string_view id) {
   for (const auto& r : w.regions()) {
@@ -64,12 +66,32 @@ constexpr int k_auto = 501;
   return buf;
 }
 
-[[nodiscard]] inline const Engagement* player_engagement(const WorldState& w) {
+/// The battle waiting for the player's orders: the one `company` is in if it
+/// has one, else the first.
+[[nodiscard]] inline const Engagement* player_engagement(const WorldState& w, std::uint32_t company = 0) {
+  const Engagement* first = nullptr;
   for (const auto& e : w.forces().engagements()) {
-    if (e.awaiting_player) return &e;
+    if (!e.awaiting_player) continue;
+    if (company != 0 && (e.attacker == company || e.defender == company)) return &e;
+    if (first == nullptr) first = &e;
   }
-  return nullptr;
+  return first;
 }
+
+/// A town of a region in revolt, on the map.
+struct TownOnMap {
+  std::string region;
+  std::string place;
+  tacmap::TownMarker marker;
+};
+/// Towns of the player's regions in revolt, projected onto the map and kept
+/// apart from each other and from the `stands` of companies (uprising.cpp).
+[[nodiscard]] std::vector<TownOnMap> uprising_towns(const WorldState& world, const MapProjector& proj,
+                                                    const std::vector<tacmap::Pt>& stands, bool names);
+/// "Bayelsa old quarter" in Bayelsa reads "Old quarter".
+[[nodiscard]] std::string place_in_region(std::string_view place, std::string_view region_name);
+/// News lines about the player's civil wars in the last month, newest first.
+[[nodiscard]] std::vector<tacmap::NewsRow> uprising_news(const WorldState& world, std::size_t most);
 
 /// "3 days", "1 day".
 [[nodiscard]] inline std::string days_text(double days) {

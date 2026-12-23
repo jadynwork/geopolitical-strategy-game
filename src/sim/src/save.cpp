@@ -128,6 +128,7 @@ void write_uprisings(std::ostream& out, const ForcesState& f) {
     out << key_for("uprising", i, "days") << '=' << u.day_started << ',' << u.regroup_until << ','
         << u.next_attack << '\n';
     out << key_for("uprising", i, "first_strength") << '=' << u.first_strength << '\n';
+    out << key_for("uprising", i, "fallen") << '=' << u.fallen << '\n';
     // name|lat|lon|rebels, places separated by ';'.
     out << key_for("uprising", i, "places") << '=';
     for (std::size_t k = 0; k < u.places.size(); ++k) {
@@ -168,6 +169,10 @@ void read_uprisings(const std::unordered_map<std::string, std::string>& map, For
         parse_f64(require_key(map, key_for("uprising", i, "first_strength")), "uprising strength");
     if (u.first_strength < 0.0) {
       throw SaveError("uprising strength out of range");
+    }
+    u.fallen = parse_f64(require_key(map, key_for("uprising", i, "fallen")), "uprising fallen");
+    if (!(u.fallen >= 0.0)) {
+      throw SaveError("uprising fallen out of range");
     }
     for (const auto& entry : split_list(require_key(map, key_for("uprising", i, "places")), ';')) {
       const auto parts = split_list(entry, '|');

@@ -1502,7 +1502,8 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     if (decided && !e.place.empty()) {
       settle_place(world, e.region, e.place, owner_won && own && own->troops > 0);
     }
-    begin_regroup(f, e.region);
+    begin_regroup(f, e.region, rebels_attacked ? out.attacker_killed + out.attacker_wounded
+                                              : out.defender_killed + out.defender_wounded);
     for (auto& r : world.regions()) {
       if (r.id != e.region) continue;
       r.rebel_strength = std::max(0.0, r.rebel_strength - rebels_killed *
@@ -1779,7 +1780,7 @@ void march(WorldState& world, const std::unordered_map<std::string_view, std::si
       // Entering enemy ground, the owner's own rebel ground, or meeting
       // enemies stops the march.
       if (world.at_war(c.owner, owner)) break;
-      if (owner == c.owner && rebel_troops(world.regions()[it->second]) > 0) break;
+      if (owner == c.owner && rebel_troops(f, world.regions()[it->second]) > 0) break;
       bool hostile = false;
       for (const auto& o : f.companies()) {
         if (o.region == c.region && o.id != c.id && world.at_war(c.owner, o.owner)) {
@@ -1821,7 +1822,7 @@ void detect_contact(WorldState& world,
       }
       continue;
     }
-    if (region.country == a.owner && rebel_troops(region) > 0) {
+    if (region.country == a.owner && rebel_troops(f, region) > 0) {
       // The owner's company is on rebel ground: it fights the rebels, one
       // engagement at a time per region.
       const bool busy = std::any_of(
@@ -1830,9 +1831,9 @@ void detect_contact(WorldState& world,
       if (busy) continue;
       auto plan = plan_rebel_contact(world, region, a);
       if (plan.kind == RebelContact::RebelsAttack) {
-        start_rebel_attack(world, a, rebel_troops(region), std::move(plan.place));
+        start_rebel_attack(world, a, rebel_troops(f, region), std::move(plan.place));
       } else if (plan.kind == RebelContact::OwnerAttacks) {
-        start_engagement(world, a, 0, std::string{}, rebel_troops(region), true,
+        start_engagement(world, a, 0, std::string{}, rebel_troops(f, region), true,
                          std::move(plan.place));
       }
       continue;
@@ -2208,7 +2209,7 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
       int strongest = 0;
       for (const auto& r : world.regions()) {
         if (r.country != country.id) continue;
-        const int troops = rebel_troops(r);
+        const int troops = rebel_troops(f, r);
         if (troops > strongest) {
           strongest = troops;
           target = r.id;

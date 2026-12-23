@@ -189,22 +189,30 @@ Uprising* find_uprising(ForcesState& forces, std::string_view region) noexcept {
   return const_cast<Uprising*>(find_uprising(std::as_const(forces), region));
 }
 
-int rebel_troops(const RegionState& region) noexcept {
+int rebel_troops(const ForcesState& forces, const RegionState& region) noexcept {
   if (!region.rebelling || !(region.rebel_strength > 0.0)) {
     return 0;
   }
   // The garrison scale from the rebels' own strength (2 points = one full
   // garrison), at a militia's middling readiness.
   const double scale = std::clamp(region.rebel_strength / 2.0, 0.25, 2.0);
-  return static_cast<int>(std::lround(ForcesParams::k_garrison_troops * 0.65 * scale));
+  const double soldiers = ForcesParams::k_garrison_troops * 0.65 * scale;
+  // And the locals who joined them.
+  const double size = std::clamp(
+      std::sqrt(clamp_low_zero(region.population) / CivilWarParams::k_fighters_population), 0.4, 1.5);
+  const auto* u = find_uprising(forces, region.id);
+  const double locals = clamp_low_zero(
+      CivilWarParams::k_local_fighters * clamp01(region.unrest) * size - (u ? u->fallen : 0.0));
+  return static_cast<int>(std::lround(soldiers + locals));
 }
 
 int rebel_vehicles(const RegionState& region) noexcept {
-  if (rebel_troops(region) == 0) {
+  if (!region.rebelling || !(region.rebel_strength > 0.0)) {
     return 0;
   }
+  const double trucks = unrest_stage(region) == UnrestStage::CivilWar ? 1.0 : 0.0;
   return static_cast<int>(
-      std::min(region.rebel_strength * CivilWarParams::k_vehicles_per_strength,
+      std::min(trucks + region.rebel_strength * CivilWarParams::k_vehicles_per_strength,
                static_cast<double>(CivilWarParams::k_max_vehicles)));
 }
 
@@ -260,9 +268,10 @@ RebelContactPlan plan_rebel_contact(const WorldState& world, const RegionState& 
   if (f.day() < u->regroup_until) {
     return {};
   }
-  // The rebels strike first when their attack is due, at the most valuable
-  // place the government still holds.
-  if (unrest_stage(region) == UnrestStage::CivilWar && f.day() >= u->next_attack) {
+  // The rebels strike first when their attack is due, or whenever they
+  // outnumber the company, at the most valuable place the government holds.
+  const bool due = unrest_stage(region) == UnrestStage::CivilWar && f.day() >= u->next_attack;
+  if (due || rebel_troops(f, region) > company.troops) {
     for (const auto& p : u->places) {
       if (!p.rebels) return {RebelContact::RebelsAttack, p.name};
     }
@@ -295,8 +304,9 @@ void settle_place(WorldState& world, std::string_view region, std::string_view p
   }
 }
 
-void begin_regroup(ForcesState& forces, std::string_view region) noexcept {
+void begin_regroup(ForcesState& forces, std::string_view region, int rebel_casualties) noexcept {
   if (auto* u = find_uprising(forces, region)) {
+    u->fallen += static_cast<double>(std::max(0, rebel_casualties));
     u->regroup_until = forces.day() + CivilWarParams::k_regroup_days;
     u->next_attack = std::max(u->next_attack, forces.day() + CivilWarParams::k_attack_period_days);
   }
@@ -375,7 +385,7 @@ void apply_civil_war_day(WorldState& world) {
       continue;
     }
     // Nobody left to fight: a company there simply walks back in.
-    if (rebel_troops(region) == 0 && owner_company_in(f, region)) {
+    if (rebel_troops(f, region) == 0 && owner_company_in(f, region)) {
       for (const auto& p : u.places) {
         if (!p.rebels) continue;
         push_event(f, {day, UprisingEventKind::PlaceTaken, u.country, u.region, p.name,
@@ -406,6 +416,7 @@ void apply_civil_war_day(WorldState& world) {
     } else {
       const double anger = clamp01((region.unrest - EconomyParams::k_rebellion_end_unrest) /
                                    (1.0 - EconomyParams::k_rebellion_end_unrest));
+      u.fallen = clamp_low_zero(u.fallen - CivilWarParams::k_rally_per_day * anger);
       const double cap = u.first_strength * CivilWarParams::k_strength_cap;
       if (region.rebel_strength < cap) {
         region.rebel_strength =
@@ -417,7 +428,7 @@ void apply_civil_war_day(WorldState& world) {
     // Civil war: the rebels walk into a place nobody defends. Attacks on a
     // company are battles, started where companies meet (forces.cpp).
     if (unrest_stage(region) == UnrestStage::CivilWar && day >= u.next_attack &&
-        rebel_troops(region) > 0 && !owner_company_in(f, region)) {
+        rebel_troops(f, region) > 0 && !owner_company_in(f, region)) {
       // Outlying places fall first, the main town last.
       for (auto p = u.places.rbegin(); p != u.places.rend(); ++p) {
         if (p->rebels) continue;
