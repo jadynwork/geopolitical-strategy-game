@@ -304,9 +304,7 @@ void write_offers(std::ostream& out, const OffersState& s) {
   for (std::size_t i = 0; i < s.sent.size(); ++i) {
     out << key_for("offer_sent", i, "country") << '=' << s.sent[i].country << '\n';
     out << key_for("offer_sent", i, "day") << '=' << s.sent[i].day << '\n';
-    if (s.sent[i].peace) {
-      out << key_for("offer_sent", i, "peace") << "=1\n";
-    }
+    out << key_for("offer_sent", i, "kind") << '=' << static_cast<int>(s.sent[i].kind) << '\n';
   }
 }
 
@@ -344,9 +342,13 @@ void read_offers(const std::unordered_map<std::string, std::string>& map, Offers
   }
   const auto n_sent = u64("offer_sent_count");
   for (std::size_t i = 0; i < n_sent; ++i) {
+    const auto kind = key_for("offer_sent", i, "kind");
     s.sent.push_back({require_key(map, key_for("offer_sent", i, "country")),
                       u64(key_for("offer_sent", i, "day")),
-                      map.contains(key_for("offer_sent", i, "peace"))});
+                      map.contains(kind) ? code(kind, OfferKind::Count)
+                      // Saves from before kinds were kept only marked peace.
+                      : map.contains(key_for("offer_sent", i, "peace")) ? OfferKind::Peace
+                                                                        : OfferKind::Alliance});
   }
 }
 

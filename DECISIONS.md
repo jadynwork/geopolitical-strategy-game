@@ -577,8 +577,8 @@ carry money, demilitarized zones or land that was never captured.
 
 *Decided for Jadyn while away.* AI countries with a reason now come to the
 player with an alliance, a trade agreement, or goods one side is short of. The
-best case each month goes out, at most one every 60 days and one a year per
-country, on a card that says why and what it brings. A country at war with the player
+sorts take turns, the best case first, at most one every 60 days and one a year
+per country, on a card that says why and what it brings. A country at war with the player
 offers peace as soon as it would take its own terms. Nothing is random, and a
 stronger, more trusted player is courted by more countries. Full note:
 `docs/decisions/2026-12-22-ai-offers.md`. Reopen when AI countries should make

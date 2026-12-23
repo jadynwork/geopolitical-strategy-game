@@ -77,6 +77,9 @@ OfferParams.k_alliance_min_relation,-0.1
 OfferParams.k_short_days,60
 OfferParams.k_goods_score,0.45
 OfferParams.k_goods_urgency,0.3
+OfferParams.k_goods_size,0.3
+OfferParams.k_goods_min_size,0.01
+OfferParams.k_goods_neighbour,0.1
 OfferParams.k_alliance_priority,0.5
 OfferParams.k_decline_relation,0.03
 ExternalParams.k_export_price_elasticity,0.8
