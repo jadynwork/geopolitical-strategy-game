@@ -273,19 +273,26 @@ void WorldState::apply_ai_governments() noexcept {
     pull_slider(country.spending_level, spend_target, EconomyParams::k_ai_spend_min,
                 EconomyParams::k_ai_spend_max);
 
-    double military_target =
-        EconomyParams::k_default_military_spending - 0.12 * tighten * w.military_cut;
+    // The peacetime budget is the country's own (D-058): the one it started
+    // with, or the default in worlds without sourced figures.
+    const double peacetime = country.inertia.seeded && country.inertia.army_start >= 0.0
+                                 ? country.inertia.army_start_budget
+                                 : EconomyParams::k_default_military_spending;
+    // Cuts and build-ups are in proportion to it, tuned at the default budget.
+    const double size = peacetime / EconomyParams::k_default_military_spending;
+    double military_target = peacetime - size * 0.06 * tighten * w.military_cut;
     if (fighting) {
       double war_bump = 0.18 * w.military_war;
       if (tighten > 0.5 && personality != GovernmentPersonality::militarist) {
         war_bump *= 0.35;
       }
-      military_target += war_bump;
+      military_target += size * war_bump;
     }
     // P2f: a fast-rising neighbour with a growing army ("rising power").
-    military_target += rising_power_military(*this, ci, neighbours);
-    pull_slider(country.military_spending, military_target, EconomyParams::k_ai_military_min,
-                EconomyParams::k_ai_military_max);
+    military_target += size * rising_power_military(*this, ci, neighbours);
+    pull_slider(country.military_spending, military_target,
+                std::min(0.5 * peacetime, EconomyParams::k_ai_military_min),
+                std::max(peacetime, EconomyParams::k_ai_military_max));
 
     const double invest_target = 0.16 * ease * w.invest * (0.45 + 0.55 * job_need);
     pull_slider(country.infrastructure_investment, invest_target, 0.0,

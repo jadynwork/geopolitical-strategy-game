@@ -48,6 +48,8 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text);
 // Population in a short form, so a large count does not run into the next
 // column: 1.46B, 42.6M, 384K, or the whole number below a thousand.
 [[nodiscard]] std::string format_people(double n);
+/// An army in soldiers ("1.4M") from its strength in points of 10,000.
+[[nodiscard]] std::string format_soldiers(double strength);
 
 /// Money from millions of dollars, three figures at most: "$4.2T", "$180B",
 /// "-$62M".
