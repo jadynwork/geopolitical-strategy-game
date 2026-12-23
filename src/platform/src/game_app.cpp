@@ -254,7 +254,11 @@ std::string GameApp::region_at(int x, int y) const {
   if (!hit) {
     return {};
   }
-  return places.at(hit->latitude_deg, hit->longitude_deg).region_id;
+  return region_of_latlon(hit->latitude_deg, hit->longitude_deg);
+}
+
+std::string GameApp::region_of_latlon(double lat, double lon) const {
+  return places.at(lat, lon).region_id;
 }
 
 // Select the country (and region) under a screen pixel: highlight it
