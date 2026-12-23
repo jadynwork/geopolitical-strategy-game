@@ -1046,7 +1046,9 @@ D-057 left them out because nothing in the sim was a place at sea.
   (`k_detour_loss` 1.0), and stops when there is no other way. Germany loses about
   a third of its trade with China when Suez closes; Kuwait loses all of it with
   Japan when Hormuz does. It counts as blocked trade, so diversion, reserves and
-  recovery work as they do for sanctions.
+  recovery work as they do for sanctions. Private orders for food, energy and
+  materials (D-059) follow the same rule: a longer route carries that much less of
+  what the buyer needs. Other sellers can fill the gap; a lone seller cannot.
 - **On the map.** The globe shows the lanes the player's trade takes, wider where more of
   it passes, and a marker on each strait in the color of its holder. Pointing at
   one tells who holds it and how much of the player's trade needs it. A closed one is
