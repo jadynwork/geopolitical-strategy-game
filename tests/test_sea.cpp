@@ -2,6 +2,7 @@
 #include "gsg/data/loader.hpp"
 #include "gsg/data/statistics.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/goods.hpp"
 #include "gsg/sim/sea.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -174,6 +175,33 @@ GSG_TEST(a_stronger_fleet_forces_the_strait) {
   (void)w.set_war("bbb", "aaa", true);
   c = gsg::sea_control(w);
   GSG_EXPECT(c.closed[0] == 1); // 4 against 16
+}
+
+GSG_TEST(a_closed_strait_shrinks_private_trade) {
+  // Food aaa takes in from each seller in one day; it has none itself.
+  const auto imports = [](bool closed, bool ddd_sells) {
+    auto w = make_world();
+    (void)w.seed_goods_output(*w.forces().map());
+    for (auto& r : w.regions()) {
+      const double use = r.population * gsg::EconomyParams::k_food_consumption_per_population;
+      const bool sells = r.country == "bbb" || (ddd_sells && r.country == "ddd");
+      r.food = r.country == "aaa" ? 0.0
+                                  : use * (gsg::GoodsParams::k_export_keep_days + (sells ? 60.0 : 0.0));
+    }
+    if (closed) (void)w.set_war("ccc", "aaa", true);
+    w.apply_international_trade_day();
+    return std::vector<double>{w.countries()[0].last_food_imported,
+                               w.countries()[1].last_food_exported,
+                               w.countries()[3].last_food_exported};
+  };
+  // bbb alone sells: the longer way carries that much less.
+  const double open = imports(false, false)[0];
+  GSG_EXPECT(open > 0.0);
+  GSG_EXPECT(near(imports(true, false)[0], open * (2.0 - std::sqrt(2.0)), 0.01 * open));
+  // ddd sells too while the strait is open, and nothing once it is closed.
+  GSG_EXPECT(imports(false, true)[2] > 0.0);
+  const auto cut = imports(true, true);
+  GSG_EXPECT(cut[2] == 0.0 && cut[1] > 0.0);
 }
 
 GSG_TEST(roster_sea_lanes_cover_every_country) {
