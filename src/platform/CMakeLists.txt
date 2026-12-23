@@ -132,7 +132,7 @@ add_executable(gsg_globe_snapshot
 )
 target_link_libraries(gsg_globe_snapshot PRIVATE gsg::render gsg::globe
                       gsg::borders gsg::draw gsg::terrain gsg::text
-                      gsg::sim gsg::data gsg::warroom)
+                      gsg::sim gsg::data gsg::warroom gsg::game)
 target_compile_features(gsg_globe_snapshot PRIVATE cxx_std_20)
 # region_view.hpp names platform::HeldKeys (camera keys) from window.hpp.
 target_include_directories(gsg_globe_snapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

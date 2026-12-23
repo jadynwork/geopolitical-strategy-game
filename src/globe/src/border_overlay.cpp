@@ -382,9 +382,9 @@ struct QPointHash {
                 static_cast<std::int32_t>(std::llround(p.latitude_deg * 1.0e7))};
 }
 
+/// Gives back the numbers `quantize` was given, to within a centimetre.
 [[nodiscard]] LatLon dequantize(QPoint p) noexcept {
-  return LatLon{static_cast<float>(p.lat) * 1.0e-7f,
-                static_cast<float>(p.lon) * 1.0e-7f};
+  return LatLon{static_cast<float>(p.lat * 1.0e-7), static_cast<float>(p.lon * 1.0e-7)};
 }
 
 }  // namespace

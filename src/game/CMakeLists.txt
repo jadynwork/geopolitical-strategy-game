@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 
 # Play screens fed from the simulation (gsg::game): menus, the play pages
 # (Overview, Policy, Military, Trade, Diplomacy), the inspector and info
-# cards, page charts and the "why" panels, and the battle bridge. Split out of
+# cards, page charts and the "why" panels, the battle bridge, and the countries
+# and regions on the map (map_places.hpp). Split out of
 # src/platform/src/blank_main.cpp (fix log item 27). Portable: no Win32 or
 # DirectX, so the pages build and draw on Linux too.
 #
@@ -39,6 +40,7 @@ add_library(gsg_game
   src/crisis.cpp
   src/diplomacy.cpp
   src/hud.cpp
+  src/map_places.cpp
   src/market.cpp
   src/intel.cpp
   src/menus.cpp
@@ -67,6 +69,10 @@ if(_gsg_game_standalone)
   target_link_libraries(gsg_game_tests PRIVATE gsg_game)
   target_compile_definitions(gsg_game_tests PRIVATE GSG_DATA_ROOT_DIR="${_gsg_data_root}")
   add_test(NAME gsg_game_pages COMMAND gsg_game_tests)
+  add_executable(gsg_map_places_tests tests/test_map_places.cpp)
+  target_link_libraries(gsg_map_places_tests PRIVATE gsg_game)
+  target_compile_definitions(gsg_map_places_tests PRIVATE GSG_DATA_ROOT_DIR="${_gsg_data_root}")
+  add_test(NAME gsg_map_places COMMAND gsg_map_places_tests)
   # Smoke test: a new game's pages fill and draw without error.
   add_test(NAME gsg_pages_shot_smoke
            COMMAND gsg_pages_shot ${CMAKE_CURRENT_BINARY_DIR}/pages_smoke USA 5 1280 720)

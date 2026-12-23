@@ -14,8 +14,8 @@
 #include "region_view.hpp"
 
 #include "gsg/borders/borders.hpp"
-#include "gsg/borders/lookup.hpp"
 #include "gsg/data/loader.hpp"
+#include "gsg/game/map_places.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/warroom/demo.hpp"
@@ -48,7 +48,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #pragma comment(lib, "d3d12.lib")
@@ -114,22 +114,6 @@ constexpr View k_views[] = {
     {"27_region_iowa_companies", 42.0, -93.6, 0.f, true, true},
     {"28_region_nepal_companies", 28.2, 84.0, 0.f, true, true},
 };
-
-// geoBoundaries ADM1 id -> sim region id (roster/observed/region_members.csv).
-std::unordered_map<std::string, std::string> load_adm1_to_sim(const std::string& path) {
-  std::unordered_map<std::string, std::string> out;
-  std::ifstream in(path);
-  std::string line;
-  std::getline(in, line);
-  while (std::getline(in, line)) {
-    const auto c1 = line.find(',');
-    const auto c2 = line.find(',', c1 + 1);
-    const auto c3 = line.find(',', c2 + 1);
-    if (c1 == std::string::npos || c2 == std::string::npos || c3 == std::string::npos) continue;
-    out[line.substr(c2 + 1, c3 - c2 - 1)] = line.substr(c1 + 1, c2 - c1 - 1);
-  }
-  return out;
-}
 
 constexpr int k_width = 1600;
 constexpr int k_height = 900;
@@ -228,14 +212,6 @@ Gpu make_gpu(bool hardware) {
   return g;
 }
 
-gsg::globe::LatLonRing ring_to_latlon(const gsg::borders::Ring& ring) {
-  gsg::globe::LatLonRing out;
-  for (const auto& p : ring.points) {
-    out.points.push_back({static_cast<float>(p.lat), static_cast<float>(p.lon)});
-  }
-  return out;
-}
-
 void border_lines(const gsg::globe::BorderGeometry& geom,
                   std::vector<gsg::render::GlobeGpuVertex>& verts,
                   std::vector<std::uint32_t>& indices) {
@@ -309,9 +285,12 @@ int main(int argc, char** argv) {
     }
     gsg::app::scatter_real_theater_props(terrain, &features);
     // Border data once: admin areas for coasts, outlines, war room.
-    const auto border_data = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
+    auto border_data = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
     gsg::terrain::AdminSet admin;
     gsg::app::build_admin_set(border_data, admin);
+    const std::string world_dir = GSG_DEFAULT_WORLD_DIR;
+    const gsg::game::MapPlaces places(std::move(border_data),
+                                      world_dir + "/observed/region_members.csv");
     log("admin areas: " + std::to_string(admin.size()));
     gsg::app::TheaterStream stream(terrain, &features);
     stream.set_admin(&admin);
@@ -406,14 +385,9 @@ int main(int argc, char** argv) {
 
     if (borders) {
       // Thinned as the game does it, so the pictures show what it draws.
-      auto outline_of = [](const gsg::borders::Country& c) {
-        std::vector<gsg::globe::LatLonRing> outline;
-        for (const auto& r : c.rings) outline.push_back(ring_to_latlon(r));
-        return outline;
-      };
       std::vector<gsg::globe::LatLonRing> rings;
-      for (const auto& c : border_data.countries) {
-        auto lines = gsg::app::outline_for_globe(outline_of(c));
+      for (const auto& [iso, outline] : places.countries()) {
+        auto lines = gsg::app::outline_for_globe(outline);
         std::move(lines.begin(), lines.end(), std::back_inserter(rings));
       }
       const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
@@ -421,8 +395,8 @@ int main(int argc, char** argv) {
       std::vector<std::uint32_t> idx;
       border_lines(geom, v, idx);
       std::vector<gsg::globe::LatLonRing> player_rings;
-      if (const auto* c = gsg::borders::find_country(border_data, player)) {
-        player_rings = gsg::app::outline_for_highlight(outline_of(*c));
+      if (const auto it = places.countries().find(player); it != places.countries().end()) {
+        player_rings = gsg::app::outline_for_highlight(it->second);
       }
       auto style = gsg::globe::country_highlight_style();
       style.ribbon = false;
@@ -445,19 +419,9 @@ int main(int argc, char** argv) {
 
     // War-room scenes for the region-view frames: world data loaded once,
     // a fresh simulation staged per view.
-    const std::string world_dir = GSG_DEFAULT_WORLD_DIR;
     const auto loaded_world =
         gsg::data::load_world(world_dir + "/countries.gsd", world_dir + "/regions.gsd");
     const auto region_map = gsg::load_region_map(world_dir + "/region_geo.csv");
-    const auto& war_dataset = border_data;
-    const gsg::borders::BorderIndex war_index(war_dataset);
-    const auto to_sim = load_adm1_to_sim(world_dir + "/observed/region_members.csv");
-    auto region_at = [&](double lat, double lon) -> std::string {
-      const auto place = war_index.query(lat, lon);
-      if (!place.has_region) return {};
-      if (const auto it = to_sim.find(place.region_id); it != to_sim.end()) return it->second;
-      return place.region_id;
-    };
     // State names and state lines for the region view.
     std::vector<gsg::app::StateLabel> state_labels;
     if (loaded_world.ok() && region_map) {
@@ -472,7 +436,7 @@ int main(int argc, char** argv) {
                      std::string& war_reg, gsg::warroom::DemoScene& demo) {
       sim.reset();
       demo = {};
-      war_reg = region_at(lat, lon);
+      war_reg = places.at(lat, lon).region_id;
       if (!loaded_world.ok() || war_reg.empty()) return;
       sim = std::make_unique<gsg::Simulation>();
       sim->load_world_data(*loaded_world.world);
@@ -503,18 +467,9 @@ int main(int argc, char** argv) {
     std::string war_region;
     gsg::warroom::DemoScene demo;
 
-    // State outlines by sim region, for sample damage, crisis borders and
-    // contested states.
-    gsg::globe::SharedBorders::Outlines outlines;
-    for (const auto& country : border_data.countries) {
-      for (const auto& r : country.regions) {
-        const auto it = to_sim.find(r.id);
-        auto& dest = outlines[it == to_sim.end() ? r.id : it->second];
-        for (const auto& ring : r.rings) dest.push_back(ring_to_latlon(ring));
-      }
-    }
-    gsg::globe::SharedBorders shared_borders(outlines);
-    gsg::globe::RegionShapes region_shapes(outlines);
+    // For sample damage, crisis borders and contested states.
+    gsg::globe::SharedBorders shared_borders(places.regions());
+    gsg::globe::RegionShapes region_shapes(places.regions());
 
     std::string uploaded;
     for (const View& view : k_views) {
@@ -657,7 +612,7 @@ int main(int argc, char** argv) {
       }
       if (region.active()) {
         gsg::app::draw_state_labels(hud, camera, terrain, state_labels, {}, c.sector_alpha);
-        const auto place = war_index.query(region.center_lat(), region.center_lon());
+        const auto place = places.at(region.center_lat(), region.center_lon());
         if (place.found) {
           region.set_place(place.region_name.empty() ? place.country_name
                                                      : place.region_name + ", " + place.country_name);
@@ -713,7 +668,7 @@ int main(int argc, char** argv) {
         if (region.active()) {
           const double flat = region.center_lat();
           const double flon = region.center_lon();
-          const std::string fregion = region_at(flat, flon);
+          const std::string fregion = places.at(flat, flon).region_id;
           const double cell =
               std::max(0.02, static_cast<double>(gsg::globe::map_altitude(camera)) * 57.2958 * 0.5);
           mp.anchor = [&, flat, flon, fregion, cell](const std::string& id, double& la, double& lo) {

@@ -8,7 +8,6 @@
 #include "gsg/globe/polyline.hpp"
 #include "gsg/globe/shade.hpp"
 #include "gsg/globe/solar.hpp"
-#include "gsg/borders/lookup.hpp"
 #include "map_render.hpp"
 
 #include <algorithm>
@@ -262,16 +261,15 @@ void apply_player_country_highlight(
 
 /// Unit direction from the globe centre to the middle of a country's outline.
 [[nodiscard]] std::optional<gsg::globe::Vec3> country_center_direction(
-    const gsg::borders::Dataset& dataset, const std::string& iso) {
-  const auto* country = gsg::borders::find_country(dataset, iso);
-  if (!country) {
+    const MapPlaces& places, const std::string& iso) {
+  const auto country = places.countries().find(iso);
+  if (country == places.countries().end()) {
     return std::nullopt;
   }
   gsg::globe::Vec3 sum{0.f, 0.f, 0.f};
-  for (const auto& ring : country->rings) {
+  for (const auto& ring : country->second) {
     for (const auto& p : ring.points) {
-      sum = sum + gsg::globe::lat_lon_to_unit(static_cast<float>(p.lat),
-                                              static_cast<float>(p.lon));
+      sum = sum + gsg::globe::lat_lon_to_unit(p.latitude_deg, p.longitude_deg);
     }
   }
   const gsg::globe::Vec3 dir = gsg::globe::normalize(sum);

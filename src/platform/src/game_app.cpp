@@ -21,9 +21,7 @@ GameApp::GameApp(gsg::platform::Window& window_in, gsg::render::Renderer& render
     : window(window_in),
       renderer(renderer_in),
       startup(std::move(startup_in)),
-      dataset(startup->dataset),
-      border_index(*startup->border_index),
-      grouped(startup->grouped),
+      places(*startup->places),
       adm0_geom(startup->adm0_geom),
       adm1_geom(startup->adm1_geom),
       adm0_lod(startup->adm0_lod),
@@ -43,8 +41,8 @@ GameApp::GameApp(gsg::platform::Window& window_in, gsg::render::Renderer& render
       hud(gsg::ui::build_play_hud(window.width(), window.height())),
       framebuffer(window.width(), window.height()),
       space_backdrop(window.width(), window.height()),
-      shared_borders(grouped.outlines),
-      region_shapes(grouped.outlines) {
+      shared_borders(places.regions()),
+      region_shapes(places.regions()) {
   reset_default_camera(camera);
   theater_stream.set_admin(&startup->admin);
   land_stream.set_admin(&startup->admin);
@@ -256,29 +254,7 @@ std::string GameApp::region_at(int x, int y) const {
   if (!hit) {
     return {};
   }
-  const auto place =
-      border_index.query(static_cast<double>(hit->latitude_deg),
-                         static_cast<double>(hit->longitude_deg));
-  if (!place.has_region) {
-    return {};
-  }
-  if (const auto it = grouped.adm1_to_sim.find(place.region_id);
-      it != grouped.adm1_to_sim.end()) {
-    return it->second;
-  }
-  return place.region_id;
-}
-
-std::string GameApp::region_of_latlon(double lat, double lon) const {
-  const auto place = border_index.query(lat, lon);
-  if (!place.has_region) {
-    return {};
-  }
-  if (const auto it = grouped.adm1_to_sim.find(place.region_id);
-      it != grouped.adm1_to_sim.end()) {
-    return it->second;
-  }
-  return place.region_id;
+  return places.at(hit->latitude_deg, hit->longitude_deg).region_id;
 }
 
 // Select the country (and region) under a screen pixel: highlight it
@@ -290,15 +266,7 @@ void GameApp::select_place_at(int px, int py) {
   if (hit) {
     PlaceSelection sel;
     sel.hit = *hit;
-    sel.place = border_index.query(
-        static_cast<double>(hit->latitude_deg),
-        static_cast<double>(hit->longitude_deg));
-    if (sel.place.has_region) {
-      if (const auto mapped = grouped.adm1_to_sim.find(sel.place.region_id);
-          mapped != grouped.adm1_to_sim.end()) {
-        sel.place.region_id = mapped->second;
-      }
-    }
+    sel.place = places.at(hit->latitude_deg, hit->longitude_deg);
     selection = std::move(sel);
 
     if (selection->place.found && !selection->place.iso.empty()) {

@@ -254,6 +254,7 @@ void AdminSet::add(std::string name, std::string country,
       a.north = std::max(a.north, p.lat);
     }
     if (thin.size() >= 3) {
+      thin.shrink_to_fit();
       a.rings.push_back(std::move(thin));
     }
   }

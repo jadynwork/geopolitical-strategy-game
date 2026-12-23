@@ -161,6 +161,9 @@ int main() {
           {13.52, 2.11, "NER", "Niamey"},
           {23.59, 58.38, "OMN", "Muscat"},
           {42.88, 74.58, "KGZ", "Bishkek"},
+          // Islands that run into the next cell of the index by a little.
+          {17.661218, 38.025531, "SDN", "Red Sea"},
+          {8.108952, 126.330026, "PHL", "Caraga"},
       };
       for (const auto& f : fixed) {
         const auto hit = index.query(f.lat, f.lon);

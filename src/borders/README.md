@@ -26,6 +26,10 @@ auto hit = index.query(/*lat=*/47.6062, /*lon=*/-122.3321);
 
 Open ocean (and any point outside every ADM0 polygon) returns `found == false`.
 
+The game itself uses `gsg::game::MapPlaces`, which gives the same answers from the
+outlines it draws, so that the 1.3 GB dataset does not stay in memory. `BorderIndex` is
+for tools and tests.
+
 ### How it works
 
 - Rings are regrouped into polygon parts using GeoJSON winding (CCW exterior,

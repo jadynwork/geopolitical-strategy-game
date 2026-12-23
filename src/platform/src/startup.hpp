@@ -1,13 +1,12 @@
 #pragma once
-// What the game window loads before the main menu: borders, region outlines,
-// border geometry, terrain and the world roster. Built on a worker thread
+// What the game window loads before the main menu: the map's places, border
+// geometry, terrain and the world roster. Built on a worker thread
 // while the window shows a loading screen. Split out of blank_main.cpp (fix
 // log item 27).
 
-#include "gsg/borders/borders.hpp"
-#include "gsg/borders/lookup.hpp"
 #include "gsg/data/loader.hpp"
 #include "gsg/draw/image.hpp"
+#include "gsg/game/map_places.hpp"
 #include "gsg/game/menus.hpp"
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/polyline.hpp"
@@ -31,21 +30,12 @@ inline constexpr const char* k_save_path = "gsg_save.txt";
 using Outline = std::vector<gsg::globe::LatLonRing>;
 using Outlines = std::unordered_map<std::string, Outline>;
 
-struct GroupedRegions {
-  // geoBoundaries ADM1 id -> simulation region id.
-  std::unordered_map<std::string, std::string> adm1_to_sim;
-  // One dissolved outline per sim region (or per unmapped ADM1).
-  Outlines outlines;
-};
-
 /// CPU-only startup data. Built on a worker thread so the window keeps
 /// pumping messages (and stays out of "Not responding") during the
-/// multi-second borders and world load. Held by unique_ptr so `dataset`
-/// never moves after `border_index` is built from it.
+/// multi-second borders and world load.
 struct StartupData {
-  gsg::borders::Dataset dataset;
-  std::optional<gsg::borders::BorderIndex> border_index;
-  GroupedRegions grouped;
+  // The outlines and names of countries and regions, and what is where.
+  std::optional<gsg::game::MapPlaces> places;
   // Highlights for the outlines with more than k_highlight_points points.
   // Thinning those takes too long for a click.
   Outlines large_countries;

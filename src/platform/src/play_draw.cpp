@@ -185,8 +185,7 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
     gsg::app::prepare_map_camera(camera, &startup->terrain);
     region_view.update(camera);
     if (region_view.active()) {
-      const auto place = border_index.query(region_view.center_lat(),
-                                            region_view.center_lon());
+      const auto place = places.at(region_view.center_lat(), region_view.center_lon());
       std::string name;
       if (place.found) {
         name = place.region_name.empty()

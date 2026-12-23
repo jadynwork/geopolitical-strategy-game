@@ -39,6 +39,10 @@ intersects the sphere at `camera.target`. Miss → empty optional.
 
 Increasing yaw from the default moves the center-hit longitude **negative**.
 
+`OutlineIndex` (`outline_index.hpp`) tells which countries or regions such a point
+is in, from the outlines the map draws. It takes about 7 µs on land and 20 µs among
+Ontario's 37,000 islets, so it can be asked on every frame.
+
 ## Lat/lon polylines
 
 `draw_lat_lon_polyline` projects a sequence of lat/lon vertices, hides the far
