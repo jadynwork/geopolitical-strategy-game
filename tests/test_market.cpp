@@ -315,6 +315,9 @@ GSG_TEST(market_order_is_paid_built_and_delivered) {
   const auto quote = gsg::gear_sellers(world, "aaa", k_item)[0];
   GSG_EXPECT(gsg::order_gear(world, "bbb", "aaa", k_item));
   GSG_EXPECT(world.find_country("aaa")->treasury < before);
+  // One payment, not a yearly flow.
+  GSG_EXPECT(std::abs(world.find_country("aaa")->period.trade -
+                      world.find_country("aaa")->period.deals) < 1e-9);
   GSG_EXPECT(world.market().orders.size() == 1);
   GSG_EXPECT(gsg::arsenal_sets(world, "aaa", k_item) == 0);
   // The factory is full until those sets leave it.

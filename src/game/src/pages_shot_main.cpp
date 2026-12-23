@@ -123,6 +123,15 @@ int main(int argc, char** argv) {
       }
     }
   }
+  // GSG_SHOT_DEALS=1 orders tanks and hires a company, to show them agreed.
+  if (std::getenv("GSG_SHOT_DEALS")) {
+    MarketFocus shop;
+    shop.item = 2;
+    using W = gsg::ui::MarketClick::What;
+    (void)click_market(sim.world(), shop, {W::Row, 0});
+    shop.aisle = MarketAisle::Troops;
+    (void)click_market(sim.world(), shop, {W::Row, 0});
+  }
   if (argc > 8 && selection) {
     auto& world = sim.world();
     const std::string enemy = argv[6];

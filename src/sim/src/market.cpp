@@ -41,8 +41,10 @@ void pay(WorldState& world, CountryState& from, CountryState& to, double musd) {
   const double income = musd * money_per_musd(world, to.id);
   from.treasury -= cost;
   from.period.trade -= cost;
+  from.period.deals -= cost;
   to.treasury += income;
   to.period.trade += income;
+  to.period.deals += income;
 }
 
 void tell(WorldState& world, MarketNews news) {

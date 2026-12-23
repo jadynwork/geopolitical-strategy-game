@@ -335,6 +335,7 @@ bool order_gear(WorldState& w, std::string_view seller, std::string_view buyer, 
   auto* maker = w.find_country(q->seller);
   maker->treasury -= cost;
   maker->period.trade -= cost;
+  maker->period.deals -= cost;
   w.market().orders.push_back(
       {q->seller, q->buyer, q->item, q->sets, q->price_musd, w.forces().day() + q->days});
   // Arming a country at war makes its enemies angry.

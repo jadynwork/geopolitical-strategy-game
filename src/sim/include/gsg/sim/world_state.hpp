@@ -1114,6 +1114,9 @@ struct EconomyPeriod {
   double debt_repayment{0.0};
   double borrowing{0.0};
   double trade{0.0};
+  /// Of `trade`, single payments: a goods deal, an arms order, a hiring fee.
+  /// Not a flow to count by the year.
+  double deals{0.0};
   double trade_borrowing{0.0};
   /// Stage 2: real value of debt lost to inflation this day (debt is nominal).
   double debt_inflation_erosion{0.0};

@@ -362,8 +362,10 @@ bool carry_out_deal(WorldState& world, std::string_view seller, std::string_view
   ship(world, seller, buyer, good_info(good), deal.quantity);
   b->treasury -= deal.price;
   b->period.trade -= deal.price;
+  b->period.deals -= deal.price;
   s->treasury += deal.proceeds;
   s->period.trade += deal.proceeds;
+  s->period.deals += deal.proceeds;
   bump_relation(world, seller, buyer, DP::k_deal_relation_bonus);
   return true;
 }
