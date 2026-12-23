@@ -9,8 +9,6 @@
 //   play_draw.cpp     drawing the play screen and the war-room map
 //   battle_layer.cpp  the tactical battle while one is open
 
-#include "gsg/borders/borders.hpp"
-#include "gsg/borders/lookup.hpp"
 #include "gsg/data/loader.hpp"
 #include "gsg/text/raster.hpp"
 #include "gsg/draw/image.hpp"
@@ -165,9 +163,7 @@ class GameApp {
   gsg::platform::Window& window;
   gsg::render::Renderer& renderer;
   std::unique_ptr<StartupData> startup;
-  const gsg::borders::Dataset& dataset;
-  const gsg::borders::BorderIndex& border_index;
-  const GroupedRegions& grouped;
+  const gsg::game::MapPlaces& places;
   const gsg::globe::BorderGeometry& adm0_geom;
   const gsg::globe::BorderGeometry& adm1_geom;
   const gsg::globe::BorderGeometry& adm0_lod;

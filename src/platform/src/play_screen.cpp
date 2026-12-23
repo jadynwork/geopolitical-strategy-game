@@ -34,7 +34,7 @@ void GameApp::enter_playing() {
   if (!player_id.empty()) {
     apply_player_country_highlight(country_highlight_outline(*startup, player_id),
                                    player_hl_mesh, use_gpu, renderer);
-    if (const auto center = country_center_direction(dataset, player_id)) {
+    if (const auto center = country_center_direction(places, player_id)) {
       point_camera_at(camera, *center);
       selection = player_selection(*center, player_id, sim.world());
     }
@@ -517,7 +517,7 @@ void GameApp::click_play_hud(std::optional<gsg::ui::WidgetId> hit) {
   } else if (hit == hud.back_to_player_btn) {
     // Back to the player's country, which keeps its green layer.
     const auto& player_id = sim.world().player_country();
-    if (const auto center = country_center_direction(dataset, player_id)) {
+    if (const auto center = country_center_direction(places, player_id)) {
       point_camera_at(camera, *center);
       selection = player_selection(*center, player_id, sim.world());
     }

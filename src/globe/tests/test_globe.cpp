@@ -9,6 +9,7 @@
 #include "gsg/globe/math.hpp"
 #include "gsg/globe/map_view.hpp"
 #include "gsg/globe/mesh.hpp"
+#include "gsg/globe/outline_index.hpp"
 #include "gsg/globe/pick.hpp"
 #include "gsg/globe/polyline.hpp"
 #include "gsg/globe/region_shapes.hpp"
@@ -21,13 +22,16 @@
 #include "gsg/borders/lookup.hpp"
 #endif
 
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -1796,6 +1800,90 @@ void test_borders_remain_after_rotation() {
 #endif
 }
 
+void test_outline_index_finds_the_places_around_a_point() {
+  using gsg::globe::LatLonRing;
+  using gsg::globe::OutlineIndex;
+  using Ids = std::vector<std::string_view>;
+  const auto box = [](float south, float west, float north, float east) {
+    return LatLonRing{{{south, west}, {south, east}, {north, east}, {north, west}, {south, west}}};
+  };
+  {
+    OutlineIndex::Outlines places;
+    places["land"] = {box(0.f, 0.f, 9.f, 9.f), box(2.f, 2.f, 7.f, 7.f), box(4.f, 4.f, 5.f, 5.f)};
+    places["town"] = {box(0.2f, 0.2f, 0.4f, 0.4f)};
+    places["east"] = {box(-3.f, 175.f, 3.f, 180.f)};
+    places["west"] = {box(-3.f, -180.f, 3.f, -175.f)};
+    const OutlineIndex index(places);
+    expect(index.at(1.0, 1.0) == Ids{"land"}, "a point on land");
+    expect(index.at(3.0, 3.0).empty(), "a lake is not land");
+    expect(index.at(4.5, 4.5) == Ids{"land"}, "an island in a lake is");
+    expect(index.at(0.3, 0.3) == Ids{"town", "land"}, "the smallest place comes first");
+    expect(index.at(20.0, 20.0).empty(), "the sea is in no place");
+    expect(index.at(0.0, 179.9) == Ids{"east"} && index.at(0.0, -180.1) == Ids{"east"} &&
+               index.at(0.0, -179.9) == Ids{"west"} && index.at(0.0, 180.1) == Ids{"west"} &&
+               index.at(0.0, 180.0) == Ids{"west"} && index.at(0.0, -180.0) == Ids{"west"},
+           "places on both sides of the date line");
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    expect(index.at(nan, 1.0).empty() && index.at(1.0, nan).empty() &&
+               index.at(90.0, 0.0).empty() && index.at(-90.0, 0.0).empty(),
+           "no point, or a pole, is in no place");
+    const OutlineIndex::Outlines none;
+    expect(OutlineIndex(none).at(1.0, 1.0).empty(), "no places at all");
+  }
+
+  // Two neighbours along a jagged coast of 400,000 points: every point between
+  // them is in one of the two, as a walk along the whole border says it is.
+  std::mt19937 rng(11);
+  std::uniform_real_distribution<float> off(-0.4f, 0.4f);
+  std::vector<gsg::globe::LatLon> line;
+  for (int i = 0; i <= 400'000; ++i) line.push_back({static_cast<float>(i) * 1e-4f, off(rng)});
+  OutlineIndex::Outlines places;
+  auto& left = places["left"].emplace_back().points;
+  auto& right = places["right"].emplace_back().points;
+  left = line;
+  left.insert(left.end(), {{40.f, -5.f}, {0.f, -5.f}, line.front()});
+  right.assign(line.rbegin(), line.rend());
+  right.insert(right.end(), {{0.f, 5.f}, {40.f, 5.f}, line.back()});
+  const OutlineIndex index(places);
+  const auto walk = [&](double lat, double lon) {
+    bool in = false;
+    for (std::size_t i = 1; i < left.size(); ++i) {
+      const auto& a = left[i - 1];
+      const auto& b = left[i];
+      if ((a.latitude_deg > lat) != (b.latitude_deg > lat) &&
+          lon < a.longitude_deg + (static_cast<double>(b.longitude_deg) - a.longitude_deg) *
+                                      (lat - a.latitude_deg) /
+                                      (static_cast<double>(b.latitude_deg) - a.latitude_deg)) {
+        in = !in;
+      }
+    }
+    return in;
+  };
+  int same = 0;
+  for (int i = 0; i < 200; ++i) {
+    const double lat = 0.01 + 0.199 * i;
+    const double lon = off(rng);
+    same += index.at(lat, lon) == Ids{walk(lat, lon) ? "left" : "right"} ? 1 : 0;
+  }
+  expect(same == 200, "neighbours leave no gap and do not overlap");
+  int one = 0;
+  for (std::size_t i = 1; i <= 1'000; ++i) {
+    one += index.at(line[i * 399].latitude_deg, line[i * 399].longitude_deg).size() == 1 ? 1 : 0;
+  }
+  expect(one == 1'000, "a point on the border itself is in one of the two");
+
+  // The game asks on every frame, so it may not walk the outline to answer.
+  using Clock = std::chrono::steady_clock;
+  std::size_t found = 0;
+  const auto start = Clock::now();
+  for (int i = 0; i < 100; ++i) found += index.at(0.2 + 0.39 * i, 0.0).size();
+  const auto looked_up = Clock::now();
+  for (int i = 0; i < 100; ++i) found += walk(0.2 + 0.39 * i, 0.0) ? 1 : 0;
+  const auto walked = Clock::now();
+  expect(found >= 100 && (looked_up - start) * 5 < walked - looked_up,
+         "a lookup is far faster than a walk along the outline");
+}
+
 void test_lookup_land_and_ocean_clicks() {
 #ifdef GSG_BORDERS_MANIFEST
   const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
@@ -2715,6 +2803,7 @@ int main() {
   test_tint_fills_the_outline();
   test_selection_highlight_tracks_real_borders();
   test_highlight_shader_stays_off_the_border_clip();
+  test_outline_index_finds_the_places_around_a_point();
   test_lookup_land_and_ocean_clicks();
   test_day_of_year_known_dates();
   test_orbital_periods_ordering();

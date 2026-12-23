@@ -254,11 +254,13 @@ void BorderIndex::insert_part_into_grid(std::uint32_t part_index) {
     return;
   }
 
-  for (double lon = part.bbox.min_lon; lon <= part.bbox.max_lon + 1e-9;
-       lon += cell_lon_ * 0.5) {
-    const double nlon = normalize_lon(lon);
-    int lon_i = static_cast<int>(std::floor((nlon + 180.0) / cell_lon_));
-    lon_i = std::clamp(lon_i, 0, grid_lon_cells_ - 1);
+  // The box may run past the date line; its cells then go on from the other side.
+  const int lon0 =
+      static_cast<int>(std::floor((part.bbox.min_lon + 180.0) / cell_lon_));
+  const int lon1 =
+      static_cast<int>(std::floor((part.bbox.max_lon + 180.0) / cell_lon_));
+  for (int i = lon0; i <= lon1; ++i) {
+    const int lon_i = (i % grid_lon_cells_ + grid_lon_cells_) % grid_lon_cells_;
     for (int lat_i = lat0; lat_i <= lat1; ++lat_i) {
       push_cell(lon_i, lat_i);
     }

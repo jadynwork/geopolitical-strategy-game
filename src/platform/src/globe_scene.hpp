@@ -3,9 +3,9 @@
 // and the space backdrop, the CPU fallback frame, and camera helpers.
 // Split out of blank_main.cpp (fix log item 27).
 
-#include "gsg/borders/borders.hpp"
 #include "gsg/draw/image.hpp"
 #include "gsg/game/hud.hpp"
+#include "gsg/game/map_places.hpp"
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/highlight.hpp"
@@ -51,7 +51,7 @@ void apply_player_country_highlight(const std::vector<gsg::globe::LatLonRing>& o
                                     bool use_gpu, gsg::render::Renderer& renderer);
 /// Unit direction from the globe centre to the middle of a country's outline.
 [[nodiscard]] std::optional<gsg::globe::Vec3> country_center_direction(
-    const gsg::borders::Dataset& dataset, const std::string& iso);
+    const gsg::game::MapPlaces& places, const std::string& iso);
 void point_camera_at(gsg::globe::OrbitCamera& camera, const gsg::globe::Vec3& dir);
 [[nodiscard]] std::optional<gsg::game::PlaceSelection> player_selection(
     const gsg::globe::Vec3& dir, const std::string& iso, const gsg::WorldState& world);

@@ -1108,7 +1108,7 @@ for about a second on a player's PC.
   highlight or a tint, `SharedBorders` the border between two regions. Both leave
   out what is off the screen, past the horizon or too small to see, and keep what
   they worked out for the next frame. Code that runs every frame uses these and
-  never walks `GroupedRegions::outlines` itself.
+  never walks `MapPlaces::regions` itself.
 - **Islets need not show.** A highlight skips rings under 8 pixels, unless there
   is little else of the region to see.
 - **Lines get coarser from higher up**, by about one to three pixels.
@@ -1123,8 +1123,8 @@ frame, a click on a long coast built a highlight of up to 880 MB on the window's
 thread, and the copies made for drawing took about 1.5 GB of memory.
 
 - **Points go by distance.** `thin_outline` leaves out the points that a straight
-  line passes closely enough. The border data itself stays whole, and the
-  simulation, the region under the mouse and the near map still use all of it.
+  line passes closely enough. The border data itself stays whole, and the region
+  under the mouse is still found with all of it.
 - **The globe's lines are within 200 m**, a third of a pixel on a 4K screen where
   they show. That takes 1.06 million points for the countries.
 - **A highlight is within 5 m and has at most 250,000 points.** The 56 outlines that
@@ -1133,3 +1133,28 @@ thread, and the copies made for drawing took about 1.5 GB of memory.
 
 Reopen if the globe's lines should also show below 1,600 km: they need a smaller
 distance there.
+
+## D-068: The game keeps the borders once (2026-12-23)
+
+The game held the border data as loaded, in doubles, and next to it every region's
+outline in floats for drawing. With their indexes that was 2.1 GB, on a player's PC that
+had about 2 GB left with the game running. Once loaded, the doubles did little but tell
+which region a point is in. That walked every point of the outlines around it, 19 ms
+near Ottawa, twice on every frame of the region view.
+
+- **One copy, in floats.** `MapPlaces` takes the outlines out of the data while it
+  loads and is the only place that holds them. A float is within a metre, less than
+  the surveys. The map, highlights, the region under the mouse and shared borders all
+  read this copy, so new code must not keep a `borders::Dataset` around.
+- **Lookups skip most of an outline.** `OutlineIndex` keeps the latitudes that every
+  64 points of a ring pass, so near Ottawa it takes 0.02 ms.
+- **Only regions of several parts are joined.** Loading used to rebuild all 3,408
+  outlines to drop borders inside them. Omusati in Namibia is the only one with any.
+
+The borders now take 0.8 GB, and at most 1.4 GB while loading instead of 2.9 GB.
+
+The answers are the same but for points within about 3 m of a border and for Tiran
+island. The data gives it, and Sanafir next to it, to both Egypt and Saudi Arabia with
+the same outline. Both now go to Egypt, where Tiran went to Saudi Arabia before.
+
+Reopen if something needs the borders to better than a metre.
