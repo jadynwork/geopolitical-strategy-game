@@ -196,6 +196,39 @@ void warm(WorldState& world, std::string_view a, std::string_view b, double gain
   (void)world.set_relation(a, b, world.relation_between(a, b) + gain);
 }
 
+/// How much a government favours each answer to a threat against it.
+struct AnswerLiking {
+  double talks{1.0};
+  double deal{0.0};
+  double firm{1.0};
+  double bluff{0.0};
+
+  [[nodiscard]] double of(CrisisMove move) const {
+    switch (move) {
+      case CrisisMove::Talks: return talks;
+      case CrisisMove::Deal: return deal;
+      case CrisisMove::StandFirm: return firm;
+      case CrisisMove::CallBluff: return bluff;
+      case CrisisMove::Mediate:
+      case CrisisMove::Guarantee: break;
+    }
+    return 0.0;
+  }
+};
+
+[[nodiscard]] AnswerLiking answer_liking(GovernmentPersonality p) {
+  switch (p) {
+    // Trade matters more than pride.
+    case GovernmentPersonality::growth: return {1.0, 0.9, 0.8, 0.0};
+    // Talk is cheap; money and mobilising are not.
+    case GovernmentPersonality::austerity: return {1.2, 0.3, 0.6, 0.0};
+    // Paying up looks weak at home.
+    case GovernmentPersonality::populist: return {0.7, 0.1, 1.2, 0.3};
+    case GovernmentPersonality::militarist: return {0.4, 0.0, 1.5, 0.7};
+  }
+  return {};
+}
+
 } // namespace
 
 bool ai_can_declare_war(const WorldState& world, const CountryState& country, std::uint64_t day) {
@@ -382,7 +415,7 @@ void close_crisis(WorldState& world, std::uint32_t id, CrisisEnd how) {
   o.reason = c.reason;
   o.how = how;
   o.guarantor = c.guarantor;
-  // Only an answer from the player buys lasting quiet.
+  // Only an answer buys lasting quiet.
   if (answered) {
     switch (how) {
       case CrisisEnd::BluffCalled: o.respite_until = day + CP::k_respite_bluff_days; break;
@@ -496,6 +529,55 @@ CrisisResult perform_crisis_move(WorldState& world, std::string_view actor,
     }
   }
   return res;
+}
+
+std::optional<CrisisMove> ai_crisis_answer(const WorldState& world, const CountryState& actor,
+                                           const Crisis& crisis) {
+  if (world.at_war(actor.id, crisis.aggressor)) return std::nullopt;
+  const double now = crisis_outlook(world, crisis).war_chance;
+  if (now < CP::k_ai_answer_fear) return std::nullopt;
+  const auto options = crisis_options(world, actor.id, crisis);
+
+  if (actor.id != crisis.target) {
+    // An ally steps in when that alone stops the attack, not to join a war.
+    if (!world.allied(actor.id, crisis.target)) return std::nullopt;
+    for (const auto& o : options) {
+      if (o.move == CrisisMove::Guarantee && o.available && o.war_chance <= 0.0) return o.move;
+    }
+    return std::nullopt;
+  }
+
+  // One answer a crisis: a government commits to a course.
+  if (crisis.stood_firm || crisis.talks_relief > 0.0 || crisis.deal_relief > 0.0) {
+    return std::nullopt;
+  }
+  const auto liking = answer_liking(country_personality(actor));
+  std::optional<CrisisMove> best;
+  double best_gain = CP::k_ai_answer_gain;
+  for (const auto& o : options) {
+    if (!o.available) continue;
+    const double gain = (now - o.war_chance) * liking.of(o.move);
+    if (gain > best_gain) {
+      best_gain = gain;
+      best = o.move;
+    }
+  }
+  return best;
+}
+
+void ai_answer_crises(WorldState& world, std::string_view country) {
+  std::vector<std::uint32_t> ids; // a move can close the crisis
+  for (const auto& c : world.forces().crises()) {
+    if (c.aggressor != country) ids.push_back(c.id);
+  }
+  for (const auto id : ids) {
+    const auto* actor = world.find_country(country);
+    const auto* c = find_crisis(world, id);
+    if (!actor || !c) continue;
+    if (const auto move = ai_crisis_answer(world, *actor, *c)) {
+      (void)perform_crisis_move(world, country, id, *move);
+    }
+  }
 }
 
 std::string crisis_outcome_text(const WorldState& world, const CrisisOutcome& o,

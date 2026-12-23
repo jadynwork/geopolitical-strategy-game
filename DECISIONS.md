@@ -553,10 +553,10 @@ over the GPU view.
 A country threatened by an AI country can hold talks, pay, mobilise or call the
 bluff, and anyone else can mediate or promise to defend it. Each answer uses a
 different strength (trust, treasury, army) and shows the chance of war it leads
-to. AI countries behave as before when the player does nothing. A crisis turns
+to. A crisis turns
 the border between the two countries red on the map. Extends D-028 and D-032. Full note:
-`docs/decisions/2026-12-22-crises-the-player-can-answer.md`. Reopen when AI
-countries should answer crises themselves, or when the player can start one.
+`docs/decisions/2026-12-22-crises-the-player-can-answer.md`. AI countries answer
+too since D-061. Reopen when the player can start a crisis.
 
 ## D-046: Wars end in land settlements (2026-12-22)
 
@@ -729,3 +729,12 @@ Measured over four years of default play, seed 1: Russia stays between 1.4 and
 five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
 breakaway countries, keep the old rule.
 Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
+
+## D-061: AI countries answer crises too (2026-12-23)
+
+The design notes let any threatened country lower a grievance, not only the
+player. AI countries now answer once per crisis with the player's own moves and
+prices, picked by what lowers the chance of war most and by their government's
+character. An ally promises to fight when that alone stops the attack, the
+player's allies included. Extends D-045; wars between AI countries fall from
+about 20 to about 12 in four years. Reopen when wars feel too rare.

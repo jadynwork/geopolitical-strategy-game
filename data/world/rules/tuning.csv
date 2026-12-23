@@ -48,6 +48,8 @@ CrisisParams.k_guarantee_relation,0.1
 CrisisParams.k_bluff_pressure,0.3
 CrisisParams.k_bluff_max,0.9
 CrisisParams.k_bluff_approval,0.03
+CrisisParams.k_ai_answer_fear,0.05
+CrisisParams.k_ai_answer_gain,0.03
 DiplomacyParams.k_aid_gdp_share,0.005
 DiplomacyParams.k_aid_min,10
 DiplomacyParams.k_aid_relation_per_gdp_share,20
