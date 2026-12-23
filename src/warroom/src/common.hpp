@@ -80,4 +80,8 @@ constexpr int k_auto = 501;
 /// What a company is doing, in a few words ("Moving to Kidal, 3 days").
 [[nodiscard]] std::string company_status(const WorldState& world, const Company& c);
 
+/// Every open crisis as a red line along the border between the two countries,
+/// strongest and with who threatens whom where the player is involved.
+void paint_crisis_borders(draw::Image& image, const WorldState& world, const MapProjector& proj);
+
 } // namespace gsg::warroom

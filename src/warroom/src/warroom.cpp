@@ -408,6 +408,7 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     supply_depots_ = f.depots().size();
   }
   const SupplyMap& player_supply = supply_;
+  paint_crisis_borders(image, world, proj); // under the companies
 
   std::unordered_map<std::string_view, const RegionState*> regions;
   regions.reserve(world.regions().size() * 2);
