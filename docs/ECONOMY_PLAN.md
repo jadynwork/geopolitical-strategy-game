@@ -272,7 +272,7 @@ country that starts 0.3 points under its band edge is always near the edge.
 
 Known limits, not fixed here:
 
-- **Cash drain.** Fixed (D-062). A deficit used to come out of cash until the
+- **Cash drain.** Fixed (D-063). A deficit used to come out of cash until the
   treasury was empty, and only then add to debt. It is now borrowed each day
   while cash is under the reserve (`k_starting_cash_share`, 5% of GDP), and a
   surplus fills the reserve before it repays debt. The debt-stability

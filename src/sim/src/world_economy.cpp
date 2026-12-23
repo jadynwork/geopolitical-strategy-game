@@ -387,7 +387,7 @@ void WorldState::apply_economy_day() noexcept {
       }
     }
 
-    // Calibrated countries hold a cash reserve (D-062): while cash is below it,
+    // Calibrated countries hold a cash reserve (D-063): while cash is below it,
     // the day's deficit is borrowed instead of taken from cash, and a surplus
     // stays in cash. Only the budget is refinanced, so money the player spends
     // on orders or aid stays spent until a surplus earns it back.

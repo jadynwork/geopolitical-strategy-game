@@ -730,7 +730,7 @@ five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
 breakaway countries, keep the old rule.
 Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
 
-## D-062: Deficits are borrowed, and the treasury keeps a reserve (2026-12-23)
+## D-063: Deficits are borrowed, and the treasury keeps a reserve (2026-12-23)
 
 Starting budgets run a planned deficit: inflation and growth shrink old debt, so
 a country can borrow a little each year and keep the same debt to GDP. But the

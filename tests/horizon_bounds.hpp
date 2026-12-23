@@ -83,7 +83,7 @@ struct Start {
   if (!(unemployment >= u_low && unemployment <= u_high)) {
     why.emplace_back("unemployment");
   }
-  // Debt counts net of cash (D-062). The limit was set when a deficit emptied
+  // Debt counts net of cash (D-063). The limit was set when a deficit emptied
   // the treasury before it became debt, so debt at the limit had no cash
   // behind it; countries now borrow the same deficit and keep the cash.
   const double net_debt = debt > treasury ? debt - treasury : 0.0;
