@@ -678,6 +678,29 @@ suboptimal gaming experience."
 - **Keys.** Orders have letters as on the map (`M` `F` `P` `W` `G` `H` `R`);
   `1` to `7` still work.
 
+## D-054: What sets the game apart, civil war first (2026-12-22)
+
+Jadyn agreed to four ideas for standing out from SuperPower 3, Red Lines and
+Systemic War, and to build civil war first:
+
+1. Civil war is the signature: a region your policies wrecked rebels, and you
+   fight your own people in its towns.
+2. Policy shows up in battle (ammunition, morale).
+3. Battles hit home (approval, elections, allies).
+4. After a war the game tells the story back, from the first decision to the end.
+
+Civil war goes first because it builds on what is already here: the five unrest
+stages, rebels as a force (D-019) and the squad battles. The wording is in
+`docs/DESIGN.md`, "What sets it apart".
+
+**Not decided:** what the squad view is for, and whether skipping it should
+cost something. Those are listed in `docs/DESIGN.md` as open ideas. Don't build
+on them until Jadyn picks. (Jadyn has since settled that the player builds up
+whole companies, not one elite squad.)
+
+`docs/DESIGN.md` comes from the `audit/claude-infra` branch, without its
+status tables, which described the code on Dec 17.
+
 ## D-055: Companies you build up, favor and can lose (2026-12-22)
 
 **What Jadyn decided (Dec 22).** The player builds up whole companies, not one
