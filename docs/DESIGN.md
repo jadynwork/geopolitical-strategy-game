@@ -26,7 +26,7 @@ Jadyn's question: the region view gives the RTS feel, but the squad view one ste
 - Prizes auto-resolve can't win: capture the general, save the factory intact, get the hostages out.
 - A squad that is yours: named soldiers who gain skills, carry scars and can die for good, trained and equipped by your schools, industry and trade deals.
 - What happens down there reaches home: a rescue lifts approval, a massacre on camera costs allies.
-- **Still to answer:** is the player one elite squad built up over the whole campaign, or whichever company is fighting?
+- **Answered:** the player builds up whole companies, not one elite squad (Jadyn, Dec 22). A company's quality comes from how well the country is built. The company tiers work records the details.
 
 ## Systems (status in the design: P = Proposal)
 - **Time (P):** fixed one-day step; economy settles monthly/quarterly; deterministic; sim never depends on the screen.

@@ -1,6 +1,7 @@
 #include "gsg/tactical/screen.hpp"
 
 #include "gsg/tactical/battle.hpp"
+#include "battle_hud.hpp"
 #include "hud.hpp"
 #include "models.hpp"
 #include "reach_outline.hpp"
@@ -24,7 +25,7 @@ using gfx::Xf;
 using hud::RectI;
 using gsg::draw::Image;
 using gsg::draw::Rgba;
-namespace hc = hud::color;
+namespace tone = hud::tone;
 
 namespace {
 
@@ -45,43 +46,36 @@ enum class Action : std::uint8_t {
   Count
 };
 
-const char* action_label(Action a, int fire_ap) {
-  static char buf[32];
-  switch (a) {
-    case Action::Move: return "MOVE";
-    case Action::Fire:
-      std::snprintf(buf, sizeof(buf), "FIRE (%d AP)", std::max(1, fire_ap));
-      return buf;
-    case Action::Overwatch: return "OVERWATCH";
-    case Action::Suppress: return "SUPPRESS";
-    case Action::Grenade: return "FRAG GRENADE";
-    case Action::Medkit: return "MEDKIT";
-    case Action::Reload: return "RELOAD";
-    case Action::EndTurn: return "END TURN";
-    default: return "";
+struct ActionFace {
+  const char* label;
+  char key;
+  hud::Icon icon;
+};
+
+/// How each order looks on the bar; also the keys that give it.
+constexpr ActionFace k_action_faces[static_cast<int>(Action::Count)] = {
+    {"Move", 'M', hud::Icon::Arrow},      {"Shoot", 'F', hud::Icon::Crosshair},
+    {"Watch", 'W', hud::Icon::Eye},       {"Pin down", 'P', hud::Icon::Burst},
+    {"Grenade", 'G', hud::Icon::Grenade}, {"Heal", 'H', hud::Icon::Medkit},
+    {"Reload", 'R', hud::Icon::Reload},   {"End turn", '\r', hud::Icon::Skip},
+};
+
+const char* role_text(const Unit& u) {
+  switch (u.role) {
+    case UnitRole::Lead: return "squad leader";
+    case UnitRole::Rifleman: return "rifleman";
+    case UnitRole::Heavy: return "machine gunner";
+    case UnitRole::Medic: return "medic";
+    case UnitRole::Marksman: return "marksman";
+    case UnitRole::Assault: return "assault soldier";
+    case UnitRole::AntiTank: return "anti-tank soldier";
+    case UnitRole::Vehicle: return u.armor >= 3 ? "tank" : u.militia ? "gun truck" : "armored vehicle";
   }
+  return "";
 }
 
-hud::Icon action_icon(Action a) {
-  switch (a) {
-    case Action::Move: return hud::Icon::Arrow;
-    case Action::Fire: return hud::Icon::Crosshair;
-    case Action::Overwatch: return hud::Icon::Eye;
-    case Action::Suppress: return hud::Icon::Burst;
-    case Action::Grenade: return hud::Icon::Grenade;
-    case Action::Medkit: return hud::Icon::Medkit;
-    case Action::Reload: return hud::Icon::Reload;
-    default: return hud::Icon::Clock;
-  }
-}
-
-std::string upper(std::string s) {
-  for (auto& c : s) {
-    if (c >= 'a' && c <= 'z') {
-      c = static_cast<char>(c - 'a' + 'A');
-    }
-  }
-  return s;
+std::string counted(int n, const char* one) {
+  return std::to_string(n) + " " + one + (n == 1 ? "" : "s");
 }
 
 Rgba with_alpha(Rgba c, int a) {
@@ -152,7 +146,6 @@ void ground_strip(Mesh& m, V3 a, V3 b, float w, Col col) {
 
 struct BattleScreen::Impl {
   EngagementSetup setup;
-  BattleScreenOptions opt;
   Battle battle;
   gfx::BattleRenderer renderer;
   hud::TextCache text;
@@ -217,18 +210,17 @@ struct BattleScreen::Impl {
   int hover_unit = -1;
   int mouse_x = 0;
   int mouse_y = 0;
-  bool show_squad = false;
   bool show_menu = false;
   bool is_done = false;
   bool auto_resolved = false;
-  std::string banner = "PLAYER TURN - SQUAD ACTIONS";
-  float banner_flash = 0.f;
+  Side turn_side = Side::Player;  ///< whose turn is being shown
+  int turn_shown = 1;
+  bool hurry = false;             ///< the player skips through the others' turns
+  float banner_t = 0.f;           ///< seconds the turn banner has left
   std::string toast;
   float toast_t = 0.f;
   float clock = 0.f;
   int zoom_level = 1;
-  float ambient_timer = 0.5f;
-  std::uint32_t ambient_seed = 12345u;
   bool follow = false;
   V3 follow_to;
 
@@ -250,27 +242,16 @@ struct BattleScreen::Impl {
   std::size_t action_stamp = 1;
 
   std::vector<Image> portraits;  // by roster slot
-  double frame_ms = 0.0;
-  double fps = 60.0;
-  std::chrono::steady_clock::time_point last_frame = std::chrono::steady_clock::now();
-
-  // Hit rectangles from the last render.
-  RectI btn_auto, btn_squad, btn_menu;
-  // This frame's HUD panels and the unit labels placed so far: labels keep
-  // clear of both (draw_unit_labels).
-  std::vector<RectI> hud_rects;
-  std::vector<RectI> placed_labels;
-  // While set, draw_tooltip only measures its box (into tooltip_box) so unit
-  // labels can step around it instead of peeking out from under it.
-  bool tooltip_measure_only = false;
-  RectI tooltip_box{};
-  RectI action_btn[static_cast<int>(Action::Count)];
-  std::vector<std::pair<RectI, int>> roster_btns;
-  RectI menu_resume, menu_retreat, menu_auto, result_btn;
+  // Where things were in the last frame drawn: what a click can hit, and
+  // the panels that tips and markers keep clear of.
+  std::vector<hud::Hit> top_hits;
+  std::vector<hud::Hit> squad_hits;
+  std::vector<hud::Hit> order_hits;
+  std::vector<hud::Hit> card_hits;
+  std::vector<RectI> covered;
   int ui_w = 1280, ui_h = 720;
 
-  Impl(const EngagementSetup& s, BattleScreenOptions o)
-      : setup(s), opt(std::move(o)), battle(s) {
+  explicit Impl(const EngagementSetup& s) : setup(s), battle(s) {
     renderer.set_map(battle.map(), setup.seed);
     renderer.camera.yaw = -0.62f;
     renderer.camera.pitch = 0.68f;
@@ -362,15 +343,15 @@ struct BattleScreen::Impl {
       V3 c{x / static_cast<float>(n), 0.f, z / static_cast<float>(n)};
       if (ne > 0) {
         const V3 e{ex / static_cast<float>(ne), 0.f, ez / static_cast<float>(ne)};
-        c = gfx::lerp(c, e, 0.32f);
+        c = gfx::lerp(c, e, 0.5f);
       }
-      // Slide the view so the squad sits above the roster bar and its move
-      // grid stays visible.
+      // Slide the view so the squad sits above the order bar and the ground
+      // it can reach stays visible.
       const gfx::Camera& cam = renderer.camera;
       const V3 toward_viewer{std::sin(cam.yaw), 0.f, std::cos(cam.yaw)};
       const float du_px = gfx::dot(toward_viewer, cam.up()) * cam.zoom;
       if (std::fabs(du_px) > 1e-3f) {
-        const float lift = static_cast<float>(cam.height) * 0.075f;
+        const float lift = static_cast<float>(cam.height) * 0.05f;
         c = c + toward_viewer * (-lift / du_px);
       }
       renderer.camera.target = c;
@@ -383,7 +364,7 @@ struct BattleScreen::Impl {
     for (int id : squad) {
       const Unit& u = U(id);
       gfx::RenderTarget rt;
-      const int sz = 96;
+      const int sz = 128;
       rt.resize(sz, sz);
       // Dark blue-grey backdrop with a vertical gradient.
       for (int y = 0; y < sz; ++y) {
@@ -402,7 +383,7 @@ struct BattleScreen::Impl {
         gfx::build_vehicle(m, look);
         cam.yaw = 1.0f;
         cam.pitch = 0.35f;
-        cam.zoom = 33.f;
+        cam.zoom = 44.f;
         cam.target = {0.05f, 0.42f, 0.f};
       } else {
         gfx::SoldierPose pose;
@@ -410,13 +391,13 @@ struct BattleScreen::Impl {
         gfx::build_soldier(m, soldier_look(u), pose);
         cam.yaw = 1.2f;
         cam.pitch = 0.1f;
-        cam.zoom = 262.f;
-        cam.target = {0.02f, 0.83f, 0.f};
+        cam.zoom = 400.f;
+        cam.target = {0.02f, 0.86f, 0.f};
       }
       gfx::Light light;
       light.to_sun = gfx::normalize(V3{0.6f, 0.6f, 0.5f});
-      light.sun = light.sun * 0.78f;
-      light.sky = gfx::rgb(150, 165, 185) * 0.85f;
+      light.sun = light.sun * 0.88f;
+      light.sky = gfx::rgb(150, 165, 185) * 0.95f;
       gfx::ShadeContext ctx{&light, nullptr, nullptr};
       std::vector<const Mesh*> meshes{&m};
       gfx::render(rt, cam, meshes, ctx, 1);
@@ -434,6 +415,11 @@ struct BattleScreen::Impl {
   [[nodiscard]] bool player_input_open() const {
     return queue.empty() && !battle.finished() && battle.active_side() == Side::Player &&
            !show_menu && !auto_resolved;
+  }
+
+  /// Allies or enemies are playing out their turn.
+  [[nodiscard]] bool others_moving() const {
+    return !queue.empty() && !battle.finished() && turn_side != Side::Player && !show_menu;
   }
 
   void ensure_reach() {
@@ -532,9 +518,7 @@ struct BattleScreen::Impl {
     for (std::size_t k = 0; k < squad.size(); ++k) {
       const int id = squad[(start + k) % squad.size()];
       if (U(id).active() && U(id).ap > 0) {
-        selected = id;
-        mode = Mode::Move;
-        target = -1;
+        select(id);
         return;
       }
     }
@@ -580,10 +564,20 @@ struct BattleScreen::Impl {
     if (a == Action::EndTurn) {
       if (player_input_open()) {
         end_player_turn();
+      } else if (others_moving()) {
+        hurry = true;
       }
       return;
     }
     if (!player_input_open() || selected < 0) {
+      return;
+    }
+    if (a != Action::Move && U(selected).ap <= 0) {
+      say(action_error_text(ActionError::NoAp));
+      return;
+    }
+    if ((a == Action::Fire || a == Action::Suppress) && U(selected).ammo <= 0) {
+      say(action_error_text(ActionError::NoAmmo));
       return;
     }
     switch (a) {
@@ -595,12 +589,20 @@ struct BattleScreen::Impl {
         if (target >= 0) {
           after_action(battle.fire(selected, target));
         } else {
-          auto vis = battle.visible_targets(selected);
-          if (vis.empty()) {
-            say("No targets in sight");
+          // Aim at the best shot; a click picks another.
+          int best = -1;
+          for (const int id : battle.visible_targets(selected)) {
+            const int odds = battle.hit_chance(selected, id).percent;
+            if (odds > best) {
+              best = odds;
+              target = id;
+            }
+          }
+          if (target < 0) {
+            say("No enemies in sight");
             mode = Mode::Move;
           } else {
-            target = vis.front();
+            maybe_follow(unit_world(target, 0.f));
           }
         }
         break;
@@ -609,14 +611,16 @@ struct BattleScreen::Impl {
         break;
       case Action::Suppress:
         mode = Mode::Suppress;
+        target = -1;
         if (battle.visible_targets(selected).empty()) {
-          say("No targets in sight");
+          say("No enemies in sight");
           mode = Mode::Move;
         }
         break;
       case Action::Grenade:
         if (U(selected).grenades <= 0) {
           say("No grenades left");
+          mode = Mode::Move;
         } else {
           mode = Mode::Grenade;
         }
@@ -683,65 +687,85 @@ struct BattleScreen::Impl {
     const V3 g = cam.unproject_ground(static_cast<float>(mx), static_cast<float>(my));
     hover = {g.x, g.z};
     hover_on = battle.map().in_bounds(tile_of(hover));
+    if (on_panel(mx, my)) {
+      hover_on = false;
+      hover_unit = -1;
+    }
   }
 
-  bool click_hud(int mx, int my) {
-    if (battle.finished() && queue.empty()) {
-      if (result_btn.contains(mx, my)) {
-        is_done = true;
+  // Ids of the buttons on the pause and result cards.
+  enum CardId { k_resume = 1, k_auto, k_leave, k_finish };
+
+  static int hit_at(const std::vector<hud::Hit>& hits, int mx, int my) {
+    for (const auto& h : hits) {
+      if (h.r.contains(mx, my)) {
+        return h.id;
       }
-      return true;
     }
-    if (show_menu) {
-      if (menu_resume.contains(mx, my)) {
+    return -1;
+  }
+
+  void press_card(int id) {
+    switch (id) {
+      case k_resume:
         show_menu = false;
-      } else if (menu_retreat.contains(mx, my)) {
+        break;
+      case k_auto:
+        show_menu = false;
+        auto_resolve_now();
+        break;
+      case k_leave:
         show_menu = false;
         if (setup.patrol) {
           is_done = true;  // nothing to concede: just go back to the map
-          return true;
+          break;
         }
         battle.retreat_player();
         pull_events();
-      } else if (menu_auto.contains(mx, my)) {
-        show_menu = false;
-        auto_resolve_now();
-      }
+        break;
+      case k_finish:
+        is_done = true;
+        break;
+      default:
+        break;
+    }
+  }
+
+  [[nodiscard]] bool over() const { return battle.finished() && queue.empty(); }
+
+  bool click_hud(int mx, int my) {
+    if (over() || show_menu) {
+      press_card(hit_at(card_hits, mx, my));
       return true;
     }
-    if (btn_auto.contains(mx, my)) {
-      auto_resolve_now();
-      return true;
-    }
-    if (btn_squad.contains(mx, my)) {
-      show_squad = !show_squad;
-      return true;
-    }
-    if (btn_menu.contains(mx, my)) {
+    if (hit_at(top_hits, mx, my) == hud::k_hit_menu) {
       show_menu = true;
       return true;
     }
-    for (int i = 0; i < static_cast<int>(Action::Count); ++i) {
-      if (action_btn[i].contains(mx, my)) {
-        do_action(static_cast<Action>(i));
-        return true;
-      }
+    if (const int id = hit_at(order_hits, mx, my); id >= 0) {
+      do_action(static_cast<Action>(id));
+      return true;
     }
-    for (const auto& [r, id] : roster_btns) {
-      if (r.contains(mx, my)) {
-        if (U(id).active()) {
-          selected = id;
-          mode = Mode::Move;
-          target = -1;
-          follow = true;
-          follow_to = {du[static_cast<std::size_t>(id)].x, 0.f, du[static_cast<std::size_t>(id)].z};
-        }
-        return true;
+    if (const int id = hit_at(squad_hits, mx, my); id >= 0) {
+      if (U(id).active()) {
+        select(id);
+        follow = true;
+        follow_to = {du[static_cast<std::size_t>(id)].x, 0.f, du[static_cast<std::size_t>(id)].z};
       }
+      return true;
     }
     // Panels swallow clicks.
-    return my < static_cast<int>(40.f * ui_scale()) ||
-           my > ui_h - static_cast<int>(150.f * ui_scale());
+    return on_panel(mx, my);
+  }
+
+  [[nodiscard]] bool on_panel(int mx, int my) const {
+    return std::any_of(covered.begin(), covered.end(), [&](const RectI& r) { return r.contains(mx, my); });
+  }
+
+  void select(int id) {
+    selected = id;
+    mode = Mode::Move;
+    target = -1;
   }
 
   void auto_resolve_now() {
@@ -777,9 +801,7 @@ struct BattleScreen::Impl {
     if (hover_unit >= 0) {
       const Unit& h = U(hover_unit);
       if (h.side == Side::Player && mode != Mode::Medkit) {
-        selected = h.id;
-        mode = Mode::Move;
-        target = -1;
+        select(h.id);
         return;
       }
       if (hostile(me.side, h.side)) {
@@ -821,10 +843,11 @@ struct BattleScreen::Impl {
     return k_zoom_levels[zoom_level] * std::clamp(static_cast<float>(h) / 900.f, 0.6f, 2.6f);
   }
 
-  // Panels and text keep the same share of the screen at any window size,
-  // up to 4K and beyond, like the strategy screens (gsg::ui::scale_for_window).
+  // Panels are laid out for 1280 x 720 and grow with the window in quarter
+  // steps, like the strategy screens (gsg::ui::scale_for_window).
   float ui_scale() const {
-    return std::clamp(static_cast<float>(ui_h) / 930.f, 0.74f, 3.2f);
+    const float fit = std::min(static_cast<float>(ui_w) / 1280.f, static_cast<float>(ui_h) / 720.f);
+    return std::clamp(std::floor(fit * 4.f) / 4.f, 1.f, 4.f);
   }
 
   void update(const BattleInput& in, double dt_d) {
@@ -858,7 +881,13 @@ struct BattleScreen::Impl {
       } else if (k == '\t') {
         select_next();
       } else if (k == '\r') {
-        do_action(Action::EndTurn);
+        if (over()) {
+          press_card(k_finish);
+        } else if (show_menu) {
+          press_card(k_resume);
+        } else {
+          do_action(Action::EndTurn);
+        }
       } else if (k == 27) {
         if (mode != Mode::Move) {
           mode = Mode::Move;
@@ -870,6 +899,12 @@ struct BattleScreen::Impl {
         do_action(static_cast<Action>(k - '1'));
       } else if (k == 'C') {
         center_on_squad();
+      } else {
+        for (int i = 0; i < static_cast<int>(Action::Count); ++i) {
+          if (k_action_faces[i].key == k) {
+            do_action(static_cast<Action>(i));
+          }
+        }
       }
     }
     if (follow) {
@@ -971,17 +1006,19 @@ struct BattleScreen::Impl {
   void begin_event(const BattleEvent& e) {
     switch (e.kind) {
       case BattleEvent::Kind::TurnStart:
-        banner = e.side == Side::Player ? "PLAYER TURN - SQUAD ACTIONS"
-                 : e.side == Side::Allied ? "ALLIED TURN - 3RD INF. CO. (AI)"
-                                          : "ENEMY ACTIVITY";
-        banner_flash = 1.f;
+        turn_side = e.side;
+        if (e.side != Side::Allied) {
+          banner_t = k_banner_time;
+        }
         if (e.side == Side::Player) {
-          const auto squad = battle.player_squad();
           if (selected < 0 || !U(selected).active()) {
             select_next();
           }
-          // Re-centre on the squad when the player's turn comes back.
-          (void)squad;
+          turn_shown = battle.turn();
+          hurry = false;
+          if (selected >= 0) {
+            maybe_follow(unit_world(selected, 0.f));
+          }
         }
         break;
       case BattleEvent::Kind::Move: {
@@ -1007,13 +1044,13 @@ struct BattleScreen::Impl {
         take_aim(e.unit, unit_world(e.target, 0.f));
         break;
       case BattleEvent::Kind::Overwatch:
-        floaters.push_back({unit_world(e.unit, 1.1f), "OVERWATCH", hc::cyan, 0.f});
+        floaters.push_back({unit_world(e.unit, 1.1f), "On watch", tone::own, 0.f});
         break;
       case BattleEvent::Kind::Reload:
-        floaters.push_back({unit_world(e.unit, 1.1f), "RELOADING", hc::text, 0.f});
+        floaters.push_back({unit_world(e.unit, 1.1f), "Reloading", tone::bright, 0.f});
         break;
       case BattleEvent::Kind::Heal:
-        floaters.push_back({unit_world(e.target, 1.1f), "+" + std::to_string(e.damage) + " HP", hc::green, 0.f});
+        floaters.push_back({unit_world(e.target, 1.1f), "+" + std::to_string(e.damage), tone::good, 0.f});
         du[static_cast<std::size_t>(e.target)].hp += e.damage;
         break;
       case BattleEvent::Kind::Routed:
@@ -1146,14 +1183,12 @@ struct BattleScreen::Impl {
         DUnit& td = du[static_cast<std::size_t>(e.target)];
         if (e.hit) {
           td.hp = std::max(0, td.hp - e.damage);
-          std::string s = (e.crit ? "CRIT -" : "-") + std::to_string(e.damage);
-          floaters.push_back({unit_world(e.target, 1.0f), s, e.crit ? hc::amber : hc::red, 0.f});
-          if (e.killed) {
-            td.alive = false;
-            floaters.push_back({unit_world(e.target, 1.3f), "KIA", hc::red, -0.15f});
-          }
+          td.alive = !e.killed && td.alive;
+          const std::string s = e.killed ? std::string("Down")
+                                         : (e.crit ? "Critical -" : "-") + std::to_string(e.damage);
+          floaters.push_back({unit_world(e.target, 1.0f), s, e.crit && !e.killed ? tone::warn : tone::bad, 0.f});
         } else {
-          floaters.push_back({unit_world(e.target, 1.0f), "MISSED", hc::text, 0.f});
+          floaters.push_back({unit_world(e.target, 1.0f), "Missed", tone::bright, 0.f});
         }
         break;
       }
@@ -1179,41 +1214,9 @@ struct BattleScreen::Impl {
     du[static_cast<std::size_t>(e.unit)].recoil = 1.f;
   }
 
-  // Cosmetic fire from the rest of the company battle around the squad
-  // (allied and enemy AI units trading shots). No rules effect.
-  void ambient_fire() {
-    std::vector<int> shooters;
-    for (const auto& u : battle.units()) {
-      if (u.active() && u.side != Side::Player && du[static_cast<std::size_t>(u.id)].alive) {
-        shooters.push_back(u.id);
-      }
-    }
-    if (shooters.empty()) {
-      return;
-    }
-    ambient_seed = ambient_seed * 1664525u + 1013904223u;
-    const int id = shooters[(ambient_seed >> 8) % shooters.size()];
-    const auto vis = battle.visible_targets(id);
-    if (vis.empty()) {
-      return;
-    }
-    BattleEvent e;
-    e.unit = id;
-    e.target = vis[(ambient_seed >> 16) % vis.size()];
-    e.side = U(id).side;
-    e.hit = false;
-    e.chance = static_cast<int>(ambient_seed % 97);
-    take_aim(id, unit_world(e.target, 0.f));
-    spawn_shot_fx(e);
-  }
+  static constexpr float k_banner_time = 1.3f;
 
   void animate(float dt) {
-    ambient_timer -= dt;
-    if (ambient_timer <= 0.f && !battle.finished()) {
-      ambient_fire();
-      ambient_seed = ambient_seed * 1664525u + 1013904223u;
-      ambient_timer = 0.35f + static_cast<float>((ambient_seed >> 10) % 700) / 1000.f;
-    }
     // Units ease into crouch/stand; dying units topple.
     for (auto& d : du) {
       d.crouch += (d.crouch_target - d.crouch) * std::min(1.f, dt * 8.f);
@@ -1240,10 +1243,12 @@ struct BattleScreen::Impl {
     blasts.erase(std::remove_if(blasts.begin(), blasts.end(), [](const Blast& b) { return b.t > 0.9f; }), blasts.end());
     for (auto& f : flashes) f.t += dt;
     flashes.erase(std::remove_if(flashes.begin(), flashes.end(), [](const Flash& f) { return f.t > 0.12f; }), flashes.end());
-    banner_flash = std::max(0.f, banner_flash - dt * 1.5f);
+    banner_t = std::max(0.f, banner_t - dt);
     toast_t = std::max(0.f, toast_t - dt);
 
-    float budget = dt;
+    // The others' turns play faster than the player's own, and much faster
+    // once the player asks to skip them.
+    float budget = dt * (hurry ? 8.f : turn_side != Side::Player ? 1.5f : 1.f);
     int guard = 0;
     while (!queue.empty() && budget > 0.f && guard++ < 64) {
       BattleEvent& e = queue.front();
@@ -1266,7 +1271,7 @@ struct BattleScreen::Impl {
         fake.hit = false;
         fake.chance = 37;
         spawn_shot_fx(fake);
-        floaters.push_back({unit_world(e.target, 1.1f), "SUPPRESSED", hc::amber, 0.f});
+        floaters.push_back({unit_world(e.target, 1.1f), "Pinned down", tone::warn, 0.f});
       }
       if (e.kind == BattleEvent::Kind::Grenade && before < 0.5f && ev_t >= 0.5f) {
         blasts.push_back({world(e.at), 0.f});
@@ -1356,13 +1361,6 @@ struct BattleScreen::Impl {
   bool framed_once = false;
 
   void render(Image& out) {
-    const auto now = std::chrono::steady_clock::now();
-    const double since = std::chrono::duration<double, std::milli>(now - last_frame).count();
-    last_frame = now;
-    if (since > 0.0) {
-      fps = fps * 0.9 + (1000.0 / since) * 0.1;
-    }
-    const auto t0 = std::chrono::steady_clock::now();
     ui_w = out.width();
     ui_h = out.height();
     if (renderer.camera.width != out.width() || renderer.camera.height != out.height()) {
@@ -1392,35 +1390,34 @@ struct BattleScreen::Impl {
 
     draw_effects(out);
     draw_cover_markers(out);
+    draw_unit_markers(out);
     draw_floaters(out);
-    // Panels first, then the unit labels placed around them, then anything
-    // that pops up over both (tooltips, lists, menus).
-    draw_hud(out);
-    tooltip_box = {};
-    tooltip_measure_only = true;
-    draw_tooltip(out);
-    tooltip_measure_only = false;
-    if (tooltip_box.w > 0) {
-      hud_rects.push_back(tooltip_box);
-    }
-    draw_unit_labels(out);
-    draw_hud_overlays(out);
-    frame_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    draw_panels(out);
+  }
+
+  [[nodiscard]] bool points_matter() const {
+    return !setup.patrol && !over() && turn_shown > Battle::k_last_turn - 5;
+  }
+
+  /// Colour of whoever holds a control point.
+  static Rgba holder_color(int state) {
+    return state > 0 ? tone::own : state < 0 ? tone::foe : tone::quiet;
+  }
+  static Col to_col(Rgba c) {
+    return gfx::rgb(c.r, c.g, c.b);
   }
 
   void draw_ground_overlays() {
     const Col cyan = gfx::rgb(80, 210, 245);
-    // Control points.
-    {
+    // Control points, once the fight is about to be settled by them.
+    if (points_matter()) {
       Mesh m;
       const auto state = battle.control_state();
       for (std::size_t i = 0; i < battle.map().control_points.size(); ++i) {
-        const Col c = state[i] > 0 ? gfx::rgb(80, 210, 245) : state[i] < 0 ? gfx::rgb(240, 80, 60) : gfx::rgb(220, 220, 220);
         const V3 cp = world(center_of(battle.map().control_points[i].at), 0.02f);
-        ground_ring(m, cp, 0.55f, 0.03f, c, 32);
-        ground_ring(m, cp, 0.38f, 0.02f, c, 32);
+        ground_ring(m, cp, 0.6f, 0.03f, to_col(holder_color(state[i])), 40);
       }
-      renderer.draw_overlay(m, 0.5f, false);
+      renderer.draw_overlay(m, 0.7f, false);
     }
     // Rings under the friendly units.
     {
@@ -1435,11 +1432,10 @@ struct BattleScreen::Impl {
         const float r = u.is_vehicle() ? 0.95f : 0.4f;
         if (u.side == Side::Player) {
           const bool sel = u.id == selected;
-          ground_ring(glow, c, r, sel ? 0.09f : 0.06f, cyan);
-          ground_ring(core, c, r, 0.018f, gfx::rgb(200, 245, 255));
           if (sel) {
-            ground_ring(core, c, r + 0.12f, 0.012f, cyan);
+            ground_ring(glow, c, r, 0.09f, cyan);
           }
+          ground_ring(core, c, r, sel ? 0.03f : 0.016f, sel ? gfx::rgb(200, 245, 255) : cyan);
         } else if (u.side == Side::Enemy && (mode == Mode::Fire || mode == Mode::Suppress) &&
                    selected >= 0 && battle.hit_chance(selected, u.id).visible) {
           ground_ring(glow, c, r, u.id == target ? 0.08f : 0.05f, gfx::rgb(255, 80, 60));
@@ -1608,757 +1604,490 @@ struct BattleScreen::Impl {
   }
 
   void draw_floaters(Image& out) {
-    const float s = ui_scale();
+    const int px = static_cast<int>(20.f * ui_scale());
     for (const auto& f : floaters) {
       if (f.t < 0.f) {
         continue;
       }
       float x, y;
       to_screen(f.p, x, y);
-      y -= f.t * 40.f;
-      const int a = static_cast<int>(255.f * std::clamp(1.3f - f.t, 0.f, 1.f));
-      const int px = static_cast<int>(18.f * s);
-      const int w = text.width(f.text, px);
-      text.draw(out, static_cast<int>(x) - w / 2 + 1, static_cast<int>(y) + 1, f.text, px, Rgba{0, 0, 0, static_cast<std::uint8_t>(a * 0.7f)}, true);
-      text.draw(out, static_cast<int>(x) - w / 2, static_cast<int>(y), f.text, px, with_alpha(f.c, a), true);
+      y -= f.t * 40.f * ui_scale();
+      const int a = static_cast<int>(255.f * std::clamp((1.3f - f.t) * 2.f, 0.f, 1.f));
+      const int left = static_cast<int>(x) - text.width(f.text, px) / 2;
+      text.draw(out, left + 1, static_cast<int>(y) + 2, f.text, px, Rgba{0, 0, 0, static_cast<std::uint8_t>(a * 0.7f)}, true);
+      text.draw(out, left, static_cast<int>(y), f.text, px, with_alpha(f.c, a), true);
     }
   }
 
-  // Name plate with an icon tile on the left, like the reference: dark plate,
-  // coloured icon block.
-  void plate(Image& out, int x, int y, const std::string& l1, const std::string& l2,
-             hud::Icon ic, Rgba accent, Rgba plate_bg, Rgba text_c, bool strong,
-             bool icon_block = true) {
-    const float s = ui_scale();
-    const int px1 = static_cast<int>(15.f * s);
-    const int px2 = static_cast<int>(13.f * s);
-    const int pad = static_cast<int>(6.f * s);
-    const int lh1 = text.height(px1);
-    const int lh2 = l2.empty() ? 0 : text.height(px2);
-    const int h = pad + lh1 + lh2 + pad - 2;
-    const int iw = h;
-    const int tw = std::max(text.width(l1, px1), l2.empty() ? 0 : text.width(l2, px2));
-    const int w = iw + pad + tw + pad + 2;
-    x = std::clamp(x, 4, std::max(4, out.width() - w - 4));
-    y = std::clamp(y, static_cast<int>(40.f * s), std::max(0, out.height() - h - 4));
-    // Keep clear of the HUD panels and of labels already placed: try the
-    // spot, then a step below and above; a label with nowhere to go is left
-    // out unless it is the selected or targeted unit (fix log audit: labels
-    // were drawn under the panels and on top of each other).
-    {
-      const auto hits = [&](int ty) {
-        const RectI r{x, ty, w, h};
-        const auto overlap = [&](const RectI& o) {
-          return r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h;
-        };
-        return std::any_of(hud_rects.begin(), hud_rects.end(), overlap) ||
-               std::any_of(placed_labels.begin(), placed_labels.end(), overlap);
-      };
-      const int step = h + static_cast<int>(3.f * s);
-      const int tries[] = {0, step, -step, 2 * step, -2 * step};
-      bool found = false;
-      for (const int dy : tries) {
-        const int ty = y + dy;
-        if (ty < 0 || ty + h > out.height()) {
-          continue;
-        }
-        if (!hits(ty)) {
-          y = ty;
-          found = true;
-          break;
-        }
-      }
-      if (!found && !strong) {
-        return;
-      }
-      placed_labels.push_back({x, y, w, h});
-    }
-    hud::fill(out, {x, y, w, h}, plate_bg);
-    hud::frame(out, {x, y, w, h}, with_alpha(accent, strong ? 255 : 150));
-    if (icon_block) {
-      hud::fill(out, {x, y, iw, h}, with_alpha(accent, 235));
-      hud::icon(out, ic, x + iw / 5, y + h / 5, iw * 3 / 5, Rgba{10, 18, 26, 255});
-    } else {
-      hud::icon(out, ic, x + iw / 8, y + h / 8, iw * 3 / 4, accent);
-    }
-    text.draw(out, x + iw + pad, y + pad - 2, l1, px1, text_c, true);
-    if (!l2.empty()) {
-      text.draw(out, x + iw + pad, y + pad - 2 + lh1, l2, px2, with_alpha(text_c, 200));
-    }
-  }
-
-  // Shields on the cover the selected unit can take this action, so good
-  // positions read at a glance.
+  // Shields on good cover near the pointer, to help pick a spot.
   void draw_cover_markers(Image& out) {
-    if (mode != Mode::Move || !player_input_open() || selected < 0) {
+    const PathPlan& plan = hover_route();
+    if (!plan.ok() || U(selected).is_vehicle()) {
       return;
     }
-    ensure_reach();
-    const PathPlan& plan = hover_route();
-    const float z = renderer.frame_camera().zoom;
-    for (const auto& [p, c] : cover_marks) {
-      if (plan.ok() && dist(plan.path.back(), p) < 0.9f) {
-        continue;  // the destination has its own markers
-      }
+    const Pos stop = plan.path.back();
+    const float s = ui_scale();
+    const auto shield = [&](V3 at, float size, Rgba c) {
       float sx, sy;
-      to_screen(world(p, 0.05f), sx, sy);
-      const int sz = std::max(10, static_cast<int>(z * (c == Cover::Full ? 0.27f : 0.22f)));
-      const Rgba col = c == Cover::Full ? Rgba{150, 230, 255, 235} : Rgba{215, 235, 245, 180};
-      hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2 + 1, static_cast<int>(sy) - sz / 2 + 1, sz,
-                Rgba{0, 20, 30, 110});
-      hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2, static_cast<int>(sy) - sz / 2, sz, col);
+      to_screen(at, sx, sy);
+      const int sz = static_cast<int>(size * s);
+      const int x = static_cast<int>(sx) - sz / 2, y = static_cast<int>(sy) - sz / 2;
+      hud::icon(out, hud::Icon::Shield, x - 1, y - 1, sz + 3, Rgba{6, 14, 20, 150});
+      hud::icon(out, hud::Icon::Shield, x, y, sz, c);
+    };
+    for (const auto& [p, c] : cover_marks) {
+      const float away = dist(stop, p);
+      if (away < 0.9f || away > 3.f) {
+        continue;
+      }
+      shield(world(p, 0.05f), 14.f, with_alpha(c == Cover::Full ? tone::own : tone::bright, 170));
+    }
+    // Toward whatever shelters the spot itself.
+    std::vector<Pos> shown;
+    for (const Obstacle& o : battle.ground().obstacles()) {
+      const Pos q = o.nearest(stop);
+      const float d = dist(q, stop);
+      if (o.cover == Cover::None || d > k_cover_reach || d < 1e-3f) {
+        continue;
+      }
+      const Pos dir = (q - stop) * (1.f / d);
+      if (std::any_of(shown.begin(), shown.end(), [&](Pos s2) { return s2.x * dir.x + s2.y * dir.y > 0.75f; })) {
+        continue;
+      }
+      shown.push_back(dir);
+      shield(world(stop + dir * 0.5f, 0.75f), 22.f, o.cover == Cover::Full ? tone::own : tone::bright);
     }
   }
 
-  void draw_unit_labels(Image& out) {
-    placed_labels.clear();
-    std::vector<std::string> groups_done;
-    const float zoom = renderer.frame_camera().zoom;
+  // Who is who on the field: a mark over each fighter's head, and health only
+  // where it matters. Names are left to the panels and the tip.
+  void draw_unit_markers(Image& out) {
+    const float s = ui_scale();
+    const bool aiming = (mode == Mode::Fire || mode == Mode::Suppress) && player_input_open() && selected >= 0;
+    const auto dart = [&](float x, float y, float r, Rgba c) {
+      const float o = r + 1.6f * s;
+      const float shade[] = {x - o * 1.15f, y - o * 0.85f, x + o * 1.15f, y - o * 0.85f, x, y + o};
+      const float body[] = {x - r, y - r * 0.7f, x + r, y - r * 0.7f, x, y + r * 0.75f};
+      hud::polygon(out, shade, 3, Rgba{6, 12, 16, static_cast<std::uint8_t>(c.a * 3 / 4)});
+      hud::polygon(out, body, 3, c);
+    };
     for (const auto& u : battle.units()) {
       const DUnit& d = du[static_cast<std::size_t>(u.id)];
       if (!d.alive || d.routed) {
         continue;
       }
       float sx, sy;
-      const float hgt = u.is_vehicle() ? 1.1f : 1.05f - 0.25f * d.crouch;
-      to_screen({d.x, hgt, d.z}, sx, sy);
-      // Only label units that are on screen.
+      to_screen({d.x, u.is_vehicle() ? 1.25f : 1.15f - 0.25f * d.crouch, d.z}, sx, sy);
       if (sx < 0.f || sy < 0.f || sx > static_cast<float>(ui_w) || sy > static_cast<float>(ui_h)) {
         continue;
       }
-      const int x = static_cast<int>(sx + zoom * 0.18f);
-      const int y = static_cast<int>(sy - zoom * 0.5f);
-      char num[8];
-      if (u.side == Side::Player) {
-        std::snprintf(num, sizeof(num), "%02d ", u.number);
-        const hud::Icon ic = u.role == UnitRole::Medic ? hud::Icon::Medic
-                             : u.role == UnitRole::Marksman ? hud::Icon::Crosshair
-                                                            : hud::Icon::Shield;
-        const bool sel = u.id == selected;
-        plate(out, x, y, num + u.name, "(" + std::string(role_name(u.role)) + ")", ic,
-              sel ? hc::cyan : Rgba{120, 190, 220, 255}, Rgba{10, 22, 32, 215}, hc::text, sel);
+      float y = sy - 8.f * s;
+      const bool enemy = u.side == Side::Enemy;
+      const bool chosen = u.id == selected || u.id == target || u.id == hover_unit;
+      const HitChance shot = enemy && selected >= 0 && U(selected).active() ? battle.hit_chance(selected, u.id) : HitChance{};
+      if (enemy && aiming && shot.visible) {
+        // Picking a target: the odds take the mark's place.
+        const std::string odds = std::to_string(shot.percent) + "%";
+        const int px = static_cast<int>((chosen ? 22.f : 17.f) * s);
+        const int w = text.width(odds, px) + static_cast<int>(12.f * s);
+        const int h = text.height(px) + static_cast<int>(2.f * s);
+        const RectI r{static_cast<int>(sx) - w / 2, static_cast<int>(y) - h, w, h};
+        hud::fill(out, r, chosen ? Rgba{150, 36, 32, 240} : Rgba{70, 20, 20, 225});
+        hud::frame(out, r, chosen ? tone::bright : tone::foe);
+        text.draw(out, r.x + static_cast<int>(6.f * s), r.y + static_cast<int>(1.f * s), odds, px, tone::bright, true);
+        continue;
+      }
+      if (enemy) {
+        // Fainter while the selected unit can't see them.
+        dart(sx, y, (chosen ? 9.f : 7.f) * s, with_alpha(tone::foe, shot.visible || chosen ? 255 : 150));
+      } else if (u.id == selected) {
+        dart(sx, y, 9.f * s, tone::own);
       } else if (u.side == Side::Allied) {
-        if (std::find(groups_done.begin(), groups_done.end(), u.group) != groups_done.end()) {
-          continue;
-        }
-        groups_done.push_back(u.group);
-        const std::string l1 = u.is_vehicle() ? u.group : "3RD INF. CO. //";
-        const std::string l2 = u.is_vehicle() ? "(FIRE SUPPORT)" : u.group + " (AI)";
-        plate(out, x, y, l1, l2, u.is_vehicle() ? hud::Icon::Truck : hud::Icon::Chevrons,
-              hc::ally_green, Rgba{8, 26, 22, 215}, Rgba{200, 245, 215, 255}, false, false);
+        dart(sx, y, 5.f * s, with_alpha(tone::ally, 190));
       } else {
-        std::string l1 = u.group;
-        std::string l2;
-        if (u.group == "REBEL MILITIA" || u.group == "ENEMY INFANTRY") {
-          l2 = "[" + std::string(role_name(u.role)) + "]";
-        }
-        const bool targeted = u.id == target || u.id == hover_unit;
-        plate(out, x, y, l1, l2, hud::Icon::Warning, hc::red,
-              targeted ? Rgba{70, 14, 12, 235} : Rgba{36, 10, 10, 215}, Rgba{255, 150, 140, 255},
-              targeted, false);
+        dart(sx, y, 6.f * s, with_alpha(tone::own, 220));
+      }
+      y -= 13.f * s;
+      if (d.hp < u.max_hp && (chosen || u.side != Side::Allied)) {
+        const int w = static_cast<int>(34.f * s), h = std::max(3, static_cast<int>(4.f * s));
+        const int x = static_cast<int>(sx) - w / 2;
+        hud::fill(out, {x - 1, static_cast<int>(y) - 1, w + 2, h + 2}, Rgba{6, 12, 16, 210});
+        hud::fill(out, {x, static_cast<int>(y), w * d.hp / std::max(1, u.max_hp), h}, enemy ? tone::foe : tone::good);
+        y -= 5.f * s;
+      }
+      // Who is on watch matters to whoever is about to move.
+      const bool threat = enemy ? shot.visible || chosen : turn_side != Side::Player;
+      if (u.overwatch && threat) {
+        const int sz = static_cast<int>(18.f * s);
+        hud::icon(out, hud::Icon::Eye, static_cast<int>(sx) - sz / 2, static_cast<int>(y) - sz, sz, enemy ? tone::foe : tone::own);
+      }
+    }
+    if (points_matter()) {
+      const auto state = battle.control_state();
+      for (std::size_t i = 0; i < battle.map().control_points.size(); ++i) {
+        float sx, sy;
+        to_screen(world(center_of(battle.map().control_points[i].at)), sx, sy);
+        const int sz = static_cast<int>(34.f * s);
+        hud::icon(out, hud::Icon::Flag, static_cast<int>(sx - 0.2f * static_cast<float>(sz)), static_cast<int>(sy) - sz, sz,
+                  holder_color(state[i]));
       }
     }
   }
 
-  // --- HUD -------------------------------------------------------------------
+  // --- panels ----------------------------------------------------------------
 
-  void button(Image& out, RectI r, const std::string& label, bool active, bool hot,
-              int px, hud::Icon* ic = nullptr, bool enabled = true) {
-    const Rgba bg = active ? Rgba{22, 70, 96, 235} : hot ? Rgba{24, 44, 60, 235} : Rgba{12, 24, 36, 225};
-    hud::fill(out, r, bg);
-    hud::frame(out, r, active ? hc::edge_bright : hot ? Rgba{110, 170, 200, 255} : hc::edge);
-    const int th = text.height(px);
-    int x = r.x + 10;
-    if (ic != nullptr) {
-      const int isz = static_cast<int>(static_cast<float>(th) * 0.95f);
-      hud::icon(out, *ic, x, r.y + (r.h - isz) / 2, isz, enabled ? hc::cyan : hc::muted);
-      x += isz + 8;
-    } else {
-      x = r.x + (r.w - text.width(label, px)) / 2;
-    }
-    text.draw(out, x, r.y + (r.h - th) / 2, label, px, enabled ? hc::text : hc::muted);
-  }
+  [[nodiscard]] std::string place() const { return setup.sector_name.empty() ? "the area" : setup.sector_name; }
 
-  void draw_hud(Image& out) {
-    const float s = ui_scale();
-    const int W = out.width();
-    const int H = out.height();
-    const int px = static_cast<int>(15.f * s);
-    const int px_big = static_cast<int>(17.f * s);
-    const auto result = battle.result(!auto_resolved);
-    const bool attacker = setup.player_is_attacker;
-    const ForceDesc& mine = attacker ? setup.attacker : setup.defender;
-    const int my_killed = attacker ? result.attacker_killed : result.defender_killed;
-    const int my_wounded = attacker ? result.attacker_wounded : result.defender_wounded;
-    const int my_veh_lost = attacker ? result.attacker_vehicles_lost : result.defender_vehicles_lost;
-    const float territory = attacker ? result.territory_secured01 : 1.f - result.territory_secured01;
-
-    // Top bar.
-    const int top_h = static_cast<int>(34.f * s);
-    hud_rects.clear();
-    hud_rects.push_back({0, 0, W, top_h});
-    hud::fill(out, {0, 0, W, top_h}, Rgba{8, 16, 24, 240});
-    hud::fill(out, {0, top_h - 1, W, 1}, hc::edge);
-    const int ty = (top_h - text.height(px)) / 2;
-    text.draw(out, static_cast<int>(14 * s), ty, opt.build_label, px, hc::text);
-    static const char* const k_setting[] = {"CITY STREETS",       "OPEN DESERT",     "WOODLAND",
-                                             "FARMLAND",           "MOUNTAIN PASS",   "INDUSTRIAL OUTSKIRTS",
-                                             "JUNGLE",             "ARCTIC TUNDRA",   "COASTLINE"};
-    const auto ti = static_cast<std::size_t>(setup.terrain);
-    const std::string setting = ti < std::size(k_setting) ? k_setting[ti] : "OPEN GROUND";
-    const std::string center = upper(setup.sector_name) + " // " + setting + (setup.patrol ? " // PATROL - NO CONTACT" : " // COMPANY ENGAGEMENT");
-    text.draw(out, (W - text.width(center, px)) / 2, ty, center, px, hc::text);
-    char right[160];
-    std::snprintf(right, sizeof(right), "CPU %.1f ms // %d FPS // PLAYER: %s", frame_ms,
-                  static_cast<int>(std::lround(std::min(fps, 999.0))), opt.player_label.c_str());
-    text.draw(out, W - text.width(right, px) - static_cast<int>(14 * s), ty, right, px, hc::text);
-
-    // Turn banner (trapezoid tab under the top bar).
-    {
-      const int bw = text.width(banner, px_big) + static_cast<int>(70 * s);
-      const int bh = static_cast<int>(40.f * s);
-      const float bx = static_cast<float>(W - bw) / 2.f;
-      const float by = static_cast<float>(top_h);
-      const float cut = 18.f * s;
-      const float pts[] = {bx, by, bx + static_cast<float>(bw), by, bx + static_cast<float>(bw) - cut, by + static_cast<float>(bh), bx + cut, by + static_cast<float>(bh)};
-      const bool enemy = banner.rfind("ENEMY", 0) == 0;
-      hud_rects.push_back({static_cast<int>(bx), static_cast<int>(by), bw, bh});
-      hud::polygon(out, pts, 4, Rgba{10, 26, 38, 235});
-      const Rgba edge = enemy ? hc::red : hc::edge_bright;
-      hud::line(out, bx + cut, by + static_cast<float>(bh), bx + static_cast<float>(bw) - cut, by + static_cast<float>(bh), edge, 2.f);
-      hud::line(out, bx, by, bx + cut, by + static_cast<float>(bh), edge, 1.5f);
-      hud::line(out, bx + static_cast<float>(bw), by, bx + static_cast<float>(bw) - cut, by + static_cast<float>(bh), edge, 1.5f);
-      const Rgba tc = banner_flash > 0.f ? Rgba{255, 255, 255, 255} : (enemy ? Rgba{255, 170, 160, 255} : Rgba{150, 230, 250, 255});
-      text.draw(out, static_cast<int>(bx) + (bw - text.width(banner, px_big)) / 2,
-                static_cast<int>(by) + (bh - text.height(px_big)) / 2, banner, px_big, tc, true);
-    }
-
-    // Top-right buttons.
-    {
-      const int bh = static_cast<int>(36.f * s);
-      const int y = top_h + static_cast<int>(14 * s);
-      const int gap = static_cast<int>(8 * s);
-      const int pad = static_cast<int>(26 * s);
-      const int w3 = text.width("ESC MENU", px) + pad;
-      const int w2 = text.width("SQUAD LIST", px) + pad;
-      const int w1 = text.width("AUTO-RESOLVE REMAINING", px) + pad;
-      int x = W - static_cast<int>(14 * s) - w3;
-      btn_menu = {x, y, w3, bh};
-      x -= gap + w2;
-      btn_squad = {x, y, w2, bh};
-      x -= gap + w1;
-      if (setup.patrol) {
-        btn_auto = {};  // nothing to resolve on a patrol
-      } else {
-        btn_auto = {x, y, w1, bh};
-        button(out, btn_auto, "AUTO-RESOLVE REMAINING", false, btn_auto.contains(mouse_x, mouse_y), px);
+  [[nodiscard]] hud::SideView side_view(bool ours) const {
+    const bool attacker = ours == setup.player_is_attacker;
+    hud::SideView v;
+    v.name = (attacker ? setup.attacker : setup.defender).display_name;
+    int start = 0;
+    for (const auto& u : battle.units()) {
+      if (friendly(u.side) != ours) {
+        continue;
       }
-      button(out, btn_squad, "SQUAD LIST", show_squad, btn_squad.contains(mouse_x, mouse_y), px);
-      button(out, btn_menu, "ESC MENU", show_menu, btn_menu.contains(mouse_x, mouse_y), px);
-      hud_rects.push_back({x, y, W - x, bh});
-    }
-
-    // Company strength (top-left).
-    {
-      const int x = static_cast<int>(14 * s);
-      const int y = top_h + static_cast<int>(70 * s);
-      const std::string title = "COMPANY STRENGTH: " + mine.display_name + " (Allied)";
-      char l2[128];
-      const int active = std::max(0, mine.troops - my_killed - my_wounded);
-      std::snprintf(l2, sizeof(l2), "%d / %d Troops Active \xE2\x80\xA2 %d Platoon Vehicles", active,
-                    mine.troops, std::max(0, std::min(mine.vehicles, 2) - my_veh_lost));
-      char l3[64];
-      std::snprintf(l3, sizeof(l3), "%d KIA, %d WIA", my_killed, my_wounded);
-      const int w = std::max(text.width(title, px_big), text.width(l2, px)) + static_cast<int>(30 * s);
-      const int lh = text.height(px) + static_cast<int>(4 * s);
-      const int h = static_cast<int>(16 * s) + text.height(px_big) + static_cast<int>(14 * s) + lh * 2;
-      hud_rects.push_back({x, y, w, h});
-      hud::panel(out, {x, y, w, h});
-      int cy = y + static_cast<int>(10 * s);
-      text.draw(out, x + static_cast<int>(14 * s), cy, title, px_big, hc::text, true);
-      cy += text.height(px_big) + static_cast<int>(6 * s);
-      hud::fill(out, {x + static_cast<int>(14 * s), cy, w - static_cast<int>(28 * s), 1}, hc::edge);
-      cy += static_cast<int>(8 * s);
-      text.draw(out, x + static_cast<int>(14 * s), cy, l2, px, hc::text);
-      cy += lh;
-      text.draw(out, x + static_cast<int>(14 * s), cy, l3, px, hc::red);
-    }
-
-    // Strategic feedback (top-right).
-    {
-      const int w = static_cast<int>(440 * s);
-      const int x = W - w - static_cast<int>(14 * s);
-      const int y = top_h + static_cast<int>(70 * s);
-      const int lh = text.height(px) + static_cast<int>(5 * s);
-      const int h = static_cast<int>(22 * s) + text.height(px_big) + lh * 4 + static_cast<int>(10 * s);
-      hud_rects.push_back({x, y, w, h});
-      hud::panel(out, {x, y, w, h});
-      int cy = y + static_cast<int>(10 * s);
-      const int lx = x + static_cast<int>(14 * s);
-      text.draw(out, lx, cy, "STRATEGIC FEEDBACK", px_big, hc::text, true);
-      cy += text.height(px_big) + static_cast<int>(6 * s);
-      hud::fill(out, {lx, cy, w - static_cast<int>(28 * s), 1}, hc::edge);
-      cy += static_cast<int>(8 * s);
-      int adv = text.draw(out, lx, cy, "FEEDBACK TO STRATEGIC GAME: ", px, hc::text);
-      text.draw(out, lx + adv, cy, setup.patrol ? "OFF (PATROL)" : auto_resolved ? "AUTO-RESOLVED" : "ACTIVE", px, setup.patrol ? hc::text : hc::green);
-      cy += lh;
-      adv = text.draw(out, lx, cy, "Casualties: ", px, hc::text);
-      char cas[96];
-      if (opt.army_strength > 0.0 && opt.strength_per_soldier > 0.0) {
-        // Share of national army strength, as the sim takes it: the killed
-        // leave national strength, the wounded return to their company.
-        std::snprintf(cas, sizeof(cas), "%d KIA, %d WIA (-%.2f%% Army Strength)", my_killed, my_wounded,
-                      100.0 * static_cast<double>(my_killed) * opt.strength_per_soldier / opt.army_strength);
-      } else {
-        std::snprintf(cas, sizeof(cas), "%d KIA, %d WIA (-%.1f%% Company)", my_killed, my_wounded,
-                      100.0 * static_cast<double>(my_killed + my_wounded) / std::max(1, mine.troops));
-      }
-      text.draw(out, lx + adv, cy, cas, px, hc::red);
-      cy += lh;
-      char eq[64];
-      std::snprintf(eq, sizeof(eq), "Lost Equipment: %d", my_veh_lost);
-      text.draw(out, lx, cy, eq, px, hc::text);
-      cy += lh;
-      char terr[96];
-      std::snprintf(terr, sizeof(terr), "Ground Secured: %d%%", static_cast<int>(std::lround(territory * 100.f)));
-      text.draw(out, lx, cy, terr, px, hc::text);
-    }
-
-    draw_roster(out);
-    draw_action_bar(out);
-    draw_detail(out);
-    // The bottom band (squad cards, actions, unit detail) keeps labels out.
-    {
-      const int band_y = H - static_cast<int>(52 * s) - static_cast<int>(96 * s) - static_cast<int>(10 * s);
-      hud_rects.push_back({0, band_y, W, H - band_y});
-    }
-    (void)H;
-  }
-
-  // Pop-ups drawn over the panels and the unit labels.
-  void draw_hud_overlays(Image& out) {
-    const float s = ui_scale();
-    const int W = out.width();
-    const int px = static_cast<int>(15.f * s);
-    const int top_h = static_cast<int>(34.f * s);
-    const auto result = battle.result(!auto_resolved);
-    draw_tooltip(out);
-
-    if (show_squad) {
-      draw_squad_list(out);
-    }
-    if (toast_t > 0.f && !toast.empty()) {
-      const int tw = text.width(toast, px) + static_cast<int>(30 * s);
-      const int th = text.height(px) + static_cast<int>(16 * s);
-      const RectI r{(W - tw) / 2, top_h + static_cast<int>(54 * s), tw, th};
-      hud::panel(out, r, Rgba{30, 20, 10, 230}, hc::amber);
-      text.draw(out, r.x + static_cast<int>(15 * s), r.y + static_cast<int>(8 * s), toast, px, hc::amber);
-    }
-    if (show_menu) {
-      draw_menu(out);
-    }
-    if (battle.finished() && queue.empty()) {
-      draw_result(out, result);
-    }
-  }
-
-  void draw_roster(Image& out) {
-    const float s = ui_scale();
-    const int H = out.height();
-    const auto squad = battle.player_squad();
-    roster_btns.clear();
-    const int cw = static_cast<int>(134 * s);
-    const int ch = static_cast<int>(96 * s);
-    const int gap = static_cast<int>(6 * s);
-    const int y = H - static_cast<int>(52 * s) - ch - static_cast<int>(10 * s);
-    int x = static_cast<int>(14 * s);
-    const int px = static_cast<int>(13 * s);
-    for (std::size_t i = 0; i < squad.size(); ++i) {
-      const Unit& u = U(squad[i]);
+      ++start;
       const DUnit& d = du[static_cast<std::size_t>(u.id)];
-      const RectI r{x, y, cw, ch};
-      roster_btns.push_back({r, u.id});
-      const bool sel = u.id == selected;
-      const bool dead = !d.alive;
-      hud::fill(out, r, sel ? Rgba{18, 52, 72, 235} : Rgba{10, 20, 30, 225});
-      hud::frame(out, r, sel ? hc::edge_bright : hc::edge, sel ? 2 : 1);
-      char l1[64];
-      std::snprintf(l1, sizeof(l1), "%02d %s", u.number, u.name.c_str());
-      const int pad = static_cast<int>(7 * s);
-      text.draw(out, x + pad, y + pad - 2, l1, px, dead ? hc::muted : hc::text, true);
-      text.draw(out, x + pad, y + pad - 2 + text.height(px), "(" + std::string(role_name(u.role)) + ")", px, hc::muted);
-      // Portrait.
-      const int ps = static_cast<int>(48 * s);
-      const int py = y + ch - ps - pad;
-      if (i < portraits.size()) {
-        const Image& p = portraits[i];
-        for (int yy = 0; yy < ps; ++yy) {
-          for (int xx = 0; xx < ps; ++xx) {
-            Rgba c = p.get(xx * p.width() / ps, yy * p.height() / ps);
-            if (dead) {
-              const int g = (c.r + c.g + c.b) / 6;
-              c = {static_cast<std::uint8_t>(g + 30), static_cast<std::uint8_t>(g), static_cast<std::uint8_t>(g), 255};
-            }
-            out.set(x + pad + xx, py + yy, c);
-          }
-        }
-        hud::frame(out, {x + pad, py, ps, ps}, hc::edge);
+      v.left += d.alive && !d.routed ? 1 : 0;
+    }
+    v.share01 = start > 0 ? static_cast<float>(v.left) / static_cast<float>(start) : 0.f;
+    v.break01 = 1.f - battle.break_share(ours);
+    return v;
+  }
+
+  /// Portrait of a squad member.
+  [[nodiscard]] const Image* face_of(int id) const {
+    const auto squad = battle.player_squad();
+    const auto it = std::find(squad.begin(), squad.end(), id);
+    const auto slot = static_cast<std::size_t>(it - squad.begin());
+    return slot < portraits.size() ? &portraits[slot] : nullptr;
+  }
+
+  [[nodiscard]] static const char* cover_text(Cover c) {
+    return c == Cover::Full ? "Good cover" : c == Cover::Half ? "Some cover" : "No cover";
+  }
+  [[nodiscard]] static Rgba cover_color(Cover c) {
+    return c == Cover::Full ? tone::good : c == Cover::Half ? tone::warn : tone::bad;
+  }
+
+  void draw_panels(Image& out) {
+    const float s = ui_scale();
+    covered.clear();
+    top_hits.clear();
+    squad_hits.clear();
+    order_hits.clear();
+    card_hits.clear();
+    // Cards sit over everything, so nothing under them lights up.
+    const bool card = show_menu || over();
+    const int mx = card ? -1 : mouse_x;
+    const int my = card ? -1 : mouse_y;
+
+    top_hits = hud::paint_top(out, text, top_view(), s, mx, my, covered);
+    squad_hits = hud::paint_squad(out, text, squad_view(), s, mx, my, covered);
+    if (selected >= 0) {
+      order_hits = hud::paint_order_bar(out, text, order_view(), s, mx, my, covered);
+    }
+    if (!card) {
+      draw_tip(out);
+      if (banner_t > 0.f) {
+        const bool ours = turn_side == Side::Player;
+        const float in = std::clamp((k_banner_time - banner_t) / 0.12f, 0.f, 1.f);
+        const float away = std::clamp(banner_t / 0.35f, 0.f, 1.f);
+        hud::paint_turn_banner(out, text, ours ? "Your turn" : "Enemy turn", ours ? tone::own : tone::foe,
+                               std::min(in, away), s);
       }
-      const int ix = x + pad + ps + static_cast<int>(8 * s);
-      const int isz = static_cast<int>(12 * s);
-      if (dead) {
-        text.draw(out, ix, py + static_cast<int>(10 * s), "KIA", static_cast<int>(16 * s), hc::red, true);
+      if (toast_t > 0.f && !toast.empty()) {
+        hud::paint_hint(out, text, toast, tone::warn, s);
       } else {
-        hud::icon(out, hud::Icon::Plus, ix, py + static_cast<int>(2 * s), isz, hc::green);
-        char ap[16];
-        std::snprintf(ap, sizeof(ap), "%d AP", u.ap);
-        text.draw(out, ix + isz + static_cast<int>(5 * s), py, ap, px, u.ap > 0 ? hc::text : hc::muted);
-        // Ammo pips.
-        const int ay = py + text.height(px) + static_cast<int>(6 * s);
-        for (int k = 0; k < u.weapon.magazine && k < 6; ++k) {
-          hud::fill(out, {ix + k * static_cast<int>(4 * s), ay, static_cast<int>(2.5f * s) + 1, static_cast<int>(10 * s)},
-                    k < u.ammo ? hc::text : Rgba{70, 80, 90, 255});
-        }
-        text.draw(out, ix + static_cast<int>(26 * s), ay - static_cast<int>(1 * s), "AMMO", px, hc::text);
-        // Health bar.
-        const int hb = cw - (ix - x) - pad;
-        const int hy = py + ps - static_cast<int>(5 * s);
-        hud::fill(out, {ix, hy, hb, static_cast<int>(4 * s)}, Rgba{40, 50, 60, 255});
-        hud::fill(out, {ix, hy, hb * d.hp / std::max(1, u.max_hp), static_cast<int>(4 * s)},
-                  d.hp * 2 > u.max_hp ? hc::green : hc::red);
-        if (u.overwatch) {
-          hud::icon(out, hud::Icon::Eye, x + cw - isz - pad, y + pad + text.height(px) + static_cast<int>(4 * s), isz, hc::cyan);
-        }
+        hud::paint_hint(out, text, next_step(), tone::bright, s);
       }
-      x += cw + gap;
+    }
+    if (over()) {
+      card_hits = hud::paint_card(out, text, result_card(), s, mouse_x, mouse_y);
+    } else if (show_menu) {
+      card_hits = hud::paint_card(out, text, pause_card(), s, mouse_x, mouse_y);
     }
   }
 
-  void draw_action_bar(Image& out) {
-    const float s = ui_scale();
-    const int H = out.height();
-    const int bh = static_cast<int>(40 * s);
-    const int y = H - bh - static_cast<int>(10 * s);
-    int x = static_cast<int>(14 * s);
-    const int px = static_cast<int>(15 * s);
-    const int gap = static_cast<int>(8 * s);
-    const bool open = player_input_open() && selected >= 0;
-    const int fire_ap = selected >= 0 ? std::max(1, U(selected).ap) : 2;
-    // Backing strip.
-    int total = 0;
-    for (int i = 0; i < static_cast<int>(Action::Count); ++i) {
-      total += text.width(action_label(static_cast<Action>(i), fire_ap), px) + static_cast<int>(52 * s) + gap;
+  [[nodiscard]] hud::TopView top_view() const {
+    hud::TopView v;
+    v.patrol = setup.patrol;
+    v.title = (setup.patrol ? "Patrol in " : setup.player_is_attacker ? "Attack on " : "Defend ") + place();
+    v.subtitle = "Turn " + std::to_string(turn_shown);
+    if (points_matter()) {
+      v.subtitle += ", " + counted(Battle::k_last_turn - turn_shown + 1, "turn") + " left";
     }
-    hud::fill(out, {x - static_cast<int>(6 * s), y - static_cast<int>(6 * s), total + static_cast<int>(4 * s), bh + static_cast<int>(12 * s)}, Rgba{6, 12, 18, 200});
-    for (int i = 0; i < static_cast<int>(Action::Count); ++i) {
-      const Action a = static_cast<Action>(i);
-      const std::string label = action_label(a, fire_ap);
-      const int w = text.width(label, px) + static_cast<int>(52 * s);
-      action_btn[i] = {x, y, w, bh};
-      bool active = false;
-      if (open) {
-        active = (a == Action::Move && mode == Mode::Move) || (a == Action::Fire && mode == Mode::Fire) ||
-                 (a == Action::Suppress && mode == Mode::Suppress) || (a == Action::Grenade && mode == Mode::Grenade);
+    if (setup.patrol) {
+      v.turn = "No enemies nearby";
+      return v;
+    }
+    v.turn = turn_side == Side::Player ? "Your turn" : turn_side == Side::Allied ? "Allies' turn" : "Enemy turn";
+    v.turn_color = turn_side == Side::Enemy ? tone::foe : tone::own;
+    v.mine = side_view(true);
+    v.theirs = side_view(false);
+    return v;
+  }
+
+  [[nodiscard]] std::vector<hud::SquadTile> squad_view() const {
+    std::vector<hud::SquadTile> tiles;
+    for (const int id : battle.player_squad()) {
+      const Unit& u = U(id);
+      const DUnit& d = du[static_cast<std::size_t>(id)];
+      hud::SquadTile t;
+      t.id = id;
+      t.portrait = face_of(id);
+      t.name = hud::plain_name(u.name);
+      if (!u.is_vehicle()) {
+        t.name += std::string(", ") + role_text(u);
       }
-      hud::Icon ic = action_icon(a);
-      button(out, action_btn[i], label, active, action_btn[i].contains(mouse_x, mouse_y), px, &ic,
-             open || a == Action::EndTurn);
-      x += w + gap;
+      t.health01 = static_cast<float>(d.hp) / static_cast<float>(std::max(1, u.max_hp));
+      // Actions count only in the player's own turn.
+      t.actions = u.ap;
+      t.max_actions = turn_side == Side::Player && !d.routed ? 2 : 0;
+      t.selected = id == selected;
+      t.down = !d.alive;
+      t.watching = u.overwatch && queue.empty();
+      t.special = true;
+      switch (u.role) {
+        case UnitRole::Lead: t.badge = hud::Icon::Star; break;
+        case UnitRole::Medic: t.badge = hud::Icon::Medkit; break;
+        case UnitRole::Marksman: t.badge = hud::Icon::Crosshair; break;
+        case UnitRole::Heavy: t.badge = hud::Icon::Burst; break;
+        case UnitRole::AntiTank: t.badge = hud::Icon::Rocket; break;
+        default: t.special = false; break;
+      }
+      tiles.push_back(std::move(t));
     }
+    return tiles;
   }
 
-  std::string status_line() {
-    if (selected < 0) {
-      return "";
-    }
-    const Unit& u = U(selected);
-    if (!u.alive) {
-      return "KILLED IN ACTION";
-    }
-    if (const PathPlan& plan = hover_route(); plan.ok()) {
-      const Cover c = battle.best_cover_at(plan.path.back());
-      std::string what = c == Cover::Full ? "WALL (FULL COVER)" : c == Cover::Half ? "LOW COVER (HALF COVER)" : "OPEN GROUND (NO COVER)";
-      return "MOVING TO " + what;
-    }
-    if ((mode == Mode::Fire || mode == Mode::Suppress) && target >= 0) {
-      const auto h = battle.hit_chance(selected, target);
-      char buf[96];
-      std::snprintf(buf, sizeof(buf), "%s %s: %d%% HIT // %d%% CRIT", mode == Mode::Fire ? "FIRING AT" : "SUPPRESSING",
-                    U(target).group.c_str(), h.percent, h.crit_percent);
-      return buf;
-    }
-    if (u.overwatch) return "ON OVERWATCH";
-    if (u.suppressed_by >= 0) return "SUPPRESSED (-30 AIM)";
-    if (u.ap <= 0) return "ACTIONS SPENT";
-    const Cover c = battle.best_cover_at(u.pos);
-    return c == Cover::Full ? "IN FULL COVER" : c == Cover::Half ? "IN HALF COVER" : "EXPOSED - NO COVER";
+  [[nodiscard]] bool squad_spent() const {
+    const auto squad = battle.player_squad();
+    return std::none_of(squad.begin(), squad.end(), [&](int id) { return U(id).active() && U(id).ap > 0; });
   }
 
-  void draw_detail(Image& out) {
-    if (selected < 0) {
-      return;
-    }
-    const float s = ui_scale();
-    const int W = out.width();
-    const int H = out.height();
+  [[nodiscard]] hud::OrderBarView order_view() const {
     const Unit& u = U(selected);
     const DUnit& d = du[static_cast<std::size_t>(selected)];
-    const int px = static_cast<int>(15 * s);
-    const int px_big = static_cast<int>(18 * s);
-    char title[64];
-    std::snprintf(title, sizeof(title), "%02d %s", u.number, u.name.c_str());
-    std::vector<std::string> lines;
-    lines.push_back(u.weapon.name);
-    char hp[48];
-    std::snprintf(hp, sizeof(hp), "%d/100 HP", d.hp * 100 / std::max(1, u.max_hp));
-    lines.push_back(hp);
-    char ap[32];
-    std::snprintf(ap, sizeof(ap), "%d AP // AMMO %d/%d", u.ap, u.ammo, u.weapon.magazine);
-    char mv[32];
-    std::snprintf(mv, sizeof(mv), "%d M OF MOVEMENT LEFT",
-                  metres(u.stride + u.mobility * static_cast<float>(u.ap)));
-    lines.push_back(ap);
-    lines.push_back(mv);
-    lines.push_back(status_line());
-    int w = text.width(title, px_big);
-    for (const auto& l : lines) {
-      w = std::max(w, text.width(l, px) + static_cast<int>(16 * s));
+    const bool open = player_input_open();
+    const bool ready = open && u.active() && u.ap > 0;
+    hud::OrderBarView v;
+    v.unit.portrait = face_of(selected);
+    v.unit.name = hud::plain_name(u.name);
+    v.unit.health01 = static_cast<float>(d.hp) / static_cast<float>(std::max(1, u.max_hp));
+    if (!d.alive) {
+      v.unit.status = "Killed";
+      v.unit.status_color = tone::bad;
+    } else if (u.suppressed_by >= 0) {
+      v.unit.status = "Pinned down, aims worse";
+      v.unit.status_color = tone::warn;
+    } else if (u.overwatch) {
+      v.unit.status = "Watching for movement";
+      v.unit.status_color = tone::own;
+    } else if (u.is_vehicle()) {
+      v.unit.status = "Armored";
+      v.unit.status_color = tone::good;
+    } else {
+      const Cover c = battle.best_cover_at(u.pos);
+      v.unit.status = c == Cover::None ? "In the open" : std::string("In ") + (c == Cover::Full ? "good" : "some") + " cover";
+      v.unit.status_color = cover_color(c);
     }
-    w += static_cast<int>(36 * s);
-    w = std::max(w, static_cast<int>(330 * s));
-    const int lh = text.height(px) + static_cast<int>(3 * s);
-    const int h = static_cast<int>(20 * s) + text.height(px_big) + static_cast<int>(8 * s) + lh * static_cast<int>(lines.size());
-    const int x = W - w - static_cast<int>(14 * s);
-    const int y = H - h - static_cast<int>(12 * s);
-    hud::panel(out, {x, y, w, h}, Rgba{8, 18, 28, 228}, hc::edge_bright);
-    int cy = y + static_cast<int>(8 * s);
-    const int lx = x + static_cast<int>(14 * s);
-    char num[4];
-    std::snprintf(num, sizeof(num), "%02d", u.number);
-    const int adv = text.draw(out, lx, cy, num, px_big, hc::cyan, true);
-    text.draw(out, lx + adv + static_cast<int>(8 * s), cy, u.name, px_big, hc::text, true);
-    cy += text.height(px_big) + static_cast<int>(4 * s);
-    hud::fill(out, {lx, cy, w - static_cast<int>(28 * s), 1}, hc::edge);
-    cy += static_cast<int>(6 * s);
-    for (const auto& l : lines) {
-      hud::disc(out, static_cast<float>(lx + 3), static_cast<float>(cy) + static_cast<float>(text.height(px)) * 0.5f, 2.2f * s, hc::text);
-      text.draw(out, lx + static_cast<int>(12 * s), cy, l, px, hc::text);
-      cy += lh;
+    if (d.alive) {
+      const std::string shots = u.ammo > 0 ? counted(u.ammo, "shot") : std::string("no shots");
+      v.unit.left = turn_side != Side::Player ? shots + " left"
+                                              : (u.ap > 0 ? counted(u.ap, "action") : std::string("No actions")) + ", " + shots;
+      v.unit.left_color = u.ammo <= 0 ? tone::bad : tone::quiet;
     }
+
+    const auto add = [&](Action a, bool active, bool enabled) {
+      const ActionFace& f = k_action_faces[static_cast<int>(a)];
+      v.orders.push_back({static_cast<int>(a), f.icon, f.label, std::string(1, f.key), open && active, enabled});
+    };
+    const bool loaded = ready && u.ammo > 0;
+    add(Action::Move, mode == Mode::Move && ready, open && u.active() && (u.ap > 0 || u.stride > 0.5f));
+    if (!setup.patrol) {
+      add(Action::Fire, mode == Mode::Fire, loaded);
+      add(Action::Suppress, mode == Mode::Suppress, loaded);
+      add(Action::Overwatch, false, loaded);
+      if (!u.is_vehicle()) {
+        add(Action::Grenade, mode == Mode::Grenade, ready && u.grenades > 0);
+      }
+      if (u.medkits > 0) {
+        add(Action::Medkit, false, ready);
+      }
+      add(Action::Reload, false, ready && u.ammo < u.weapon.magazine);
+    }
+    const ActionFace& end = k_action_faces[static_cast<int>(Action::EndTurn)];
+    const bool waiting = others_moving() && !hurry;
+    v.end_turn = {static_cast<int>(Action::EndTurn), end.icon, turn_side == Side::Player ? end.label : "Skip ahead", "Enter",
+                  open && squad_spent(), open || waiting};
+    return v;
   }
 
-  void draw_tooltip(Image& out) {
+  /// The one thing to do next, when it isn't obvious from the screen.
+  std::string next_step() {
     if (!player_input_open() || selected < 0) {
-      return;
+      return "";
     }
-    const float s = ui_scale();
-    const Unit& me = U(selected);
-    std::string l1, l2, l3;
+    if (points_matter() && mode == Mode::Move && hover_unit < 0 && !hover_route().ok()) {
+      return "Hold the flags when the last turn ends";
+    }
+    switch (mode) {
+      case Mode::Fire: return target >= 0 ? "Click the target again to shoot" : "Click an enemy to aim at";
+      case Mode::Suppress: return "Click an enemy to pin down";
+      case Mode::Grenade: return "Click where to throw the grenade";
+      default: break;
+    }
+    if (squad_spent()) {
+      return "Everyone has acted. End the turn.";
+    }
+    if (battle.turn() == 1 && action_stamp == 1) {
+      return setup.patrol ? "Click the ground to move" : "Click the ground to move, or an enemy to shoot";
+    }
+    return "";
+  }
+
+  // What a click under the pointer would do.
+  void draw_tip(Image& out) {
+    hud::TipView v;
     V3 anchor;
-    Rgba accent = hc::cyan;
-    hud::Icon ic = hud::Icon::Boot;
-    if (hover_unit >= 0 && hostile(me.side, U(hover_unit).side) &&
-        (mode == Mode::Move || mode == Mode::Fire || mode == Mode::Suppress)) {
-      const auto h = battle.hit_chance(selected, hover_unit);
-      if (!h.visible) {
-        l1 = "NO LINE OF SIGHT";
-      } else {
-        char b1[64], b2[64];
-        std::snprintf(b1, sizeof(b1), mode == Mode::Suppress ? "SUPPRESS [%d AP]" : "FIRE [%d AP]", std::max(1, me.ap));
-        std::snprintf(b2, sizeof(b2), "%d%% HIT // %d%% CRIT%s", h.percent, h.crit_percent, h.flanked ? " // FLANKED" : "");
-        l1 = b1;
-        l2 = b2;
+    if (mode == Mode::Grenade && player_input_open() && selected >= 0) {
+      if (!hover_on) {
+        return;
       }
-      char b3[64];
-      std::snprintf(b3, sizeof(b3), "%02d %s", me.number, me.name.c_str());
-      l3 = b3;
-      const DUnit& d = du[static_cast<std::size_t>(hover_unit)];
-      anchor = {d.x, 1.3f, d.z};
-      accent = hc::red;
-      ic = hud::Icon::Crosshair;
-    } else if (const PathPlan& plan = hover_route(); plan.ok()) {
-      const Pos stop = plan.path.back();
-      const Cover c = battle.best_cover_at(stop);
-      char b1[64];
-      if (plan.ap_cost > 0) {
-        std::snprintf(b1, sizeof(b1), "%s [%d AP]", c == Cover::None ? "MOVE" : "MOVE TO COVER", plan.ap_cost);
-      } else {
-        std::snprintf(b1, sizeof(b1), "%s [FREE]", c == Cover::None ? "MOVE" : "MOVE TO COVER");
-      }
-      l1 = b1;
-      char b2[64];
-      std::snprintf(b2, sizeof(b2), "%d M // %s", std::max(1, metres(plan.length)),
-                    c == Cover::Full ? "HEAVY COVER" : c == Cover::Half ? "LIGHT COVER" : "EXPOSED");
-      l2 = b2;
-      char b3[64];
-      std::snprintf(b3, sizeof(b3), "%02d %s", me.number, me.name.c_str());
-      l3 = b3;
-      anchor = world(stop, 0.1f);
-      // Shields toward whatever shelters the spot.
-      if (!tooltip_measure_only && !me.is_vehicle()) {
-        std::vector<Pos> shown;
-        for (const Obstacle& o : battle.ground().obstacles()) {
-          const Pos q = o.nearest(stop);
-          const float d = dist(q, stop);
-          if (o.cover == Cover::None || d > k_cover_reach || d < 1e-3f) {
-            continue;
-          }
-          const Pos dir = (q - stop) * (1.f / d);
-          if (std::any_of(shown.begin(), shown.end(), [&](Pos s2) { return s2.x * dir.x + s2.y * dir.y > 0.75f; })) {
-            continue;
-          }
-          shown.push_back(dir);
-          float sx, sy;
-          to_screen(world(stop + dir * 0.5f, 0.75f), sx, sy);
-          const int sz = static_cast<int>((o.cover == Cover::Full ? 26.f : 20.f) * s);
-          hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2 + 1, static_cast<int>(sy) - sz / 2 + 2, sz, Rgba{0, 0, 0, 120});
-          hud::icon(out, hud::Icon::Shield, static_cast<int>(sx) - sz / 2, static_cast<int>(sy) - sz / 2, sz,
-                    o.cover == Cover::Full ? Rgba{120, 220, 255, 255} : Rgba{210, 230, 240, 230});
+      const Pos at = hover_unit >= 0 && U(hover_unit).side == Side::Enemy ? U(hover_unit).pos : hover;
+      int foes = 0, friends = 0;
+      for (const auto& u : battle.units()) {
+        if (u.active() && dist(u.pos, at) <= battle.blast_radius()) {
+          (u.side == Side::Enemy ? foes : friends) += 1;
         }
       }
+      const bool reach = dist(U(selected).pos, at) <= battle.grenade_range();
+      v.icon = hud::Icon::Grenade;
+      v.title = !reach ? "Too far to throw"
+                : foes == 0 ? "Hits no enemy"
+                : foes == 1 ? "Hits 1 enemy"
+                            : "Hits " + std::to_string(foes) + " enemies";
+      v.color = !reach ? tone::quiet : friends > 0 ? tone::bad : foes > 0 ? tone::good : tone::warn;
+      if (reach && friends > 0) {
+        v.note = "And " + std::to_string(friends) + " of your own";
+      }
+      anchor = world(at, 1.3f);
+    } else if (hover_unit >= 0 && (hover_unit != selected || !player_input_open())) {
+      const Unit& u = U(hover_unit);
+      const bool foe = u.side == Side::Enemy;
+      const std::string who = foe ? std::string(u.militia ? "Rebel " : "Enemy ") + role_text(u)
+                              : u.side == Side::Allied ? std::string("Allied ") + role_text(u)
+                                                       : hud::plain_name(u.name);
+      v.title = who;
+      v.icon = foe ? hud::Icon::Crosshair : hud::Icon::Shield;
+      v.color = foe ? tone::foe : tone::own;
+      if (foe && player_input_open() && selected >= 0) {
+        const auto h = battle.hit_chance(selected, hover_unit);
+        if (h.visible) {
+          v.figure = std::to_string(h.percent) + "%";
+          v.color = h.percent >= 60 ? tone::good : h.percent >= 35 ? tone::warn : tone::bad;
+          v.note = u.is_vehicle()             ? "to hit"
+                   : h.flanked                ? "to hit, from the side"
+                   : h.cover == Cover::Full   ? "to hit, in good cover"
+                   : h.cover == Cover::Half   ? "to hit, in some cover"
+                                              : "to hit, in the open";
+        } else {
+          v.color = tone::quiet;
+          v.note = "Can't see them from here";
+        }
+      } else if (u.side == Side::Allied) {
+        v.note = "Fights on their own";
+      } else if (u.side == Side::Player) {
+        v.note = u.ap > 0 ? counted(u.ap, "action") + " left" : "No actions left";
+      }
+      const DUnit& d = du[static_cast<std::size_t>(hover_unit)];
+      anchor = {d.x, 1.3f, d.z};
+    } else if (const PathPlan& plan = hover_route(); plan.ok()) {
+      const Pos stop = plan.path.back();
+      const Unit& me = U(selected);
+      const std::string way = std::to_string(std::max(1, metres(plan.length))) + " m";
+      if (me.is_vehicle()) {
+        v.icon = hud::Icon::Arrow;
+        v.title = "Drive here";
+      } else {
+        const Cover c = battle.best_cover_at(stop);
+        v.title = cover_text(c);
+        v.color = cover_color(c);
+      }
+      const int left = me.ap - plan.ap_cost;
+      v.note = way + ", " + (left > 0 ? counted(left, "action") + " left" : std::string("then no actions left"));
+      anchor = world(stop, 0.9f);
     } else {
       return;
     }
+    const float s = ui_scale();
     float sx, sy;
     to_screen(anchor, sx, sy);
-    const int px1 = static_cast<int>(15 * s);
-    const int px2 = static_cast<int>(14 * s);
-    const int pad = static_cast<int>(7 * s);
-    const int lh1 = text.height(px1);
-    const int lh2 = text.height(px2);
-    const int lines = l2.empty() ? 1 : (l3.empty() ? 2 : 3);
-    const int h = pad * 2 + lh1 + (lines - 1) * lh2;
-    const int iw = h;
-    int tw = text.width(l1, px1);
-    tw = std::max(tw, l2.empty() ? 0 : text.width(l2, px2));
-    tw = std::max(tw, l3.empty() ? 0 : text.width(l3, px2) + static_cast<int>(8 * s));
-    const int w = iw + pad + tw + pad;
-    const int x = static_cast<int>(sx) + static_cast<int>(10 * s);
-    const int y = static_cast<int>(sy) - h - static_cast<int>(40 * s);
-    if (tooltip_measure_only) {
-      tooltip_box = {x, y, w, h};
-      return;
+    const RectI size = hud::tip_size(text, v, s);
+    const int gap = static_cast<int>(26.f * s);
+    const int edge = static_cast<int>(8.f * s);
+    const auto clear = [&](int x, int y) {
+      return y >= edge && y + size.h <= ui_h - edge &&
+             std::none_of(covered.begin(), covered.end(), [&](const RectI& o) {
+               return x < o.x + o.w && o.x < x + size.w && y < o.y + o.h && o.y < y + size.h;
+             });
+    };
+    const int mid = static_cast<int>(sx) - size.w / 2;
+    const int tries[][2] = {{mid, static_cast<int>(sy) - gap - size.h},
+                            {static_cast<int>(sx) + 2 * gap, static_cast<int>(sy) - size.h / 2},
+                            {static_cast<int>(sx) - 2 * gap - size.w, static_cast<int>(sy) - size.h / 2},
+                            {mid, static_cast<int>(sy) + 3 * gap}};
+    int x = tries[0][0], y = tries[0][1];
+    for (const auto& t : tries) {
+      const int tx = std::clamp(t[0], edge, std::max(edge, ui_w - edge - size.w));
+      if (clear(tx, t[1])) {
+        x = tx;
+        y = t[1];
+        break;
+      }
     }
-    hud::fill(out, {x, y, w, h}, Rgba{8, 20, 30, 235});
-    hud::frame(out, {x, y, w, h}, accent);
-    hud::fill(out, {x, y, iw, h}, Rgba{30, 80, 104, 235});
-    hud::icon(out, ic, x + iw / 4, y + h / 4, iw / 2, hc::text);
-    int cy = y + pad - 1;
-    text.draw(out, x + iw + pad, cy, l1, px1, hc::text, true);
-    cy += lh1;
-    if (!l2.empty()) {
-      text.draw(out, x + iw + pad, cy, l2, px2, hc::text);
-      cy += lh2;
-    }
-    if (!l3.empty()) {
-      hud::fill(out, {x + iw + pad - 2, cy, text.width(l3, px2) + 6, lh2}, Rgba{40, 120, 150, 200});
-      text.draw(out, x + iw + pad + 1, cy, l3, px2, hc::text);
-    }
-    // Leader line down to the anchor.
-    hud::line(out, sx, sy - 4.f, static_cast<float>(x + iw / 2), static_cast<float>(y + h), with_alpha(accent, 180), 1.2f);
+    hud::paint_tip(out, text, v, x, y, s);
   }
 
-  void draw_squad_list(Image& out) {
-    const float s = ui_scale();
-    const int px = static_cast<int>(14 * s);
-    const auto squad = battle.player_squad();
-    const int lh = text.height(px) + static_cast<int>(6 * s);
-    const int w = static_cast<int>(560 * s);
-    const int h = static_cast<int>(50 * s) + lh * static_cast<int>(squad.size());
-    const int x = out.width() - w - static_cast<int>(14 * s);
-    const int y = static_cast<int>(260 * s);
-    hud::panel(out, {x, y, w, h}, Rgba{8, 16, 26, 240}, hc::edge_bright);
-    text.draw(out, x + 14, y + 10, "SQUAD LIST // LEAD SQUAD", static_cast<int>(16 * s), hc::cyan, true);
-    int cy = y + static_cast<int>(40 * s);
-    for (int id : squad) {
-      const Unit& u = U(id);
-      char row[160];
-      std::snprintf(row, sizeof(row), "%02d  %-18s %-10s HP %3d%%  AP %d  AMMO %d/%d  K %d  %s", u.number, u.name.c_str(),
-                    role_name(u.role), u.hp * 100 / std::max(1, u.max_hp), u.ap, u.ammo, u.weapon.magazine, u.kills,
-                    !u.alive ? "KIA" : u.overwatch ? "OVERWATCH" : u.suppressed_by >= 0 ? "SUPPRESSED" : "");
-      text.draw(out, x + 14, cy, row, px, u.alive ? hc::text : hc::muted);
-      cy += lh;
-    }
-  }
-
-  void draw_menu(Image& out) {
-    const float s = ui_scale();
-    hud::fill(out, {0, 0, out.width(), out.height()}, Rgba{0, 0, 0, 120});
-    const int w = static_cast<int>(420 * s);
-    const int bh = static_cast<int>(44 * s);
-    const int h = static_cast<int>(70 * s) + 3 * (bh + static_cast<int>(10 * s));
-    const int x = (out.width() - w) / 2;
-    const int y = (out.height() - h) / 2;
-    hud::panel(out, {x, y, w, h}, Rgba{8, 16, 26, 245}, hc::edge_bright);
-    text.draw(out, x + static_cast<int>(18 * s), y + static_cast<int>(16 * s), "ENGAGEMENT MENU", static_cast<int>(18 * s), hc::cyan, true);
-    int cy = y + static_cast<int>(60 * s);
-    const int px = static_cast<int>(15 * s);
-    menu_resume = {x + static_cast<int>(18 * s), cy, w - static_cast<int>(36 * s), bh};
-    button(out, menu_resume, "RESUME", false, menu_resume.contains(mouse_x, mouse_y), px);
-    cy += bh + static_cast<int>(10 * s);
-    menu_auto = {x + static_cast<int>(18 * s), cy, w - static_cast<int>(36 * s), bh};
+  [[nodiscard]] hud::CardView pause_card() const {
+    hud::CardView v;
+    v.title = "Paused";
+    v.buttons.push_back({k_resume, "Keep playing", "", true});
     if (setup.patrol) {
-      menu_auto = {};
-    } else {
-      button(out, menu_auto, "AUTO-RESOLVE THE REST", false, menu_auto.contains(mouse_x, mouse_y), px);
+      v.buttons.push_back({k_leave, "Back to the map", "", false});
+      return v;
     }
-    cy += bh + static_cast<int>(10 * s);
-    menu_retreat = {x + static_cast<int>(18 * s), cy, w - static_cast<int>(36 * s), bh};
-    button(out, menu_retreat, setup.patrol ? "RETURN TO MAP" : "RETREAT (CONCEDE GROUND)", false,
-           menu_retreat.contains(mouse_x, mouse_y), px);
+    v.buttons.push_back({k_auto, "Auto-resolve", "Your officers finish the battle", false});
+    v.buttons.push_back({k_leave, "Retreat", setup.player_is_attacker ? "Call off the attack" : "Give up " + place(), false});
+    return v;
   }
 
-  void draw_result(Image& out, const EngagementResult& r) {
-    const float s = ui_scale();
-    hud::fill(out, {0, 0, out.width(), out.height()}, Rgba{0, 0, 0, 110});
-    const bool won = (r.outcome == Outcome::AttackerWon) == setup.player_is_attacker && r.outcome != Outcome::Inconclusive;
+  [[nodiscard]] hud::CardView result_card() const {
+    const EngagementResult r = battle.result(!auto_resolved);
+    const bool attacking = setup.player_is_attacker;
     const bool draw = r.outcome == Outcome::Inconclusive;
-    const int w = static_cast<int>(620 * s);
-    const int px = static_cast<int>(16 * s);
-    const int lh = text.height(px) + static_cast<int>(7 * s);
-    const int h = static_cast<int>(200 * s) + lh * 6;
-    const int x = (out.width() - w) / 2;
-    const int y = (out.height() - h) / 2;
-    hud::panel(out, {x, y, w, h}, Rgba{8, 16, 26, 245}, won ? hc::edge_bright : draw ? hc::amber : hc::red);
-    const int lx = x + static_cast<int>(24 * s);
-    int cy = y + static_cast<int>(18 * s);
-    text.draw(out, lx, cy, "ENGAGEMENT RESULT // " + upper(setup.sector_name), static_cast<int>(16 * s), hc::muted, true);
-    cy += static_cast<int>(30 * s);
-    const std::string head = won ? "GROUND SECURED" : draw ? "STALEMATE" : "GROUND LOST";
-    text.draw(out, lx, cy, head, static_cast<int>(34 * s), won ? hc::green : draw ? hc::amber : hc::red, true);
-    cy += static_cast<int>(56 * s);
-    const bool att = setup.player_is_attacker;
-    char buf[160];
-    std::snprintf(buf, sizeof(buf), "%s: %d KIA, %d WIA, %d vehicles lost", (att ? setup.attacker : setup.defender).display_name.c_str(),
-                  att ? r.attacker_killed : r.defender_killed, att ? r.attacker_wounded : r.defender_wounded,
-                  att ? r.attacker_vehicles_lost : r.defender_vehicles_lost);
-    text.draw(out, lx, cy, buf, px, hc::text);
-    cy += lh;
-    std::snprintf(buf, sizeof(buf), "%s: %d KIA, %d WIA, %d vehicles lost", (att ? setup.defender : setup.attacker).display_name.c_str(),
-                  att ? r.defender_killed : r.attacker_killed, att ? r.defender_wounded : r.attacker_wounded,
-                  att ? r.defender_vehicles_lost : r.attacker_vehicles_lost);
-    text.draw(out, lx, cy, buf, px, hc::text);
-    cy += lh;
-    std::snprintf(buf, sizeof(buf), "Territory secured by attacker: %d%%", static_cast<int>(std::lround(r.territory_secured01 * 100.f)));
-    text.draw(out, lx, cy, buf, px, hc::text);
-    cy += lh;
-    std::snprintf(buf, sizeof(buf), "Turns fought: %d // %s", r.turns, r.played_manually ? "commanded manually" : "auto-resolved");
-    text.draw(out, lx, cy, buf, px, hc::muted);
-    cy += lh;
-    text.draw(out, lx, cy, "Losses feed national Army Strength; equipment loss consumes Materials.", px, hc::muted);
-    cy += lh + static_cast<int>(12 * s);
-    const int bh = static_cast<int>(44 * s);
-    result_btn = {lx, cy, w - static_cast<int>(48 * s), bh};
-    button(out, result_btn, "RETURN TO STRATEGIC MAP", true, result_btn.contains(mouse_x, mouse_y), px);
+    const bool won = !draw && (r.outcome == Outcome::AttackerWon) == attacking;
+    hud::CardView v;
+    v.sides = true;
+    v.title = won ? "Victory" : draw ? "Stalemate" : "Defeat";
+    v.color = won ? tone::good : draw ? tone::warn : tone::foe;
+    v.subtitle = draw        ? "Neither side gave way"
+                 : won       ? (attacking ? "You took " : "You held ") + place()
+                 : attacking ? "The attack on " + place() + " failed"
+                             : "You lost " + place();
+    const hud::ResultSide a{setup.attacker.display_name, r.attacker_killed, r.attacker_wounded, r.attacker_vehicles_lost};
+    const hud::ResultSide d{setup.defender.display_name, r.defender_killed, r.defender_wounded, r.defender_vehicles_lost};
+    v.mine = attacking ? a : d;
+    v.theirs = attacking ? d : a;
+    v.buttons.push_back({k_finish, "Back to the map", "", true});
+    return v;
   }
 };
 
-bool load_battle_fonts(const char* regular_ttf, const char* bold_ttf) {
-  return hud::load_battle_fonts(regular_ttf, bold_ttf);
-}
-
-BattleScreen::BattleScreen(const EngagementSetup& setup, BattleScreenOptions options)
-    : impl_(std::make_unique<Impl>(setup, std::move(options))) {}
+BattleScreen::BattleScreen(const EngagementSetup& setup)
+    : impl_(std::make_unique<Impl>(setup)) {}
 
 BattleScreen::~BattleScreen() = default;
 
@@ -2376,7 +2105,7 @@ const GpuFrame& BattleScreen::gpu_frame() const { return impl_->renderer.gpu_fra
 
 bool BattleScreen::animating() const {
   return !impl_->queue.empty() || !impl_->tracers.empty() || !impl_->floaters.empty() ||
-         !impl_->blasts.empty() || impl_->follow || impl_->toast_t > 0.f || impl_->banner_flash > 0.f;
+         !impl_->blasts.empty() || impl_->follow || impl_->toast_t > 0.f || impl_->banner_t > 0.f;
 }
 
 bool BattleScreen::done() const { return impl_->is_done; }
@@ -2421,23 +2150,6 @@ void BattleScreen::debug_hover_cover() {
   }
   if (pick.x >= 0.f) {
     debug_hover(pick.x, pick.y);
-  }
-}
-
-void BattleScreen::debug_ambient(int bursts) {
-  Impl& m = *impl_;
-  for (int i = 0; i < bursts; ++i) {
-    m.ambient_fire();
-  }
-  // Freeze tracers part-way so a still frame shows them in flight.
-  std::uint32_t s = 99u;
-  for (auto& t : m.tracers) {
-    s = s * 1664525u + 1013904223u;
-    const float len = gfx::length(t.b - t.a);
-    t.t = t.delay + (0.2f + 0.7f * static_cast<float>(s % 100) / 100.f) * len / 70.f;
-  }
-  for (auto& f : m.flashes) {
-    f.t = 0.02f;
   }
 }
 
