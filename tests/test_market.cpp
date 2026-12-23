@@ -2,6 +2,7 @@
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/market.hpp"
+#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -447,4 +448,74 @@ GSG_TEST(market_orders_and_sources_survive_a_save) {
   gsg::Simulation back{{}};
   gsg::deserialize_simulation(back, gsg::serialize_simulation(sim));
   GSG_EXPECT(back.world().market() == sim.world().market());
+}
+
+// ------------------------------------------------- designs (D-062)
+
+namespace {
+
+/// A finished modern design of `owner` in the arms world.
+std::string add_design(gsg::WorldState& world, const std::string& owner, gsg::UnitKind unit) {
+  const auto spec = gsg::design_spec(owner, {unit, gsg::k_generation_modern, 4, 3, 2}, 1);
+  world.forces().designs().push_back({spec.id, owner, 1.0, false});
+  return spec.id;
+}
+
+} // namespace
+
+GSG_TEST(market_sells_what_a_country_designed) {
+  auto world = make_arms_world();
+  const auto id = add_design(world, "bbb", gsg::UnitKind::Tank);
+  const auto on_sale = gsg::gear_on_market(world, gsg::UnitKind::Tank);
+  GSG_EXPECT(on_sale.size() == 2 && on_sale[0]->id == id); // stronger than the ordinary set
+  const auto quotes = gsg::gear_sellers(world, "aaa", id);
+  GSG_EXPECT(quotes.size() == 1 && quotes[0].seller == "bbb");
+  const auto days = quotes[0].days;
+  GSG_EXPECT(gsg::order_gear(world, "bbb", "aaa", id));
+  run_market_to(world, days);
+  GSG_EXPECT(gsg::arsenal_sets(world, "aaa", id) == MarketParams::k_gear_lot);
+  // It can use them, but not build more.
+  GSG_EXPECT(!gsg::can_make(world, "aaa", id));
+  GSG_EXPECT(gsg::modern_built(world, "aaa") == 0);
+}
+
+GSG_TEST(market_sells_only_finished_designs) {
+  auto world = make_arms_world();
+  const auto id = add_design(world, "bbb", gsg::UnitKind::Tank);
+  world.forces().designs().back().progress01 = 0.5;
+  GSG_EXPECT(gsg::gear_sellers(world, "aaa", id).empty());
+  GSG_EXPECT(gsg::gear_on_market(world, gsg::UnitKind::Tank).size() == 1);
+  world.forces().designs().back().progress01 = 1.0;
+  GSG_EXPECT(!gsg::gear_sellers(world, "aaa", id).empty());
+  // Out of production: only what is left in the depot.
+  GSG_EXPECT(gsg::retire_design(world, id));
+  GSG_EXPECT(gsg::gear_sellers(world, "aaa", id).empty());
+  GSG_EXPECT(gsg::add_to_arsenal(world, "bbb", id, 2));
+  GSG_EXPECT(gsg::sets_for_sale(world, "bbb", id) == 2);
+  GSG_EXPECT(gsg::gear_sellers(world, "aaa", id).at(0).sets == 2);
+}
+
+GSG_TEST(market_licences_a_design_to_an_ally) {
+  auto world = make_arms_world();
+  const auto id = add_design(world, "bbb", gsg::UnitKind::Tank);
+  (void)gsg::form_alliance(world, "aaa", "bbb");
+  GSG_EXPECT(gsg::buy_licence(world, "bbb", "aaa", id));
+  GSG_EXPECT(gsg::can_make(world, "aaa", id));
+  // It may not sell the design on.
+  world.find_country("aaa")->inertia = world.find_country("bbb")->inertia;
+  GSG_EXPECT(!gsg::exports_gear(world, "aaa", *gsg::find_equipment(id)));
+}
+
+GSG_TEST(market_ai_countries_buy_the_better_design) {
+  auto world = make_arms_world();
+  world.find_country("ccc")->treasury = 1.0e12;
+  const auto id = add_design(world, "bbb", gsg::UnitKind::Tank);
+  auto& companies = world.forces().companies();
+  for (auto& c : companies) {
+    if (c.owner == "ccc") c.units[static_cast<std::size_t>(gsg::UnitKind::Tank)] = 2;
+  }
+  run_market_to(world, 400);
+  GSG_EXPECT(gsg::arsenal_sets(world, "ccc", id) == 2);
+  // With those in its depot it wants no ordinary ones as well.
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", "modern_tanks") == 0);
 }
