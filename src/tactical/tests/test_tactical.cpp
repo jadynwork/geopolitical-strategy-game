@@ -534,6 +534,38 @@ void test_battle_feedback() {
   }
 }
 
+/// D-056: against dug-in rebels a veteran company has a clear edge over a
+/// fresh one, and a fresh one can lose.
+void test_experience_decides_hard_fights() {
+  auto wins = [](float experience) {
+    int won = 0;
+    for (int i = 0; i < 40; ++i) {
+      EngagementSetup s;
+      s.terrain = i % 2 == 0 ? Terrain::Urban : Terrain::Industrial;
+      s.seed = 100 + static_cast<std::uint64_t>(i) * 7919;
+      s.attacker.company_id = "1";
+      s.attacker.troops = 100;
+      s.attacker.vehicles = 4;
+      s.attacker.quality01 = 0.4f;
+      s.attacker.morale01 = 0.7f;
+      s.attacker.experience01 = experience;
+      s.attacker.mix.rifle = 3;
+      s.attacker.mix.mechanized = 1;
+      s.defender.troops = 156;
+      s.defender.vehicles = 2;
+      s.defender.quality01 = 0.9f;
+      s.defender.morale01 = 0.75f;
+      s.player_is_attacker = true;
+      won += auto_resolve(s).outcome == Outcome::AttackerWon ? 1 : 0;
+    }
+    return won;
+  };
+  const int fresh = wins(0.25f);
+  const int veteran = wins(0.6f);
+  CHECK(fresh >= 8 && fresh <= 32);
+  CHECK(veteran >= fresh + 4);
+}
+
 int main() {
   test_rng();
   test_battle_feedback();
@@ -550,6 +582,7 @@ int main() {
   test_overwatch_and_reload();
   test_hit_chance_and_cover();
   test_auto_resolve();
+  test_experience_decides_hard_fights();
   test_retreat();
   test_end_turn_cycles();
   test_unit_mix();

@@ -288,6 +288,19 @@ GSG_TEST(civil_war_rebel_numbers_follow_anger_and_losses) {
   GSG_EXPECT(gsg::find_uprising(fixed.forces(), "aaa_2")->fallen == fallen);
 }
 
+GSG_TEST(civil_war_an_uprising_left_alone_digs_in) {
+  auto w = make_world();
+  rise(w);
+  auto& r = region(w, "aaa_2");
+  const int early = gsg::rebel_troops(w.forces(), r);
+  const int trucks = gsg::rebel_vehicles(r);
+  const double quality = gsg::rebel_quality(r);
+  r.rebelling_days = gsg::EconomyParams::k_civil_war_rebelling_days;
+  GSG_EXPECT(gsg::rebel_troops(w.forces(), r) > early);
+  GSG_EXPECT(gsg::rebel_vehicles(r) >= trucks);
+  GSG_EXPECT(gsg::rebel_quality(r) > quality);
+}
+
 GSG_TEST(civil_war_support_drains_once_the_cause_is_fixed) {
   auto w = make_world();
   rise(w);

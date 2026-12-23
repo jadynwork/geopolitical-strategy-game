@@ -405,7 +405,7 @@ void Battle::spawn_forces() {
     u.role = role;
     u.militia = militia;
     u.aim = static_cast<int>(std::lround(
-        (militia ? 44.f : 50.f) + quality * 15.f + exp01 * 10.f));
+        (militia ? 44.f : 47.f) + quality * 15.f + exp01 * 24.f));
     if (role == UnitRole::Vehicle && tank && !militia) {
       // Main battle tank: tougher and slower than an IFV.
       u.max_hp = 22;
@@ -419,7 +419,7 @@ void Battle::spawn_forces() {
       u.grenades = 0;
     } else {
       u.max_hp = static_cast<int>(
-          std::lround((militia ? 7.f : 8.f) + quality * 4.f));
+          std::lround((militia ? 7.f : 8.f) + quality * 4.f + exp01 * 3.f));
       u.mobility = role == UnitRole::Assault ? 7.f : role == UnitRole::Heavy ? 5.f : 6.f;
       u.grenades = role == UnitRole::Assault ? 2 : 1;
       u.medkits = role == UnitRole::Medic ? 3 : role == UnitRole::Lead ? 1 : 0;

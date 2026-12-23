@@ -113,10 +113,14 @@ void WarRoom::paint_uprising(draw::Image& image, const WorldState& world, const 
   const int left = static_cast<int>(EconomyParams::k_secession_rebelling_days_required) -
                    static_cast<int>(region->rebelling_days);
   const bool all = u.rebel_places() == u.places.size();
+  const int digging_in = static_cast<int>(EconomyParams::k_civil_war_rebelling_days) -
+                         static_cast<int>(region->rebelling_days);
   if (all) {
     v.stake = left > 0 ? "They hold every town and break away in " + days_text(left)
                        : "They hold every town and are breaking away";
     v.stake_color = tacmap::k_tone_bad;
+  } else if (digging_in > 0) {
+    v.stake = "They dig in and get much stronger in " + days_text(digging_in);
   } else {
     v.stake = left > 0 ? "They can break away in " + days_text(left) + " if they take every town"
                        : "They break away the day they take every town";
