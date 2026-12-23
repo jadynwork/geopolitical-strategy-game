@@ -687,7 +687,7 @@ A country that projects power (Forward Basing, or a credible deterrent) now
 counts for more when an AI weighs attacking its ally: 80% of its army instead of
 50%. It also keeps trade routes open for itself and its allies: 15% more of any
 newly blocked trade still gets through, on top of Strategic Reserves and
-Sanction-resistant. The Trade page says who guards the routes.
+Sanction-resistant. The Market page says who guards the routes.
 
 There is no map of sea lanes or straits. The sim has no trade routes to place on
 one, so control is a national property, not a place. Reopen this if routes are
@@ -729,3 +729,57 @@ Measured over four years of default play, seed 1: Russia stays between 1.4 and
 five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
 breakaway countries, keep the old rule.
 Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
+
+## D-054: What sets the game apart, civil war first (2026-12-22)
+
+Jadyn agreed to four ideas for standing out from SuperPower 3, Red Lines and
+Systemic War, and to build civil war first:
+
+1. Civil war is the signature: a region your policies wrecked rebels, and you
+   fight your own people in its towns.
+2. Policy shows up in battle (ammunition, morale).
+3. Battles hit home (approval, elections, allies).
+4. After a war the game tells the story back, from the first decision to the end.
+
+Civil war goes first because it builds on what is already here: the five unrest
+stages, rebels as a force (D-019) and the squad battles. The wording is in
+`docs/DESIGN.md`, "What sets it apart".
+
+**Not decided:** what the squad view is for, and whether skipping it should
+cost something. Those are listed in `docs/DESIGN.md` as open ideas. Don't build
+on them until Jadyn picks. (Jadyn has since settled that the player builds up
+whole companies, not one elite squad.)
+
+`docs/DESIGN.md` comes from the `audit/claude-infra` branch, without its
+status tables, which described the code on Dec 17.
+
+## D-060: The Trade page becomes a market (2026-12-22)
+
+Jadyn: "you can trade with other nations dependant upon your relationship with
+them. We should whip up a whole marketplace tab. Could also include
+tech/vehicles/specialized units in the trade area. Tie those together somehow."
+
+**Decided (Jadyn):** a marketplace tab, trade that depends on the relationship,
+and tech, vehicles and specialized units traded there alongside goods.
+
+**Proposal** (Claude's, built this way until Jadyn says otherwise):
+
+- **One place to trade.** The Market replaces the Trade page, and the country
+  menu's buy and sell rows become one that opens the market on that country.
+- **Four terms.** Closed (war, sanctions, cold relations, or fighting the
+  seller's friend), stranger (equipment at a 25% markup), partner (a trade
+  agreement or relations of 0.35: list price, troops and trainers), ally (10%
+  less, and licences).
+- **Dependence.** Foreign equipment needs the seller's spare parts. Fall out
+  with the seller and those sets lose up to half their strength over 120 days.
+  A licence ends that.
+- **Same rules for everyone.** AI countries buy goods, equipment, trainers,
+  licences and troops from each other. They never sell to or buy from the
+  player unasked.
+
+Strangers sell modern sets, not older ones as first proposed: every country can
+already build basic and standard sets (D-055), so nobody would buy them.
+
+Full note: `docs/decisions/2026-12-22-market.md`. Reopen when R&D designs exist
+(they are extra rows in the equipment catalogue, with a maker), or when AI
+countries should ask the player for arms.

@@ -20,7 +20,7 @@ rasterizer are written in this repo.
 - **The globe.** A DirectX 12 globe with real colour and elevation, country
   borders and first-level region borders (`R`), and a sun and planets behind
   it. Drag to rotate, wheel to zoom, click a country or region to inspect it.
-- **Run your country.** Pages for Globe, Policy, Military, Diplomacy and Trade.
+- **Run your country.** Pages for the map, Policy, Military, Diplomacy and the Market.
   The overview shows sourced figures with their source tag, graphs over time
   (population, budget, approval, treasury), a "why did this change" cash-flow
   panel, and the daily causes of unrest. Policy sliders cover every spending,
@@ -43,6 +43,10 @@ rasterizer are written in this repo.
   with what it will do or why it is closed right now.
 - **Peace settlements.** Captured land is occupied until a peace settles it:
   pick region by region what changes hands, and the rest goes back.
+- **A market.** Buy and sell food, energy and materials, weapons and vehicles,
+  licences to build a design, trainers, and whole companies for hire. Who deals
+  with you and at what price depends on your relations, and a seller you fall
+  out with stops sending spare parts. AI countries trade on the same rules.
 - **Trade between countries.** Trade agreements pay both treasuries and warm
   relations every day; one-off government deals sell or buy food, energy and
   materials and add goodwill. Money that crosses a border keeps its dollar value.
@@ -224,7 +228,7 @@ peace, the player country, `--world DIR` for another data pack, and
 | `data/terrain/` | World colour and elevation, imagery theaters, map features |
 | `data/fonts/` | Inter and a Tabler Icons subset, with licences |
 | `tests/` | Simulation tests and the balance diagnostic |
-| `docs/` | Economy plan and decision records |
+| `docs/` | Game design (`DESIGN.md`), economy plan and decision records |
 
 ## CI
 
