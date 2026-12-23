@@ -105,6 +105,8 @@ std::vector<TuningEntry> build() {
       {"CrisisParams.k_bluff_pressure", &CrisisParams::k_bluff_pressure},
       {"CrisisParams.k_bluff_max", &CrisisParams::k_bluff_max},
       {"CrisisParams.k_bluff_approval", &CrisisParams::k_bluff_approval},
+      {"DesignParams.k_tech_industry", &DesignParams::k_tech_industry},
+      {"DesignParams.k_tech_size", &DesignParams::k_tech_size},
       {"DesignParams.k_modern_tech", &DesignParams::k_modern_tech},
       {"DesignParams.k_next_tech", &DesignParams::k_next_tech},
       {"DesignParams.k_point_tech", &DesignParams::k_point_tech},

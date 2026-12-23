@@ -7,6 +7,7 @@
 #include "gsg/sim/world_state.hpp"
 #include "test_harness.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -22,7 +23,8 @@ constexpr const char* k_map_csv =
     "aaa_cap,10.0,10.0,20000,plains,bbb_cap,0,0,0,0,0\n"
     "bbb_cap,10.0,11.0,20000,plains,aaa_cap,0,0,0,0,0\n";
 
-/// aaa with this much weapons research, half of it industry.
+/// Both countries with this much weapons research (at least what their size and
+/// industry give).
 gsg::WorldState make_world(double tech) {
   gsg::WorldState w;
   std::vector<gsg::CountryState> countries;
@@ -36,9 +38,9 @@ gsg::WorldState make_world(double tech) {
     c.treasury = 1.0e9;
     c.army_strength = 2.0;
     c.inertia.seeded = true;
-    c.inertia.mass = 1.0;
-    c.inertia.industrial_depth = 0.5 * tech;
-    c.research_level = 0.5 * tech;
+    c.inertia.mass = 0.5;
+    c.inertia.industrial_depth = 0.5;
+    c.research_level = std::max(0.0, tech - 0.5 * P::k_tech_industry - 0.25 * P::k_tech_size);
     countries.push_back(c);
     gsg::RegionState r;
     r.id = c.capital_region;
@@ -108,6 +110,7 @@ GSG_TEST(design_ids_say_everything) {
 
 GSG_TEST(design_research_opens_generations_and_points) {
   auto w = make_world(0.0);
+  w.find_country("aaa")->inertia.industrial_depth = 0.0;
   GSG_EXPECT(gsg::best_generation(w, "aaa") == gsg::k_generation_standard);
   GSG_EXPECT(gsg::design_points(w, "aaa", gsg::k_generation_modern) == 0);
   GSG_EXPECT(gsg::design_quote(w, "aaa", tank(3, 3, 3, 3)).error == ForcesError::NoEquipment);

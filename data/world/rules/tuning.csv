@@ -66,6 +66,8 @@ CrisisParams.k_guarantee_relation,0.1
 CrisisParams.k_bluff_pressure,0.3
 CrisisParams.k_bluff_max,0.9
 CrisisParams.k_bluff_approval,0.03
+DesignParams.k_tech_industry,0.5
+DesignParams.k_tech_size,0.4
 DesignParams.k_modern_tech,0.45
 DesignParams.k_next_tech,1
 DesignParams.k_point_tech,0.2

@@ -177,7 +177,9 @@ std::optional<DesignChoice> design_choice_of(std::string_view id) {
 double design_tech(const WorldState& w, std::string_view country) noexcept {
   const auto* c = w.find_country(country);
   if (!c) return 0.0;
-  return std::max(0.0, c->research_level) + (c->inertia.seeded ? c->inertia.industrial_depth : 0.0);
+  const auto& n = c->inertia;
+  return std::max(0.0, c->research_level) +
+         (n.seeded ? P::k_tech_industry * n.industrial_depth + P::k_tech_size * n.mass * n.mass : 0.0);
 }
 
 double generation_tech(int generation) noexcept {
@@ -189,7 +191,7 @@ int best_generation(const WorldState& w, std::string_view country) noexcept {
   const double tech = design_tech(w, country);
   int best = k_generation_standard;
   for (int g = k_generation_modern; g <= k_generation_next; ++g) {
-    if (tech >= generation_tech(g)) best = g;
+    if (tech + 1e-9 >= generation_tech(g)) best = g;
   }
   return best;
 }

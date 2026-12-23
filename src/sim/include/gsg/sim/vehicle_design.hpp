@@ -26,8 +26,13 @@ inline constexpr int k_generation_next = 4;
 
 /// Tuning (data/world/rules/tuning.csv). PLACEHOLDERS.
 struct DesignParams {
-  /// Weapons research (research level plus industrial depth) that opens the
-  /// modern and the next generation, and that each extra point takes.
+  /// Weapons research is the research level, plus these times industrial
+  /// depth and size squared (as for modern sets): a big country has more
+  /// engineers to start with.
+  static inline double k_tech_industry = 0.5;
+  static inline double k_tech_size = 0.4;
+  /// Weapons research that opens the modern and the next generation, and that
+  /// each extra point takes.
   static inline double k_modern_tech = 0.45;
   static inline double k_next_tech = 1.0;
   static inline double k_point_tech = 0.2;
