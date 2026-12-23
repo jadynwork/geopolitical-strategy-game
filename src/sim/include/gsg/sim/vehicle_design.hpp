@@ -12,6 +12,7 @@
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -75,6 +76,9 @@ struct DesignChoice {
 /// The spec of a design's id; null when it isn't one.
 [[nodiscard]] const EquipmentSpec* find_design_spec(std::string_view id);
 
+/// What a design's id stands for; empty when it isn't one.
+[[nodiscard]] std::optional<DesignChoice> design_choice_of(std::string_view id);
+
 /// The country's weapons research.
 [[nodiscard]] double design_tech(const WorldState& world, std::string_view country) noexcept;
 /// Weapons research a generation takes; 0 for the first two.
@@ -100,7 +104,7 @@ PurchaseResult start_design(WorldState& world, std::string_view country, const D
 [[nodiscard]] int design_days_left(const WorldState& world, const VehicleDesign& design) noexcept;
 /// Finished and not retired.
 [[nodiscard]] bool design_ready(const WorldState& world, std::string_view id) noexcept;
-/// Takes a design out of production. Sets already built stay in service.
+/// Takes a design out of production, or cancels its development. Sets already built stay in service.
 bool retire_design(WorldState& world, std::string_view id);
 
 /// Daily: moves every design on.

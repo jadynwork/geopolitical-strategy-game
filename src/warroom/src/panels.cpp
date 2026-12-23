@@ -161,6 +161,8 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
   } else if (const auto* co = company_open_ ? world.forces().find_company(selected_) : nullptr;
              co && co->owner == world.player_country()) {
     paint_company(image, world, *co);
+  } else if (design_open_) {
+    paint_design(image, world);
   } else if (resources_open_) {
     paint_resources(image, world);
   }
@@ -266,6 +268,7 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
   }
   add(Command::Raise, Glyph::Recruit, "Recruit", "C", raise_open_ && !reinforce_mode_);
   add(Command::Resources, Glyph::Oil, "Build", "G", resources_open_);
+  add(Command::Design, Glyph::Design, "Design", "N", design_open_);
   v.hovered = hovered_id_;
   const Screen screen(image);
   for (const auto& h : tacmap::paint_unit_bar(image, v, screen.scale)) {
@@ -300,20 +303,31 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
   v.title = reinforcing ? "Reinforce " + short_name(co->name) : "Raise a company";
   v.subtitle = "In " + region_name(world, where);
   v.money = price_text(treasury);
+  // A new company takes one price point throughout; a standing one keeps the
+  // equipment it has.
+  const GearChoice gear = reinforcing ? co->gear : raise_gear(world);
+  if (!reinforcing) {
+    constexpr std::array<const char*, 3> k_points{"Cheap", "Standard", "Modern"};
+    for (int g = k_generation_basic; g <= k_generation_modern; ++g) {
+      v.tabs.push_back({k_generation_tab + g, k_points[static_cast<std::size_t>(g - 1)], g == raise_generation_});
+    }
+    // Once the country has a design of its own ready.
+    const auto& designs = world.forces().designs();
+    if (std::any_of(designs.begin(), designs.end(),
+                    [&](const auto& d) { return d.owner == player && design_ready(world, d.id); })) {
+      v.tabs.push_back({k_generation_tab + k_generation_next, "Yours", raise_generation_ == k_generation_next});
+    }
+  }
   double top_attack = 0.0;
   double top_defense = 0.0;
   for (const auto& e : equipment_catalogue()) {
     top_attack = std::max(top_attack, e.attack);
     top_defense = std::max(top_defense, e.defense);
   }
-  // A new company takes one price point throughout; a standing one keeps the
-  // equipment it has.
-  const GearChoice gear = reinforcing ? co->gear : gear_of_generation(raise_generation_);
-  if (!reinforcing) {
-    constexpr std::array<const char*, 3> k_points{"Cheap", "Standard", "Modern"};
-    for (int g = k_generation_basic; g <= k_generation_modern; ++g) {
-      v.tabs.push_back({k_generation_tab + g, k_points[static_cast<std::size_t>(g - 1)], g == raise_generation_});
-    }
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    const auto& e = chosen_equipment(gear, static_cast<UnitKind>(k));
+    top_attack = std::max(top_attack, e.attack);
+    top_defense = std::max(top_defense, e.defense);
   }
   int total = reinforcing ? co->unit_count() : 0;
   for (const auto n : basket_) total += n;
@@ -586,10 +600,165 @@ void WarRoom::paint_company(draw::Image& image, const WorldState& world, const C
   const auto fits = [&] { return tacmap::company_panel_height(v) <= room; };
   v.compact = !fits();
   if (!fits()) v.headless = v.rows.size() > 3;
-  // With a choice pending, its button matters more than the totals.
-  if (!fits() && pick) v.tiles.clear();
+  // A pending choice's button and the choices matter more than the totals.
+  if (!fits()) v.tiles.clear();
+  // Still too long: only the newest choices, and what is in use.
+  for (auto& row : v.rows) {
+    while (!fits() && row.chips.size() > 3) {
+      const auto old = std::find_if(row.chips.begin(), row.chips.end(),
+                                    [](const tacmap::GearChip& c) { return !c.in_use && !c.chosen; });
+      if (old == row.chips.end()) break;
+      row.chips.erase(old);
+    }
+  }
   area.h = tacmap::company_panel_height(v);
   for (const auto& h : tacmap::paint_company_panel(image, area, v, screen.scale)) {
+    button_hits_.push_back({h.id, screen.to_window(h.rect)});
+  }
+  panel_rects_.push_back(screen.to_window(area));
+}
+
+void WarRoom::paint_design(draw::Image& image, const WorldState& world) {
+  const auto& player = world.player_country();
+  const auto* pc = world.find_country(player);
+  if (!pc) return;
+  const double per = money_per_musd(world, player);
+  const double treasury = per > 0.0 ? pc->treasury / per : 0.0;
+
+  tacmap::DesignPanelView v;
+  v.title = "Design a vehicle";
+  const int best = best_generation(world, player);
+  if (best < k_generation_next) {
+    const double share = design_tech(world, player) / generation_tech(best + 1);
+    v.subtitle = std::string(generation_name(best + 1)) + " needs more research, " +
+                 std::to_string(static_cast<int>(std::floor(std::clamp(share, 0.0, 0.99) * 100.0))) + "% there";
+  } else {
+    v.subtitle = "Your research is the best there is";
+  }
+  v.money = price_text(treasury);
+  struct Kind {
+    UnitKind unit;
+    const char* tab;
+    const char* noun;
+    tacmap::Miniature shape;
+  };
+  constexpr std::array<Kind, 4> k_kinds{{{UnitKind::Tank, "Tank", "tank", tacmap::Miniature::Tank},
+                                        {UnitKind::Mechanized, "Carrier", "carrier", tacmap::Miniature::Apc},
+                                        {UnitKind::Artillery, "Artillery", "artillery", tacmap::Miniature::Gun},
+                                        {UnitKind::Recon, "Scout", "scout", tacmap::Miniature::Technical}}};
+  const Kind* kind = &k_kinds.front();
+  for (const auto& k : k_kinds) {
+    v.kinds.push_back({k_design_kind + static_cast<int>(k.unit), k.tab, k.unit == design_.unit});
+    if (k.unit == design_.unit) kind = &k;
+  }
+  v.vehicle = kind->shape;
+
+  // A finished design picked from the list, or the one on the drawing board.
+  const auto list = designs_of(world, player, design_.unit);
+  const auto shown = std::find_if(list.begin(), list.end(), [&](const auto* d) { return d->id == design_id_; });
+  const bool viewing = shown != list.end();
+  int serial = 1;
+  for (const auto& d : world.forces().designs()) {
+    const auto* s = d.owner == player ? find_equipment(d.id) : nullptr;
+    if (s && s->unit == design_.unit) ++serial;
+  }
+  const EquipmentSpec spec = viewing ? *find_equipment(design_id_) : design_spec(player, design_, serial);
+  const DesignChoice choice = viewing ? design_choice_of(design_id_).value_or(design_) : design_;
+  for (int g = k_generation_basic; g <= k_generation_next; ++g) {
+    v.generations.push_back({k_design_generation + g, std::string(generation_name(g)), g == choice.generation, g <= best});
+  }
+  v.name = spec.name;
+  v.summary = std::string(generation_name(choice.generation)) + " " + kind->noun;
+  const int points = design_points(world, player, choice.generation);
+  const int left = points - choice.points();
+  if (!viewing) v.points_left = std::to_string(std::max(0, left)) + (left == 1 ? " point left" : " points left");
+
+  struct Trait {
+    Glyph glyph;
+    const char* name;
+    int points;
+    double step;
+  };
+  const std::array<Trait, 3> traits{{{Glyph::Swords, "Firepower", choice.firepower, DesignParams::k_power_step},
+                                     {Glyph::Defend, "Armor", choice.armor, DesignParams::k_power_step},
+                                     {Glyph::Speed, "Speed", choice.speed, DesignParams::k_speed_step}}};
+  for (std::size_t i = 0; i < traits.size(); ++i) {
+    const auto& t = traits[i];
+    tacmap::TraitRow row;
+    row.glyph = t.glyph;
+    row.name = t.name;
+    row.points = t.points;
+    row.max_points = k_design_trait_max;
+    row.ordinary = k_design_ordinary;
+    const int percent = static_cast<int>(std::lround(100.0 * t.step * (t.points - k_design_ordinary)));
+    row.effect = percent == 0 ? "" : (percent > 0 ? "+" : "") + std::to_string(percent) + "%";
+    row.effect_color = percent > 0 ? tacmap::k_tone_good : tacmap::k_tone_warn;
+    row.minus_id = k_design_trait + static_cast<int>(i) * 2;
+    row.plus_id = row.minus_id + 1;
+    row.minus_enabled = !viewing && t.points > 1;
+    row.plus_enabled = !viewing && t.points < k_design_trait_max && left > 0;
+    v.traits.push_back(std::move(row));
+  }
+  for (std::size_t i = 0; i < list.size() && i < static_cast<std::size_t>(k_designs_per_unit); ++i) {
+    const auto& d = *list[i];
+    const auto* s = find_equipment(d.id);
+    v.designs.push_back({k_design_chip + static_cast<int>(i), s->name,
+                         d.progress01 < 1.0 ? "Ready in " + days_text(design_days_left(world, d))
+                                            : std::string(generation_name(s->generation)),
+                         d.id == design_id_});
+  }
+
+  const auto& standard = standard_equipment(design_.unit);
+  v.tiles = {{price_text(equipment_set_cost_musd(spec)), "a platoon", tacmap::k_tone_plain},
+             {times_text(spec.attack / standard.attack), "standard attack",
+              spec.attack >= standard.attack ? tacmap::k_tone_good : tacmap::k_tone_warn},
+             {times_text(spec.defense / standard.defense), "standard armor",
+              spec.defense >= standard.defense ? tacmap::k_tone_good : tacmap::k_tone_warn}};
+
+  const auto quote = design_quote(world, player, design_);
+  v.action_id = k_design_action;
+  const auto* busy = current_design(world, player);
+  if (viewing) {
+    const bool done = (*shown)->progress01 >= 1.0;
+    v.action = done ? "Retire " + spec.name : "Cancel " + spec.name;
+    v.action_note = done ? "Makes room for another. Those in service stay." : "The money spent is lost";
+    if (!done) v.action_note_color = tacmap::k_tone_warn;
+  } else if (busy) {
+    const auto* s = find_equipment(busy->id);
+    v.action = s->name + ", ready in " + days_text(design_days_left(world, *busy));
+    v.progress01 = static_cast<float>(busy->progress01);
+    v.action_enabled = false;
+    v.action_note = "Your engineers work on one design at a time";
+  } else {
+    v.action = "Develop for " + price_text(quote.cost_musd);
+    v.action_enabled = quote.error == ForcesError::None;
+    switch (quote.error) {
+    case ForcesError::None:
+      v.action_note = "Ready in " + days_text(quote.days) + ". More research makes it faster.";
+      break;
+    case ForcesError::NotEnoughMoney:
+      v.action_note = "You are " + price_text(quote.cost_musd - treasury) + " short";
+      v.action_note_color = tacmap::k_tone_bad;
+      break;
+    case ForcesError::TooManyDesigns:
+      v.action_note = "Pick one of the three above to retire it first";
+      v.action_note_color = tacmap::k_tone_warn;
+      break;
+    default:
+      v.action_note = std::string(forces_error_text(quote.error));
+      v.action_note_color = tacmap::k_tone_bad;
+      break;
+    }
+  }
+  v.hovered = hovered_id_;
+  const Screen screen(image);
+  RectF area = screen.card_area();
+  area.w = std::max(area.w, 420.f);
+  area.x = screen.w - area.w - k_card_margin;
+  area.h = tacmap::design_panel_height(v);
+  if (area.y + area.h > screen.h - 98.f) v.tiles.clear();
+  area.h = tacmap::design_panel_height(v);
+  for (const auto& h : tacmap::paint_design_panel(image, area, v, screen.scale)) {
     button_hits_.push_back({h.id, screen.to_window(h.rect)});
   }
   panel_rects_.push_back(screen.to_window(area));

@@ -169,6 +169,11 @@ const EquipmentSpec* find_design_spec(std::string_view id) {
   return e.spec.get();
 }
 
+std::optional<DesignChoice> design_choice_of(std::string_view id) {
+  const auto p = parse(id);
+  return p ? std::optional(p->choice) : std::nullopt;
+}
+
 double design_tech(const WorldState& w, std::string_view country) noexcept {
   const auto* c = w.find_country(country);
   if (!c) return 0.0;
