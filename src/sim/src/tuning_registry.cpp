@@ -7,6 +7,7 @@
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/external.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/goods.hpp"
 #include "gsg/sim/industry.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
@@ -175,6 +176,23 @@ std::vector<TuningEntry> build() {
       {"ForcesParams.k_army_short_coverage", &ForcesParams::k_army_short_coverage},
       {"ForcesParams.k_ammo_floor", &ForcesParams::k_ammo_floor},
       {"ForcesParams.k_decisive_output_share", &ForcesParams::k_decisive_output_share},
+      {"GoodsParams.k_food_base", &GoodsParams::k_food_base},
+      {"GoodsParams.k_food_gain", &GoodsParams::k_food_gain},
+      {"GoodsParams.k_food_power", &GoodsParams::k_food_power},
+      {"GoodsParams.k_energy_base", &GoodsParams::k_energy_base},
+      {"GoodsParams.k_energy_gain", &GoodsParams::k_energy_gain},
+      {"GoodsParams.k_energy_power", &GoodsParams::k_energy_power},
+      {"GoodsParams.k_materials_base", &GoodsParams::k_materials_base},
+      {"GoodsParams.k_materials_gain", &GoodsParams::k_materials_gain},
+      {"GoodsParams.k_materials_power", &GoodsParams::k_materials_power},
+      {"GoodsParams.k_timber_weight", &GoodsParams::k_timber_weight},
+      {"GoodsParams.k_max_output", &GoodsParams::k_max_output},
+      {"GoodsParams.k_program_output", &GoodsParams::k_program_output},
+      {"GoodsParams.k_site_output", &GoodsParams::k_site_output},
+      {"GoodsParams.k_storage_days", &GoodsParams::k_storage_days},
+      {"GoodsParams.k_export_keep_days", &GoodsParams::k_export_keep_days},
+      {"GoodsParams.k_private_cover_days", &GoodsParams::k_private_cover_days},
+      {"GoodsParams.k_private_relation", &GoodsParams::k_private_relation},
       {"IndustryParams.k_immediate_diversion", &IndustryParams::k_immediate_diversion},
       {"IndustryParams.k_adaptation_rate", &IndustryParams::k_adaptation_rate},
       {"IndustryParams.k_scarcity_inflation", &IndustryParams::k_scarcity_inflation},

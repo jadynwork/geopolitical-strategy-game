@@ -169,6 +169,7 @@ struct Pack {
   (void)sim->world().seed_external_sector(pack.rows);
   (void)sim->world().seed_starting_programs(pack.rows);
   sim->world().forces().set_map(pack.map);
+  (void)sim->world().seed_goods_output(*pack.map);
   seed_starting_forces(sim->world());
   return sim;
 }
