@@ -265,12 +265,14 @@ namespace {
 
 double WorldState::army_upkeep_of(const CountryState& country) const noexcept {
   double gdp = 0.0;
+  double population = 0.0;
   std::size_t owned = 0;
   for (const auto& region : regions_) {
     if (region.country != country.id) {
       continue;
     }
     ++owned;
+    population += clamp_low_zero(region.population);
     if (!region.rebelling) {
       gdp += clamp_low_zero(region.gdp);
     }
@@ -288,8 +290,8 @@ double WorldState::army_upkeep_of(const CountryState& country) const noexcept {
     // figure matches the first day's.
     budget_scale *= planned_military_scale();
   }
-  return clamp_low_zero(country.army_strength) * EconomyParams::k_army_upkeep_per_strength *
-         budget_scale;
+  return tuned_army(country, static_cast<double>(owned), population) *
+         EconomyParams::k_army_upkeep_per_strength * budget_scale;
 }
 
 bool WorldState::set_player_country(std::string_view id_or_iso2) noexcept {

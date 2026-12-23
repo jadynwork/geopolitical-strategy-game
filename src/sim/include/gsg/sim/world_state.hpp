@@ -121,6 +121,10 @@ namespace gsg {
 ///   Roster `military_gdp_share` maps onto M: 0.02 of GDP is the default 0.25.
 ///   Roster `active_personnel` maps onto army_strength at 10,000 people per point.
 ///   Missing either field keeps the placeholder (M 0.25, army 10).
+///   Once a new game is seeded (D-058), the army moves toward its starting size
+///   times M over its starting M, at k_army_build_rate of that size a day, for
+///   the player and AIs alike. The rules below are for placeholder worlds and
+///   breakaway countries.
 ///   Player (and every country when no player is set):
 ///     army += k_army_growth_per_region * (M - 0.25) * owned
 ///     A positive change stops at min(40 * M * owned, 20% of population),
@@ -1289,10 +1293,18 @@ struct CountryState {
 [[nodiscard]] std::uint8_t ratchet_tier(const CountryState& country, Ratchet ratchet) noexcept;
 /// Experience a newly raised company starts with under veteran doctrine.
 [[nodiscard]] double veteran_experience_floor(const CountryState& country) noexcept;
-/// Share of newly blocked trade a country re-routes at once (stage 6a, raised
-/// by Sanction-resistant and the Strategic Reserves Act; P2e).
-[[nodiscard]] double immediate_diversion(const CountryState& country) noexcept;
 class WorldState;
+/// Whether a country's forces reach beyond its neighbours: Forward Basing or
+/// a credible deterrent.
+[[nodiscard]] bool projects_power(const CountryState& country) noexcept;
+/// Who keeps a country's trade routes open: itself, or the first ally that
+/// projects power; nullptr when nobody does (D-057).
+[[nodiscard]] const CountryState* route_guardian(const WorldState& world,
+                                                 const CountryState& country) noexcept;
+/// Share of newly blocked trade a country re-routes at once (stage 6a, raised
+/// by Sanction-resistant, the Strategic Reserves Act and guarded routes).
+[[nodiscard]] double immediate_diversion(const WorldState& world,
+                                         const CountryState& country) noexcept;
 /// News line for a ratchet crossing: "United Kingdom became a trusted
 /// borrower", "Estonia lost its credible deterrent" (P3b).
 [[nodiscard]] std::string milestone_text(const WorldState& world, const MilestoneEvent& event);

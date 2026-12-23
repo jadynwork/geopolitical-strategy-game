@@ -71,6 +71,9 @@ struct AssessmentParams {
   /// Defence = target army × (1 + doctrine above its start) + this share of
   /// each ally's army.
   static inline double k_allied_projection = 0.5;
+  /// The same share for an ally that projects power (Forward Basing or a
+  /// credible deterrent): its army can really get there (D-057).
+  static inline double k_allied_projection_far = 0.8;
   /// Army ratio an AI needs to attack an Indispensable supplier it trades
   /// with (losing the supplies weighs against the war).
   static inline double k_supplier_ratio = 3.0;
@@ -123,6 +126,11 @@ struct PairAssessment {
 /// Military slider the AI adds for its fast-rising neighbours (0..k_rising_military).
 [[nodiscard]] double rising_power_military(const WorldState& world, std::size_t country_index,
                                            const std::vector<std::vector<std::size_t>>& neighbours);
+
+/// What an attacker weighs a country's defence at: its army, raised by doctrine
+/// gained since the start, plus part of each ally's army (`attacker` left out).
+[[nodiscard]] double credible_defence(const WorldState& world, const CountryState& target,
+                                      std::string_view attacker = {}) noexcept;
 
 /// Whether `aggressor` could attack `target` now: its army against the
 /// target's credible defence and allied projection, with the margin #90 asks

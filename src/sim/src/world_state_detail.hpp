@@ -315,6 +315,33 @@ inline void write_sector_output(RegionState& region, const CountryState* owner) 
   return target;
 }
 
+/// The army (in points) a country started from, for the people it has now, or 0
+/// when unknown (placeholder worlds and breakaways, which use region counts).
+[[nodiscard]] inline double starting_army(const CountryState& c, double population) noexcept {
+  if (!c.inertia.seeded || c.inertia.army_start < 0.0 || !(population > 0.0)) {
+    return 0.0;
+  }
+  return std::max(InertiaParams::k_army_share_min, c.inertia.army_start) * population /
+         EconomyParams::k_personnel_per_strength;
+}
+
+/// The army strength that army costs are tuned for. The budget lines assume k_army_supported_per_region points per region at a full
+/// budget; a real army counts as that many times its share of the starting one,
+/// so the starting army costs what the starting budget pays for (D-058).
+[[nodiscard]] inline double tuned_army(const CountryState& c, double owned_d,
+                                       double population) noexcept {
+  const double army = clamp_low_zero(c.army_strength);
+  const double start = starting_army(c, population);
+  if (start <= 0.0) {
+    return army;
+  }
+  const double budget = std::max(InertiaParams::k_army_budget_min, c.inertia.army_start_budget);
+  const double tuned = std::min(EconomyParams::k_army_supported_per_region * budget * owned_d,
+                                population * EconomyParams::k_max_mobilization /
+                                    EconomyParams::k_personnel_per_strength);
+  return army * tuned / start;
+}
+
 /// Positive manpower changes stop at the population cap and at what today's
 /// cash can upkeep. Shrinking is not limited by cash.
 inline void adjust_army(CountryState& country, double military, double owned_d,
@@ -329,7 +356,15 @@ inline void adjust_army(CountryState& country, double military, double owned_d,
     cap *= LawParams::k_conscription_ceiling;  // P2e
   }
   double delta = 0.0;
-  if (ai) {
+  const double start = starting_army(country, population);
+  if (start > 0.0) {
+    // A budget held still keeps the real army it started with; twice the
+    // budget supports twice the army. Players and AIs alike (D-058).
+    const double budget =
+        std::max(InertiaParams::k_army_budget_min, country.inertia.army_start_budget);
+    const double target = std::min(cap, start * clamp01(military) / budget);
+    delta = move_toward(army, target, InertiaParams::k_army_build_rate * start) - army;
+  } else if (ai) {
     double target = EconomyParams::k_army_supported_per_region * clamp01(military) * owned_d;
     if (target > cap) {
       target = cap;
@@ -377,7 +412,8 @@ inline void adjust_army(CountryState& country, double military, double owned_d,
     }
   }
   if (delta > 0.0) {
-    const double rate = EconomyParams::k_army_upkeep_per_strength * budget_scale;
+    const double rate = EconomyParams::k_army_upkeep_per_strength * budget_scale *
+                        (army > 0.0 ? tuned_army(country, owned_d, population) / army : 1.0);
     if (rate > 0.0) {
       const double cash_room = (country.treasury + income - other_costs) / rate - army;
       if (cash_room <= 0.0) {

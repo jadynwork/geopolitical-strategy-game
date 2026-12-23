@@ -596,11 +596,8 @@ a milestone can be lost, but only to real trouble. In default play every one of
 these is zero, so the five-year bounds hold unchanged.
 
 **Workers.** Industry builds up to 25% faster with idle hands and slower at full
-employment. Soldiers beyond the army the starting budget would raise take
-workers out of the economy. Only 15% of them count as full time
-(`k_army_full_time`): army points stand for up to 20% of a population, which can
-only be mostly reservists. Counting all of them cost Tuvalu and Samoa over 10%
-of output in a year.
+employment. Soldiers beyond the starting army take workers out of the economy
+(see D-058 for how that army is measured).
 
 **Key suppliers.** Developed oil, gas and mineral sites raise the depth target,
 and 10% of world output of any of them makes a country an Indispensable supplier
@@ -680,3 +677,55 @@ suboptimal gaming experience."
   comes back to the selected soldier when the player's turn starts.
 - **Keys.** Orders have letters as on the map (`M` `F` `P` `W` `G` `H` `R`);
   `1` to `7` still work.
+
+## D-057: Military reach guards allies and trade routes (2026-12-22)
+
+The notes ask for military strength that compounds into force projection and
+corridor control. Until now power projection only calmed unrest at home.
+
+A country that projects power (Forward Basing, or a credible deterrent) now
+counts for more when an AI weighs attacking its ally: 80% of its army instead of
+50%. It also keeps trade routes open for itself and its allies: 15% more of any
+newly blocked trade still gets through, on top of Strategic Reserves and
+Sanction-resistant. The Trade page says who guards the routes.
+
+There is no map of sea lanes or straits. The sim has no trade routes to place on
+one, so control is a national property, not a place. Reopen this if routes are
+modelled.
+
+**Key suppliers, corrected.** D-048 counted world output of a resource as at least
+10% of what every deposit could give. At the start of a game nothing is built, so
+four countries became Indispensable suppliers within 105 days on their first
+wells and mines. The floor is now 30% (`k_site_world_floor`): over two years of
+default play only Russia gets there, after seven months of building oil.
+
+The small-country proof now checks deterrence too: with one ally every land
+neighbour is deterred from attacking the built-up Estonia, and in the control
+at least one is not.
+
+## D-058: Armies start at their real size and follow the military budget (2026-12-22)
+
+An army used to grow toward 40 points per region at a full budget, whatever its
+sourced troop numbers were. Region counts are map detail, not strength: with 83
+regions, Russia went from 1.45 million soldiers to 28.9 million within a year of
+default play. No ally could deter that, so small countries had no answer to a
+large neighbour.
+
+- **Size.** `InertiaState` keeps the starting army, as a share of the people, and
+  the budget that paid for it (optional save key `army_base`). A budget held still
+  keeps that army; twice the budget supports twice the army. It is built or stood
+  down at 0.5% of the starting army a day (`k_army_build_rate`), for the player
+  and AI countries alike. A country with no army can raise one from 0.1% of its
+  people.
+- **Cost.** The budget lines were tuned for the old sizes, so upkeep counts an
+  army relative to its starting one. The starting army costs what it did.
+- **AI budgets.** An AI's peacetime military budget is the one its country
+  started with, not one shared default. Cuts and build-ups are in proportion to it, and a
+  deficit cuts it half as hard as before.
+- **Older saves** start from the army they hold when loaded.
+
+Measured over four years of default play, seed 1: Russia stays between 1.4 and
+1.6 million soldiers, and AI countries declare 19 wars against 22 before. The
+five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
+breakaway countries, keep the old rule.
+Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.

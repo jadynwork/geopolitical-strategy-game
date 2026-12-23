@@ -130,12 +130,15 @@ struct Report {
                                      : politics.text.substr(0, politics.text.find_first_of(",:"));
       r.note_tone = politics.tone == TextStyle::Body ? TextStyle::Muted : politics.tone;
     } else {
-      r.value = format_fixed(c.army_strength, 0);
+      r.value = format_soldiers(c.army_strength);
       const auto& h = trends()[k_trend_army];
       if (h.size() > k_trend_days) {
         const double now = h.at(h.size() - 1).value_or(0.0);
         const double change = now - h.at(h.size() - 1 - k_trend_days).value_or(now);
-        r.note = std::fabs(change) < 0.5 ? "steady" : signed_text(change, 0, "") + " in 30 days";
+        r.note = std::fabs(change) < 0.005 * c.army_strength
+                     ? "steady"
+                     : (change < 0.0 ? "-" : "+") + format_soldiers(std::fabs(change)) +
+                           " in 30 days";
       }
     }
   } else {
@@ -242,7 +245,6 @@ void show_card(gsg::ui::Ui& ui, const CauseUi& card, bool on) {
   PlayerGraphs graphs;
   graphs[k_graph_treasury].name = "Treasury";
   graphs[k_graph_army].name = "Army";
-  graphs[k_graph_army].min_span = 5.0;
   graphs[k_graph_unrest].name = "Unrest";
   graphs[k_graph_unrest].min_span = 0.10;
   graphs[k_graph_approval].name = "Approval";
@@ -282,6 +284,8 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
   }
   money.push(player->treasury);
   graphs[k_graph_army].history.push(player->army_strength);
+  // A change of a percent or two should look small, whatever the army's size.
+  graphs[k_graph_army].min_span = std::max(0.01, 0.25 * player->army_strength);
   graphs[k_graph_unrest].history.push(mean_unrest(world, player->id));
   graphs[k_graph_approval].history.push(player->approval);
   if (economy_ran) {
@@ -392,7 +396,7 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
   add("Economy", PlayTab::Policy, CauseTopic::Gdp, -1);
   add("Inflation", PlayTab::Policy, CauseTopic::Inflation, -1);
   add("Interest rate", PlayTab::Policy, CauseTopic::InterestRate, -1);
-  add("Army strength", PlayTab::Military, std::nullopt, graph(k_graph_army));
+  add("Soldiers", PlayTab::Military, std::nullopt, graph(k_graph_army));
   add("Unrest", PlayTab::Military, CauseTopic::Unrest, graph(k_graph_unrest));
   add("Trade income", PlayTab::Trade, CauseTopic::Trade, -1);
   add("Currency", PlayTab::Trade, CauseTopic::ExchangeRate, -1);
