@@ -54,7 +54,7 @@ constexpr std::uint64_t k_news_days = 30;
       if (unpopular && rebels) return "You look weak: low approval and a rebellion";
       if (rebels) return "You look weak. Ending the rebellion would end it";
       if (unpopular) return "You look weak. Approval above " + format_percent(need) + " would end it";
-      return "You looked weak, and no longer do";
+      return "Your turmoil tempted them, and it is over. This should pass";
     }
   }
   return {};

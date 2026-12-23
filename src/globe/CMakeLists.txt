@@ -36,6 +36,7 @@ add_library(gsg_globe
   src/solar.cpp
   src/highlight.cpp
   src/map_view.cpp
+  src/shared_border.cpp
 )
 add_library(gsg::globe ALIAS gsg_globe)
 

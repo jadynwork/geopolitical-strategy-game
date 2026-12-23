@@ -22,4 +22,4 @@ with damage.
 ## Reopen when
 
 - The land patch gains a per-state data layer: the tint could move to the GPU.
-- Crisis borders should show on the map too.
+- Crisis borders should show on the map too. (Done: `gsg/globe/shared_border.hpp`.)
