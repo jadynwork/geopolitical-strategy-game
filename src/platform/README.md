@@ -58,7 +58,8 @@ draw and text). Data paths are compiled in as `GSG_BORDERS_MANIFEST`,
 
 `gsg_globe_snapshot` renders the real DX12 globe and region view on the WARP
 adapter to image files, so map changes can be reviewed without a GPU. CI runs
-it and uploads the `globe-snapshots` artifact.
+it and uploads the `globe-snapshots` artifact. It exits with an error if the
+player's outline shows through the globe from the far side.
 
 ## Layout
 

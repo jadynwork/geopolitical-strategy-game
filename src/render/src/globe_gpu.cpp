@@ -571,6 +571,7 @@ struct VSInThick {
 struct VSOutThick {
   float4 clip : SV_POSITION;
   float side : TEXCOORD0;
+  float3 mid : TEXCOORD1;  // the line itself, from the globe's centre
 };
 
 VSOutThick VSThick(VSInThick i) {
@@ -590,10 +591,15 @@ VSOutThick VSThick(VSInThick i) {
   ca.xy += perp * screen.zw * ca.w;
   o.clip = ca;
   o.side = i.color.x;
+  o.mid = a - center;
   return o;
 }
 
 float4 PSThick(VSOutThick i) : SV_TARGET {
+  // Ribbons have no depth test and the stencil only knows Earth from sky, so
+  // this alone keeps lines on the far side from showing through the ground.
+  // Same horizon as PSHighlight: an outline ends where its tint does.
+  clip(dot(i.mid, eye - center) - length(i.mid) * sqrt(radiusSq));
   float edge = 1.0 - abs(i.side);
   float a = saturate(edge * 3.2);
   return float4(lineColor.rgb, lineColor.a * a);

@@ -8,6 +8,9 @@
 // Gao, a Niger company in contact, a selected company with a move order) and
 // draw the company overlay, engagement card and command bar over the map,
 // exactly as the game window composites them.
+//
+// Exits with an error if the player's outline shows in a view that has the
+// player's whole country behind the globe.
 
 #include "map_render.hpp"
 #include "state_overlays.hpp"
@@ -27,6 +30,7 @@
 #include "gsg/globe/highlight.hpp"
 #include "gsg/globe/map_view.hpp"
 #include "gsg/globe/mesh.hpp"
+#include "gsg/globe/polyline.hpp"
 #include "gsg/globe/region_shapes.hpp"
 #include "gsg/globe/shared_border.hpp"
 #include "gsg/globe/solar.hpp"
@@ -38,6 +42,7 @@
 #include <dxgi1_6.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -92,6 +97,8 @@ constexpr View k_views[] = {
     {"30_coast_greek_islands", 37.2, 25.2, 0.05f, true},
     {"31_coast_caribbean", 18.3, -64.8, 0.03f, true},
     {"32_coast_denmark", 55.5, 11.0, 0.04f, true},
+    // The player's country (Mali) lies right behind the ground here.
+    {"35_region_queensland", -20.5, 145.5, 0.12f, true},
     {"10_region_gao", 16.27, -0.04, 0.f, true},
     {"11_region_gao_close", 16.27, -0.04, 0.0018f, true},
     {"12_region_kupyansk", 49.71, 37.62, 0.f, true},
@@ -155,6 +162,19 @@ void write_bmp(const std::filesystem::path& path, const std::uint8_t* rgba,
   }
   std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(out.data()),
                                                static_cast<std::streamsize>(out.size()));
+}
+
+/// Pixels in the light green of the player's outline. No ground comes near it.
+int outline_pixels(const gsg::draw::Image& picture) {
+  const auto& bytes = picture.bytes();
+  int n = 0;
+  for (std::size_t i = 0; i + 3 < bytes.size(); i += 4) {
+    const int r = bytes[i];
+    const int g = bytes[i + 1];
+    const int b = bytes[i + 2];
+    if (g > 170 && g - r > 70 && b - r > 20) ++n;
+  }
+  return n;
 }
 
 struct Gpu {
@@ -384,6 +404,7 @@ int main(int argc, char** argv) {
     globe.release_staging();
     log("world uploaded");
 
+    std::vector<std::array<gsg::globe::Vec3, 2>> player_edges;
     if (borders) {
       // Thinned as the game does it, so the pictures show what it draws.
       std::vector<gsg::globe::LatLonRing> rings;
@@ -401,7 +422,7 @@ int main(int argc, char** argv) {
       }
       auto style = gsg::globe::country_highlight_style();
       style.ribbon = false;
-      const auto hl = gsg::globe::build_selection_highlight(player_rings, style);
+      auto hl = gsg::globe::build_selection_highlight(player_rings, style);
       g.open();
       globe.set_border_lines(g.device.Get(), g.list.Get(), g.queue.Get(), v, idx);
       if (!hl.fill.indices.empty()) {
@@ -415,6 +436,7 @@ int main(int argc, char** argv) {
       }
       g.submit_and_wait();
       globe.release_staging();
+      player_edges = std::move(hl.edges);
       log("borders + player highlight uploaded");
     }
 
@@ -472,6 +494,7 @@ int main(int argc, char** argv) {
     gsg::globe::SharedBorders shared_borders(places.regions());
     gsg::globe::RegionShapes region_shapes(places.regions());
 
+    bool showed_through = false;
     for (const View& view : k_views) {
       gsg::globe::OrbitCamera camera;
       const auto dir = gsg::globe::lat_lon_to_unit(view.lat, view.lon);
@@ -576,6 +599,15 @@ int main(int argc, char** argv) {
                     static_cast<std::size_t>(k_width) * 4);
       }
       readback->Unmap(0, nullptr);
+      const int outline = outline_pixels(hud);
+      const bool player_in_front =
+          std::any_of(player_edges.begin(), player_edges.end(), [&](const auto& edge) {
+            return gsg::globe::is_front_facing(edge[0], camera.target, eye, camera.surface_radius);
+          });
+      if (outline > 0 && !player_in_front) {
+        showed_through = true;
+        std::cerr << view.name << ": the player's outline shows through the globe\n";
+      }
       if (view.damage) {
         // Made-up damage on every state in sight, worse toward the east.
         std::vector<gsg::app::StateOverlay> marks;
@@ -673,12 +705,12 @@ int main(int argc, char** argv) {
       write_bmp(path, hud.bytes().data(), k_width, k_height,
                 static_cast<std::size_t>(k_width) * 4);
       char info[200];
-      std::snprintf(info, sizeof(info), "%s: detail %.2f tilt %.1f deg alt %.4f",
+      std::snprintf(info, sizeof(info), "%s: detail %.2f tilt %.1f deg alt %.4f outline %d px",
                     path.string().c_str(), gsg::globe::map_detail(camera),
-                    camera.tilt_radians * 57.2958f, gsg::globe::map_altitude(camera));
+                    camera.tilt_radians * 57.2958f, gsg::globe::map_altitude(camera), outline);
       log(info);
     }
-    return 0;
+    return showed_through ? 1 : 0;
   } catch (const std::exception& e) {
     std::cerr << "snapshot failed: " << e.what() << "\n";
     return 1;
