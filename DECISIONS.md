@@ -983,6 +983,7 @@ the second.
   tank), so a name says something at a glance.
 - **AI countries** develop a design for the vehicle they use most when research
   opens a generation they have none in, and equip their best company with it.
+  Each one builds for firepower or for armor and gives up speed for it.
 
 **How it is stored.** A design's id says everything about it
 (`USA:tank:3:532:2`), so depots, refits, licences and the market take it like any
@@ -996,7 +997,8 @@ appear on the Company card and as "Yours" when recruiting.
 sells its finished designs like ordinary modern sets, and licenses them to allies.
 The buyer gets spare parts from the designer only, and a licence is for its own use.
 A retired design is sold from the depots only. AI countries buy the best they can
-afford and skip what their own industry can match. The page keeps one card for each
+afford when it is at least 10% stronger than what they have (`k_ai_upgrade`), and
+skip what their own industry can match. The page keeps one card for each
 unit type, with every country's designs as rows inside it, so it reads the same
 with two designs or forty.
 

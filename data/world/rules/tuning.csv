@@ -41,6 +41,7 @@ CompanyParams.k_licence_sets,4
 CompanyParams.k_refit_days,0.5
 CompanyParams.k_ai_refill_strength,0.75
 CompanyParams.k_ai_gear_reserve,20
+CompanyParams.k_ai_upgrade,0.1
 AssessmentParams.k_reputation,0.6
 CrisisParams.k_full_grievance,1.5
 CrisisParams.k_war_scale_max,1.5

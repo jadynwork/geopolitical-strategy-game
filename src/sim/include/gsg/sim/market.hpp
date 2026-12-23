@@ -239,7 +239,7 @@ struct GearQuote {
 [[nodiscard]] bool exports_gear(const WorldState& world, std::string_view seller,
                                 const EquipmentSpec& spec);
 /// Everything modern that is traded for a unit type, the ordinary sets and every
-/// country's finished designs, best first.
+/// country's finished designs, strongest first.
 [[nodiscard]] std::vector<const EquipmentSpec*> gear_on_market(const WorldState& world, UnitKind unit);
 /// Sets it could sell now: spare ones, and for modern designs what its
 /// factories still have room for.

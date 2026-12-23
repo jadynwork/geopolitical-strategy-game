@@ -319,12 +319,16 @@ void ai_start_design(WorldState& w, std::string_view country) {
   DesignChoice choice;
   choice.unit = *unit;
   choice.generation = generation;
-  // Extra points go to what the country leans to, the same one every time.
+  // A country builds for firepower or for armor, the same one every time, and
+  // gives up speed for it: a design that does everything beats nothing.
   unsigned lean = 0;
   for (const char ch : country) lean = lean * 31u + static_cast<unsigned char>(ch);
-  std::array<int*, 3> traits{&choice.firepower, &choice.armor, &choice.speed};
-  for (int extra = design_points(w, country, generation) - choice.points(); extra > 0; --extra, ++lean) {
-    ++*traits[lean % traits.size()];
+  int& lead = lean % 2 == 0 ? choice.firepower : choice.armor;
+  int& other = lean % 2 == 0 ? choice.armor : choice.firepower;
+  lead = k_design_trait_max;
+  choice.speed = 1;
+  for (int extra = design_points(w, country, generation) - choice.points(); extra > 0; --extra) {
+    ++(other < k_design_trait_max ? other : choice.speed);
   }
   const auto q = design_quote(w, country, choice);
   if (q.error != ForcesError::None ||

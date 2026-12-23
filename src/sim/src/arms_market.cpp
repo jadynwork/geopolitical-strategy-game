@@ -44,11 +44,11 @@ constexpr std::uint64_t k_check_days = 7;  ///< between looks at who fell out wi
   return n;
 }
 
-/// Sets at least as new as `s` that the buyer has spare or on order.
+/// Sets that serve the buyer as well as `s` which it has spare or on order.
 [[nodiscard]] int coming(const WorldState& w, std::string_view buyer, const EquipmentSpec& s) {
   const auto serves = [&](std::string_view id) {
     const auto* e = find_equipment(id);
-    return e && e->unit == s.unit && e->generation >= s.generation;
+    return e && e->unit == s.unit && !is_upgrade(*e, s);
   };
   int n = 0;
   for (const auto& o : w.market().orders) {
@@ -63,13 +63,13 @@ constexpr std::uint64_t k_check_days = 7;  ///< between looks at who fell out wi
   return n;
 }
 
-/// Whether its own industry can build `need` sets at least as new as `s`.
+/// Whether its own industry can build `need` sets that serve as well as `s`.
 [[nodiscard]] bool builds_as_good(const WorldState& w, std::string_view country, const EquipmentSpec& s,
                                   int need) {
   if (modern_capacity(w, country) - modern_built(w, country) < need) return false;
   const auto choices = equipment_choices(w, country, s.unit);
   return std::any_of(choices.begin(), choices.end(), [&](const EquipmentSpec* e) {
-    return e->generation >= s.generation && can_make(w, country, *e);
+    return !is_upgrade(*e, s) && can_make(w, country, *e);
   });
 }
 
@@ -317,7 +317,6 @@ std::vector<const EquipmentSpec*> gear_on_market(const WorldState& w, UnitKind u
     if (s && modern(*s) && s->unit == unit && design_ready(w, d.id)) out.push_back(s);
   }
   std::stable_sort(out.begin(), out.end(), [](const auto* a, const auto* b) {
-    if (a->generation != b->generation) return a->generation > b->generation;
     return a->attack + a->defense > b->attack + b->defense;
   });
   return out;
@@ -341,7 +340,7 @@ int sets_wanted(const WorldState& w, std::string_view buyer, std::string_view it
   if (!s) return 0;
   if (buyer == w.player_country()) return MP::k_gear_lot;
   const auto* best = best_company(w, buyer);
-  if (!best || company_equipment(*best, s->unit).generation >= s->generation) return 0;
+  if (!best || !is_upgrade(company_equipment(*best, s->unit), *s)) return 0;
   const int need = best->units[static_cast<std::size_t>(s->unit)] - coming(w, buyer, *s);
   // What its own industry can build it does not buy.
   if (need <= 0 || !modern(*s)) return std::max(0, need);

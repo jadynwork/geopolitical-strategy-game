@@ -56,6 +56,8 @@ struct CompanyParams {
   /// the treasury holds this many times the price.
   static inline double k_ai_refill_strength = 0.75;
   static inline double k_ai_gear_reserve = 20.0;
+  /// They replace equipment only with something this much stronger.
+  static inline double k_ai_upgrade = 0.1;
 };
 
 enum class CompanyTier : std::uint8_t { Militia = 0, Regular, Veteran, Elite };

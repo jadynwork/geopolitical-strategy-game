@@ -112,6 +112,10 @@ double equipment_set_cost_musd(const EquipmentSpec& s) noexcept {
   return std::max(0.1 * s.cost_musd, s.cost_musd - men);
 }
 
+bool is_upgrade(const EquipmentSpec& now, const EquipmentSpec& next) noexcept {
+  return next.attack + next.defense >= (1.0 + CompanyParams::k_ai_upgrade) * (now.attack + now.defense);
+}
+
 // ---------------------------------------------------------------- arsenal
 
 int arsenal_sets(const WorldState& w, std::string_view country, std::string_view id) noexcept {

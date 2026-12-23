@@ -516,6 +516,17 @@ GSG_TEST(market_ai_countries_buy_the_better_design) {
   }
   run_market_to(world, 400);
   GSG_EXPECT(gsg::arsenal_sets(world, "ccc", id) == 2);
-  // With those in its depot it wants no ordinary ones as well.
+  // With those in its depot it wants no ordinary ones as well, and no design
+  // that is hardly better.
   GSG_EXPECT(gsg::sets_wanted(world, "ccc", "modern_tanks") == 0);
+  const auto close = gsg::design_spec("bbb", {gsg::UnitKind::Tank, gsg::k_generation_modern, 4, 3, 3}, 2);
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", close.id) == 0);
+  // A company with ordinary modern sets still wants a clearly better design.
+  const auto better = gsg::design_spec("bbb", {gsg::UnitKind::Tank, gsg::k_generation_modern, 5, 4, 1}, 3);
+  gsg::take_from_arsenal(world, "ccc", id, 2);
+  for (auto& c : companies) {
+    if (c.owner == "ccc") c.gear[static_cast<std::size_t>(gsg::UnitKind::Tank)] = "modern_tanks";
+  }
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", id) == 0);
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", better.id) == 2);
 }
