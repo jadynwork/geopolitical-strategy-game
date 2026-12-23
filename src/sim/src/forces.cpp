@@ -2306,6 +2306,8 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         (void)develop_site(world, c2.id, best_region, best_kind);
       }
     }
+    // A threat against it, or against an ally it can protect (crisis.hpp).
+    ai_answer_crises(world, country.id);
     // War: an AI with a reason may declare, rarely (fix log item 8).
     if (!at_war_any && map) {
       if (const auto d = ai_war_decision(world, idx, country, ci)) {

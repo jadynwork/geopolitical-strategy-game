@@ -112,6 +112,8 @@ std::vector<TuningEntry> build() {
       {"CrisisParams.k_bluff_pressure", &CrisisParams::k_bluff_pressure},
       {"CrisisParams.k_bluff_max", &CrisisParams::k_bluff_max},
       {"CrisisParams.k_bluff_approval", &CrisisParams::k_bluff_approval},
+      {"CrisisParams.k_ai_answer_fear", &CrisisParams::k_ai_answer_fear},
+      {"CrisisParams.k_ai_answer_gain", &CrisisParams::k_ai_answer_gain},
       {"DiplomacyParams.k_aid_gdp_share", &DiplomacyParams::k_aid_gdp_share},
       {"DiplomacyParams.k_aid_min", &DiplomacyParams::k_aid_min},
       {"DiplomacyParams.k_aid_relation_per_gdp_share", &DiplomacyParams::k_aid_relation_per_gdp_share},
