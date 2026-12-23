@@ -1,5 +1,7 @@
 #include "gsg/sim/save.hpp"
 
+#include "gsg/sim/vehicle_design.hpp"
+
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -129,6 +131,11 @@ void write_equipment(std::ostream& out, const ForcesState& f) {
     for (const auto& id : ids) out << "licence" << n++ << '=' << country << ';' << id << '\n';
   }
   out << "licence_count=" << n << '\n';
+  out << "design_count=" << f.designs().size() << '\n';
+  for (std::size_t i = 0; i < f.designs().size(); ++i) {
+    const auto& d = f.designs()[i];
+    out << "design" << i << '=' << d.id << ';' << d.owner << ';' << d.progress01 << ';' << (d.retired ? 1 : 0) << '\n';
+  }
   out << "fallen_count=" << f.fallen().size() << '\n';
   for (std::size_t i = 0; i < f.fallen().size(); ++i) {
     const auto& c = f.fallen()[i];
@@ -166,6 +173,14 @@ void read_equipment(const std::unordered_map<std::string, std::string>& map, For
       throw SaveError("licence entry malformed");
     }
     f.licences()[parts[0]].insert(parts[1]);
+  }
+  for (std::size_t i = 0, n = count("design_count"); i < n; ++i) {
+    const auto parts = split_list(require_key(map, "design" + std::to_string(i)), ';');
+    if (parts.size() != 4 || !find_design_spec(parts[0])) {
+      throw SaveError("design entry malformed");
+    }
+    f.designs().push_back({parts[0], parts[1], parse_f64(parts[2], "design progress"),
+                           whole(parts[3], "design retired") != 0});
   }
   for (std::size_t i = 0, n = count("fallen_count"); i < n; ++i) {
     FallenCompany c;

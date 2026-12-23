@@ -4,6 +4,7 @@
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/rules.hpp"
+#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/sim/world_state.hpp"
 
 #include <algorithm>
@@ -59,7 +60,30 @@ const EquipmentSpec* find_equipment(std::string_view id) noexcept {
   for (const auto& e : equipment_catalogue()) {
     if (e.id == id) return &e;
   }
-  return nullptr;
+  return find_design_spec(id);
+}
+
+std::vector<const EquipmentSpec*> equipment_choices(const WorldState& w, std::string_view country, UnitKind kind) {
+  std::vector<const EquipmentSpec*> out;
+  const auto add = [&](const EquipmentSpec* e) {
+    if (e && e->unit == kind && std::find(out.begin(), out.end(), e) == out.end()) out.push_back(e);
+  };
+  for (const auto& e : equipment_catalogue()) {
+    if (e.maker.empty() || e.maker == country) add(&e);
+  }
+  for (const auto& d : w.forces().designs()) {
+    if (d.owner == country && design_ready(w, d.id)) add(find_equipment(d.id));
+  }
+  if (const auto it = w.forces().licences().find(country); it != w.forces().licences().end()) {
+    for (const auto& id : it->second) add(find_equipment(id));
+  }
+  if (const auto it = w.forces().arsenals().find(country); it != w.forces().arsenals().end()) {
+    for (const auto& [id, sets] : it->second) {
+      if (sets.sets > 0 || sets.bought > 0) add(find_equipment(id));
+    }
+  }
+  std::stable_sort(out.begin(), out.end(), [](const auto* a, const auto* b) { return a->generation < b->generation; });
+  return out;
 }
 
 const EquipmentSpec& standard_equipment(UnitKind kind) noexcept {
@@ -137,6 +161,7 @@ bool grant_licence(WorldState& w, std::string_view country, std::string_view id)
 bool can_make(const WorldState& w, std::string_view country, const EquipmentSpec& s) {
   if (has_licence(w, country, s.id)) return true;
   if (!s.maker.empty() && s.maker != country) return false;
+  if (find_design_spec(s.id) && !design_ready(w, s.id)) return false;
   return s.generation < k_generation_modern || modern_capacity(w, country) > 0;
 }
 
@@ -162,10 +187,16 @@ int modern_capacity(const WorldState& w, std::string_view country) noexcept {
 
 int modern_built(const WorldState& w, std::string_view country) noexcept {
   int n = 0;
-  for (const auto& e : equipment_catalogue()) {
-    if (e.generation < k_generation_modern) continue;
+  const auto count = [&](const EquipmentSpec& e) {
+    if (e.generation < k_generation_modern) return;
     const auto* own = entry(w, country, e.id);
     n += std::max(0, equipment_held(w, country, e.id) - (own ? own->bought : 0));
+  };
+  for (const auto& e : equipment_catalogue()) count(e);
+  // Its own designs, and foreign ones built under licence.
+  for (const auto& d : w.forces().designs()) {
+    if (d.owner != country && !has_licence(w, country, d.id)) continue;
+    if (const auto* e = find_design_spec(d.id)) count(*e);
   }
   return n;
 }

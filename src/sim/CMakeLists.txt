@@ -32,6 +32,7 @@ add_library(gsg_sim
   src/crisis.cpp
   src/forces.cpp
   src/equipment.cpp
+  src/vehicle_design.cpp
   src/company_quality.cpp
   src/diplomacy.cpp
 )
