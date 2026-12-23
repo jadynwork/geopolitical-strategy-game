@@ -1209,7 +1209,7 @@ PlayHud build_play_hud(int width, int height) {
   hud.player_label = label("-", TextStyle::Heading);
   static constexpr Icon k_stat_icons[] = {Icon::Coins, Icon::Users, Icon::Flame,
                                           Icon::Shield};
-  static constexpr const char* k_stat_names[] = {"Treasury", "Approval", "Unrest", "Army"};
+  static constexpr const char* k_stat_names[] = {"Treasury", "Approval", "Unrest", "Soldiers"};
   for (std::size_t i = 0; i < hud.top_stats.size(); ++i) {
     TopStat& s = hud.top_stats[i];
     s.icon = icon(k_stat_icons[i]);
@@ -1254,7 +1254,7 @@ PlayHud build_play_hud(int width, int height) {
                       {Icon::Cash, "Income per person"},
                       {Icon::Coins, "Treasury"},
                       {Icon::Scale, "Debt"},
-                      {Icon::Shield, "Army"},
+                      {Icon::Shield, "Soldiers"},
                       {Icon::Target, "Army readiness"}},
                      {"Approval", "Unrest", "Industry", "Trust", "Doctrine"});
   (void)ui.set_visible(hud.country.icon, false);

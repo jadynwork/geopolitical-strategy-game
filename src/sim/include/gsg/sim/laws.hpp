@@ -91,6 +91,9 @@ struct LawParams {
   static inline double k_professional_upkeep = 1.10;
   static inline double k_conscription_ceiling = 1.5;
   static inline double k_forward_basing_projection = 1.3;
+  /// Corridor control: share of newly blocked trade that still gets through
+  /// when the country, or an ally, projects power (D-056).
+  static inline double k_corridor_diversion = 0.15;
   /// AI law choice: political capital kept back for emergencies, the trade
   /// shock that calls for Strategic Reserves and the one that ends the need,
   /// the risk premium above which it takes on no new cost and the one at

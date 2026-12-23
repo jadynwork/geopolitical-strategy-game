@@ -89,7 +89,7 @@ constexpr std::array<LawDef, 9> k_default_laws{{
     {"conscription", "Conscription", 2, 2.0, {{{}, {}}}, 1.10, 1.0, -0.0005,
      "bigger army possible"},
     {"forward_basing", "Forward Basing", 2, 3.0, {{{L::Military, 0.35, 1.0}, {}}}, 1.15, 1.0, 0.0,
-     "power projection +30%"},
+     "guards trade routes and allies"},
 }};
 
 constexpr std::array<std::string_view, k_unit_kind_count> k_unit_ids{

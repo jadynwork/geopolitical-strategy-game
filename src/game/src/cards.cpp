@@ -190,7 +190,7 @@ void refresh_country_card(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   }
   gsg::ui::set_tile(hud, tiles[3], format_money(treasury_musd(world, *country, report->debt)),
                     TextStyle::Heading, debt_caption);
-  gsg::ui::set_tile(hud, tiles[4], format_fixed(report->army_strength, 0));
+  gsg::ui::set_tile(hud, tiles[4], format_soldiers(report->army_strength));
   gsg::ui::set_tile(hud, tiles[5], format_percent(report->readiness),
                     strong(tone_low_bad(report->readiness, 0.50, 0.25)));
 
@@ -235,16 +235,7 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   const auto& forces = hud.military[0].tiles;
   const auto& condition = hud.military[1].meters;
 
-  // Credible defence: what an AI weighs before it attacks (assessment.hpp):
-  // the army, raised by doctrine gained since the start, plus half of each
-  // ally's army.
-  double defence = std::max(0.0, c.army_strength) *
-                   (1.0 + (n.seeded ? std::max(0.0, n.doctrine - n.anchor[2]) : 0.0));
-  for (const auto& ally : world.countries()) {
-    if (ally.id != c.id && world.allied(c.id, ally.id)) {
-      defence += gsg::AssessmentParams::k_allied_projection * std::max(0.0, ally.army_strength);
-    }
-  }
+  const double defence = gsg::credible_defence(world, c);
   // Wounded heal only away from the front (P2d): a company with a quarter or
   // more of its men wounded should rotate out.
   int companies = 0;
@@ -258,12 +249,12 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   gsg::ui::set_tile(hud, forces[0], std::to_string(companies));
   const bool deters = gsg::ratchet_tier(c, gsg::Ratchet::CredibleDeterrent) > 0;
   // Figures that only matter at times stay away until they do.
-  gsg::ui::set_tile_visible(hud, forces[3], deters || defence >= c.army_strength + 0.5);
-  gsg::ui::set_tile_visible(hud, forces[5], c.last_army_tied_down >= 0.5);
-  gsg::ui::set_tile(hud, forces[3], format_fixed(defence, 0),
+  gsg::ui::set_tile_visible(hud, forces[3], deters || defence >= 1.01 * c.army_strength);
+  gsg::ui::set_tile_visible(hud, forces[5], c.last_army_tied_down >= 0.05);
+  gsg::ui::set_tile(hud, forces[3], format_soldiers(defence),
                     deters ? TextStyle::Good : TextStyle::Heading,
                     deters ? "Defence, deters attack" : "Defence with allies");
-  gsg::ui::set_tile(hud, forces[5], format_fixed(c.last_army_tied_down, 0), TextStyle::Warning);
+  gsg::ui::set_tile(hud, forces[5], format_soldiers(c.last_army_tied_down), TextStyle::Warning);
 
   gsg::ui::set_meter(hud, condition[0],
                      share_meter(c.readiness, tone_low_bad(c.readiness, 0.50, 0.25)));
@@ -310,16 +301,22 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   gsg::ui::set_tile(hud, forces[6], std::to_string(tired), TextStyle::Warning);
 }
 
-void refresh_trade_strip(gsg::ui::PlayHud& hud, const gsg::CountryState& c) {
+void refresh_trade_strip(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                         const gsg::CountryState& c) {
   const auto& tiles = hud.trade[0].tiles;
   gsg::ui::set_tile(hud, tiles[0], format_fixed(c.goods_exports, 0));
   gsg::ui::set_tile(hud, tiles[1], format_fixed(c.goods_imports, 0));
+  const auto* guard = gsg::route_guardian(world, c);
+  (void)hud.ui.set_label_text(hud.trade[0].title,
+                              !guard        ? "Your trade"
+                              : guard == &c ? "Your trade, on routes you guard"
+                                            : "Your trade, on routes " + guard->name + " guards");
   // Supply chains (stage 6a) and how fast they can be rerouted (P2e).
   const double supplied = c.industry.supply_factor;
   const auto tone = tone_low_bad(supplied, 0.98, 0.90);
   gsg::ui::set_tile(hud, tiles[2], c.industry.active() ? format_percent(supplied) : k_no_data,
                     tone == TextStyle::Body ? TextStyle::Heading : tone);
-  gsg::ui::set_tile(hud, tiles[3], format_percent(gsg::immediate_diversion(c)));
+  gsg::ui::set_tile(hud, tiles[3], format_percent(gsg::immediate_diversion(world, c)));
 }
 
 void clear_cards(gsg::ui::PlayHud& hud, const std::vector<gsg::ui::PlayCard>& cards) {
@@ -346,7 +343,7 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     return;
   }
   refresh_military_page(hud, world, *c);
-  refresh_trade_strip(hud, *c);
+  refresh_trade_strip(hud, world, *c);
 }
 
 } // namespace gsg::game

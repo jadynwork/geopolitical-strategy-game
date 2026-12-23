@@ -805,9 +805,11 @@ void write_inertia(std::ostream& out, const WorldState& world) {
         << '\n';
     out << key_for("inertia", i, "anchor") << '=' << list(n.anchor) << '\n';
     out << key_for("inertia", i, "start_sliders") << '=' << list(n.start_sliders) << '\n';
-    // D-048 (optional keys): army at calibration and the workers it took.
+    // D-050 (optional keys): the starting army, its budget, and the workers
+    // soldiers beyond it took.
     if (n.army_start >= 0.0) {
-      out << key_for("inertia", i, "army") << '=' << n.army_start << ',' << n.army_labour << '\n';
+      out << key_for("inertia", i, "army_base") << '=' << n.army_start << ','
+          << n.army_start_budget << ',' << n.army_labour << '\n';
     }
     out << key_for("government", i, "capital") << '=' << c.government.political_capital << '\n';
     out << key_for("government", i, "cooldown") << '=' << c.government.cooldown_days << '\n';
@@ -920,13 +922,16 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
     } else {
       n.start_sliders = inertia_start_sliders(c);
     }
-    if (const auto it = map.find(key_for("inertia", i, "army")); it != map.end()) {
-      const auto army = doubles(key_for("inertia", i, "army"), 2);
-      if (army[0] < 0.0 || army[0] > 1.0 || army[1] < 0.0 || army[1] > 1.0) {
-        throw SaveError("inertia army out of range");
+    if (const auto it = map.find(key_for("inertia", i, "army_base")); it != map.end()) {
+      const auto army = doubles(key_for("inertia", i, "army_base"), 3);
+      for (const double v : army) {
+        if (v < 0.0 || v > 1.0) {
+          throw SaveError("inertia army_base out of range");
+        }
       }
       n.army_start = army[0];
-      n.army_labour = army[1];
+      n.army_start_budget = army[1];
+      n.army_labour = army[2];
     }
     c.government.political_capital = f64(key_for("government", i, "capital"));
     if (c.government.political_capital < 0.0) {
