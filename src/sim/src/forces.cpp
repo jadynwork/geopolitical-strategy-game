@@ -2552,15 +2552,7 @@ void apply_forces_day(WorldState& world) noexcept {
     const auto at_war_any = [&](const std::string& owner) {
       const auto it = owner_at_war.find(owner);
       if (it != owner_at_war.end()) return it->second;
-      bool war = false;
-      for (const auto& other : world.countries()) {
-        if (other.id != owner && world.at_war(owner, other.id)) {
-          war = true;
-          break;
-        }
-      }
-      owner_at_war.emplace(owner, war);
-      return war;
+      return owner_at_war.emplace(owner, world.at_war_with_anyone(owner)).first->second;
     };
 
     // Fix log item 19: national Food and Energy each owner's armies live on,

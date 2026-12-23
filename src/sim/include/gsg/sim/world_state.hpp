@@ -1517,6 +1517,24 @@ enum class GovernmentPersonality : std::uint8_t {
 /// election or a coup, politics.hpp), else government_personality of its ISO.
 [[nodiscard]] GovernmentPersonality country_personality(const CountryState& country) noexcept;
 
+/// Finds a country's place in the country list from its id without walking the
+/// list: the daily steps ask hundreds of thousands of times. It is only a
+/// hint. A find is checked against the list, and a miss falls back to walking
+/// it, so countries may be added, removed or renamed without telling it. It
+/// refreshes itself on first use after such a change, so two threads must not
+/// read one WorldState at the same time.
+class CountryLookup {
+public:
+  [[nodiscard]] std::size_t find(const std::vector<CountryState>& countries,
+                                 std::string_view id) noexcept;
+
+private:
+  void rebuild(const std::vector<CountryState>& countries);
+
+  std::vector<std::uint32_t> slots_;  // open addressing; index + 1, 0 = free
+  std::size_t count_{0};              // countries listed when last built
+};
+
 class WorldState {
 public:
   WorldState() = default;
@@ -1611,6 +1629,8 @@ public:
   [[nodiscard]] bool sanctioning(std::string_view from_id,
                                  std::string_view toward_id) const noexcept;
   [[nodiscard]] bool at_war(std::string_view a_id, std::string_view b_id) const noexcept;
+  /// Whether the country is in any war.
+  [[nodiscard]] bool at_war_with_anyone(std::string_view country_id) const noexcept;
   /// Unordered trade agreement flag. Turning one on fails while the pair
   /// cannot trade (war, sanctions either way, or a hostile relation).
   /// Declaring war or imposing sanctions ends it.
@@ -1810,7 +1830,10 @@ private:
   [[nodiscard]] bool goods_seeded() const noexcept;
   [[nodiscard]] bool trade_blocked_between(std::size_t a, std::size_t b) const noexcept;
 
+  [[nodiscard]] bool at_war_at(std::size_t country_index) const noexcept;
+
   std::vector<CountryState> countries_;
+  mutable CountryLookup lookup_;
   std::vector<RegionState> regions_;
   std::vector<double> relations_;
   std::vector<double> stances_;

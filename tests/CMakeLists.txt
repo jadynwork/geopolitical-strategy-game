@@ -3,6 +3,7 @@ add_executable(gsg_tests
   test_clock.cpp
   test_rng.cpp
   test_determinism.cpp
+  test_day_runner.cpp
   test_save_load.cpp
   test_world_state.cpp
   test_economy.cpp

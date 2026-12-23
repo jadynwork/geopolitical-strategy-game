@@ -34,6 +34,14 @@ public:
   /// Returns how many day ticks ran.
   std::uint32_t update(double dt_seconds) noexcept;
 
+  /// For a caller that works each day out itself (DayRunner): adds wall-clock
+  /// time and says whether a day is owed, without moving the clock. When days
+  /// take longer than the chosen speed allows, the arrears are dropped and
+  /// game time runs slower instead of piling up.
+  [[nodiscard]] bool day_due(double dt_seconds) noexcept;
+  /// The owed day is done: moves the clock on by it.
+  void finish_day() noexcept;
+
   /// e.g. "2000-01-01  PAUSED  1d/s" or "2000-01-15  PLAY  7d/s"
   [[nodiscard]] std::string status_line() const;
 

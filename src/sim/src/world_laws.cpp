@@ -67,12 +67,7 @@ void WorldState::apply_ai_laws(const std::vector<std::vector<std::size_t>>& neig
     view.approval = c.approval;
     view.risk_premium = c.macro_explain.risk_premium;
     view.trade_shock = c.industry_explain.shock;
-    for (const auto& other : countries_) {
-      if (other.id != c.id && at_war(c.id, other.id)) {
-        view.at_war = true;
-        break;
-      }
-    }
+    view.at_war = at_war_at(i);
     view.threatened = rising_power_military(*this, i, neighbours) > 0.0;
     if (const auto id = ai_law_to_repeal(c.government, view); !id.empty()) {
       (void)repeal_law(c.id, id);
@@ -112,6 +107,7 @@ LawError WorldState::repeal_law(std::string_view country_id, std::string_view la
 }
 
 void WorldState::apply_laws_day() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   for (auto& c : countries_) {
     GovernmentState& g = c.government;
     if (g.cooldown_days > 0) {
@@ -148,10 +144,7 @@ void WorldState::apply_laws_day() noexcept {
       const double push = LawParams::k_change_unrest *
                           (1.0 - clamp01(c.inertia.institutional_trust)) /
                           static_cast<double>(LawParams::k_change_unrest_days);
-      for (auto& r : regions_) {
-        if (r.country != c.id) {
-          continue;
-        }
+      for (auto& r : owned_regions.of(c)) {
         const double before = r.unrest;
         r.unrest = clamp01(r.unrest + push);
         note_unrest(r, UnrestCause::LawChange, before);

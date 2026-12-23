@@ -6,6 +6,7 @@ add_library(gsg_sim
   src/report.cpp
   src/save.cpp
   src/simulation.cpp
+  src/day_runner.cpp
   src/world_state.cpp
   src/world_diplomacy.cpp
   src/world_macro.cpp
@@ -60,7 +61,9 @@ target_compile_features(gsg_sim PUBLIC cxx_std_20)
 if(NOT TARGET gsg::data)
   message(FATAL_ERROR "gsg_sim requires gsg::data; enable GSG_BUILD_DATA and add_subdirectory(src/data) first.")
 endif()
-target_link_libraries(gsg_sim PUBLIC gsg::data)
+# day_runner.cpp works out a day on a second thread.
+find_package(Threads REQUIRED)
+target_link_libraries(gsg_sim PUBLIC gsg::data Threads::Threads)
 
 if(MSVC)
   target_compile_options(gsg_sim PRIVATE /W4 /permissive- /Zc:__cplusplus)

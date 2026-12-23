@@ -16,10 +16,11 @@ namespace gsg {
 using namespace detail;
 
 void WorldState::apply_stability_day() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   for (const auto& country : countries_) {
     const bool broke = country.treasury == 0.0;
     const double debt_ratio =
-        debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+        debt_ratio_of(country.debt, national_gdp_of(owned_regions.of(country), country.id));
     // Debt unsettles people when lenders start charging for it (fiscal
     // stress), not by its size alone: unrest scales with the risk premium,
     // which is 0 below the safe debt ratio (macro.hpp).
@@ -36,10 +37,7 @@ void WorldState::apply_stability_day() noexcept {
     if (country.macro.fiscal_calibrated()) {
       broke_raise *= premium / MacroParams::k_risk_premium_cap;
     }
-    for (auto& region : regions_) {
-      if (region.country != country.id) {
-        continue;
-      }
+    for (auto& region : owned_regions.of(country)) {
       if (broke) {
         const double before = region.unrest;
         region.unrest = clamp01(region.unrest + broke_raise);
@@ -107,22 +105,14 @@ void WorldState::apply_unemployment_day() noexcept {
   std::vector<char> at_war_flag(n, 0);
   std::vector<char> rebelling_flag(n, 0);
   for (std::size_t i = 0; i < n; ++i) {
-    for (std::size_t j = i + 1; j < n; ++j) {
-      if (at_war(countries_[i].id, countries_[j].id)) {
-        at_war_flag[i] = 1;
-        at_war_flag[j] = 1;
-      }
-    }
+    at_war_flag[i] = at_war_at(i) ? 1 : 0;
   }
   for (const auto& region : regions_) {
     if (!region.rebelling) {
       continue;
     }
-    for (std::size_t i = 0; i < n; ++i) {
-      if (countries_[i].id == region.country) {
-        rebelling_flag[i] = 1;
-        break;
-      }
+    if (const std::size_t i = find_country_index(region.country); i < n) {
+      rebelling_flag[i] = 1;
     }
   }
 
@@ -130,7 +120,8 @@ void WorldState::apply_unemployment_day() noexcept {
     const double unrest = clamp01(region.unrest);
     // Natural rate (calibrated from the real starting figure) minus Okun's
     // β·output gap. Unrest above the region's normal level adds joblessness.
-    const CountryState* macro_owner = find_country(region.country);
+    const std::size_t owner_index = find_country_index(region.country);
+    const CountryState* macro_owner = owner_index < n ? &countries_[owner_index] : nullptr;
     double natural = EconomyParams::k_default_unemployment;
     double okun = 0.0;
     double unrest_above = unrest;
@@ -158,14 +149,7 @@ void WorldState::apply_unemployment_day() noexcept {
     target += EconomyParams::k_unemployment_shortage_weight *
               (1.0 - resource_input_coverage(region));
 
-    const CountryState* owner = find_country(region.country);
-    std::size_t owner_index = n;
-    for (std::size_t i = 0; i < n; ++i) {
-      if (countries_[i].id == region.country) {
-        owner_index = i;
-        break;
-      }
-    }
+    const CountryState* owner = macro_owner;
     if (owner_index < n && at_war_flag[owner_index] != 0) {
       target += EconomyParams::k_unemployment_war_pressure *
                 wartime_strain(countries_[owner_index]);
@@ -264,6 +248,7 @@ void WorldState::apply_healthcare_day() noexcept {
 }
 
 void WorldState::apply_corruption_day() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   for (auto& country : countries_) {
     const double spend = clamp01(country.spending_level);
     const double baseline = EconomyParams::k_default_spending_level;
@@ -279,10 +264,7 @@ void WorldState::apply_corruption_day() noexcept {
 
     const double push = corruption_unrest(country.corruption);
     if (push > 0.0) {
-      for (auto& region : regions_) {
-        if (region.country != country.id) {
-          continue;
-        }
+      for (auto& region : owned_regions.of(country)) {
         const double before = region.unrest;
         region.unrest = clamp01(region.unrest + push);
         note_unrest(region, UnrestCause::Corruption, before);
@@ -292,13 +274,11 @@ void WorldState::apply_corruption_day() noexcept {
 }
 
 void WorldState::apply_approval_day() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   for (auto& country : countries_) {
     double unrest_sum = 0.0;
     std::size_t owned = 0;
-    for (const auto& region : regions_) {
-      if (region.country != country.id) {
-        continue;
-      }
+    for (const auto& region : owned_regions.of(country)) {
       unrest_sum += clamp01(region.unrest);
       ++owned;
     }
@@ -309,7 +289,7 @@ void WorldState::apply_approval_day() noexcept {
     const double avg_unrest = unrest_sum / static_cast<double>(owned);
     const double spend = clamp01(country.spending_level);
     const double debt_ratio =
-        debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+        debt_ratio_of(country.debt, national_gdp_of(owned_regions.of(country), country.id));
     double fiscal = country.treasury == 0.0 ? EconomyParams::k_approval_broke_penalty : 0.0;
     if (fiscal > 0.0 && country.macro.fiscal_calibrated()) {
       // Stage 3: borrowing a deficit only costs approval under fiscal stress.
@@ -334,10 +314,7 @@ void WorldState::apply_approval_day() noexcept {
     }
     fiscal += debt_penalty;
     double excess_unemployment = 0.0;
-    for (const auto& region : regions_) {
-      if (region.country != country.id) {
-        continue;
-      }
+    for (const auto& region : owned_regions.of(country)) {
       const double natural = country.macro.calibrated()
                                  ? country.macro.natural_unemployment
                                  : EconomyParams::k_default_unemployment;
@@ -375,8 +352,8 @@ void WorldState::apply_approval_day() noexcept {
     double living = 0.0;
     double living_population = 0.0;
     double living_output = 0.0;
-    for (const auto& region : regions_) {
-      if (region.country != country.id || region.rebelling) {
+    for (const auto& region : owned_regions.of(country)) {
+      if (region.rebelling) {
         continue;
       }
       const double people = clamp_low_zero(region.population);
@@ -419,10 +396,7 @@ void WorldState::apply_approval_day() noexcept {
     country.approval = approval;
 
     if (country.approval < EconomyParams::k_approval_low_threshold) {
-      for (auto& region : regions_) {
-        if (region.country != country.id) {
-          continue;
-        }
+      for (auto& region : owned_regions.of(country)) {
         const double before = region.unrest;
         region.unrest =
             clamp01(region.unrest + EconomyParams::k_approval_low_unrest);
@@ -433,6 +407,7 @@ void WorldState::apply_approval_day() noexcept {
 }
 
 void WorldState::apply_inflation_day() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   for (auto& country : countries_) {
     const double spend = clamp01(country.spending_level);
     // Expectations-augmented Phillips curve (macro.hpp): expected inflation
@@ -483,10 +458,7 @@ void WorldState::apply_inflation_day() noexcept {
     country.inflation = inflation;
 
     if (country.inflation > EconomyParams::k_inflation_high_threshold) {
-      for (auto& region : regions_) {
-        if (region.country != country.id) {
-          continue;
-        }
+      for (auto& region : owned_regions.of(country)) {
         const double before = region.unrest;
         region.unrest =
             clamp01(region.unrest + EconomyParams::k_inflation_high_unrest);
@@ -497,11 +469,12 @@ void WorldState::apply_inflation_day() noexcept {
 }
 
 void WorldState::apply_interest_rate_day() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   for (auto& country : countries_) {
     // Taylor rule for the policy rate plus a sovereign risk premium once
     // debt / GDP passes the safe ratio (macro.hpp).
     const double debt_ratio =
-        debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+        debt_ratio_of(country.debt, national_gdp_of(owned_regions.of(country), country.id));
     const double premium =
         country_premium(country, debt_ratio);
     const double policy = macro_policy_rate(country);

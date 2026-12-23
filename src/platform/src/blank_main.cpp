@@ -18,6 +18,7 @@
 #include "gsg/platform/window.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/render/renderer.hpp"
+#include "gsg/sim/day_runner.hpp"
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/terrain/synth.hpp"
@@ -958,6 +959,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
     };
     gsg::ui::SimTimeController sim_time(sim_config.start_date);
+    gsg::DayRunner day_runner;
     // War damage and tired companies marked on the states of the region view.
     // Only the player's own companies are counted.
     auto state_overlays = [&] {
@@ -1175,6 +1177,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     };
 
     auto enter_playing = [&] {
+      day_runner.abandon();
       screen = AppScreen::Playing;
       selection = std::nullopt;
       crisis_focus = {};
@@ -1214,6 +1217,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     };
 
     auto return_to_menu = [&] {
+      day_runner.abandon();
       screen = AppScreen::MainMenu;
       menu_status = "Build 1.0";
       layout_main_menu(main_menu, window.width(), window.height());
@@ -1792,24 +1796,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         dirty = true;
       } else if (screen == AppScreen::Playing) {
-        // Wall-clock → day ticks via SimTimeController, then catch the live
-        // simulation up so economy/politics advance with the displayed date.
-        if (sim_time.update(dt) > 0) {
+        // Days are worked out on a second thread, one at a time, so a busy day
+        // slows the calendar and never the picture. A click or a key may give
+        // an order: the day under way does not know about it, so it is dropped
+        // and worked out again from the world as it stands afterwards.
+        const bool may_give_orders =
+            keys.had_input || pointer.click || pointer.right_click;
+        const auto threat_day = sim.world().forces().day();
+        if (day_runner.collect(sim)) {
+          sim_time.finish_day();
+          sample_player_graphs(player_graphs, sim.world(), true);
+          refresh_country_menu();
           dirty = true;
         }
-        const auto day_before = sim.clock().day_index();
-        const auto threat_day = sim.world().forces().day();
-        while (sim.clock().day_index() < sim_time.clock().day_index()) {
-          const auto month = sim.clock().current_date().month;
-          sim.world().advance_day(sim.rng());
-          sample_player_graphs(player_graphs, sim.world(), true);
-          sim.clock().tick_one_day();
-          if (sim.clock().current_date().month != month) {
-            sim.world().apply_ai_governments();
-          }
-        }
-        if (sim.clock().day_index() != day_before) {
-          refresh_country_menu();
+        if (may_give_orders) {
+          day_runner.abandon();
         }
         // Someone threatens the player: stop the clock and show the crisis, with
         // what can be done about it.
@@ -1835,6 +1836,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           if (const auto offer = unseen_offer(sim.world())) {
             resume_after_offer = !sim_time.clock().paused();
             sim_time.pause();
+            day_runner.abandon();  // showing it marks it seen in the world
             (void)show_offer(hud, sim.world(), *offer);
             gsg::ui::layout_play_hud(hud, window.width(), window.height());
             dirty = true;
@@ -1842,6 +1844,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         sim.clock().set_paused(sim_time.clock().paused());
         sim.clock().set_speed(sim_time.clock().speed());
+        if (sim_time.day_due(dt) && !may_give_orders) {
+          (void)day_runner.start(sim);
+        }
 
         // B starts a sample engagement (debug entry until the companies
         // layer raises real ones).
@@ -2004,6 +2009,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         // Fight manually: open the tactical layer on this engagement. The
         // result is applied when the battle screen closes.
         if (const auto manual = warroom.take_manual_battle()) {
+          day_runner.abandon();  // the battle's result changes the world
           if (const auto* e = sim.world().forces().find_engagement(*manual)) {
             const auto& rmap = sim.world().forces().map();
             const auto input = gsg::engagement_input(sim.world(), *e);

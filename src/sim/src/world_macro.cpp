@@ -29,9 +29,10 @@ double macro_policy_rate(const CountryState& country) noexcept {
 }
 
 void WorldState::apply_macro_day() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   for (auto& country : countries_) {
     MacroState& m = country.macro;
-    const MacroTotals totals = macro_totals(regions_, country.id);
+    const MacroTotals totals = macro_totals(owned_regions.of(country), country.id);
     if (!m.calibrated()) {
       // Calibrate from today's real figures: u* is today's unemployment,
       // K is k_capital_output_ratio years of output, and A is whatever makes
@@ -43,7 +44,7 @@ void WorldState::apply_macro_day() noexcept {
       m.capital = MacroParams::k_capital_output_ratio * totals.output;
       m.start_output_per_person = totals.output / totals.population;
       m.start_debt_ratio =
-          debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+          debt_ratio_of(country.debt, national_gdp_of(owned_regions.of(country), country.id));
       const double labor = totals.population * (1.0 - m.natural_unemployment);
       m.tfp = calibrate_tfp(totals.output, m.capital, labor, MacroParams::k_capital_share);
       if (m.tfp <= 0.0) {
@@ -65,14 +66,12 @@ void WorldState::apply_macro_day() noexcept {
       // meet real inflation and give a large negative real rate for years.
       {
         const double ratio =
-            debt_ratio_of(country.debt, national_gdp_of(regions_, country.id));
+            debt_ratio_of(country.debt, national_gdp_of(owned_regions.of(country), country.id));
         country.interest_rate = clamp01(
             m.policy_rate + country_premium(country, ratio));
       }
-      for (auto& region : regions_) {
-        if (region.country == country.id) {
-          region.chronic_unrest = chronic_pressure(region, country);
-        }
+      for (auto& region : owned_regions.of(country)) {
+        region.chronic_unrest = chronic_pressure(region, country);
       }
       country.macro_explain = MacroExplain{};
       country.macro_explain.output = totals.output;
@@ -92,7 +91,7 @@ void WorldState::apply_macro_day() noexcept {
         potential_of(m, totals.population,
                      country.industry.supply_factor * inertia_level_factor(country.inertia) *
                          (1.0 - ForcesParams::k_war_damage_output *
-                                    war_damage_index(regions_, country.id)));
+                                    war_damage_index(owned_regions.of(country), country.id)));
 
     // Capital: K' = K + (I − δK)·dt with I = (s + public share · infra slider)·Y.
     const double invest_share =
@@ -110,7 +109,7 @@ void WorldState::apply_macro_day() noexcept {
     e.potential = potential_of(m, totals.population,
                      country.industry.supply_factor * inertia_level_factor(country.inertia) *
                          (1.0 - ForcesParams::k_war_damage_output *
-                                    war_damage_index(regions_, country.id)));
+                                    war_damage_index(owned_regions.of(country), country.id)));
     e.potential_growth =
         potential_before > 0.0 ? (e.potential / potential_before - 1.0) / dt : 0.0;
     m.output_gap = std::clamp(output_gap(e.output, e.potential), -0.5, 0.5);
@@ -131,7 +130,7 @@ void WorldState::apply_macro_day() noexcept {
     e.taylor_inflation =
         MacroParams::k_taylor_inflation * (inflation - MacroParams::k_inflation_target);
     e.taylor_gap = MacroParams::k_taylor_gap * m.output_gap;
-    const double national = national_gdp_of(regions_, country.id);
+    const double national = national_gdp_of(owned_regions.of(country), country.id);
     e.debt_ratio = debt_ratio_of(country.debt, national);
     // Stage 3.2: a debt brake. Debt above its starting ratio cuts spending;
     // debt below it changes nothing, because the player's sliders are the only
