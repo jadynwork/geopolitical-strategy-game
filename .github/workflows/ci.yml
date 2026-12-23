@@ -11,6 +11,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The Linux checks run as parallel jobs: the build and unit tests, each
+  # inertia proof on its own runner (each runs its independent simulations
+  # on threads), and the standalone libraries in two groups. Every test that
+  # ran before still runs; the wall time is the slowest job, not the sum.
   linux:
     name: Linux (CMake + g++)
     runs-on: ubuntu-latest
@@ -26,9 +30,6 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -C Release -LE proof
 
-      - name: Inertia proof scenarios
-        run: ctest --test-dir build --output-on-failure -C Release -L proof -j 3
-
       - name: Smoke headless runner
         run: ./build/src/app/gsg_headless --days 10 --speed 2 --seed 1
 
@@ -38,10 +39,41 @@ jobs:
           cmake --build build/data-standalone --parallel
           ctest --test-dir build/data-standalone --output-on-failure
 
-      - name: Standalone CPU libraries (text, ui, draw, globe, borders, tactical, terrain, tacmap, warroom, game)
+  linux-proof:
+    name: Linux proof (${{ matrix.scenario }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [tanker, divergence, small, lockin]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DGSG_BUILD_TESTS=ON
+
+      - name: Build the headless runner
+        run: cmake --build build --config Release --parallel --target gsg_headless
+
+      - name: Inertia proof scenario
+        run: ctest --test-dir build --output-on-failure -C Release -R "^proof_${{ matrix.scenario }}$"
+
+  linux-libs:
+    name: Linux standalone libraries (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: text ui draw globe borders
+          - group: tactical terrain tacmap warroom game
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure, build and test
         run: |
           set -e
-          for lib in text ui draw globe borders tactical terrain tacmap warroom game; do
+          for lib in ${{ matrix.group }}; do
             echo "::group::src/$lib"
             cmake -S src/$lib -B build/$lib -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
             cmake --build build/$lib --parallel
