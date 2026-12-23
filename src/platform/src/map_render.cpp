@@ -155,17 +155,39 @@ std::vector<render::GlobeGpuPropInstance> prop_instances(const terrain::Theater&
   return out;
 }
 
+namespace {
+
+template <typename T>
+[[nodiscard]] bool finished(const std::future<T>& job) {
+  return job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+
+}  // namespace
+
 TheaterStream::TheaterStream(const terrain::TerrainSet& terrain,
-                             const terrain::FeatureSet* features)
-    : terrain_(terrain), features_(features) {}
+                             const terrain::FeatureSet* features, render::GroundLoader loader)
+    : terrain_(terrain), features_(features), loader_(std::move(loader)) {}
 
 TheaterStream::~TheaterStream() {
-  if (job_.valid()) {
-    job_.wait();
+  if (build_.valid()) {
+    build_.wait();
+  }
+  if (load_.valid()) {
+    load_.wait();
   }
 }
 
-const terrain::Theater* TheaterStream::cached(const std::string& id) const {
+const terrain::Theater* TheaterStream::find(double lat, double lon) const {
+  // Real imagery wins wherever it covers the camera.
+  for (const auto& t : terrain_.theaters()) {
+    const double mlat = (t.north - t.south) / 6.0;
+    const double mlon = (t.east - t.west) / 6.0;
+    if (lat > t.south + mlat && lat < t.north - mlat && lon > t.west + mlon &&
+        lon < t.east - mlon) {
+      return &t;
+    }
+  }
+  const std::string id = terrain::theater_cell(lat, lon).id;
   for (const auto& t : cache_) {
     if (t->id == id) {
       return t.get();
@@ -174,80 +196,78 @@ const terrain::Theater* TheaterStream::cached(const std::string& id) const {
   return nullptr;
 }
 
-void TheaterStream::collect() {
-  if (!job_.valid() ||
-      job_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-    return;
-  }
-  auto t = job_.get();
-  job_id_.clear();
-  if (!t) {
-    return;
-  }
-  // Keep a few cells; never drop the one on screen.
+void TheaterStream::keep(std::unique_ptr<terrain::Theater> theater) {
+  // Keep a few cells; never drop one that is in use.
   while (cache_.size() >= 4) {
-    auto it = std::find_if(cache_.begin(), cache_.end(),
-                           [this](const auto& c) { return c.get() != last_; });
-    if (it == cache_.end()) {
-      break;
-    }
-    cache_.erase(it);
+    cache_.erase(std::find_if(cache_.begin(), cache_.end(), [this](const auto& c) {
+      return c.get() != loaded_ && c.get() != loading_;
+    }));
   }
-  cache_.push_back(std::move(t));
+  cache_.push_back(std::move(theater));
 }
 
-const terrain::Theater* TheaterStream::update(const globe::OrbitCamera& camera,
-                                              bool wait) {
-  collect();
+std::optional<render::GlobeGpuTheater> TheaterStream::update(const globe::OrbitCamera& camera,
+                                                             bool wait) {
+  std::optional<render::GlobeGpuTheater> arrived;
+  if (finished(load_)) {
+    arrived = load_.get();
+    loaded_ = std::exchange(loading_, nullptr);
+  }
+  if (finished(build_)) {
+    keep(build_.get());
+  }
+  shown_ = nullptr;
   if (!terrain_.loaded() || globe::map_detail(camera) < 0.45f) {
-    return last_ = nullptr;
+    return arrived;
   }
   double lat = 0;
   double lon = 0;
   lat_lon_of(camera.focus_direction(), lat, lon);
-  // Real imagery wins wherever it covers the camera.
-  for (const auto& t : terrain_.theaters()) {
-    const double mlat = (t.north - t.south) / 6.0;
-    const double mlon = (t.east - t.west) / 6.0;
-    if (lat > t.south + mlat && lat < t.north - mlat && lon > t.west + mlon &&
-        lon < t.east - mlon) {
-      return last_ = &t;
+  const terrain::Theater* wanted = find(lat, lon);
+  if (!wanted) {
+    const terrain::TheaterCell cell = terrain::theater_cell(lat, lon);
+    if (terrain::cell_land_fraction(terrain_, cell) < 0.04f) {
+      return arrived;
+    }
+    if (!build_.valid()) {
+      build_ = std::async(std::launch::async, [this, adm = admin_, cell] {
+        terrain::SynthOptions opts;
+        opts.admin = adm;
+        // Close-up imagery only: the map's regions are the states themselves,
+        // so the theater's lettered sectors are not fitted or named.
+        auto th = std::make_unique<terrain::Theater>(
+            terrain::synthesize_theater(terrain_, features_, cell, opts));
+        th->props = terrain::scatter_props(*th, features_, prop_seed(th->id));
+        return th;
+      });
+    }
+    if (wait) {
+      keep(build_.get());
+      wanted = find(lat, lon);
     }
   }
-  const terrain::TheaterCell cell = terrain::theater_cell(lat, lon);
-  if (const auto* hit = cached(cell.id)) {
-    return last_ = hit;
-  }
-  if (terrain::cell_land_fraction(terrain_, cell) < 0.04f) {
-    return last_ = nullptr;
-  }
-  if (job_id_ != cell.id && !job_.valid()) {
-    job_id_ = cell.id;
-    const terrain::TerrainSet* t = &terrain_;
-    const terrain::FeatureSet* f = features_;
-    const terrain::AdminSet* adm = admin_;
-    job_ = std::async(std::launch::async, [t, f, adm, cell] {
-      terrain::SynthOptions opts;
-      opts.admin = adm;
-      // Close-up imagery only: the map's regions are the states themselves,
-      // so the theater's lettered sectors are not fitted or named.
-      auto th = std::make_unique<terrain::Theater>(terrain::synthesize_theater(*t, f, cell, opts));
-      th->props = terrain::scatter_props(*th, f, prop_seed(th->id));
-      return th;
+  if (wanted && wanted != loaded_ && !load_.valid()) {
+    loading_ = wanted;
+    load_ = std::async(std::launch::async, [this, th = wanted] {
+      const auto color = texture_mips(th->color);
+      const auto height = texture_mips(th->height);
+      std::uint32_t buildings = 0;
+      const auto props = prop_instances(*th, buildings);
+      return loader_.load_theater(
+          {dxgi_format(th->color.format), th->color.width, th->color.height, color},
+          {dxgi_format(th->height.format), th->height.width, th->height.height, height}, props,
+          buildings);
     });
-  }
-  if (wait && job_.valid()) {
-    job_.wait();
-    collect();
-    if (const auto* hit = cached(cell.id)) {
-      return last_ = hit;
+    if (wait) {
+      arrived = load_.get();
+      loaded_ = std::exchange(loading_, nullptr);
     }
   }
-  // Keep showing the previous theater while the camera is still over it.
-  if (last_ && last_->contains(lat, lon)) {
-    return last_;
+  // The last theater stays while the camera is still over it.
+  if (loaded_ && (loaded_ == wanted || loaded_->contains(lat, lon))) {
+    shown_ = loaded_;
   }
-  return last_ = nullptr;
+  return arrived;
 }
 
 namespace {
@@ -315,8 +335,7 @@ std::optional<render::GlobeGpuLandPatch> LandPatchStream::update(const globe::Or
   }
   std::optional<render::GlobeGpuLandPatch> arrived;
   const auto collect = [&] {
-    if (job_.valid() &&
-        job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    if (finished(job_)) {
       arrived = job_.get();
       shown_ = std::move(next_);
     }
@@ -334,7 +353,7 @@ std::optional<render::GlobeGpuLandPatch> LandPatchStream::update(const globe::Or
       std::vector<render::GlobeGpuColorVertex> vertices;
       std::vector<std::uint32_t> indices;
       build_state_lines(patch, vertices, indices);
-      return loader_.load(patch.rgba, patch.size, vertices, indices);
+      return loader_.load_land_patch(patch.rgba, patch.size, vertices, indices);
     });
   }
   if (wait) {

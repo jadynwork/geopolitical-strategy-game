@@ -195,25 +195,14 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
       region_view.set_place(std::move(name));
     }
     // Close-up theater imagery belongs to the region view.
-    const gsg::terrain::Theater* theater =
-        region_view.active() ? theater_stream.update(camera) : nullptr;
-    region_view.set_theater(theater);
-    if (theater && theater->id != uploaded_theater) {
-      renderer.upload_globe_texture(
-          gsg::render::GlobeTextureSlot::TheaterColor,
-          gsg::app::dxgi_format(theater->color.format),
-          theater->color.width, theater->color.height,
-          gsg::app::texture_mips(theater->color));
-      renderer.upload_globe_texture(
-          gsg::render::GlobeTextureSlot::TheaterHeight,
-          gsg::app::dxgi_format(theater->height.format),
-          theater->height.width, theater->height.height,
-          gsg::app::texture_mips(theater->height));
-      std::uint32_t buildings = 0;
-      const auto props = gsg::app::prop_instances(*theater, buildings);
-      renderer.upload_globe_props(props, buildings);
-      uploaded_theater = theater->id;
+    const gsg::terrain::Theater* theater = nullptr;
+    if (region_view.active()) {
+      if (auto arrived = theater_stream.update(camera)) {
+        renderer.show_globe_theater(std::move(*arrived));
+      }
+      theater = theater_stream.shown();
     }
+    region_view.set_theater(theater);
     const float map_aspect = static_cast<float>(window.width()) /
                              static_cast<float>(window.height());
     auto constants = make_globe_constants(camera, map_aspect);

@@ -8,7 +8,7 @@
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/render/globe_gpu.hpp"
-#include "gsg/render/land_patch_loader.hpp"
+#include "gsg/render/ground_loader.hpp"
 #include "gsg/terrain/terrain.hpp"
 
 #include "gsg/terrain/admin.hpp"
@@ -81,35 +81,44 @@ void scatter_real_theater_props(terrain::TerrainSet& terrain,
 
 /// Sector map for wherever the camera is: the real imagery pack when the
 /// camera is over one, otherwise a theater synthesized for the grid cell
-/// under the camera (built on a worker thread, a few cached).
+/// under the camera (a few are kept). Built and put on the graphics card in
+/// the background, so the window only swaps it in.
 class TheaterStream {
 public:
-  TheaterStream(const terrain::TerrainSet& terrain,
-                const terrain::FeatureSet* features);
+  TheaterStream(const terrain::TerrainSet& terrain, const terrain::FeatureSet* features,
+                render::GroundLoader loader);
   ~TheaterStream();
   TheaterStream(const TheaterStream&) = delete;
   TheaterStream& operator=(const TheaterStream&) = delete;
 
-  /// Theater to show for this camera, or nullptr (zoomed out, over open
-  /// sea, or the first build still running). `wait` builds synchronously.
-  [[nodiscard]] const terrain::Theater* update(const globe::OrbitCamera& camera,
-                                               bool wait = false);
-  /// A theater is being built in the background.
-  [[nodiscard]] bool busy() const noexcept { return job_.valid(); }
+  /// Starts the theater for this camera if it isn't there yet. Returns one
+  /// that has just arrived on the graphics card, to be shown from now on.
+  /// `wait` builds and loads it at once.
+  [[nodiscard]] std::optional<render::GlobeGpuTheater> update(const globe::OrbitCamera& camera,
+                                                              bool wait = false);
+  /// Theater to show for the camera of the last update, or nullptr (zoomed
+  /// out, over open sea, or still on its way).
+  [[nodiscard]] const terrain::Theater* shown() const noexcept { return shown_; }
+  /// A theater is being built or loaded in the background.
+  [[nodiscard]] bool busy() const noexcept { return build_.valid() || load_.valid(); }
   /// Admin areas the sectors of new theaters are fitted to (may be null).
   void set_admin(const terrain::AdminSet* admin) noexcept { admin_ = admin; }
 
 private:
-  const terrain::Theater* cached(const std::string& id) const;
-  void collect();
+  /// The real imagery or finished theater to show at a place, if any.
+  [[nodiscard]] const terrain::Theater* find(double lat, double lon) const;
+  void keep(std::unique_ptr<terrain::Theater> theater);
 
   const terrain::TerrainSet& terrain_;
   const terrain::FeatureSet* features_;
   const terrain::AdminSet* admin_ = nullptr;
+  render::GroundLoader loader_;
   std::deque<std::unique_ptr<terrain::Theater>> cache_;
-  std::future<std::unique_ptr<terrain::Theater>> job_;
-  std::string job_id_;
-  const terrain::Theater* last_ = nullptr;
+  std::future<std::unique_ptr<terrain::Theater>> build_;
+  std::future<render::GlobeGpuTheater> load_;
+  const terrain::Theater* loading_ = nullptr;  ///< What `load_` is about
+  const terrain::Theater* loaded_ = nullptr;   ///< On the graphics card
+  const terrain::Theater* shown_ = nullptr;
 };
 
 /// Land, sea and state lines from the border outlines around the camera (see
@@ -119,7 +128,7 @@ private:
 /// background, so the window only swaps it in.
 class LandPatchStream {
 public:
-  LandPatchStream(const terrain::TerrainSet& terrain, render::LandPatchLoader loader)
+  LandPatchStream(const terrain::TerrainSet& terrain, render::GroundLoader loader)
       : terrain_(terrain), loader_(std::move(loader)) {}
   ~LandPatchStream();
   LandPatchStream(const LandPatchStream&) = delete;
@@ -146,7 +155,7 @@ private:
 
   const terrain::TerrainSet& terrain_;
   const terrain::AdminSet* admin_ = nullptr;
-  render::LandPatchLoader loader_;
+  render::GroundLoader loader_;
   Box shown_;
   Box next_;
   std::future<render::GlobeGpuLandPatch> job_;

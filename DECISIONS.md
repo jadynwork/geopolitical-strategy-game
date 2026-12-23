@@ -1162,19 +1162,20 @@ Reopen if something needs the borders to better than a metre.
 ## D-069: Ground is loaded off the window's thread (2026-12-23)
 
 In the region view the coasts and state lines around the camera come as a patch of
-ground, and zooming out goes through several of them. A patch was made in the
-background, but the window's thread then turned its outlines into up to 180,000 lines,
-copied up to 45 MB and waited for the graphics card four times. The close-up pictures
-of the ground were made on every core, so the window also had to wait for a core. On a
-player's PC single frames of the zoom-out took 150 to 200 ms. These are the likely
-causes, but they could only be measured on a test machine without a graphics card.
+ground, and zooming out goes through several of them. Close up there are pictures of
+the ground too. Both were made in the background, but the window's thread then copied
+up to 50 MB and waited for the graphics card four to six times. For a patch it also
+turned the outlines into up to 180,000 lines. The pictures were made on every core, so
+the window had to wait for a core as well. On a player's PC single frames of a zoom-out
+took 150 to 200 ms. These are the likely causes, but they could only be measured on a
+test machine without a graphics card.
 
-- **A patch arrives whole.** `LandPatchLoader` runs in the background too, with a queue
-  of its own on the graphics card, and returns when everything is there. The window
-  only swaps the finished patch in. New ground should take the same way.
+- **Ground arrives whole.** `GroundLoader` runs in the background too, with a queue of
+  its own on the graphics card, and returns when everything is there. The window only
+  swaps the finished ground in. New ground should take the same way.
+- **One patch and one picture are on the card.** Coming back to an earlier place loads
+  its picture again, and the ground is drawn without it until then.
 - **The window goes first.** Threads that make ground call `give_way_to_window`, which
   lowers their priority on Windows.
 
-Close-up pictures are still sent on the window's thread, about 50 MB when one is ready.
-
-Reopen if single frames of the zoom-out still take more than 50 ms on a player's PC.
+Reopen if single frames in the region view still take more than 50 ms on a player's PC.

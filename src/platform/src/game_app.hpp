@@ -187,7 +187,6 @@ class GameApp {
 
   const bool use_gpu;
   bool gpu_adm1_uploaded = false;
-  std::string uploaded_theater;  // id of the theater on the GPU
   TheaterStream theater_stream;
   LandPatchStream land_stream;
   // Globe (strategic overview) or region (bird's-eye sector map) state.

@@ -83,6 +83,14 @@ struct GlobeGpuTextureMip {
   int rows = 0;
 };
 
+/// A texture to upload, all of its levels.
+struct GlobeGpuPicture {
+  DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+  int width = 0;
+  int height = 0;
+  std::span<const GlobeGpuTextureMip> mips;
+};
+
 struct GlobeGpuVertex {
   float x = 0.f;
   float y = 0.f;
@@ -124,7 +132,7 @@ struct GlobeGpuPropInstance {
 
 /// The ground around the camera on the graphics card: a picture of it (see
 /// GlobeTextureSlot::LandPatch) and its state lines as ribbons. Filled by
-/// LandPatchLoader.
+/// GroundLoader.
 struct GlobeGpuLandPatch {
   Microsoft::WRL::ComPtr<ID3D12Resource> picture;
   Microsoft::WRL::ComPtr<ID3D12Resource> vertices;
@@ -132,6 +140,18 @@ struct GlobeGpuLandPatch {
   D3D12_VERTEX_BUFFER_VIEW vertex_view{};
   D3D12_INDEX_BUFFER_VIEW index_view{};
   UINT index_count = 0;
+};
+
+/// A close-up picture on the graphics card: colour and heights of the ground
+/// (see GlobeTextureSlot), and the buildings and trees that stand on it.
+/// Filled by GroundLoader.
+struct GlobeGpuTheater {
+  Microsoft::WRL::ComPtr<ID3D12Resource> color;
+  Microsoft::WRL::ComPtr<ID3D12Resource> height;
+  Microsoft::WRL::ComPtr<ID3D12Resource> props;  ///< Buildings, then trees
+  D3D12_VERTEX_BUFFER_VIEW props_view{};
+  UINT buildings = 0;
+  UINT trees = 0;
 };
 
 /// DirectX 12 shaded sphere + line-list borders + world-space solar backdrop.
@@ -283,17 +303,17 @@ public:
                        std::span<const GlobeGpuColorVertex> vertices,
                        std::span<const std::uint32_t> indices);
   void clear_admin_lines();
+
   /// Shows another patch of ground, whose state / province lines are drawn
   /// while `GlobeGpuConstants::state_lines_alpha` > 0. The graphics card must
   /// be done with every frame that shows the last one.
   void show_land_patch(ID3D12Device* device, GlobeGpuLandPatch patch);
-
-  /// Buildings then trees for the active theater (`building_count` of them
-  /// are buildings). Drawn while the theater is on and the camera is close.
-  void set_props(ID3D12Device* device, ID3D12GraphicsCommandList* upload_list,
-                 ID3D12CommandQueue* queue, std::span<const GlobeGpuPropInstance> props,
-                 std::uint32_t building_count);
-  void clear_props();
+  /// The same for the theater's picture. Its buildings and trees are drawn
+  /// while the theater is on and the camera is close.
+  void show_theater(ID3D12Device* device, GlobeGpuTheater theater);
+  /// The shapes of a building and a tree, for all of them.
+  void set_prop_meshes(ID3D12Device* device, ID3D12GraphicsCommandList* upload_list,
+                       ID3D12CommandQueue* queue);
   /// Why try_init failed (shader compiler output or the failing step).
   [[nodiscard]] const std::string& last_error() const noexcept { return last_error_; }
 
@@ -346,6 +366,7 @@ private:
   static constexpr int k_texture_slots = 5;
   static constexpr int k_cb_slots = 16;
   void write_null_srv(ID3D12Device* device, int slot);
+  void write_srv(ID3D12Device* device, GlobeTextureSlot slot, ID3D12Resource* picture);
 
   bool ready_ = false;
   std::string last_error_;
@@ -356,16 +377,15 @@ private:
   ComPtr<ID3D12PipelineState> pso_thick_;
   GpuMesh patch_;
   GpuMesh prop_mesh_;     ///< Unit box, then unit tree crown
-  GpuMesh props_;         ///< Per-instance data (vertex_count = instances)
   UINT prop_box_indices_ = 0;
   UINT prop_tree_indices_ = 0;
   UINT prop_tree_first_vertex_ = 0;
-  UINT prop_buildings_ = 0;
   ComPtr<ID3D12PipelineState> pso_prop_;
   ComPtr<ID3D12PipelineState> pso_prop_shadow_;
   GpuMesh sector_lines_;
   GpuMesh admin_lines_;
   GlobeGpuLandPatch land_patch_;
+  GlobeGpuTheater theater_;
   int depth_w_ = 0;
   int depth_h_ = 0;
 
