@@ -17,6 +17,7 @@
 #include "gsg/borders/lookup.hpp"
 #include "gsg/globe/map_view.hpp"
 #include "gsg/globe/pick.hpp"
+#include "gsg/globe/shared_border.hpp"
 #include "gsg/terrain/terrain.hpp"
 #include "gsg/warroom/demo.hpp"
 #include "gsg/data/loader.hpp"
@@ -254,7 +255,14 @@ int main(int argc, char** argv) {
   world.forces().set_auto_resolve_player(false);
   gsg::seed_starting_forces(world);
   world.set_player_country(player);
-  world.set_war(player, enemy, true);
+  // GSG_SAMPLE_CRISIS: the enemy threatens the player instead of a war.
+  const bool crisis = std::getenv("GSG_SAMPLE_CRISIS") != nullptr;
+  if (crisis) {
+    world.forces().crises().push_back({1, enemy, player, gsg::WarReason::BorderHostility, 0,
+                                       gsg::ForcesParams::k_crisis_days, 1.0});
+  } else {
+    world.set_war(player, enemy, true);
+  }
 
   // Send the player's first ready company at the nearest enemy region.
   const auto& map = *world.forces().map();
@@ -279,7 +287,7 @@ int main(int argc, char** argv) {
       break;
     }
   }
-  for (int day = 0; day < 120; ++day) {
+  for (int day = 0; day < (crisis ? 0 : 120); ++day) {
     bool waiting = false;
     for (const auto& e : world.forces().engagements()) waiting = waiting || e.awaiting_player;
     if (waiting) break;
@@ -339,11 +347,18 @@ int main(int argc, char** argv) {
   const auto dataset = gsg::borders::load_manifest(k_root + "/borders/manifest.gsgbm");
   const auto to_sim = adm1_to_sim();
   std::unordered_map<std::string, std::vector<std::vector<gsg::tacmap::Pt>>> outlines;
+  gsg::globe::SharedBorders::Outlines rings;
   gsg::tacmap::Canvas cv(image);
   for (const auto& country : dataset.countries) {
     for (const auto& region : country.regions) {
       const auto it = to_sim.find(region.id);
       if (it == to_sim.end()) continue;
+      for (const auto& ring : region.rings) {
+        auto& points = rings[it->second].emplace_back().points;
+        for (const auto& p : ring.points) {
+          points.push_back({static_cast<float>(p.lat), static_cast<float>(p.lon)});
+        }
+      }
       const auto* g = map.find(it->second);
       if (!g) continue;
       float cx = 0, cy = 0;
@@ -387,6 +402,10 @@ int main(int argc, char** argv) {
   proj.region_outline = [&](const std::string& id) {
     const auto it = outlines.find(id);
     return it == outlines.end() ? std::vector<std::vector<gsg::tacmap::Pt>>{} : it->second;
+  };
+  gsg::globe::SharedBorders shared(rings);
+  proj.shared_border = [&](const std::string& a, const std::string& b) {
+    return gsg::globe::to_lat_lon_pairs(shared.between(a, b, false));
   };
   // Hover a region next to the lead company to show the cursor hint.
   room.on_pointer_move(W / 2 + 120, H / 2 + 160, "");
