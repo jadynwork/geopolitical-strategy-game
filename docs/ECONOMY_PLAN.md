@@ -362,8 +362,8 @@ Left open:
   UN Comtrade), which the statistics pack does not have yet.
 - **The two older trade systems.** The relation-gated resource trade (physical
   food, energy, materials stocks, priced in treasury units) and the sector
-  goods trade (placeholder `k_net_export_rate`) still run. On the roster both
-  are near zero at default sliders. Stage 6 (sectors and supply chains) should
+  goods trade (placeholder `k_net_export_rate`) still run. Since D-059 new
+  games have real importers and exporters, so the resource trade is busy. Stage 6 (sectors and supply chains) should
   replace them; resource deals should then be priced with each side's real
   exchange rate. Balance D-007 (trade payments in budget units) is still to be
   checked then.

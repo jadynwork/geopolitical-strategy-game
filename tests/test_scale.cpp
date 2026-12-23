@@ -37,6 +37,7 @@ void load_roster(gsg::Simulation& sim) {
   sim.world().seed_external_sector(rows);
   sim.world().seed_starting_programs(rows);
   sim.world().forces().set_map(gsg::load_region_map((root / "region_geo.csv").string()));
+  (void)sim.world().seed_goods_output(*sim.world().forces().map());
   gsg::seed_starting_forces(sim.world());
 }
 

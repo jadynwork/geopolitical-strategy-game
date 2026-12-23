@@ -15,6 +15,7 @@ add_library(gsg_sim
   src/world_rebellion.cpp
   src/civil_war.cpp
   src/world_resources.cpp
+  src/world_goods.cpp
   src/world_ai.cpp
   src/world_inertia.cpp
   src/world_assessment.cpp

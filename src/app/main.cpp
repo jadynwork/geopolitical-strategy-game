@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -519,14 +520,25 @@ int main(int argc, char** argv) {
     }
     // Program levels start neutral even without the pack (D-017).
     (void)sim.world().seed_starting_programs(rows);
-    if (forces) {
-      const fs::path geo = roster_dir / "region_geo.csv";
+    // Farmland and deposits decide who is short of what (D-059). A save
+    // already holds its own output.
+    std::shared_ptr<const gsg::RegionMap> region_map;
+    const fs::path geo = roster_dir / "region_geo.csv";
+    if (forces || fs::exists(geo)) {
       try {
-        sim.world().forces().set_map(gsg::load_region_map(geo.string()));
-        std::cout << "  region map from " << geo << ": "
-                  << sim.world().forces().map()->regions.size() << " regions\n";
+        region_map = gsg::load_region_map(geo.string());
       } catch (const std::exception& ex) {
         std::cerr << "Region map not loaded: " << ex.what() << '\n';
+      }
+    }
+    if (region_map && load_path.empty()) {
+      (void)sim.world().seed_goods_output(*region_map);
+    }
+    if (forces) {
+      if (region_map) {
+        sim.world().forces().set_map(region_map);
+        std::cout << "  region map from " << geo << ": " << region_map->regions.size()
+                  << " regions\n";
       }
       if (load_path.empty()) {
         gsg::seed_starting_forces(sim.world());

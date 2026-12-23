@@ -1,5 +1,6 @@
 #include "gsg/sim/supply.hpp"
 
+#include "gsg/sim/goods.hpp"
 #include "gsg/sim/world_state.hpp"
 
 #include <algorithm>
@@ -267,16 +268,14 @@ double depot_upkeep_musd_year(const WorldState& world, std::string_view country)
 double army_goods_cover(const WorldState& world, std::string_view country,
                         double RegionState::*stock) {
   double held = 0.0;
-  int regions = 0;
+  double reference = 0.0;
   for (const auto& r : world.regions()) {
     if (r.country != country) continue;
     held += std::max(0.0, r.*stock);
-    ++regions;
+    reference += army_reference_stock(r, stock);
   }
-  if (regions == 0) return 1.0;
-  const double want =
-      ForcesParams::k_army_short_coverage * EconomyParams::k_default_resource_stock * regions;
-  return clamp01(held / want);
+  if (!(reference > 0.0)) return 1.0;
+  return clamp01(held / (ForcesParams::k_army_short_coverage * reference));
 }
 
 double draw_national_stock(WorldState& world, std::string_view country,

@@ -524,6 +524,10 @@ void WorldState::apply_economy_day() noexcept {
       region.healthcare = clamp01(region.healthcare + health_gain);
       region.crime = clamp01(region.crime - police_reduction);
       region.unemployment = clamp01(region.unemployment - welfare_reduction);
+      // Seeded output counts the programs itself (goods.hpp).
+      if (region.goods_yield_set) {
+        continue;
+      }
       const double food_gain = resource_spend_gain(
           region.population, region.production, infra_for_output, research_for_output,
           agriculture, EconomyParams::k_food_consumption_per_population,

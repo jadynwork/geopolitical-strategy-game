@@ -1253,6 +1253,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return;
       }
       attach_forces();
+      if (region_map) {
+        // Farmland and deposits decide who is short of what (D-059).
+        (void)sim.world().seed_goods_output(*region_map);
+      }
       gsg::seed_starting_forces(sim.world());
       sim_time = gsg::ui::SimTimeController(cfg.start_date);
       enter_playing();
