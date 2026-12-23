@@ -15,32 +15,6 @@ using tacmap::Pt;
 constexpr draw::Rgba k_crisis_red{236, 84, 78, 255};
 constexpr int k_label_px = 16;
 
-/// The parts of a border that are on screen. A line is cut where it goes
-/// behind the globe or out of sight, and points on the same pixel are dropped.
-void add_visible(const std::vector<std::pair<double, double>>& border, const MapProjector& proj,
-                 float w, float h, std::vector<std::vector<Pt>>& out) {
-  constexpr float k_margin = 60.f;
-  constexpr float k_min_step = 1.5f;
-  std::vector<Pt> line;
-  auto finish = [&] {
-    if (line.size() >= 2) out.push_back(std::move(line));
-    line = {};
-  };
-  for (const auto& [lat, lon] : border) {
-    Pt p{std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN()};
-    (void)proj.project(lat, lon, p.x, p.y); // false just off screen as well
-    if (!std::isfinite(p.x) || !std::isfinite(p.y) || p.x < -k_margin || p.y < -k_margin ||
-        p.x > w + k_margin || p.y > h + k_margin) {
-      finish();
-      continue;
-    }
-    if (line.empty() || std::hypot(p.x - line.back().x, p.y - line.back().y) >= k_min_step) {
-      line.push_back(p);
-    }
-  }
-  finish();
-}
-
 [[nodiscard]] float length_of(const std::vector<Pt>& line) {
   float len = 0.f;
   for (std::size_t i = 1; i < line.size(); ++i) {
@@ -58,6 +32,30 @@ void draw_name(Canvas& cv, const std::string& text, Pt at) {
 }
 
 } // namespace
+
+void add_visible(const std::vector<std::pair<double, double>>& points, const MapProjector& proj,
+                 float w, float h, std::vector<std::vector<tacmap::Pt>>& out) {
+  constexpr float k_margin = 60.f;
+  constexpr float k_min_step = 1.5f;
+  std::vector<Pt> line;
+  auto finish = [&] {
+    if (line.size() >= 2) out.push_back(std::move(line));
+    line = {};
+  };
+  for (const auto& [lat, lon] : points) {
+    Pt p{std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN()};
+    (void)proj.project(lat, lon, p.x, p.y); // false just off screen as well
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || p.x < -k_margin || p.y < -k_margin ||
+        p.x > w + k_margin || p.y > h + k_margin) {
+      finish();
+      continue;
+    }
+    if (line.empty() || std::hypot(p.x - line.back().x, p.y - line.back().y) >= k_min_step) {
+      line.push_back(p);
+    }
+  }
+  finish();
+}
 
 void paint_crisis_borders(draw::Image& image, const WorldState& world, const MapProjector& proj) {
   const auto& crises = world.forces().crises();

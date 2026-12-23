@@ -336,3 +336,59 @@ GSG_TEST(crisis_answers_survive_a_save) {
   GSG_EXPECT(crisis(loaded.world()) == crisis(sim.world()));
   GSG_EXPECT(loaded.world().forces().crisis_outcomes() == sim.world().forces().crisis_outcomes());
 }
+
+GSG_TEST(ai_countries_answer_a_threat_by_their_character) {
+  using gsg::GovernmentPersonality;
+  const auto answer = [](GovernmentPersonality p, double army) {
+    auto w = make_crisis("ccc");
+    auto* a = w.find_country("aaa");
+    a->politics.personality = static_cast<std::uint8_t>(p);
+    a->army_strength = army;
+    return gsg::ai_crisis_answer(w, *a, crisis(w));
+  };
+  // Far outgunned, mobilising only provokes them: most talk.
+  GSG_EXPECT(answer(GovernmentPersonality::austerity, 2.0) == CrisisMove::Talks);
+  // One that mobilising saves (4 * 1.5 * 2 against 10) stands firm.
+  GSG_EXPECT(answer(GovernmentPersonality::militarist, 4.0) == CrisisMove::StandFirm);
+  GSG_EXPECT(answer(GovernmentPersonality::populist, 4.0) == CrisisMove::StandFirm);
+  // Already deterred: nothing to answer.
+  GSG_EXPECT(!answer(GovernmentPersonality::growth, 6.0));
+}
+
+GSG_TEST(ai_country_answers_once_and_pays_for_it) {
+  auto w = make_crisis("ccc");
+  w.find_country("aaa")->politics.personality =
+      static_cast<std::uint8_t>(gsg::GovernmentPersonality::austerity);
+  const double before = gsg::crisis_outlook(w, crisis(w)).war_chance;
+  const double capital = w.find_country("aaa")->government.political_capital;
+  gsg::ai_answer_crises(w, "aaa");
+  GSG_EXPECT(crisis(w).talks_relief > 0.0);
+  GSG_EXPECT(gsg::crisis_outlook(w, crisis(w)).war_chance < before);
+  GSG_EXPECT(near(w.find_country("aaa")->government.political_capital,
+                  capital - CrisisParams::k_talks_capital));
+  const auto answered = crisis(w);
+  gsg::ai_answer_crises(w, "aaa");
+  GSG_EXPECT(crisis(w) == answered);
+
+  // No political capital and no money: nothing it can do.
+  auto poor = make_crisis("ccc");
+  poor.find_country("aaa")->government.political_capital = 0.0;
+  poor.find_country("aaa")->treasury = 0.0;
+  GSG_EXPECT(!gsg::ai_crisis_answer(poor, *poor.find_country("aaa"), crisis(poor)));
+}
+
+GSG_TEST(ai_ally_backs_the_player_only_when_that_stops_the_attack) {
+  auto w = make_crisis("aaa");
+  GSG_EXPECT(!gsg::ai_crisis_answer(w, *w.find_country("ccc"), crisis(w))); // no ally
+  (void)w.set_alliance("aaa", "ccc", true);
+  // Half of 2 counts already; the promise adds another half: 2 + 1 + 1 of 5.
+  GSG_EXPECT(!gsg::crisis_outlook(w, crisis(w)).deterred);
+  GSG_EXPECT(!gsg::ai_crisis_answer(w, *w.find_country("ccc"), crisis(w)));
+  // An army of 3.2: 2 + 1.6 falls short of 5, and 2 + 1.6 + 1.6 holds.
+  w.find_country("ccc")->army_strength = 3.2;
+  GSG_EXPECT(!gsg::crisis_outlook(w, crisis(w)).deterred);
+  GSG_EXPECT(gsg::ai_crisis_answer(w, *w.find_country("ccc"), crisis(w)) ==
+             CrisisMove::Guarantee);
+  gsg::ai_answer_crises(w, "ccc");
+  GSG_EXPECT(crisis(w).guarantor == "ccc" && gsg::crisis_outlook(w, crisis(w)).deterred);
+}

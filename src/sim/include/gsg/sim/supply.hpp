@@ -69,8 +69,8 @@ PurchaseResult build_depot(WorldState& world, std::string_view country, std::str
 
 /// Army goods (fix log item 19): how well a country's national stock of one
 /// good covers its armies, in [0, 1]. 1 at or above
-/// ForcesParams::k_army_short_coverage of the default stock (100 a region),
-/// falling to 0 when the stock is gone.
+/// ForcesParams::k_army_short_coverage of the reference stock
+/// (army_reference_stock in goods.hpp), falling to 0 when the stock is gone.
 [[nodiscard]] double army_goods_cover(const WorldState& world, std::string_view country,
                                       double RegionState::*stock);
 

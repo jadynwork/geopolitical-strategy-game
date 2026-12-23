@@ -3,6 +3,8 @@
 #include "forces_detail.hpp"
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/equipment.hpp"
+#include "gsg/sim/goods.hpp"
+#include "gsg/sim/market.hpp"
 #include "gsg/sim/rules.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/supply.hpp"
@@ -11,9 +13,11 @@
 #include "gsg/sim/world_state.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/crisis.hpp"
+#include "gsg/sim/sea.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -512,8 +516,12 @@ void remove_dead_companies(WorldState& w) {
   if (gone.empty()) return;
   cs.erase(std::remove_if(cs.begin(), cs.end(), dead), cs.end());
   for (const auto& c : gone) {
-    f.fallen().push_back({f.day(), c.owner, c.name, c.region, c.experience, c.battles, c.wins});
-    settle_arsenal(w, c.owner);
+    // A hired company is its own country's loss, and far from its people.
+    const auto* hired = w.market().find(c.id);
+    const std::string home = hired ? hired->home : c.owner;
+    f.fallen().push_back({f.day(), home, c.name, c.region, c.experience, c.battles, c.wins});
+    settle_arsenal(w, home);
+    if (hired) continue;
     const auto tier = company_tier(c);
     if (tier < CompanyTier::Veteran) continue;
     const bool elite = tier == CompanyTier::Elite;
@@ -778,6 +786,12 @@ std::shared_ptr<RegionMap> load_region_map(const std::string& path) {
     text << towns.rdbuf();
     add_region_towns(*map, text.str());
   }
+  // Its sea lanes, likewise.
+  if (std::ifstream lanes(dir + "sea_lanes.csv", std::ios::binary); lanes) {
+    std::ostringstream text;
+    text << lanes.rdbuf();
+    map->sea = parse_sea_map(text.str(), *map);
+  }
   return map;
 }
 
@@ -963,6 +977,7 @@ ForcesError check_own_region(const WorldState& w, std::string_view country, std:
 ForcesError check_refit(const WorldState& w, const Company* c) {
   if (!c) return ForcesError::UnknownCompany;
   if (c->engagement != 0) return ForcesError::InCombat;
+  if (w.market().find(c->id)) return ForcesError::NotOwner;  // hired: not ours to change
   return check_own_region(w, c->owner, c->region);
 }
 
@@ -1295,15 +1310,14 @@ double company_speed_km_day(const WorldState& world, const Company& c) noexcept 
   double energy = 1.0;
   if (armour) {
     double stock = 0.0;
-    int owned = 0;
+    double reference = 0.0;
     for (const auto& reg : world.regions()) {
       if (reg.country == c.owner) {
         stock += reg.energy;
-        ++owned;
+        reference += army_reference_stock(reg, &RegionState::energy);
       }
     }
-    const double coverage =
-        owned > 0 ? clamp01(stock / (owned * EconomyParams::k_default_resource_stock)) : 1.0;
+    const double coverage = reference > 0.0 ? clamp01(stock / reference) : 1.0;
     energy = ForcesParams::k_armour_energy_floor +
              (1.0 - ForcesParams::k_armour_energy_floor) * coverage;
   }
@@ -2153,15 +2167,16 @@ std::optional<WarDeclaration> ai_war_decision(
 }
 
 /// D-055: an AI country lives by the same rules. It refills battered
-/// companies, favors its best one, and in peace gives that one the modern
-/// sets its industry can build, one unit type at a time.
+/// companies, favors its best one, and gives that one modern sets, one unit
+/// type at a time: what its industry can build in peace, what it bought
+/// abroad at any time.
 void ai_tend_companies(WorldState& world, const std::string& country, bool at_war) {
   auto& f = world.forces();
   std::uint32_t best = 0;
   double best_experience = -1.0;
   std::vector<std::uint32_t> own;
   for (const auto& c : f.companies()) {
-    if (c.owner != country) continue;
+    if (c.owner != country || world.market().find(c.id)) continue;
     own.push_back(c.id);
     if (c.experience > best_experience) {
       best_experience = c.experience;
@@ -2176,23 +2191,24 @@ void ai_tend_companies(WorldState& world, const std::string& country, bool at_wa
       (void)refill_company(world, id);
     }
   }
-  if (at_war) return;
   const auto* owner = world.find_country(country);
   const double per_musd = money_per_musd(world, country);
-  double top_cost = 0.0;
+  double top_cost = -1.0;  // sets it has bought cost nothing to issue
   UnitKind top = UnitKind::Rifle;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
     const auto kind = static_cast<UnitKind>(k);
     const auto& next = equipment_of(kind, k_generation_modern);
     if (next.generation != k_generation_modern) continue;
     const auto q = refit_quote(world, best, kind, next.id);
+    // At war it only hands out sets it already has.
+    if (at_war && q.from_stock < q.sets) continue;
     if (q.error == ForcesError::None && q.cost_musd > top_cost &&
         owner->treasury > q.cost_musd * per_musd * CompanyParams::k_ai_gear_reserve) {
       top_cost = q.cost_musd;
       top = kind;
     }
   }
-  if (top_cost > 0.0) {
+  if (top_cost >= 0.0) {
     (void)refit_company(world, best, top, equipment_of(top, k_generation_modern).id);
   }
 }
@@ -2298,6 +2314,8 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         (void)develop_site(world, c2.id, best_region, best_kind);
       }
     }
+    // A threat against it, or against an ally it can protect (crisis.hpp).
+    ai_answer_crises(world, country.id);
     // War: an AI with a reason may declare, rarely (fix log item 8).
     if (!at_war_any && map) {
       if (const auto d = ai_war_decision(world, idx, country, ci)) {
@@ -2529,7 +2547,7 @@ void apply_forces_day(WorldState& world) noexcept {
     struct Goods {
       double food{0.0};
       double energy{0.0};
-      int regions{0};
+      double food_reference{0.0};
       double food_need{0.0};
       double fuel_need{0.0};
     };
@@ -2540,12 +2558,11 @@ void apply_forces_day(WorldState& world) noexcept {
       if (it == goods.end()) continue;
       it->second.food += std::max(0.0, r.food);
       it->second.energy += std::max(0.0, r.energy);
-      ++it->second.regions;
+      it->second.food_reference += army_reference_stock(r, &RegionState::food);
     }
     const auto fed = [&](const Goods& g) {
-      if (g.regions == 0) return 1.0;
-      return clamp01(g.food / (ForcesParams::k_army_short_coverage *
-                               EconomyParams::k_default_resource_stock * g.regions));
+      if (!(g.food_reference > 0.0)) return 1.0;
+      return clamp01(g.food / (ForcesParams::k_army_short_coverage * g.food_reference));
     };
 
     // D-055: each country trains only so much a day, shared among its

@@ -10,6 +10,8 @@
 #include "gsg/data/loader.hpp"
 #include "gsg/data/statistics.hpp"
 #include "horizon_bounds.hpp"
+#include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/goods.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
 
@@ -54,6 +56,32 @@ double mean_unemp(const gsg::WorldState& w, const std::string& id) {
   return n ? s / n : 0;
 }
 
+/// Who is short and who can sell (goods.hpp, D-059), for each good: countries
+/// under a day of stock, with room for a government purchase, and with stock
+/// a government may sell; then the makers and what the world makes and uses.
+void print_goods(const gsg::WorldState& w, std::size_t n0) {
+  const char* names[] = {"food", "energy", "materials"};
+  for (std::size_t g = 0; g < gsg::k_goods_count; ++g) {
+    int empty = 0, under = 0, room = 0, sellers = 0, full = 0, dependent = 0;
+    double use = 0, output = 0;
+    for (std::size_t i = 0; i < n0; ++i) {
+      const auto p = gsg::goods_position(w, w.countries()[i].id, g);
+      use += p.use;
+      output += p.output;
+      empty += p.days() < 0.1;
+      under += p.days() < 1.0;
+      room += p.days() < gsg::DiplomacyParams::k_deal_buyer_target_days - 1.0;
+      sellers += p.days() > gsg::DiplomacyParams::k_deal_seller_keep_days + 1.0;
+      full += p.days() > gsg::GoodsParams::k_storage_days - 1.0;
+      dependent += p.self_sufficiency() < 0.95;
+    }
+    std::printf("  %-9s make/use=%.2f short=%d (empty %d) can_buy=%d can_sell=%d full=%d "
+                "make_under_95%%=%d\n",
+                names[g], use > 0 ? output / use : 0.0, under, empty, room, sellers, full,
+                dependent);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -76,7 +104,8 @@ int main(int argc, char** argv) {
     const auto rows = gsg::data::load_statistics_file(
         (root.parent_path() / "statistics" / "indicators.csv").string(), error);
     if (!error.empty()) { std::fprintf(stderr, "statistics: %s\n", error.c_str()); return 2; }
-    (void)gsg::test::horizon::seed_new_game(sim.world(), rows);
+    (void)gsg::test::horizon::seed_new_game(
+        sim.world(), rows, *gsg::load_region_map((root / "region_geo.csv").string()));
   }
   const auto& w = sim.world();
   const std::size_t n0 = w.countries().size();
@@ -89,6 +118,7 @@ int main(int argc, char** argv) {
   }
 
   std::printf("start: countries=%zu regions=%zu\n", n0, w.regions().size());
+  print_goods(w, n0);
   if (!focus.empty()) {
     for (std::size_t i = 0; i < n0; ++i) {
       const auto& c = w.countries()[i];
@@ -161,11 +191,13 @@ int main(int argc, char** argv) {
     struct Row { double score; std::string text; };
     std::vector<Row> rows;
     int any = 0;
+    std::vector<std::pair<double, std::string>> growths;
     for (std::size_t i = 0; i < n0; ++i) {
       const auto& c = w.countries()[i];
       const double gdp = owned_gdp(w, c.id);
       const double growth = prev[i] > 0 ? gdp / prev[i] - 1 : -1;
       const double un = mean_unemp(w, c.id);
+      growths.emplace_back(growth, c.id);
       std::vector<std::string> why;
       if (!gsg::test::horizon::is_crisis_exempt(c.id)) {
         why = gsg::test::horizon::broken_bounds(growth, un, c.inflation, c.debt, c.treasury,
@@ -229,6 +261,12 @@ int main(int argc, char** argv) {
         std::printf(" %s=%d", top[k].second.c_str(), top[k].first);
       std::printf("\n");
     }
+    std::sort(growths.begin(), growths.end());
+    std::printf("  growth: median=%+.2f%% lowest:", 100.0 * growths[growths.size() / 2].first);
+    for (std::size_t k = 0; k < 6 && k < growths.size(); ++k)
+      std::printf(" %s=%+.2f%%", growths[k].second.c_str(), 100.0 * growths[k].first);
+    std::printf("\n");
+    print_goods(w, n0);
     std::sort(rows.begin(), rows.end(), [](auto& a, auto& b) { return a.score > b.score; });
     for (int k = 0; k < show && k < static_cast<int>(rows.size()); ++k)
       std::printf("  %s\n", rows[k].text.c_str());

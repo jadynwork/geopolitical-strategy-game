@@ -2,12 +2,14 @@
 
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/settlement.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace gsg {
@@ -251,33 +253,94 @@ std::string_view diplo_group_name(DiploGroup group) noexcept {
   return "";
 }
 
-ResourceDeal plan_resource_deal(const WorldState& world, std::string_view seller,
-                                std::string_view buyer, DealGood good) {
+namespace {
+
+/// One side of a deal: what the price and size of a shipment depend on.
+struct Trader {
+  std::string_view id;
+  double gdp;
+  double use;    ///< of the good, a day
+  double spare;  ///< what it can sell
+  double room;   ///< what it can store
+};
+
+[[nodiscard]] ResourceDeal price_deal(const WorldState& world, const Trader& seller,
+                                      const Trader& buyer, const GoodInfo& g) {
   ResourceDeal deal;
-  const GoodInfo g = good_info(good);
-  const double buyer_use = daily_use_of(world, buyer, g);
-  if (!(buyer_use > 0.0)) return deal;
-  const double qty = std::min({spare_of(world, seller, g), room_of(world, buyer, g),
-                               buyer_use * DP::k_deal_max_days});
+  if (!(buyer.use > 0.0)) return deal;
+  const double qty = std::min({seller.spare, buyer.room, buyer.use * DP::k_deal_max_days});
   if (!(qty > 0.0)) return deal;
   deal.quantity = qty;
   // A year of a country's use is worth gdp_share of its GDP. The two sides
   // meet halfway between what the good is worth to each (in buyer units).
-  double per_unit = g.gdp_share * world.national_gdp(buyer) /
-                    (buyer_use * MacroParams::k_days_per_year);
-  const double seller_use = daily_use_of(world, seller, g);
-  if (seller_use > 0.0) {
+  double per_unit = g.gdp_share * buyer.gdp / (buyer.use * MacroParams::k_days_per_year);
+  if (seller.use > 0.0) {
     const double seller_value = world.convert_treasury(
-        seller, buyer,
-        g.gdp_share * world.national_gdp(seller) / (seller_use * MacroParams::k_days_per_year));
+        seller.id, buyer.id, g.gdp_share * seller.gdp / (seller.use * MacroParams::k_days_per_year));
     per_unit = 0.5 * (per_unit + seller_value);
   }
-  double factor = 1.0 - EP::k_trade_relation_discount * world.relation_between(seller, buyer);
-  if (world.trade_pact(seller, buyer)) factor -= DP::k_deal_pact_discount;
+  double factor = 1.0 - EP::k_trade_relation_discount * world.relation_between(seller.id, buyer.id);
+  if (world.trade_pact(seller.id, buyer.id)) factor -= DP::k_deal_pact_discount;
   factor = std::clamp(factor, EP::k_trade_price_min_factor, EP::k_trade_price_max_factor);
   deal.price = qty * per_unit * factor;
-  deal.proceeds = world.convert_treasury(buyer, seller, deal.price);
+  deal.proceeds = world.convert_treasury(buyer.id, seller.id, deal.price);
   return deal;
+}
+
+}  // namespace
+
+ResourceDeal plan_resource_deal(const WorldState& world, std::string_view seller,
+                                std::string_view buyer, DealGood good) {
+  const GoodInfo g = good_info(good);
+  const auto trader = [&](std::string_view id) {
+    return Trader{id, world.national_gdp(id), daily_use_of(world, id, g), spare_of(world, id, g),
+                  room_of(world, id, g)};
+  };
+  return price_deal(world, trader(seller), trader(buyer), g);
+}
+
+GoodsBook goods_book(const WorldState& world) {
+  const auto& countries = world.countries();
+  std::unordered_map<std::string_view, std::size_t> index;
+  for (std::size_t i = 0; i < countries.size(); ++i) index.emplace(countries[i].id, i);
+  GoodsBook book;
+  book.rows.resize(countries.size());
+  std::array<GoodInfo, GoodsBook::k_goods> goods{};
+  for (std::size_t i = 0; i < goods.size(); ++i) goods[i] = good_info(static_cast<DealGood>(i));
+  for (const auto& r : world.regions()) {
+    const auto it = index.find(r.country);
+    if (it == index.end()) continue;
+    if (r.rebelling) continue;
+    auto& row = book.rows[it->second];
+    row.gdp += std::max(0.0, r.gdp);
+    for (std::size_t i = 0; i < goods.size(); ++i) {
+      const GoodInfo& g = goods[i];
+      const double use = std::max(0.0, r.population) * g.use_per_population;
+      const double stock = r.*g.stock;
+      row.stock[i] += stock;
+      row.use[i] += use;
+      row.spare[i] += std::max(0.0, stock - use * DP::k_deal_seller_keep_days);
+      row.room[i] += std::max(0.0, use * DP::k_deal_buyer_target_days - stock);
+    }
+  }
+  return book;
+}
+
+ResourceDeal plan_resource_deal(const WorldState& world, const GoodsBook& book,
+                                std::size_t seller, std::size_t buyer, DealGood good) {
+  const auto at = static_cast<std::size_t>(good);
+  if (seller >= book.rows.size() || buyer >= book.rows.size() || at >= GoodsBook::k_goods) {
+    return {};
+  }
+  const auto trader = [&](std::size_t i) {
+    const auto& row = book.rows[i];
+    return Trader{world.countries()[i].id, row.gdp, row.use[at], row.spare[at], row.room[at]};
+  };
+  return price_deal(world, trader(seller), trader(buyer), good_info(good));
+}
+
+double smallest_deal(const GoodsBook& book, std::size_t buyer, DealGood good) noexcept {
+  return book.rows[buyer].use[static_cast<std::size_t>(good)] * DP::k_deal_min_days;
 }
 
 double daily_use_of(const WorldState& world, std::string_view country, DealGood good) noexcept {
@@ -300,8 +363,10 @@ bool carry_out_deal(WorldState& world, std::string_view seller, std::string_view
   ship(world, seller, buyer, good_info(good), deal.quantity);
   b->treasury -= deal.price;
   b->period.trade -= deal.price;
+  b->period.deals -= deal.price;
   s->treasury += deal.proceeds;
   s->period.trade += deal.proceeds;
+  s->period.deals += deal.proceeds;
   bump_relation(world, seller, buyer, DP::k_deal_relation_bonus);
   return true;
 }
@@ -526,6 +591,7 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
     case DiploAction::CancelTradePact:
       res.done = world.set_trade_pact(actor, target, false);
       bump_relation(world, actor, target, -EP::k_pact_cancel_penalty);
+      if (res.done) record_deed(world, actor, Deed::BrokeTradeDeal, target);
       res.message = "Trade agreement with " + them + " cancelled";
       break;
     case DiploAction::SendAid: {
@@ -557,6 +623,7 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
     case DiploAction::LeaveAlliance:
       (void)world.set_stance(actor, target, 0.0);
       res.done = world.set_alliance(actor, target, false);
+      if (res.done) record_deed(world, actor, Deed::BrokeAlliance, target);
       res.message = "Left the alliance with " + them;
       break;
     case DiploAction::ImposeSanctions:
@@ -567,10 +634,14 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
       res.done = world.set_sanction(actor, target, false);
       res.message = "Sanctions on " + them + " lifted";
       break;
-    case DiploAction::DeclareWar:
+    case DiploAction::DeclareWar: {
+      // Judged before the war cuts the ties that make it a betrayal.
+      const Deed deed = judge_war(world, actor, target);
       res.done = declare_war(world, actor, target);
+      if (res.done && deed != Deed::Count) record_deed(world, actor, deed, target);
       res.message = "War declared on " + them;
       break;
+    }
     case DiploAction::MakePeace:
       res.done = accepts(offer_peace(world, actor, target, best_terms(world, actor, target)));
       res.message = "Peace made with " + them;

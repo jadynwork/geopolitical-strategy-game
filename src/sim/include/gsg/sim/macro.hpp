@@ -90,6 +90,10 @@ struct MacroParams {
   static inline double k_default_tax_revenue_share = 0.20;
   /// Starting treasury as a share of yearly GDP (no cash data exists).
   static inline double k_starting_cash_share = 0.05;
+  /// Rise of debt/GDP over its start (as a share of it) at which a country no
+  /// longer borrows to keep that cash (D-063). Below it the cash kept shrinks
+  /// in proportion.
+  static inline double k_reserve_debt_drift = 0.05;
 
   /// Days between settlements (the design map settles the economy monthly).
   static constexpr std::uint32_t k_settle_days = 30;

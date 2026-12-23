@@ -2,6 +2,7 @@
 
 #include "gsg/data/statistics.hpp"
 #include "gsg/data/types.hpp"
+#include "gsg/sim/espionage.hpp"
 #include "gsg/sim/external.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/industry.hpp"
@@ -9,8 +10,12 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/market.hpp"
+#include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/offers.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/rng.hpp"
+#include "gsg/sim/world_bodies.hpp"
 
 #include <array>
 #include <cstddef>
@@ -217,6 +222,10 @@ namespace gsg {
 ///     (single daily charge; last_debt_interest stores it for --report)
 ///   if treasury >= interest: treasury -= interest
 ///   else: unpaid_interest = interest - treasury; treasury = 0; debt += unpaid_interest
+///   fiscally calibrated countries keep a reserve of k_starting_cash_share of
+///     GDP (D-063), less as debt climbs over its start: below it, cash the
+///     budget used today is borrowed back, and a surplus fills the reserve
+///     before it pays debt
 ///   surplus = max(0, income - costs - interest paid in cash)
 ///     pays debt, limited by remaining treasury (the prior cash buffer stays;
 ///     included in the debt_repayment contribution)
@@ -532,6 +541,8 @@ namespace gsg {
 ///     stocked region keeps the old output; an empty basket cuts output by
 ///     k_shortage_output_cut
 ///     rebelling regions produce 0
+///   a new game replaces the output, sharing and trade rules below with the
+///     ones in goods.hpp (seed_goods_output); these stay for unseeded worlds
 ///   each day: food -= daily_use_food; food = max(0, food); same for energy/materials
 ///   domestic sharing (same country, non-rebelling only; deterministic order):
 ///     reserve_X = daily_use_X * k_resource_shortage_coverage_days
@@ -1113,6 +1124,9 @@ struct EconomyPeriod {
   double debt_repayment{0.0};
   double borrowing{0.0};
   double trade{0.0};
+  /// Of `trade`, single payments: a goods deal, an arms order, a hiring fee.
+  /// Not a flow to count by the year.
+  double deals{0.0};
   double trade_borrowing{0.0};
   /// Stage 2: real value of debt lost to inflation this day (debt is nominal).
   double debt_inflation_erosion{0.0};
@@ -1183,7 +1197,9 @@ struct CountryState {
   double goods_exports{0.0};
   double goods_imports{0.0};
   /// Population-weighted domestic prices after the latest resource day.
-  /// 1 is neutral (stock at a one-day reserve). Ephemeral; not saved.
+  /// 1 is neutral (stock at a one-day reserve). Saved while any is above 1,
+  /// because the next day's inflation, tax and politics read it; omitted from
+  /// equality.
   double domestic_food_price{1.0};
   double domestic_energy_price{1.0};
   double domestic_materials_price{1.0};
@@ -1427,6 +1443,12 @@ struct RegionState {
   /// Battle damage still standing in the region, in [0, 1] (saved from v51;
   /// docs/INERTIA_ARCHITECTURE.md 2.8). Not yet read by the simulation.
   double war_damage{0.0};
+  /// Output of food, energy and materials as a multiple of the region's own
+  /// use, before infrastructure, research, programs and sites (goods.hpp). Set for a
+  /// new game by seed_goods_output; false keeps the old even output. Saved as
+  /// an optional key.
+  std::array<double, 3> goods_yield{1.0, 1.0, 1.0};
+  bool goods_yield_set{false};
   /// Unrest change on the latest day, by cause. Sums to the day's change.
   /// Ephemeral; not saved; omitted from equality. Reset each advance_day.
   UnrestCauses unrest_causes{};
@@ -1448,7 +1470,8 @@ struct RegionState {
            a.unemployment_offset == b.unemployment_offset &&
            a.unemployment_offset_set == b.unemployment_offset_set &&
            a.chronic_unrest == b.chronic_unrest && a.war_damage == b.war_damage &&
-           a.grievances == b.grievances;
+           a.grievances == b.grievances && a.goods_yield == b.goods_yield &&
+           a.goods_yield_set == b.goods_yield_set;
   }
 };
 
@@ -1514,6 +1537,11 @@ public:
   /// Starting program levels from the PR 16 pack (D-017): research from R&D
   /// spending / GDP. Returns the number of countries seeded.
   std::size_t seed_starting_programs(const std::vector<data::StatRow>& rows);
+  /// What each region makes of food, energy and materials, from its farmland
+  /// and deposits (goods.hpp, D-059). Call once for a new game, after
+  /// from_world_data. Regions missing from the map make only the base share.
+  /// Returns the number of regions found on the map.
+  std::size_t seed_goods_output(const RegionMap& map);
 
   [[nodiscard]] const std::vector<CountryState>& countries() const noexcept { return countries_; }
   [[nodiscard]] const std::vector<RegionState>& regions() const noexcept { return regions_; }
@@ -1641,10 +1669,30 @@ public:
   /// What AI countries have offered the player (offers.hpp).
   [[nodiscard]] const OffersState& offers() const noexcept { return offers_; }
   [[nodiscard]] OffersState& offers() noexcept { return offers_; }
+  /// Contracts signed on the market (market.hpp).
+  [[nodiscard]] const MarketState& market() const noexcept { return market_; }
+  [[nodiscard]] MarketState& market() noexcept { return market_; }
+  /// Spy networks and services (espionage.hpp).
+  [[nodiscard]] const EspionageState& espionage() const noexcept { return espionage_; }
+  [[nodiscard]] EspionageState& espionage() noexcept { return espionage_; }
+  /// Nuclear arsenals, programs and warnings (nuclear.hpp).
+  [[nodiscard]] const NuclearState& nuclear() const noexcept { return nuclear_; }
+  [[nodiscard]] NuclearState& nuclear() noexcept { return nuclear_; }
+  /// The UN Security Council and IMF loans (world_bodies.hpp).
+  [[nodiscard]] const WorldBodiesState& bodies() const noexcept { return bodies_; }
+  [[nodiscard]] WorldBodiesState& bodies() noexcept { return bodies_; }
+  /// What the world holds against each country (reputation.hpp).
+  [[nodiscard]] const ReputationState& reputation() const noexcept { return reputation_; }
+  [[nodiscard]] ReputationState& reputation() noexcept { return reputation_; }
 
   void clear() noexcept {
     forces_.clear();
     offers_ = {};
+    market_ = {};
+    espionage_ = {};
+    nuclear_ = {};
+    bodies_ = {};
+    reputation_ = {};
     countries_.clear();
     regions_.clear();
     relations_.clear();
@@ -1698,6 +1746,11 @@ public:
   void apply_relations_day() noexcept;
   void apply_resources_day() noexcept;
   void apply_international_trade_day() noexcept;
+  /// Output, use and sharing for worlds with and without seeded output, and
+  /// private trade for seeded ones (goods.hpp).
+  void apply_goods_output_day() noexcept;
+  void apply_even_output_day() noexcept;
+  void apply_private_trade_day() noexcept;
   /// Trade agreement income for both partners (called at the end of
   /// apply_international_trade_day, after its period reset).
   void apply_trade_pacts_day() noexcept;
@@ -1737,7 +1790,9 @@ public:
            a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
            a.wars_ == b.wars_ && a.trade_pacts_ == b.trade_pacts_ &&
            a.player_country_id_ == b.player_country_id_ &&
-           a.forces_ == b.forces_ && a.offers_ == b.offers_;
+           a.forces_ == b.forces_ && a.offers_ == b.offers_ &&
+           a.market_ == b.market_ && a.espionage_ == b.espionage_ &&
+           a.reputation_ == b.reputation_ && a.nuclear_ == b.nuclear_ && a.bodies_ == b.bodies_;
   }
 
 private:
@@ -1752,6 +1807,7 @@ private:
   [[nodiscard]] std::size_t find_country_index(std::string_view id) const noexcept;
   [[nodiscard]] static std::size_t pair_index(std::size_t i, std::size_t j,
                                              std::size_t n) noexcept;
+  [[nodiscard]] bool goods_seeded() const noexcept;
   [[nodiscard]] bool trade_blocked_between(std::size_t a, std::size_t b) const noexcept;
 
   std::vector<CountryState> countries_;
@@ -1769,6 +1825,11 @@ private:
   std::string player_country_id_;
   ForcesState forces_;
   OffersState offers_;
+  MarketState market_;
+  EspionageState espionage_;
+  NuclearState nuclear_;
+  WorldBodiesState bodies_;
+  ReputationState reputation_;
 };
 
 } // namespace gsg

@@ -136,8 +136,9 @@ struct NextMilestone {
 [[nodiscard]] gsg::ui::MeterView engine_meter(const gsg::WorldState& world,
                                               const gsg::CountryState& c, int engine);
 
-/// The newest milestone of the last 30 days as the tag right of the tabs, the
-/// player's own first (P3b).
+/// The tag right of the tabs: a threat of war, else hired troops that went
+/// home, else the newest milestone of the last 30 days, the player's own first
+/// (P3b).
 void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& world);
 
 } // namespace gsg::game

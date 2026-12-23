@@ -468,7 +468,11 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     supply_depots_ = f.depots().size();
   }
   const SupplyMap& player_supply = supply_;
-  paint_crisis_borders(image, world, proj); // under the companies
+  // Under the companies. The lanes belong to the globe, not a state's view.
+  refresh_sea_lanes(sea_lanes_, world);
+  const bool show_lanes = !proj.region_view && !proj.site;
+  if (show_lanes) paint_sea_lanes(image, world, proj, sea_lanes_);
+  paint_crisis_borders(image, world, proj);
 
   std::unordered_map<std::string_view, const RegionState*> regions;
   regions.reserve(world.regions().size() * 2);
@@ -997,6 +1001,12 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     for (const auto& p : stands) avoid.push_back({p.x - 34.f, p.y - 50.f, 68.f, 66.f});
     tacmap::paint_towns(image, marks, towns_named, avoid,
                         static_cast<float>(gsg::ui::scale_for_window(image.width(), image.height())));
+  }
+  if (show_lanes) {
+    // Above the companies; the pointer counts unless a badge or panel has it.
+    bool covered = hovered_id_ != 0 || hovered_marker != 0;
+    for (const auto& r : last_panels) covered = covered || in_rect(r, pointer_x_, pointer_y_);
+    paint_strait_notes(image, world, proj, sea_lanes_, covered ? -1000 : pointer_x_, pointer_y_);
   }
 }
 

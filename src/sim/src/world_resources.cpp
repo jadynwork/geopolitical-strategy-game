@@ -27,6 +27,37 @@ void WorldState::apply_population_day() noexcept {
 }
 
 void WorldState::apply_resources_day() noexcept {
+  if (goods_seeded()) {
+    apply_goods_output_day();
+  } else {
+    apply_even_output_day();
+  }
+
+  // 3) International trade for remaining shortages.
+  apply_international_trade_day();
+
+  // 4) Shortage / empty penalties after sharing + trade.
+  for (auto& region : regions_) {
+    const double food_use =
+        region.population * EconomyParams::k_food_consumption_per_population;
+    const double food_before = region.unrest;
+    if (region.food == 0.0) {
+      region.unrest = clamp01(region.unrest + EconomyParams::k_food_empty_unrest);
+    } else {
+      const double food_reserve =
+          food_use * EconomyParams::k_resource_shortage_coverage_days;
+      if (food_reserve > 0.0 && region.food < food_reserve) {
+        const double severity = 1.0 - (region.food / food_reserve);
+        region.unrest = clamp01(
+            region.unrest + EconomyParams::k_food_shortage_unrest * severity);
+      }
+    }
+    note_unrest(region, UnrestCause::FoodShortage, food_before);
+  }
+  apply_resource_gdp_penalties_day();
+}
+
+void WorldState::apply_even_output_day() noexcept {
   // 1) Differentiated regional production (non-rebelling), then consumption.
   for (auto& region : regions_) {
     const auto* country = find_country(region.country);
@@ -131,29 +162,6 @@ void WorldState::apply_resources_day() noexcept {
   share_one(&RegionState::materials, [](const RegionState& r) {
     return r.population * EconomyParams::k_materials_consumption_per_population;
   });
-
-  // 3) International trade for remaining shortages.
-  apply_international_trade_day();
-
-  // 4) Shortage / empty penalties after sharing + trade.
-  for (auto& region : regions_) {
-    const double food_use =
-        region.population * EconomyParams::k_food_consumption_per_population;
-    const double food_before = region.unrest;
-    if (region.food == 0.0) {
-      region.unrest = clamp01(region.unrest + EconomyParams::k_food_empty_unrest);
-    } else {
-      const double food_reserve =
-          food_use * EconomyParams::k_resource_shortage_coverage_days;
-      if (food_reserve > 0.0 && region.food < food_reserve) {
-        const double severity = 1.0 - (region.food / food_reserve);
-        region.unrest = clamp01(
-            region.unrest + EconomyParams::k_food_shortage_unrest * severity);
-      }
-    }
-    note_unrest(region, UnrestCause::FoodShortage, food_before);
-  }
-  apply_resource_gdp_penalties_day();
 }
 
 namespace {
@@ -243,6 +251,7 @@ void WorldState::apply_international_trade_day() noexcept {
   for (auto& country : countries_) {
     country.last_trade_balance = 0.0;
     country.period.trade = 0.0;
+    country.period.deals = 0.0;
     country.period.trade_borrowing = 0.0;
     country.last_food_exported = 0.0;
     country.last_food_imported = 0.0;
@@ -252,35 +261,13 @@ void WorldState::apply_international_trade_day() noexcept {
     country.last_materials_imported = 0.0;
   }
 
-  auto pay = [](CountryState& buyer, CountryState& seller, double payment) {
-    if (payment <= 0.0) {
-      return;
-    }
-    // Stage 3: once a country keeps its budget in GDP units, resource trade
-    // is settled by its private sector, not its treasury. The trade still
-    // shows in the external balance and in GDP (net exports, prices).
-    buyer.last_trade_balance -= payment;
-    seller.last_trade_balance += payment;
-    if (!seller.macro.fiscal_calibrated()) {
-      seller.treasury = clamp_low_zero(seller.treasury + payment);
-      seller.period.trade += payment;
-    }
-    if (buyer.macro.fiscal_calibrated()) {
-      return;
-    }
-    if (buyer.treasury >= payment) {
-      buyer.treasury -= payment;
-      buyer.period.trade -= payment;
-    } else {
-      const double unpaid = payment - buyer.treasury;
-      buyer.period.trade -= buyer.treasury;
-      buyer.period.trade_borrowing += unpaid;
-      buyer.debt = clamp_low_zero(buyer.debt + unpaid);
-      buyer.treasury = 0.0;
-    }
-  };
+  if (goods_seeded()) {
+    apply_private_trade_day();
+    apply_trade_pacts_day();
+    return;
+  }
 
-  auto trade_one = [this, &pay](double RegionState::*stock_member, double consumption,
+  auto trade_one = [this](double RegionState::*stock_member, double consumption,
                                 double base_price, double CountryState::*exported_member,
                                 double CountryState::*imported_member) {
     const auto use_of = [consumption](const RegionState& region) {
@@ -331,7 +318,7 @@ void WorldState::apply_international_trade_day() noexcept {
                 clamp_low_zero(regions_[di].*stock_member - x);
             regions_[ri].*stock_member =
                 clamp_low_zero(regions_[ri].*stock_member + x);
-            pay(countries_[bi], countries_[si], payment);
+            settle_goods_payment(countries_[bi], countries_[si], payment);
             countries_[si].*exported_member =
                 clamp_low_zero(countries_[si].*exported_member + x);
             countries_[bi].*imported_member =

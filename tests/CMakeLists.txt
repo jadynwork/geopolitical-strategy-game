@@ -41,12 +41,17 @@ add_executable(gsg_tests
   test_sanctions.cpp
   test_war.cpp
   test_diplomacy.cpp
+  test_market.cpp
   test_offers.cpp
   test_crisis.cpp
+  test_espionage.cpp
+  test_nuclear.cpp
+  test_world_bodies.cpp
   test_forces.cpp
   test_civil_war.cpp
   test_companies.cpp
   test_scale.cpp
+  test_sea.cpp
   test_supply.cpp
   test_settlement.cpp
   test_rules.cpp
@@ -65,6 +70,7 @@ add_executable(gsg_tests
   test_gdp.cpp
   test_trend_growth.cpp
   test_sectors.cpp
+  test_goods.cpp
   test_goods_trade.cpp
   test_economy_horizon.cpp
   test_macro.cpp
