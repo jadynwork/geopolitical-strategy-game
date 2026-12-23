@@ -624,12 +624,115 @@ void test_diplomacy_page() {
   gsg::ui::layout_play_hud(hud, 1280, 720);
   expect(card && card->bounds.height < tall, "diplomacy card shrinks when there is less to say");
 
+  // The peace card at its fullest still fits a 720p window under a full
+  // Diplomacy card, and nothing on it overlaps.
+  fill_sample_labels(hud);
+  for (const auto& m : hud.diplo_exhaustion) gsg::ui::set_meter_visible(hud, m, true);
+  gsg::ui::set_peace_card(hud, true);
+  for (std::size_t i = 0; i < hud.peace.rows.size(); ++i) {
+    gsg::ui::set_peace_row(hud, i, "R" + std::to_string(i),
+                           "Provincia Autonoma di Trento e del Lago Maggiore", "They keep",
+                           "Give back", i % 2 == 0);
+  }
+  (void)hud.ui.set_label_text(hud.peace.more_label, "6 to 10 of 12 regions");
+  gsg::ui::set_meter_visible(hud, hud.peace.ask, true);
+  for (const auto id : {hud.peace.more_label, hud.peace.more_btn, hud.peace.best_btn, hud.peace_btn}) {
+    gsg::ui::set_content_visible(hud, id, true);
+  }
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  const auto* peace_panel = widget_of(hud, hud.peace.panel);
+  expect(peace_panel && card && peace_panel->bounds.y >= card->bounds.y + card->bounds.height,
+         "the peace card sits under the Diplomacy card");
+  expect_in_window(peace_panel, "the peace card fits a 1280x720 window");
+  for (const auto& row : hud.peace.rows) {
+    const auto* name = widget_of(hud, row.name);
+    const auto* keep = widget_of(hud, row.keep_btn);
+    const auto* back = widget_of(hud, row.back_btn);
+    expect_clear(keep, back, "the two choices do not overlap");
+    expect(name && keep &&
+               name->bounds.x + gsg::text::measure(name->text).width <= keep->bounds.x,
+           "a long region name stops before the choices");
+  }
+  expect_clear(widget_of(hud, hud.peace.best_btn), widget_of(hud, hud.peace_btn),
+               "best deal and offer peace do not overlap");
+  gsg::ui::set_peace_card(hud, false);
+  expect(!shown_widget(hud, hud.peace.panel) && !shown_widget(hud, hud.peace_btn),
+         "the peace card hides whole");
+
   gsg::ui::set_content_visible(hud, hud.peace_btn, true);
   expect(shown_widget(hud, hud.peace_btn), "offer peace shows once the country is at war");
   layout_at_720(hud, gsg::ui::PlayTab::Globe);
   expect(!shown_widget(hud, hud.peace_btn), "diplomacy buttons hide on other pages");
   layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
   expect(shown_widget(hud, hud.peace_btn), "offer peace returns while it applies");
+}
+
+void test_offers_card() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  const auto& card = hud.offers;
+  expect(!shown_widget(hud, card.panel), "no offers, no card");
+  gsg::ui::set_offers(hud, {{"Canada: trade agreement", "55 days", gsg::ui::TextStyle::Muted},
+                            {"Bosnia and Herzegovina: buys your materials", "9 days",
+                             gsg::ui::TextStyle::Warning}});
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* panel = widget_of(hud, card.panel);
+  expect(shown_widget(hud, card.panel), "offers show on the Diplomacy page");
+  expect_in_window(panel, "offers card fits the window");
+  expect_clear(widget_of(hud, hud.diplo_panel), panel, "offers sit under the Diplomacy card");
+  for (std::size_t i = 0; i < 2; ++i) {
+    const auto& row = card.rows[i];
+    for (const auto id : {row.swatch, row.text, row.when, row.button}) {
+      expect_inside(panel, widget_of(hud, id), "offer row stays inside its card");
+    }
+    expect_clear(widget_of(hud, row.text), widget_of(hud, row.when), "offer text clears its days");
+    expect(gsg::ui::offer_row_for_button(hud, row.button) == i, "a row's button names the row");
+  }
+  expect(!shown_widget(hud, card.rows[2].button), "unused rows stay hidden");
+  expect(widget_of(hud, hud.tab_buttons[3])->text == "Diplomacy (2)", "the tab counts offers");
+  layout_at_720(hud, gsg::ui::PlayTab::Globe);
+  expect(!shown_widget(hud, card.panel), "offers hide on other pages");
+  gsg::ui::set_offers(hud, {});
+  expect(widget_of(hud, hud.tab_buttons[3])->text == "Diplomacy", "no offers, no count");
+}
+
+void test_decision_card() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  const auto& d = hud.decision;
+  expect(!d.open && !shown_widget(hud, d.panel), "decision card starts closed");
+  gsg::ui::DecisionView view;
+  view.who = "Canada";
+  view.when = "60 days to answer";
+  view.title = "Proposes an alliance";
+  view.reason = "They want an army like yours on their side";
+  view.lines = {{gsg::text::Icon::Shield, "Their army helps deter an attack on you",
+                 gsg::ui::TextStyle::Good},
+                {gsg::text::Icon::Target, "Your companies may cross their land", gsg::ui::TextStyle::Good}};
+  view.note = "Saying no cools relations a little";
+  gsg::ui::open_decision(hud, 7, view);
+  for (const auto& [w, h] : {std::pair{1024, 640}, std::pair{1280, 720}, std::pair{1920, 1080}}) {
+    gsg::ui::layout_play_hud(hud, w, h);
+    const auto* panel = widget_of(hud, d.panel);
+    expect(shown_widget(hud, d.panel) && d.subject == 7, "decision card opens");
+    expect(panel && panel->bounds.x >= 0 && panel->bounds.y >= 0 &&
+               (panel->bounds.y + panel->bounds.height) * hud.ui.scale() <= h &&
+               (panel->bounds.x + panel->bounds.width) * hud.ui.scale() <= w,
+           "decision card fits the window");
+    for (const auto id : {d.who, d.when, d.title, d.reason, d.lines[0].text, d.lines[1].text,
+                          d.note, d.accept_btn, d.decline_btn, d.later_btn}) {
+      expect_inside(panel, widget_of(hud, id), "decision content stays inside the card");
+    }
+    expect_clear(widget_of(hud, d.note), widget_of(hud, d.accept_btn), "the note clears the buttons");
+    const auto& b = panel->bounds;
+    const auto px = [&](int v) { return static_cast<int>(v * hud.ui.scale()) + 1; };
+    expect(gsg::ui::decision_contains(hud, px(b.x + 5), px(b.y + 5)) &&
+               !gsg::ui::decision_contains(hud, px(b.x - 9), px(b.y + 5)),
+           "clicks on the card and beside it are told apart");
+  }
+  expect(!shown_widget(hud, d.lines[2].text), "unused lines stay hidden");
+  gsg::ui::close_decision(hud);
+  expect(!d.open && !shown_widget(hud, d.panel) && !shown_widget(hud, d.accept_btn),
+         "decision card closes");
 }
 
 gsg::ui::CrisisCardView sample_crisis() {
@@ -885,6 +988,8 @@ void test_play_hud_layout() {
   test_title_label_size();
   test_section_icons();
   test_diplomacy_page();
+  test_offers_card();
+  test_decision_card();
   test_crisis_card();
   test_country_menu();
   test_military_and_trade_pages();

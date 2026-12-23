@@ -140,13 +140,12 @@ Gpu make_gpu(bool hardware) {
   return g;
 }
 
-// Same staging as tools/battle_shot.cpp: select a squad member, hover the
-// best cover tile, freeze a few bursts of tracers.
+// Same staging as tools/battle_shot.cpp: select a squad member and hover the
+// best cover.
 void stage(gsg::tactical::BattleScreen& screen, gsg::draw::Image& img) {
   screen.render(img);
   screen.debug_select(2);
   screen.debug_hover_cover();
-  screen.debug_ambient(8);
 }
 
 }  // namespace
@@ -165,7 +164,6 @@ int main(int argc, char** argv) {
     };
 
     (void)gsg::text::load_font_file(GSG_UI_FONT_PATH);
-    (void)gsg::tactical::load_battle_fonts(GSG_MONO_FONT_PATH, GSG_MONO_BOLD_FONT_PATH);
 
     Gpu g = make_gpu(hardware);
     gsg::render::BattleGpu battle_gpu;
@@ -220,13 +218,10 @@ int main(int argc, char** argv) {
                                             IID_PPV_ARGS(&readback)),
           "readback");
 
-    gsg::tactical::BattleScreenOptions opt;
-    opt.player_label = "MALI [MLI]";
-    opt.army_strength = 0;
     for (const Scene& sc : k_scenes) {
       auto setup = gsg::tactical::make_sample_setup(sc.seed);
       setup.terrain = sc.terrain;
-      gsg::tactical::BattleScreen screen(setup, opt);
+      gsg::tactical::BattleScreen screen(setup);
       gsg::draw::Image img(k_width, k_height);
       stage(screen, img);
 

@@ -160,6 +160,109 @@ struct CountryMenu {
   std::string target;
 };
 
+/// One thing a decision would bring: an icon and a few words.
+struct DecisionLine {
+  gsg::text::Icon icon = gsg::text::Icon::Target;
+  std::string text;
+  TextStyle tone = TextStyle::Body;
+};
+
+/// What the decision card says. `who` sits in the heading band beside the
+/// country's swatch, with `when` at its right.
+struct DecisionView {
+  std::string who;
+  std::string when;
+  gsg::text::Icon icon = gsg::text::Icon::Flag;
+  std::string title;   ///< what is on the table, in large type
+  std::string reason;  ///< why
+  std::vector<DecisionLine> lines;
+  std::string note;    ///< small print, what refusing costs
+  std::string accept = "Accept";
+  std::string decline = "Decline";
+  std::string later = "Decide later";
+};
+
+inline constexpr std::size_t k_decision_lines = 5;
+
+/// A card in the middle of the screen, over every page, for a choice someone
+/// else put to the player. Made once and hidden; `open_decision` fills it.
+struct DecisionCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId swatch = k_invalid_id;
+  WidgetId who = k_invalid_id;
+  WidgetId when = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId reason = k_invalid_id;
+  struct Line {
+    WidgetId icon = k_invalid_id;
+    WidgetId text = k_invalid_id;
+  };
+  std::array<Line, k_decision_lines> lines{};
+  WidgetId note = k_invalid_id;
+  WidgetId accept_btn = k_invalid_id;
+  WidgetId decline_btn = k_invalid_id;
+  WidgetId later_btn = k_invalid_id;
+  bool open = false;
+  /// The caller's id for what is being decided.
+  std::uint32_t subject = 0;
+};
+
+inline constexpr std::size_t k_offer_rows = 3;
+
+/// Open offers from other countries, under the Diplomacy card.
+struct OffersCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  gsg::text::Icon glyph = gsg::text::Icon::Flag;
+  struct Row {
+    WidgetId swatch = k_invalid_id;
+    WidgetId text = k_invalid_id;
+    WidgetId when = k_invalid_id;
+    WidgetId button = k_invalid_id;
+  };
+  std::array<Row, k_offer_rows> rows{};
+};
+
+struct OfferRowView {
+  std::string text;
+  std::string when;
+  TextStyle when_tone = TextStyle::Muted;
+};
+
+inline constexpr std::size_t k_peace_rows = 5;
+
+/// Peace terms with the country on the Diplomacy page, shown only while the
+/// player is at war with it: one row per region the two took from each other,
+/// with who gets it. The player's choices live here until the war ends.
+struct PeaceCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  WidgetId answer = k_invalid_id;  ///< "They accept: it is exhausted"
+  struct Row {
+    WidgetId swatch = k_invalid_id;  ///< colour of who gets the region
+    WidgetId name = k_invalid_id;
+    WidgetId keep_btn = k_invalid_id;  ///< stays with who holds it now
+    WidgetId back_btn = k_invalid_id;  ///< goes back to its owner
+    std::string region;                ///< caller's region id, empty when unused
+  };
+  std::array<Row, k_peace_rows> rows{};
+  WidgetId more_label = k_invalid_id;  ///< "1 to 5 of 12"
+  WidgetId more_btn = k_invalid_id;
+  Meter ask;  ///< what the terms cost them, with a tick at their limit
+  WidgetId best_btn = k_invalid_id;
+  bool on = false;
+  std::string target;
+  /// The player asked for the best deal, even if it costs them land.
+  bool best = false;
+  /// Region id and whether it stays with its holder, once the player has
+  /// chosen for themselves.
+  std::vector<std::pair<std::string, bool>> choices;
+  std::size_t first = 0;  ///< first region on view
+};
+
 /// One answer to a crisis: a button, what it does to the risk of war, and what
 /// it costs (or why it is closed).
 struct CrisisAction {
@@ -291,10 +394,16 @@ struct PlayHud {
   WidgetId war_btn = k_invalid_id;
   WidgetId peace_btn = k_invalid_id;
   WidgetId alliance_btn = k_invalid_id;
+  /// Under the Diplomacy card. `peace_btn` sits on it.
+  PeaceCard peace;
 
   CrisisCard crisis;
 
+  /// Hidden while nobody has an offer open.
+  OffersCard offers;
+
   CountryMenu country_menu;
+  DecisionCard decision;
 
   /// One column each.
   std::vector<PlayCard> military;
@@ -374,6 +483,15 @@ void hide_crisis_card(PlayHud& hud);
 void set_diplo_lines(PlayHud& hud,
                      const std::vector<std::pair<std::string, TextStyle>>& lines);
 
+/// Show or hide the peace card's frame, heading and answer.
+void set_peace_card(PlayHud& hud, bool on);
+
+/// Fill a row of the peace card. An empty `region` hides it. `stays`: the
+/// region stays with who holds it now.
+void set_peace_row(PlayHud& hud, std::size_t index, std::string_view region,
+                   std::string_view name, std::string_view keep_text,
+                   std::string_view back_text, bool stays);
+
 /// `text` cut with "..." so it is at most `max_width` pixels wide.
 [[nodiscard]] std::string elide(std::string_view text, int max_width, int px = 0);
 
@@ -392,6 +510,21 @@ void close_country_menu(PlayHud& hud);
 
 /// True when (x, y) is over the open menu.
 [[nodiscard]] bool country_menu_contains(const PlayHud& hud, int x, int y);
+
+/// Fill the Offers card, oldest first; no rows hides it. Rows past
+/// k_offer_rows are dropped. The Diplomacy tab shows how many are open.
+void set_offers(PlayHud& hud, const std::vector<OfferRowView>& rows);
+
+/// Row of the Offers card whose button this is.
+[[nodiscard]] std::optional<std::size_t> offer_row_for_button(const PlayHud& hud, WidgetId id);
+
+/// Show the decision card, or refill it in place. `layout_play_hud` keeps it
+/// in the middle of the window.
+void open_decision(PlayHud& hud, std::uint32_t subject, const DecisionView& view);
+void close_decision(PlayHud& hud);
+
+/// True when (x, y), in window pixels, is over the open card.
+[[nodiscard]] bool decision_contains(const PlayHud& hud, int x, int y);
 
 /// Outcome line at the bottom of the menu (good = green, else red).
 void set_country_menu_result(PlayHud& hud, std::string_view text, bool good);

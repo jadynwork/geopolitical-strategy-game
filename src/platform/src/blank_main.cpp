@@ -51,7 +51,6 @@
 #include "gsg/game/play_pages.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -1130,6 +1129,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::uint64_t day = 0;
     } diplo_reply;
     CrisisFocus crisis_focus;
+    // Time was running when an offer came in, so it runs on once answered.
+    bool resume_after_offer = false;
     int law_hint = -1;  // law row under the pointer; its effects show instead
     auto refresh_playing_labels = [&] {
       refresh_top_bar(hud, sim.world(), sim_time);
@@ -1156,6 +1157,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           diplo_reply.text.clear();
         }
       }
+      refresh_offers(hud, sim.world());
       refresh_info_cards(hud, sim.world());
       // Place the top bar from the strings just written so a longer frame
       // time cannot sit on top of Regions or the Save button.
@@ -1170,6 +1172,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       grab_point.reset();
       was_primary_down = false;
       gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Globe);
+      gsg::ui::close_decision(hud);
+      resume_after_offer = false;
       reset_player_graphs(player_graphs, sim.world());
       warroom.reset();
       // Fight manually opens the tactical battle layer.
@@ -1426,6 +1430,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       }
     };
 
+    // The card an AI country's offer comes on. Answering it, or putting it off,
+    // lets time run on if the offer was what stopped it.
+    auto finish_offer = [&](std::optional<bool> accept) {
+      if (accept) {
+        (void)hud.ui.set_label_text(hud.message_label,
+                                    answer_offer(hud, sim.world(), *accept));
+        refresh_country_menu();
+      } else {
+        gsg::ui::close_decision(hud);
+      }
+      if (std::exchange(resume_after_offer, false) && sim_time.clock().paused()) {
+        sim_time.toggle_pause();
+      }
+      dirty = true;
+    };
+
     // Sim region at a latitude / longitude ("" over sea).
     auto region_of_latlon = [&](double lat, double lon) -> std::string {
       const auto place = border_index.query(lat, lon);
@@ -1542,24 +1562,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::uint64_t battle_counter = 0;
     // Engagement the open battle was started for (0 = sample battle).
     std::uint32_t battle_engagement = 0;
-    auto battle_options = [&] {
-      gsg::tactical::BattleScreenOptions bopt;
-      const auto* pc = sim.world().find_country(sim.world().player_country());
-      std::string label = pc ? (pc->name.empty() ? pc->id : pc->name) : "PLAYER";
-      std::transform(label.begin(), label.end(), label.begin(), [](unsigned char ch) {
-        return static_cast<char>(std::toupper(ch));
-      });
-      if (pc) {
-        label += " [" + pc->id + "]";
-      }
-      bopt.player_label = label;
-      bopt.build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
-      if (pc) {
-        bopt.army_strength = pc->army_strength;
-        bopt.strength_per_soldier = gsg::ForcesParams::k_strength_per_soldier;
-      }
-      return bopt;
-    };
     // Fix log item 23: the battle view draws on DX12 when its pipeline
     // builds (real sun shadows, same look as the CPU renderer). The CPU
     // renderer stays as the fallback; GSG_BATTLE_CPU=1 forces it.
@@ -1806,17 +1808,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           gsg::ui::layout_play_hud(hud, window.width(), window.height());
           dirty = true;
         }
+        // A new offer from an AI country holds time too, once nothing more
+        // urgent is on screen.
+        if (!hud.decision.open && !hud.country_menu.open &&
+            !warroom.wants_pause(sim.world())) {
+          if (const auto offer = unseen_offer(sim.world())) {
+            resume_after_offer = !sim_time.clock().paused();
+            sim_time.pause();
+            (void)show_offer(hud, sim.world(), *offer);
+            gsg::ui::layout_play_hud(hud, window.width(), window.height());
+            dirty = true;
+          }
+        }
         sim.clock().set_paused(sim_time.clock().paused());
         sim.clock().set_speed(sim_time.clock().speed());
 
         // B starts a sample engagement (debug entry until the companies
         // layer raises real ones).
         if (keys.had_input && keys.pressed.find('B') != std::string::npos) {
-          const auto bopt = battle_options();
           ++battle_counter;
           auto setup = gsg::tactical::make_sample_setup(
               static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
-          battle = std::make_unique<gsg::tactical::BattleScreen>(setup, bopt);
+          battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
           enable_battle_gpu(*battle);
           battle_engagement = 0;
           continue;
@@ -1844,7 +1857,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 sim.world(), region, rmap ? rmap->find(region) : nullptr,
                 static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
             sim_time.pause();
-            battle = std::make_unique<gsg::tactical::BattleScreen>(setup, battle_options());
+            battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
             enable_battle_gpu(*battle);
             battle_engagement = 0;
             continue;
@@ -1907,7 +1920,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           // Escape first closes war-room cards and orders, then the menu.
           if (keys.menu_back) {
-            if (hud.country_menu.open) {
+            if (hud.decision.open) {
+              finish_offer(std::nullopt);
+            } else if (hud.country_menu.open) {
               gsg::ui::close_country_menu(hud);
               dirty = true;
             } else if (warroom.on_key(sim.world(), 27)) {
@@ -1942,7 +1957,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const bool right_on_panel =
             pointer.right_click &&
             hud.ui.hit_test(pointer.right_click_x, pointer.right_click_y).has_value();
-        if (globe_shown && pointer.right_click && !right_on_panel) {
+        if (globe_shown && pointer.right_click && !right_on_panel && !hud.decision.open) {
           // A selected company takes the right-click as a move order;
           // otherwise a country the player does not control opens its menu.
           const auto r = war_map ? warroom.on_right_click(
@@ -1974,8 +1989,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             const auto input = gsg::engagement_input(sim.world(), *e);
             const auto setup =
                 to_battle_setup(input, rmap ? rmap->find(input.region) : nullptr);
-            battle = std::make_unique<gsg::tactical::BattleScreen>(
-                setup, battle_options());
+            battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
             enable_battle_gpu(*battle);
             battle_engagement = *manual;
             last_tick = clock::now();
@@ -1993,9 +2007,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         refresh_diplomacy(hud, sim.world(), selection);
         refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
         bool clicked_ui = false;
-        // The country menu sits over everything: its buttons act, a click
+        // An offer comes first. A click beside its card puts the offer off; it
+        // stays on the Diplomacy page.
+        if (hud.decision.open && pointer.click) {
+          clicked_ui = true;
+          const auto hit = hud.ui.hit_test(pointer.click_x, pointer.click_y);
+          if (hit == hud.decision.accept_btn || hit == hud.decision.decline_btn) {
+            finish_offer(hit == hud.decision.accept_btn);
+          } else if (hit == hud.decision.later_btn ||
+                     !gsg::ui::decision_contains(hud, pointer.click_x, pointer.click_y)) {
+            finish_offer(std::nullopt);
+          }
+        }
+        // The country menu sits over everything else: its buttons act, a click
         // inside it does nothing else, and a click outside closes it.
-        if (hud.country_menu.open && pointer.click) {
+        if (hud.country_menu.open && pointer.click && !clicked_ui) {
           clicked_ui = true;
           dirty = true;
           const auto hit = hud.ui.hit_test(pointer.click_x, pointer.click_y);
@@ -2048,6 +2074,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             } else if (auto tab = gsg::ui::tab_for_button(hud, *hit); tab) {
               gsg::ui::set_play_tab(hud, *tab);
               gsg::ui::layout_play_hud(hud, window.width(), window.height());
+              dirty = true;
+            } else if (const auto row = gsg::ui::offer_row_for_button(hud, *hit); row) {
+              const auto& open = sim.world().offers().open;
+              if (*row < open.size()) {
+                (void)show_offer(hud, sim.world(), open[*row].id);
+                gsg::ui::layout_play_hud(hud, window.width(), window.height());
+              }
               dirty = true;
             } else if (hud.notice_is_crisis && gsg::ui::is_notice(hud, *hit)) {
               // The red tag leads to the crisis it is about.
@@ -2162,10 +2195,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   (void)gsg::declare_war(sim.world(), player_id, target->id);
                   dirty = true;
                 } else if (hit == hud.peace_btn) {
-                  const auto answer = gsg::offer_peace(sim.world(), player_id, target->id);
-                  peace_reply = std::string(gsg::accepts(answer) ? "Peace agreed: "
-                                                                 : "Peace refused: ") +
-                                std::string(gsg::peace_answer_text(answer));
+                  peace_reply = offer_peace_card(hud, sim.world(), target->id);
+                  dirty = true;
+                  borders_need_refresh = true;  // land may have changed hands
+                } else if (peace_card_click(hud, sim.world(), target->id, *hit)) {
                   dirty = true;
                 } else if (hit == hud.alliance_btn) {
                   // Same rule as the country menu: they accept only when
@@ -2403,8 +2436,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
           draw_player_graphs(framebuffer, hud.ui, player_graphs);
-          // The country menu takes the war room cards' place while it is open.
-          if (war_layer && !hud.country_menu.open) {
+          // A pop-up takes the war room cards' place while it is open.
+          if (war_layer && !hud.country_menu.open && !hud.decision.open) {
             warroom.paint_panels(framebuffer, sim.world());
           }
 
@@ -2434,8 +2467,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
           gsg::draw::paint_ui(framebuffer, hud.ui, theme);
           draw_player_graphs(framebuffer, hud.ui, player_graphs);
-          // The country menu takes the war room cards' place while it is open.
-          if (war_layer && !hud.country_menu.open) {
+          // A pop-up takes the war room cards' place while it is open.
+          if (war_layer && !hud.country_menu.open && !hud.decision.open) {
             warroom.paint_panels(framebuffer, sim.world());
           }
           if (update_borders) {

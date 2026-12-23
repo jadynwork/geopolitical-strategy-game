@@ -558,6 +558,32 @@ and D-032. Full note:
 `docs/decisions/2026-12-22-crises-the-player-can-answer.md`. Reopen when AI
 countries should answer crises themselves, or when the player can start one.
 
+## D-046: Wars end in land settlements (2026-12-22)
+
+*Decided for Jadyn while away; every number is in the tuning file.*
+
+Land taken in a war is **occupied**: it works for whoever holds it, but the
+game remembers whose it was. A peace names the regions that change hands and
+the rest go back. Two AI countries settle on the war goals the aggressor
+holds, so no AI war erases a country unless it reclaims a breakaway. The
+player picks region by region on the Diplomacy page, and the other side says
+yes up to a limit that rises as its war goes badly. Taking a country's last
+region no longer ends the war: the player sets the terms. Reopens the
+"negotiated terms" clause of D-035. Full note:
+`docs/decisions/2026-12-22-land-settlements.md`. Reopen when peace should
+carry money, demilitarized zones or land that was never captured.
+
+## D-047: AI countries make offers (2026-12-22)
+
+*Decided for Jadyn while away.* AI countries with a reason now come to the
+player with an alliance, a trade agreement, or goods one side is short of. The
+best case each month goes out, at most one every 60 days and one a year per
+country, on a card that says why and what it brings. A country at war with the player
+offers peace as soon as it would take its own terms. Nothing is random, and a
+stronger, more trusted player is courted by more countries. Full note:
+`docs/decisions/2026-12-22-ai-offers.md`. Reopen when AI countries should make
+each other offers, or when an alliance should bind the player to fight.
+
 ## D-048: What wears a strength down, and who can't be attacked cheaply (2026-12-22)
 
 The design notes ask that national strengths compound and can also be lost.
@@ -570,11 +596,8 @@ a milestone can be lost, but only to real trouble. In default play every one of
 these is zero, so the five-year bounds hold unchanged.
 
 **Workers.** Industry builds up to 25% faster with idle hands and slower at full
-employment. Soldiers beyond the army the starting budget would raise take
-workers out of the economy. Only 15% of them count as full time
-(`k_army_full_time`): army points stand for up to 20% of a population, which can
-only be mostly reservists. Counting all of them cost Tuvalu and Samoa over 10%
-of output in a year.
+employment. Soldiers beyond the starting army take workers out of the economy
+(see D-058 for how that army is measured).
 
 **Key suppliers.** Developed oil, gas and mineral sites raise the depth target,
 and 10% of world output of any of them makes a country an Indispensable supplier
@@ -624,3 +647,85 @@ absurd."
 - **Plants and crates.** Trees, palms and bushes have leaves instead of
   smooth blobs; crates are boarded and drums have rims.
 - `gsg_tactical_model_shot` draws contact sheets of the models for checking.
+
+## D-050: The battle screen in the game's own style (2026-12-22)
+
+Jadyn: "Not bad, but we need the tactical view to reflect the ui changes weve
+made across the game. Its far too jumbled and complicated leading to a
+suboptimal gaming experience."
+
+- **Same language as the war room.** Inter instead of the monospaced face,
+  sentence case, plain words, dark cards with a thin edge, cyan for the
+  player and red for the enemy, one main button. Laid out for 1280 x 720 and
+  grown in quarter steps like the other screens. The panels are drawn from
+  plain view structs in `src/tactical/src/battle_hud.*`.
+- **Three things on screen.** Top: both sides as two bars with the number
+  still standing, a mark where a side breaks and runs, and whose turn it is.
+  Left: the squad as portraits with health, actions left and a badge for
+  specialists. Bottom: the selected soldier and the orders, as on the map.
+  The company strength and strategic feedback panels, the build and frame
+  rate text, the squad list and the detail panel are gone. Auto-resolve and
+  retreat are on the pause card.
+- **A clear field.** No name plates. A small mark over each fighter, health
+  only when hurt, hit chances over the enemies while aiming, and one tip for
+  what a click would do ("Good cover, 7 m, 1 action left"). Shields show only
+  around the spot under the pointer, control points only in the last five
+  turns, when they decide the fight. The made-up background gunfire is gone:
+  every shot on screen is a real one.
+- **Pace.** A banner announces the player's and the enemy's turn. The others'
+  turns play half again as fast, and `Enter` skips through them. The view
+  comes back to the selected soldier when the player's turn starts.
+- **Keys.** Orders have letters as on the map (`M` `F` `P` `W` `G` `H` `R`);
+  `1` to `7` still work.
+
+## D-057: Military reach guards allies and trade routes (2026-12-22)
+
+The notes ask for military strength that compounds into force projection and
+corridor control. Until now power projection only calmed unrest at home.
+
+A country that projects power (Forward Basing, or a credible deterrent) now
+counts for more when an AI weighs attacking its ally: 80% of its army instead of
+50%. It also keeps trade routes open for itself and its allies: 15% more of any
+newly blocked trade still gets through, on top of Strategic Reserves and
+Sanction-resistant. The Trade page says who guards the routes.
+
+There is no map of sea lanes or straits. The sim has no trade routes to place on
+one, so control is a national property, not a place. Reopen this if routes are
+modelled.
+
+**Key suppliers, corrected.** D-048 counted world output of a resource as at least
+10% of what every deposit could give. At the start of a game nothing is built, so
+four countries became Indispensable suppliers within 105 days on their first
+wells and mines. The floor is now 30% (`k_site_world_floor`): over two years of
+default play only Russia gets there, after seven months of building oil.
+
+The small-country proof now checks deterrence too: with one ally every land
+neighbour is deterred from attacking the built-up Estonia, and in the control
+at least one is not.
+
+## D-058: Armies start at their real size and follow the military budget (2026-12-22)
+
+An army used to grow toward 40 points per region at a full budget, whatever its
+sourced troop numbers were. Region counts are map detail, not strength: with 83
+regions, Russia went from 1.45 million soldiers to 28.9 million within a year of
+default play. No ally could deter that, so small countries had no answer to a
+large neighbour.
+
+- **Size.** `InertiaState` keeps the starting army, as a share of the people, and
+  the budget that paid for it (optional save key `army_base`). A budget held still
+  keeps that army; twice the budget supports twice the army. It is built or stood
+  down at 0.5% of the starting army a day (`k_army_build_rate`), for the player
+  and AI countries alike. A country with no army can raise one from 0.1% of its
+  people.
+- **Cost.** The budget lines were tuned for the old sizes, so upkeep counts an
+  army relative to its starting one. The starting army costs what it did.
+- **AI budgets.** An AI's peacetime military budget is the one its country
+  started with, not one shared default. Cuts and build-ups are in proportion to it, and a
+  deficit cuts it half as hard as before.
+- **Older saves** start from the army they hold when loaded.
+
+Measured over four years of default play, seed 1: Russia stays between 1.4 and
+1.6 million soldiers, and AI countries declare 19 wars against 22 before. The
+five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
+breakaway countries, keep the old rule.
+Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.

@@ -313,7 +313,7 @@ void WorldState::apply_economy_day() noexcept {
 
     // Army upkeep scales with strength (paid with other costs; unpaid → debt).
     double army_upkeep =
-        clamp_low_zero(country.army_strength) *
+        tuned_army(country, owned_d, population) *
         EconomyParams::k_army_upkeep_per_strength * military_budget_scale;
     if (is_adopted(country.government, "professional_army")) {
       army_upkeep *= LawParams::k_professional_upkeep;  // P2e

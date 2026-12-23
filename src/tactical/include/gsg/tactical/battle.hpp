@@ -217,6 +217,10 @@ public:
   [[nodiscard]] std::vector<int> control_state() const;
   /// Share of control points the attacker holds (counts contested as half).
   [[nodiscard]] float territory_secured01() const;
+  /// A side runs once it has lost this share of the units it came with.
+  [[nodiscard]] float break_share(bool friendly_team) const;
+  /// After this turn the fight ends by who holds the control points.
+  static constexpr int k_last_turn = 20;
 
   // --- queries -------------------------------------------------------------
   [[nodiscard]] bool line_of_sight(Pos from, Pos to) const {

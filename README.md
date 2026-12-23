@@ -37,8 +37,12 @@ rasterizer are written in this repo.
   spending cuts lead to protests and then revolt. Rebels take their share of
   the army and can be fought, and a region can secede.
 - **Diplomacy.** Stances, relations, alliances, sanctions, aid, war and peace.
+  Countries with a reason come to you with offers of their own: an alliance, a
+  trade agreement, goods one of you is short of, or peace.
   Right-click any country you do not control for every option toward it, each
   with what it will do or why it is closed right now.
+- **Peace settlements.** Captured land is occupied until a peace settles it:
+  pick region by region what changes hands, and the rest goes back.
 - **Trade between countries.** Trade agreements pay both treasuries and warm
   relations every day; one-off government deals sell or buy food, energy and
   materials and add goodwill. Money that crosses a border keeps its dollar value.
@@ -108,8 +112,9 @@ On the map:
 | `X` | Quit |
 
 In battle: wheel to zoom, drag to pan, `Q` / `E` to rotate, `Tab` for the
-next squad, `1`–`8` for actions, `C` to centre on the squad, `Enter` to end
-the turn, `Esc` for the menu.
+next soldier, `C` to centre on the squad, `Enter` to end the turn or skip
+through the enemy's, `Esc` to pause. Orders: `M` move, `F` shoot, `P` pin
+down, `W` watch, `G` grenade, `H` heal, `R` reload.
 
 ## Build and run
 
