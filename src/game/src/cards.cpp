@@ -2,6 +2,7 @@
 
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
+#include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/inertia.hpp"
@@ -229,6 +230,55 @@ void refresh_player_badge(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
 
 namespace {
 
+// The player's companies: favored first, then the most experienced.
+void refresh_roster(gsg::ui::PlayHud& hud, const gsg::WorldState& world, const gsg::CountryState& c) {
+  std::vector<const gsg::Company*> all;
+  std::size_t proven = 0;
+  for (const auto& co : world.forces().companies()) {
+    if (co.owner == c.id) {
+      all.push_back(&co);
+      proven += gsg::company_tier(co) >= gsg::CompanyTier::Veteran ? 1 : 0;
+    }
+  }
+  std::stable_sort(all.begin(), all.end(), [](const auto* a, const auto* b) {
+    return a->favored != b->favored ? a->favored : a->experience > b->experience;
+  });
+  std::vector<gsg::ui::RosterEntry> rows;
+  for (const auto* co : all) {
+    if (rows.size() == gsg::ui::k_roster_rows) break;
+    gsg::ui::RosterEntry row;
+    row.name = co->name;
+    if (const auto at = row.name.rfind(" Company"); at != std::string::npos && at + 8 == row.name.size()) {
+      row.name.resize(at);
+    }
+    row.favored = co->favored;
+    const auto tier = gsg::company_tier(*co);
+    row.tier = gsg::company_tier_name(tier);
+    row.tier_tone = tier >= gsg::CompanyTier::Veteran   ? TextStyle::Warning
+                    : tier == gsg::CompanyTier::Regular ? TextStyle::Body
+                                                        : TextStyle::Muted;
+    row.progress = gsg::tier_progress(co->experience);
+    if (co->engagement != 0) {
+      row.place = "In battle";
+      row.place_tone = TextStyle::Bad;
+    } else if (gsg::needs_rotation(*co)) {
+      row.place = "Needs rest";
+      row.place_tone = TextStyle::Warning;
+    } else {
+      const auto it = std::find_if(world.regions().begin(), world.regions().end(),
+                                   [&](const auto& r) { return r.id == co->region; });
+      row.place = it != world.regions().end() ? display_or_id(it->name, it->id) : co->region;
+    }
+    rows.push_back(std::move(row));
+  }
+  std::string summary;
+  if (proven > 0) summary = std::to_string(proven) + (proven == 1 ? " veteran" : " veterans");
+  if (all.size() > rows.size()) {
+    summary += (summary.empty() ? "" : ", ") + std::to_string(all.size() - rows.size()) + " more on the map";
+  }
+  gsg::ui::set_roster(hud, rows, summary);
+}
+
 void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                            const gsg::CountryState& c) {
   const auto& n = c.inertia;
@@ -339,10 +389,12 @@ void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   const auto* c = world.find_country(world.player_country());
   if (!c) {
     clear_cards(hud, hud.military);
+    gsg::ui::set_roster(hud, {}, "");
     clear_cards(hud, hud.trade);
     return;
   }
   refresh_military_page(hud, world, *c);
+  refresh_roster(hud, world, *c);
   refresh_trade_strip(hud, world, *c);
 }
 

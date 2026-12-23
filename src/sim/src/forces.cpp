@@ -396,14 +396,19 @@ double consume_vehicle_materials(WorldState& w, const std::string& country, int 
 
 /// A battle goes on the company's record, and a region it won in on its
 /// honours (D-055).
-void record_battle(Company& c, const std::string& region, bool won) {
+/// Returns whether the experience it gained raised its tier.
+bool record_battle(Company& c, const std::string& region, bool won, double gained) {
+  const auto before = company_tier(c);
+  c.experience = clamp01(c.experience + gained);
+  const bool promoted = company_tier(c) > before;
   ++c.battles;
-  if (!won) return;
+  if (!won) return promoted;
   ++c.wins;
   auto& h = c.honours;
   h.erase(std::remove(h.begin(), h.end(), region), h.end());
   h.push_back(region);
   if (h.size() > k_honours_keep) h.erase(h.begin());
+  return promoted;
 }
 
 /// Fix log item 7: wounded men drift back to the line; some are invalided
@@ -890,10 +895,10 @@ void ForcesState::clear() noexcept {
   crisis_outcomes_.clear();
   war_goals_.clear();
   depots_.clear();
-  occupations_.clear();
   arsenals_.clear();
   licences_.clear();
   fallen_.clear();
+  occupations_.clear();
   next_company_id_ = 1;
   next_engagement_id_ = 1;
   day_ = 0;
@@ -1436,17 +1441,17 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     rep.attacker_name = atk->name;
     apply_losses(*atk, out.attacker_killed, out.attacker_wounded, out.attacker_vehicles_lost);
     atk->engagement = 0;
-    atk->experience = clamp01(atk->experience + gain(out.attacker_experience_gain));
     if (out.attacker_squad_known) atk->lead_squad = out.attacker_squad;
-    record_battle(*atk, e.region, out.winner == EngagementWinner::Attacker);
+    rep.attacker_promoted = record_battle(*atk, e.region, out.winner == EngagementWinner::Attacker,
+                                          gain(out.attacker_experience_gain));
   }
   if (def) {
     rep.defender_name = def->name;
     apply_losses(*def, out.defender_killed, out.defender_wounded, out.defender_vehicles_lost);
     def->engagement = 0;
-    def->experience = clamp01(def->experience + gain(out.defender_experience_gain));
     if (out.defender_squad_known) def->lead_squad = out.defender_squad;
-    record_battle(*def, e.region, out.winner == EngagementWinner::Defender);
+    rep.defender_promoted = record_battle(*def, e.region, out.winner == EngagementWinner::Defender,
+                                          gain(out.defender_experience_gain));
   } else if (e.rebels) {
     const auto* r = region_by_id(world, e.region);
     rep.defender_name = (r ? r->name : e.region) + " rebels";

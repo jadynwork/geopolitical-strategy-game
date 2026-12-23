@@ -54,6 +54,10 @@ rasterizer are written in this repo.
   anti-tank platoons. Raise and buy them, order them to march along the region
   graph, and capture regions and resource sites (oil, gas, minerals, farmland,
   timber). When hostile companies meet, you choose Fight or Auto-resolve.
+- **Companies worth keeping.** Each one is Militia, Regular, Veteran or Elite.
+  Schools and trust decide how good recruits are; the top tiers are earned in
+  battle. Favor one at the others' expense, and give it cheap, standard or
+  modern equipment. One that is wiped out is gone for good.
 - **Region view.** Zoom all the way in (or click a company) to fly down over
   one region: a sector map that follows real state borders, with rivers,
   towns, roads, coasts, fields and mountains in every biome, and companies
@@ -107,6 +111,7 @@ On the map:
 | `2` / `3` / `4` | 1, 7 or 30 days a second |
 | `+` / `-` | Faster / slower |
 | `M` `F` `T` `E` `W` | Company orders: move, defend, retreat, reinforce, waypoint |
+| `K` | Company card: tier, record, favor, refill and equipment |
 | `C` / `G` | Raise a company / resource sites |
 | `D` | Show or hide the policy and diplomacy panels |
 | `V` | Tactical view of the region in view |
