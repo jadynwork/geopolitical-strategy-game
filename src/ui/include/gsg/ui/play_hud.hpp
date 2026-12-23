@@ -315,6 +315,36 @@ struct CrisisCardView {
   std::vector<std::string> others;
 };
 
+inline constexpr std::size_t k_roster_rows = 8;
+
+/// The player's companies on the Military page, best first (D-055): name, how
+/// good it is, the way to the next tier as a bar, and where it stands. Two
+/// columns under the cards; hidden without companies.
+struct RosterCard {
+  struct Row {
+    WidgetId name = k_invalid_id;
+    WidgetId tier = k_invalid_id;
+    WidgetId bar = k_invalid_id;
+    WidgetId place = k_invalid_id;
+  };
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  WidgetId summary = k_invalid_id;  ///< at the heading's right
+  std::array<Row, k_roster_rows> rows{};
+  std::size_t shown = 0;
+};
+
+struct RosterEntry {
+  std::string name;
+  std::string tier;
+  TextStyle tier_tone = TextStyle::Body;
+  double progress = 0.0;
+  bool favored = false;  ///< bold name
+  std::string place;
+  TextStyle place_tone = TextStyle::Muted;
+};
+
 struct PlayHud {
   Ui ui;
   PlayTab tab = PlayTab::Globe;
@@ -407,6 +437,7 @@ struct PlayHud {
 
   /// One column each.
   std::vector<PlayCard> military;
+  RosterCard roster;
   std::vector<PlayCard> trade;
 
   /// Widgets that belong to one page: visible only while `tab` is that page
@@ -434,6 +465,10 @@ void set_play_tab(PlayHud& hud, PlayTab tab);
 /// Show or hide a widget because of its data. Pages still decide whether it
 /// can show at all.
 void set_content_visible(PlayHud& hud, WidgetId id, bool visible);
+
+/// Fills the list of companies on the Military page; the first k_roster_rows
+/// show. Empty hides the card.
+void set_roster(PlayHud& hud, const std::vector<RosterEntry>& entries, std::string_view summary);
 
 /// Text and colour for the player badge in the top bar.
 void set_player_badge(PlayHud& hud, std::string_view text, std::uint8_t r,

@@ -882,6 +882,37 @@ void test_country_menu() {
          "a closed menu returns no actions");
 }
 
+void test_company_list() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Military);
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect(!shown_widget(hud, hud.roster.panel), "no company list without companies");
+  const int without = hud.page_bottom;
+  std::vector<gsg::ui::RosterEntry> rows(10);
+  for (auto& row : rows) {
+    row.name = "12th Mechanized Infantry of the Northern Border Guard";
+    row.tier = "Veteran";
+    row.place = "Provence-Alpes-Cote d'Azur";
+  }
+  gsg::ui::set_roster(hud, rows, "2 more on the map");
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect(hud.roster.shown == gsg::ui::k_roster_rows, "a full list shows");
+  expect(shown_widget(hud, hud.roster.rows.back().name), "with its last row");
+  expect(hud.page_bottom > without, "and makes room for itself");
+  const auto right = [&](gsg::ui::WidgetId id) {
+    const auto* w = hud.ui.find(id);
+    return w->bounds.x + w->bounds.width;
+  };
+  for (const auto& row : hud.roster.rows) {
+    expect(right(row.name) <= hud.ui.find(row.tier)->bounds.x, "the name ends before the tier");
+    expect(right(row.bar) <= hud.ui.find(row.place)->bounds.x, "the bar ends before the place");
+    expect(right(row.place) <= right(hud.roster.panel), "the place stays on the card");
+  }
+  rows.resize(1);
+  gsg::ui::set_roster(hud, rows, "");
+  expect(!shown_widget(hud, hud.roster.rows[1].bar), "unused rows are hidden");
+}
+
 void test_military_and_trade_pages() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
@@ -992,6 +1023,7 @@ void test_play_hud_layout() {
   test_decision_card();
   test_crisis_card();
   test_country_menu();
+  test_company_list();
   test_military_and_trade_pages();
   test_window_scale();
   test_hidden_parts_close_up();

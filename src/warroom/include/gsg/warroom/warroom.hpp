@@ -74,6 +74,7 @@ enum class Command : std::uint8_t {
   Waypoint,
   Raise,
   Resources,
+  Company,
   Count
 };
 
@@ -101,7 +102,7 @@ public:
   /// (pass the click's pixel).
   ClickResult on_right_click(WorldState& world, const std::string& region, int x = -1, int y = -1);
   /// Keys: M move, F defend, T retreat, E reinforce, W waypoint, C raise
-  /// company, G resources, Escape (27) cancels. Returns true if used.
+  /// company, G resources, K company card, Escape (27) cancels. Returns true if used.
   bool on_key(WorldState& world, char key);
 
   /// Draws the map overlay and panels for the player's country.
@@ -139,9 +140,16 @@ public:
 
   /// Card visibility (the buy and resource panels).
   [[nodiscard]] bool raise_open() const noexcept { return raise_open_; }
+  /// Price point the raise card buys at: a generation (equipment.hpp).
+  [[nodiscard]] int raise_generation() const noexcept { return raise_generation_; }
   /// Units in the raise card's basket (previews and tests).
   void set_basket(const UnitCounts& units) noexcept { basket_ = units; }
   [[nodiscard]] bool resources_open() const noexcept { return resources_open_; }
+  [[nodiscard]] bool company_open() const noexcept { return company_open_; }
+  /// Equipment picked on the company card but not paid for ("" = none).
+  [[nodiscard]] std::string pending_equipment() const {
+    return refit_for_ != 0 && refit_for_ == selected_ ? refit_id_ : std::string{};
+  }
 
   /// Fraction of the screen the right-hand engagement card uses (so the
   /// caller can keep other HUD panels out of it). 0 when hidden.
@@ -158,6 +166,8 @@ private:
   void paint_commands(draw::Image& image, const WorldState& world);
   void paint_raise(draw::Image& image, const WorldState& world);
   void paint_resources(draw::Image& image, const WorldState& world);
+  void paint_company(draw::Image& image, const WorldState& world, const Company& co);
+  void run_company_button(WorldState& world, int id);
   void paint_reports(draw::Image& image, const WorldState& world);
   // Region view: move the selected company to the sector under (x, y) when
   // it lies in the company's own region. False when not a sector move.
@@ -172,6 +182,13 @@ private:
   bool raise_open_ = false;
   bool resources_open_ = false;
   bool reinforce_mode_ = false;
+  bool company_open_ = false;
+  /// Generation the raise card buys (equipment.hpp).
+  int raise_generation_ = 2;
+  /// Equipment picked on the company card and not paid for yet.
+  std::uint32_t refit_for_ = 0;
+  UnitKind refit_kind_{UnitKind::Rifle};
+  std::string refit_id_;
   UnitCounts basket_{};
   bool manual_available_ = false;
   std::optional<std::uint32_t> manual_request_;

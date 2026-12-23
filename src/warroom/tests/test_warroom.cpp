@@ -1,5 +1,7 @@
 // War room behaviour on a tiny world with a flat projection.
 
+#include "gsg/sim/company_quality.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
@@ -66,13 +68,19 @@ gsg::warroom::MapProjector projector() {
 
 // Centre of the first button whose rectangle the next paint reports is
 // unknown to the test, so click through the command bar by scanning.
+/// Clicks a grid finer than the smallest button until `done`.
 bool click_until(gsg::warroom::WarRoom& room, gsg::WorldState& w, gsg::draw::Image& img,
-                 int y_from, int y_to, const std::function<bool()>& done) {
-  for (int y = y_from; y < y_to; y += 6) {
-    for (int x = 0; x < img.width(); x += 10) {
-      gsg::draw::Image scratch = img;
-      room.paint(scratch, w, projector(), 0.f);
+                 int y_from, int y_to, const std::function<bool()>& done, int x_from = 0,
+                 int* found_y = nullptr) {
+  auto paint = [&] {
+    gsg::draw::Image scratch = img;
+    room.paint(scratch, w, projector(), 0.f);
+  };
+  for (int y = y_from; y < y_to; y += 14) {
+    paint();
+    for (int x = x_from; x < img.width(); x += 24) {
       (void)room.on_click(w, x, y, "");
+      if (found_y) *found_y = y;
       if (done()) return true;
     }
   }
@@ -162,10 +170,76 @@ void test_raise_card_buys_a_company() {
   EXPECT(room.raise_open());
   gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
   const auto before = w.forces().companies().size();
-  const bool bought = click_until(room, w, img, 100, 700, [&] {
+  // Below the price points, or the scan would end on Modern, which this
+  // country has no industry for.
+  const bool bought = click_until(room, w, img, 240, 700, [&] {
     return w.forces().companies().size() > before;
-  });
+  }, 1100);
   EXPECT(bought);
+}
+
+void test_raise_card_buys_at_a_price_point() {
+  auto w = make_world();
+  gsg::warroom::WarRoom room;
+  EXPECT(room.on_key(w, 'C'));
+  gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
+  // The first price point is the cheap one.
+  bool cheap = false;
+  for (int y = 170; y < 230 && !cheap; y += 6) {
+    gsg::draw::Image scratch = img;
+    room.paint(scratch, w, projector(), 0.f);
+    cheap = room.on_click(w, 1220, y, "").consumed && room.raise_generation() == gsg::k_generation_basic;
+  }
+  EXPECT(cheap);
+  const auto before = w.forces().companies().size();
+  EXPECT(click_until(room, w, img, 240, 700, [&] { return w.forces().companies().size() > before; }, 1100));
+  const auto& c = w.forces().companies().back();
+  EXPECT(gsg::company_equipment(c, gsg::UnitKind::Rifle).generation == gsg::k_generation_basic);
+}
+
+void test_company_card() {
+  auto w = make_world();
+  const auto r = gsg::purchase_company(w, "aaa", "aaa_cap", {3, 0, 0, 0, 0, 0});
+  auto company = [&]() -> gsg::Company& { return *w.forces().find_company(r.company); };
+  company().training_days = 0;
+  company().troops -= 20;
+  gsg::warroom::WarRoom room;
+  EXPECT(room.on_key(w, 'K'));
+  EXPECT(!room.company_open());  // nothing selected
+  room.select_company(r.company);
+  EXPECT(room.on_key(w, 'K'));
+  EXPECT(room.company_open());
+  gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
+  EXPECT(click_until(room, w, img, 100, 700, [&] { return company().favored; }, 1100));
+  EXPECT(click_until(room, w, img, 100, 700, [&] { return company().troops == company().full_troops(); }, 1100));
+  EXPECT(company().training_days > 0);
+  // Picking equipment is free until the button is pressed.
+  int y = 0;
+  const double money = w.find_country("aaa")->treasury;
+  EXPECT(click_until(room, w, img, 100, 700, [&] { return room.pending_equipment() == "surplus_rifles"; }, 1100, &y));
+  EXPECT(w.find_country("aaa")->treasury == money);
+  EXPECT(click_until(room, w, img, y + 100, 800, [&] {
+    return gsg::company_equipment(company(), gsg::UnitKind::Rifle).id == "surplus_rifles";
+  }, 1100));
+  EXPECT(room.pending_equipment().empty());
+  EXPECT(w.find_country("aaa")->treasury < money);
+  // The other cards take its place.
+  EXPECT(room.on_key(w, 'C'));
+  EXPECT(!room.company_open());
+}
+
+void test_wide_and_small_windows_keep_the_company_card_on_screen() {
+  auto w = make_world();
+  const auto r = gsg::purchase_company(w, "aaa", "aaa_cap", {2, 1, 1, 1, 1, 1});
+  EXPECT(r.error == gsg::ForcesError::None);
+  gsg::warroom::WarRoom room;
+  room.select_company(r.company);
+  EXPECT(room.on_key(w, 'K'));
+  for (const auto& [width, height] : {std::pair{1280, 720}, std::pair{1920, 1080}, std::pair{2560, 1440}}) {
+    gsg::draw::Image img(width, height, {0, 0, 0, 0});
+    room.paint(img, w, projector(), 0.f);
+    EXPECT(!room.on_click(w, width / 2, height / 2, "").consumed);
+  }
 }
 
 void test_engagement_waits_and_auto_resolves() {
@@ -212,6 +286,9 @@ int main() {
   test_crisis_marks_the_border();
   test_right_click_orders_move();
   test_raise_card_buys_a_company();
+  test_raise_card_buys_at_a_price_point();
+  test_company_card();
+  test_wide_and_small_windows_keep_the_company_card_on_screen();
   test_engagement_waits_and_auto_resolves();
   test_manual_fight_is_handed_to_caller();
   if (g_failed) {
