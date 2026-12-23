@@ -7,6 +7,7 @@
 #include "gsg/sim/market.hpp"
 #include "gsg/sim/reputation.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/text/raster.hpp"
 
 #include <algorithm>
@@ -131,6 +132,19 @@ void test_market(gsg::WorldState world) {
   expect(world.market().orders.size() == 1, "the order is on its way");
   refresh_market(hud, world, focus);
   expect(text(page.deals[0].text).starts_with("3 x Modern"), "and is listed under what is agreed");
+  world.market().orders.clear();
+
+  // A vehicle somebody designed is a row on the card of its type.
+  const auto design =
+      gsg::design_spec("CHN", {gsg::UnitKind::Tank, gsg::k_generation_modern, 5, 3, 2}, 1);
+  world.forces().designs().push_back({design.id, "CHN", 1.0, false});
+  focus.item = 2;
+  refresh_market(hud, world, focus);
+  expect(text(page.items[2].name) == "Modern tanks" &&
+             text(page.rows[0].what).starts_with("3 x " + design.name + ", +"),
+         "the best design heads the list");
+  expect(click_market(world, focus, {W::Row, 0}).starts_with("Ordered 3 sets of " + design.name),
+         "and can be ordered");
   world.market().orders.clear();
 
   // Technology: closed to strangers, with the reason.

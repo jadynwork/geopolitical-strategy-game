@@ -36,6 +36,7 @@
 
 namespace gsg {
 
+struct EquipmentSpec;
 class WorldState;
 
 enum class MarketTerms : std::uint8_t { Closed = 0, Basic, Partner, Ally };
@@ -233,6 +234,13 @@ struct GearQuote {
 /// Modern sets a country's own industry can build for others at a time. 0 for
 /// one that does not export.
 [[nodiscard]] int export_capacity(const WorldState& world, std::string_view country) noexcept;
+/// Whether the seller builds this for others: the ordinary modern sets, and the
+/// vehicles it designed itself (D-062) while they are in production.
+[[nodiscard]] bool exports_gear(const WorldState& world, std::string_view seller,
+                                const EquipmentSpec& spec);
+/// Everything modern that is traded for a unit type, the ordinary sets and every
+/// country's finished designs, strongest first.
+[[nodiscard]] std::vector<const EquipmentSpec*> gear_on_market(const WorldState& world, UnitKind unit);
 /// Sets it could sell now: spare ones, and for modern designs what its
 /// factories still have room for.
 [[nodiscard]] int sets_for_sale(const WorldState& world, std::string_view seller,

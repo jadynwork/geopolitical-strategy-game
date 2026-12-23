@@ -88,6 +88,7 @@ std::vector<TuningEntry> build() {
       {"CompanyParams.k_refit_days", &CompanyParams::k_refit_days},
       {"CompanyParams.k_ai_refill_strength", &CompanyParams::k_ai_refill_strength},
       {"CompanyParams.k_ai_gear_reserve", &CompanyParams::k_ai_gear_reserve},
+      {"CompanyParams.k_ai_upgrade", &CompanyParams::k_ai_upgrade},
       {"AssessmentParams.k_reputation", &AssessmentParams::k_reputation},
       {"CrisisParams.k_full_grievance", &CrisisParams::k_full_grievance},
       {"CrisisParams.k_war_scale_max", &CrisisParams::k_war_scale_max},

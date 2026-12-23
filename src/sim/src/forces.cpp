@@ -2203,18 +2203,14 @@ void ai_tend_companies(WorldState& world, const std::string& country, bool at_wa
   std::string top_id;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
     const auto kind = static_cast<UnitKind>(k);
-    // The best newer sets it can get: its own design, the ordinary modern set
-    // or what it bought.
-    const int now = company_equipment(*f.find_company(best), kind).generation;
+    // The best sets it can get that are clearly better: its own design, the
+    // ordinary modern set or what it bought.
+    const auto now = company_equipment(*f.find_company(best), kind);
     const EquipmentSpec* pick = nullptr;
     double pick_cost = 0.0;
     for (const auto* e : equipment_choices(world, country, kind)) {
-      if (e->generation < k_generation_modern || e->generation <= now) continue;
-      if (pick && (e->generation < pick->generation ||
-                   (e->generation == pick->generation &&
-                    e->attack + e->defense <= pick->attack + pick->defense))) {
-        continue;
-      }
+      if (e->generation < k_generation_modern || !is_upgrade(now, *e)) continue;
+      if (pick && e->attack + e->defense <= pick->attack + pick->defense) continue;
       const auto q = refit_quote(world, best, kind, e->id);
       // At war it only hands out sets it already has.
       if (q.error != ForcesError::None || (at_war && q.from_stock < q.sets) ||

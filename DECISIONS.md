@@ -943,9 +943,8 @@ and tech, vehicles and specialized units traded there alongside goods.
 Strangers sell modern sets, not older ones as first proposed: every country can
 already build basic and standard sets (D-055), so nobody would buy them.
 
-Full note: `docs/decisions/2026-12-22-market.md`. Reopen when R&D designs exist
-(they are extra rows in the equipment catalogue, with a maker), or when AI
-countries should ask the player for arms.
+Full note: `docs/decisions/2026-12-22-market.md`. Designs are traded since D-062.
+Reopen when AI countries should ask the player for arms.
 
 ## D-061: AI countries answer crises too (2026-12-23)
 
@@ -986,6 +985,7 @@ the second.
   tank), so a name says something at a glance.
 - **AI countries** develop a design for the vehicle they use most when research
   opens a generation they have none in, and equip their best company with it.
+  Each one builds for firepower or for armor and gives up speed for it.
 
 **How it is stored.** A design's id says everything about it
 (`USA:tank:3:532:2`), so depots, refits, licences and the market take it like any
@@ -994,6 +994,15 @@ retired. Saves stay at version 54 with optional keys.
 
 **On screen.** A Design card (`N`) on the map's command bar. Finished designs
 appear on the Company card and as "Yours" when recruiting.
+
+**On the market (proposal, extends D-060).** A country with an export industry
+sells its finished designs like ordinary modern sets, and licenses them to allies.
+The buyer gets spare parts from the designer only, and a licence is for its own use.
+A retired design is sold from the depots only. AI countries buy the best they can
+afford when it is at least 10% stronger than what they have (`k_ai_upgrade`), and
+skip what their own industry can match. The page keeps one card for each
+unit type, with every country's designs as rows inside it, so it reads the same
+with two designs or forty.
 
 ## D-063: Deficits are borrowed, and the treasury keeps a reserve (2026-12-23)
 

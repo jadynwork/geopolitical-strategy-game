@@ -20,6 +20,7 @@
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/text/icons.hpp"
 #include "gsg/text/raster.hpp"
 #include "gsg/ui/play_hud.hpp"
@@ -123,6 +124,21 @@ int main(int argc, char** argv) {
         (void)sim.world().set_trade_pact(country, id, true);
       }
     }
+  }
+  // GSG_SHOT_DESIGNS=1 gives some countries, the player's first, finished
+  // vehicle designs to trade.
+  if (std::getenv("GSG_SHOT_DESIGNS")) {
+    const auto add = [&](const std::string& owner, gsg::UnitKind unit, int firepower, int armor,
+                         int speed) {
+      const auto spec = gsg::design_spec(
+          owner, {unit, gsg::k_generation_modern, firepower, armor, speed}, 1);
+      sim.world().forces().designs().push_back({spec.id, owner, 1.0, false});
+    };
+    add(country, gsg::UnitKind::Tank, 5, 3, 2);
+    add("KOR", gsg::UnitKind::Tank, 4, 3, 3);
+    add("DEU", gsg::UnitKind::Tank, 3, 5, 1);
+    add("CHN", gsg::UnitKind::Tank, 3, 4, 3);
+    add("CHN", gsg::UnitKind::Mechanized, 3, 3, 4);
   }
   // GSG_SHOT_DEALS=1 orders tanks and hires a company, to show them agreed.
   if (std::getenv("GSG_SHOT_DEALS")) {
@@ -235,6 +251,8 @@ int main(int argc, char** argv) {
         for (const bool selling : {false, true}) {
           market_focus.aisle = static_cast<MarketAisle>(aisle);
           market_focus.selling = selling;
+          // The tanks when they are what there is to see.
+          market_focus.item = std::getenv("GSG_SHOT_DESIGNS") && aisle != 1 && aisle != 3 ? 2 : 0;
           refresh_market(hud, sim.world(), market_focus);
           gsg::ui::layout_play_hud(hud, width, height);
           image.clear(gsg::draw::Rgba{18, 22, 28, 255});

@@ -64,6 +64,10 @@ struct EquipmentSpec {
 /// what re-equipping a platoon, or selling a set, is worth.
 [[nodiscard]] double equipment_set_cost_musd(const EquipmentSpec& spec) noexcept;
 
+/// Whether an AI country would replace `now` with `next`: clearly stronger, by
+/// attack and defense together.
+[[nodiscard]] bool is_upgrade(const EquipmentSpec& now, const EquipmentSpec& next) noexcept;
+
 // ------------------------------------------------------------ what one has
 
 /// Spare sets in the country's depots.
