@@ -3,6 +3,7 @@
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
@@ -42,7 +43,8 @@ gsg::tactical::ForceDesc to_force_desc(const gsg::ForceSide& side) {
   f.display_name = side.name;
   f.troops = std::max(1, side.troops);
   f.vehicles = std::max(0, side.vehicles);
-  f.quality01 = static_cast<float>(std::clamp(side.quality01, 0.0, 1.0));
+  // Training times equipment: better gear aims and protects better (D-055).
+  f.quality01 = static_cast<float>(std::clamp(side.quality01 * side.gear_quality, 0.0, 1.0));
   f.morale01 = static_cast<float>(std::clamp(side.morale01, 0.0, 1.0));
   // The company's named lead squad, wounds and experience carried over from
   // its last battle (fix log item 7).
@@ -157,7 +159,8 @@ gsg::tactical::EngagementSetup patrol_setup(const gsg::WorldState& world,
     s.attacker.display_name = best->name;
     s.attacker.troops = std::max(1, best->troops);
     s.attacker.vehicles = std::max(0, best->vehicles);
-    s.attacker.quality01 = static_cast<float>(std::clamp(best->experience, 0.0, 1.0));
+    s.attacker.quality01 = static_cast<float>(
+        std::clamp(best->experience * gsg::company_gear_quality(world, *best), 0.0, 1.0));
     s.attacker.morale01 = static_cast<float>(std::clamp(best->morale, 0.0, 1.0));
   }
   s.defender.troops = 0;

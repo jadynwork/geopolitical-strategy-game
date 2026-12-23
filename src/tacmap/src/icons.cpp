@@ -234,6 +234,23 @@ void draw_glyph(Canvas& cv, Glyph g, Pt c, float size, Rgba col) {
     cv.fill(t.poly({{-0.26f, -0.42f}, {0.42f, -0.22f}, {-0.26f, 0.04f}}), col);
     break;
   }
+  case Glyph::Star: {
+    Polygon p;
+    for (int i = 0; i < 10; ++i) {
+      const float a = -k_pi * 0.5f + k_pi * 0.2f * static_cast<float>(i);
+      const float r = i % 2 == 0 ? 0.48f : 0.20f;
+      p.push_back(t(r * std::cos(a), r * std::sin(a) + 0.03f));
+    }
+    cv.fill(p, col);
+    break;
+  }
+  case Glyph::Company:
+    for (int i = 0; i < 3; ++i) {
+      const float y = -0.40f + 0.24f * static_cast<float>(i);
+      cv.fill(t.poly({{-0.38f, y + 0.20f}, {0.f, y}, {0.38f, y + 0.20f}, {0.38f, y + 0.34f}, {0.f, y + 0.14f},
+                      {-0.38f, y + 0.34f}}), col);
+    }
+    break;
   }
 }
 

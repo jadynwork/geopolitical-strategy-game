@@ -86,6 +86,29 @@ constexpr std::array<const char*, k_unit_kind_count> k_unit_names{"Rifles", "Mec
   return s;
 }
 
+[[nodiscard]] tacmap::Rank rank_of(double experience) {
+  const auto tier = company_tier(experience);
+  return {static_cast<int>(tier), std::string(company_tier_name(tier))};
+}
+
+/// The player's average company, to measure one against: attack at its
+/// present strength. 0 without companies.
+[[nodiscard]] double average_attack(const WorldState& world, std::string_view player) {
+  double sum = 0.0;
+  int companies = 0;
+  for (const auto& c : world.forces().companies()) {
+    if (c.owner != player) continue;
+    sum += company_attack(world, c) * c.strength01();
+    ++companies;
+  }
+  return companies > 0 ? sum / companies : 0.0;
+}
+[[nodiscard]] std::string times_text(double x) {
+  char buf[24];
+  std::snprintf(buf, sizeof(buf), "%.1fx", x);
+  return buf;
+}
+
 /// A side's weight in the fight, the way the strategic resolver counts it
 /// before luck: firepower or defence, scaled by quality and morale.
 [[nodiscard]] double side_power(const ForceSide& s, bool attacking, Terrain terrain) {
@@ -135,6 +158,9 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
     paint_battle(image, world, *e);
   } else if (raise_open_) {
     paint_raise(image, world);
+  } else if (const auto* co = company_open_ ? world.forces().find_company(selected_) : nullptr;
+             co && co->owner == world.player_country()) {
+    paint_company(image, world, *co);
   } else if (resources_open_) {
     paint_resources(image, world);
   } else if (const auto* u = shown_uprising(world)) {
@@ -168,6 +194,7 @@ void WarRoom::paint_battle(draw::Image& image, const WorldState& world, const En
     b.name = short_name(s.name);
     b.men = s.troops;
     b.vehicles = s.vehicles;
+    if (s.company != 0) b.rank = rank_of(s.experience01);
     return b;
   };
   v.mine = side(mine);
@@ -229,6 +256,8 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
     u.status = company_status(world, *co);
     u.strength = men_text(co->troops, co->vehicles);
     u.strength01 = static_cast<float>(co->strength01());
+    u.rank = rank_of(co->experience);
+    u.favored = co->favored;
     const auto& map = world.forces().map();
     const double supply = map && supply_.country == player ? supply_.at(*map, co->region) : 1.0;
     if (supply < ForcesParams::k_attrition_supply) {
@@ -250,6 +279,7 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
         add(Command::Retreat, Glyph::Retreat, abroad ? "Retreat" : "Stop", "T", co->order == CompanyOrder::Retreat);
       }
     }
+    add(Command::Company, Glyph::Company, "Company", "K", company_open_);
     add(Command::Reinforce, Glyph::Reinforce, "Reinforce", "E", raise_open_ && reinforce_mode_);
   }
   add(Command::Raise, Glyph::Recruit, "Recruit", "C", raise_open_ && !reinforce_mode_);
@@ -290,9 +320,18 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
   v.money = price_text(treasury);
   double top_attack = 0.0;
   double top_defense = 0.0;
-  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    top_attack = std::max(top_attack, unit_spec(static_cast<UnitKind>(k)).attack);
-    top_defense = std::max(top_defense, unit_spec(static_cast<UnitKind>(k)).defense);
+  for (const auto& e : equipment_catalogue()) {
+    top_attack = std::max(top_attack, e.attack);
+    top_defense = std::max(top_defense, e.defense);
+  }
+  // A new company takes one price point throughout; a standing one keeps the
+  // equipment it has.
+  const GearChoice gear = reinforcing ? co->gear : gear_of_generation(raise_generation_);
+  if (!reinforcing) {
+    constexpr std::array<const char*, 3> k_points{"Cheap", "Standard", "Modern"};
+    for (int g = k_generation_basic; g <= k_generation_modern; ++g) {
+      v.tabs.push_back({k_generation_tab + g, k_points[static_cast<std::size_t>(g - 1)], g == raise_generation_});
+    }
   }
   int total = reinforcing ? co->unit_count() : 0;
   for (const auto n : basket_) total += n;
@@ -302,6 +341,7 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
   double upkeep = 0.0;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
     const auto& s = unit_spec(static_cast<UnitKind>(k));
+    const auto& e = chosen_equipment(gear, static_cast<UnitKind>(k));
     const int id = static_cast<int>(k) * 2;
     UnitCounts one{};
     one[k] = 1;
@@ -314,30 +354,21 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
     r.plus_id = k_basket_plus + id;
     r.minus_enabled = basket_[k] > 0;
     r.plus_enabled = total < k_max_units_per_company;
-    r.price = price_text(s.cost_musd);
-    r.attack01 = static_cast<float>(s.attack / top_attack);
-    r.defense01 = static_cast<float>(s.defense / top_defense);
-    r.hint = "Each: " + men_text(s.troops, s.vehicles) + ", " + price_text(s.upkeep_musd_year) + " a year to keep";
+    r.price = price_text(e.cost_musd);
+    r.attack01 = static_cast<float>(e.attack / top_attack);
+    r.defense01 = static_cast<float>(e.defense / top_defense);
+    r.hint = e.name + ": " + men_text(s.troops, s.vehicles) + ", " + price_text(e.upkeep_musd_year) + " a year";
     v.rows.push_back(std::move(r));
     men += basket_[k] * s.troops;
-    attack += basket_[k] * s.attack;
-    upkeep += basket_[k] * s.upkeep_musd_year;
-    if (basket_[k] > 0) days = std::max(days, static_cast<int>(s.build_days));
+    attack += basket_[k] * e.attack;
+    upkeep += basket_[k] * e.upkeep_musd_year;
+    if (basket_[k] > 0) days = std::max(days, e.build_days);
   }
   v.hint = std::to_string(total) + " of " + std::to_string(k_max_units_per_company) + " units";
 
   // Firepower next to the player's average company: a plain number means
   // little on its own.
-  double average = 0.0;
-  int companies = 0;
-  for (const auto& c : world.forces().companies()) {
-    if (c.owner != player) continue;
-    double a = 0.0;
-    for (std::size_t k = 0; k < k_unit_kind_count; ++k) a += c.units[k] * unit_spec(static_cast<UnitKind>(k)).attack;
-    average += a * c.strength01();
-    ++companies;
-  }
-  if (companies > 0) average /= companies;
+  const double average = average_attack(world, player);
   char power[24];
   if (average > 0.0) {
     std::snprintf(power, sizeof(power), "%.1fx", attack / average);
@@ -348,16 +379,22 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
              {power, average > 0.0 ? "your average" : "attack", tacmap::k_tone_plain},
              {std::to_string(days), days == 1 ? "day to train" : "days to train", tacmap::k_tone_plain}};
 
-  const double cost = units_cost_musd(basket_);
+  const auto quote = raise_quote(world, player, basket_, gear);
+  const double cost = quote.cost_musd;
   v.action = (reinforcing ? "Reinforce for " : "Raise for ") + price_text(cost);
   v.action_id = k_raise_action;
-  v.action_enabled = cost > 0.0 && cost <= treasury && !where.empty();
+  v.action_enabled = cost > 0.0 && cost <= treasury && !where.empty() && quote.error == ForcesError::None;
   // One line on what follows, coloured only when it is a problem.
   const auto sum = world.forces().summary_of(player);
   const double after = sum.upkeep_musd_year + upkeep;
   if (cost <= 0.0) {
     v.action = "Add units first";
     v.action_note = "Use + to choose what the company is made of";
+  } else if (quote.error != ForcesError::None) {
+    const int left = std::max(0, modern_capacity(world, player) - modern_built(world, player));
+    v.action_note = left > 0 ? "Your industry can build only " + std::to_string(left) + " more modern sets"
+                             : "Your industry can't build more modern sets";
+    v.action_note_color = tacmap::k_tone_bad;
   } else if (cost > treasury) {
     v.action_note = "You are " + price_text(cost - treasury) + " short";
     v.action_note_color = tacmap::k_tone_bad;
@@ -371,10 +408,206 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
   const Screen screen(image);
   v.pointer = {static_cast<float>(pointer_x_) / screen.scale, static_cast<float>(pointer_y_) / screen.scale};
   // Short windows: tighter rows keep the card clear of the unit bar.
-  if (screen.h < 800.f) v.row_h = 43.f;
+  if (screen.h < 800.f) v.row_h = v.tabs.empty() ? 43.f : 37.f;
   RectF area = screen.card_area();
   area.h = tacmap::build_panel_height(v);
   for (const auto& h : tacmap::paint_build_panel(image, area, v, screen.scale)) {
+    button_hits_.push_back({h.id, screen.to_window(h.rect)});
+  }
+  panel_rects_.push_back(screen.to_window(area));
+}
+
+void WarRoom::paint_company(draw::Image& image, const WorldState& world, const Company& co) {
+  const auto& player = world.player_country();
+  const auto* pc = world.find_country(player);
+  if (!pc) return;
+  const double per = money_per_musd(world, player);
+  const double treasury = per > 0.0 ? pc->treasury / per : 0.0;
+
+  tacmap::CompanyPanelView v;
+  v.glyph = glyph_for(company_role(co.units));
+  v.title = short_name(co.name);
+  if (co.battles == 0) {
+    v.subtitle = "Not yet tested in battle";
+  } else {
+    v.subtitle = std::to_string(co.battles) + (co.battles == 1 ? " battle, " : " battles, ") + std::to_string(co.wins) +
+                 " won";
+    if (!co.honours.empty()) v.subtitle += ", last at " + region_name(world, co.honours.back());
+  }
+  v.money = price_text(treasury);
+
+  // Rank: what it takes to rise.
+  const auto tier = company_tier(co);
+  const auto outlook = training_outlook(world, player);
+  v.rank = rank_of(co.experience);
+  v.progress01 = static_cast<float>(tier_progress(co.experience));
+  const double per_day = outlook.per_day * training_share(world, co);
+  if (tier == CompanyTier::Elite) {
+    v.rank_note = "Your best. Losing it would hurt the whole country.";
+  } else if (tier == CompanyTier::Veteran) {
+    v.rank_note = "More battles make it Elite";
+  } else if (tier == CompanyTier::Militia && per_day > 0.0) {
+    v.rank_note = "Regular after " + days_text((tier_start(CompanyTier::Regular) - co.experience) / per_day) +
+                  " of training";
+  } else {
+    v.rank_note = co.experience < outlook.ceiling ? "Still training. Only battles make Veterans."
+                                                  : "Fully trained. Only battles make Veterans.";
+  }
+  v.favored = co.favored;
+  v.favor_id = k_favor;
+  v.favor_label = co.favored ? "Favored" : "Favor";
+  v.favor_hint = "Best recruits and most training. Your others get less.";
+
+  const auto refill = refill_quote(world, co.id);
+  v.refill_id = k_refill;
+  v.refill_enabled = refill.error == ForcesError::None;
+  if (refill.men > 0) {
+    v.refill_label = "Refill, " + price_text(refill.cost_musd);
+    v.refill_hint = std::to_string(refill.men) + " recruits. ";
+    const auto after = company_tier(refill.experience);
+    v.refill_hint += after < tier ? "It drops to " + std::string(company_tier_name(after)) + "."
+                                  : "They water its experience down a little.";
+  } else {
+    v.refill_label = refill.error == ForcesError::FullStrength ? "Full strength" : "Refill";
+    v.refill_hint = refill.error == ForcesError::FullStrength
+                        ? (co.wounded > 0 ? "Its wounded come back when it rests at home" : "Nobody is missing")
+                        : std::string(forces_error_text(refill.error));
+  }
+
+  // Equipment: one line per unit type it has.
+  const int capacity = modern_capacity(world, player);
+  const int built = modern_built(world, player);
+  const bool picked = refit_for_ == co.id;
+  std::string blocked;  // why nothing can be changed now
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    if (co.units[k] == 0) continue;
+    const auto kind = static_cast<UnitKind>(k);
+    const auto choices = gear_choices(world, co, kind);
+    tacmap::GearRow row;
+    UnitCounts one{};
+    one[k] = 1;
+    row.glyph = glyph_for(company_role(one));
+    row.name = k_unit_names[k];
+    row.count = std::to_string(co.units[k]) + (co.units[k] == 1 ? " platoon" : " platoons");
+    double top = 0.0;
+    for (const auto* e : choices) top = std::max({top, e->attack, e->defense});
+    const auto& now = company_equipment(co, kind);
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+      const auto& e = *choices[i];
+      tacmap::GearChip chip;
+      chip.id = k_gear_base + static_cast<int>(k) * k_gear_stride + static_cast<int>(i);
+      chip.name = e.name;
+      chip.attack01 = static_cast<float>(e.attack / top);
+      chip.defense01 = static_cast<float>(e.defense / top);
+      chip.in_use = e.id == now.id;
+      chip.chosen = picked && refit_kind_ == kind && refit_id_ == e.id;
+      if (chip.in_use) {
+        chip.status = "In use";
+        chip.status_color = tacmap::k_tone_good;
+        chip.hint = "Costs " + price_text(e.upkeep_musd_year * co.units[k]) + " a year to keep";
+        row.chips.push_back(std::move(chip));
+        continue;
+      }
+      auto q = refit_quote(world, co.id, kind, e.id);
+      if (q.error == ForcesError::NoEquipment) q = refit_quote(world, co.id, kind, e.id, true);
+      // What it does for the company, then the time it costs.
+      Company with = co;
+      with.gear[k] = e.id;
+      const double change = company_attack(world, with) / std::max(1e-9, company_attack(world, co)) - 1.0;
+      const int percent = static_cast<int>(std::lround(std::fabs(change) * 100.0));
+      const std::string gain = std::to_string(percent) + (change < 0.0 ? "% less firepower, " : "% more firepower, ");
+      const std::string days = gain + days_text(q.days) + " to learn";
+      switch (q.error) {
+      case ForcesError::None:
+        if (const auto* donor = q.donor ? world.forces().find_company(q.donor) : nullptr) {
+          chip.status = "Take over";
+          chip.status_color = tacmap::k_tone_warn;
+          chip.hint = "From " + short_name(donor->name) + ", which gets your old ones";
+        } else if (q.from_stock == q.sets) {
+          chip.status = "In store";
+          chip.status_color = tacmap::k_tone_good;
+          chip.hint = days;
+        } else {
+          chip.status = price_text(q.cost_musd);
+          chip.hint = days;
+        }
+        break;
+      case ForcesError::NotEnoughMoney:
+        chip.status = price_text(q.cost_musd);
+        chip.status_color = tacmap::k_tone_bad;
+        chip.hint = "You are " + price_text(q.cost_musd - treasury) + " short";
+        break;
+      case ForcesError::NoEquipment:
+        chip.enabled = false;
+        chip.status = can_make(world, player, e) ? "At the limit" : "Can't build";
+        chip.status_color = Rgba{150, 164, 172, 255};
+        chip.hint = can_make(world, player, e)
+                        ? "Your industry keeps " + std::to_string(capacity) + " modern sets, " + std::to_string(built) +
+                              " in service"
+                        : "Your industry can't make these yet";
+        break;
+      default:
+        chip.enabled = false;
+        chip.status = "";
+        chip.hint = blocked = std::string(forces_error_text(q.error));
+        break;
+      }
+      row.chips.push_back(std::move(chip));
+    }
+    v.rows.push_back(std::move(row));
+  }
+  v.hint = blocked.empty() ? "Pick equipment to change it" : blocked;
+
+  Company with = co;
+  const auto* pick = picked ? find_equipment(refit_id_) : nullptr;
+  RefitQuote quote;
+  if (pick) {
+    quote = refit_quote(world, co.id, refit_kind_, refit_id_);
+    if (quote.error == ForcesError::NoEquipment) quote = refit_quote(world, co.id, refit_kind_, refit_id_, true);
+    with.gear[static_cast<std::size_t>(refit_kind_)] = refit_id_;
+  }
+  const double average = average_attack(world, player);
+  const double now = company_attack(world, co);
+  const double then = company_attack(world, with);
+  v.tiles = {{times_text(average > 0.0 ? then / average : 1.0), "your average",
+              then > now   ? tacmap::k_tone_good
+              : then < now ? tacmap::k_tone_warn
+                           : tacmap::k_tone_plain},
+             {price_text(company_upkeep_musd_year(with)), "a year", tacmap::k_tone_plain}};
+  if (capacity > 0 || built > 0) {
+    v.tiles.push_back({std::to_string(built) + " of " + std::to_string(capacity), "modern sets",
+                       built > capacity ? tacmap::k_tone_warn : tacmap::k_tone_plain});
+  }
+  if (pick) {
+    v.action = quote.cost_musd > 0.0 ? "Equip for " + price_text(quote.cost_musd) : "Equip";
+    v.action_id = k_refit_action;
+    v.action_enabled = quote.error == ForcesError::None;
+    if (quote.error == ForcesError::NotEnoughMoney) {
+      v.action_note = "You are " + price_text(quote.cost_musd - treasury) + " short";
+      v.action_note_color = tacmap::k_tone_bad;
+    } else if (quote.error != ForcesError::None) {
+      v.action_note = std::string(forces_error_text(quote.error));
+      v.action_note_color = tacmap::k_tone_bad;
+    } else if (const auto* donor = quote.donor ? world.forces().find_company(quote.donor) : nullptr) {
+      v.action_note = short_name(donor->name) + " hands them over and gets your old ones";
+      v.action_note_color = tacmap::k_tone_warn;
+    } else {
+      v.action_note = "Out of action for " + days_text(quote.days);
+    }
+  }
+  v.hovered = hovered_id_;
+  const Screen screen(image);
+  const float cw = std::clamp(screen.w * 0.29f, 440.f, 540.f);
+  RectF area{screen.w - cw - k_card_margin, k_card_top, cw, 0.f};
+  // The card stays clear of the unit bar.
+  const float room = screen.h - k_card_top - 100.f;
+  const auto fits = [&] { return tacmap::company_panel_height(v) <= room; };
+  v.compact = !fits();
+  if (!fits()) v.headless = v.rows.size() > 3;
+  // With a choice pending, its button matters more than the totals.
+  if (!fits() && pick) v.tiles.clear();
+  area.h = tacmap::company_panel_height(v);
+  for (const auto& h : tacmap::paint_company_panel(image, area, v, screen.scale)) {
     button_hits_.push_back({h.id, screen.to_window(h.rect)});
   }
   panel_rects_.push_back(screen.to_window(area));
@@ -551,6 +784,29 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
   }
   // The player's civil wars.
   for (auto& row : uprising_news(world, rows.size() > 3 ? 2 : 3)) rows.push_back(std::move(row));
+  // Companies wiped out for good, and those that rose a tier (D-055).
+  int shown_lost = 0;
+  const auto& fallen = world.forces().fallen();
+  for (auto it = fallen.rbegin(); it != fallen.rend() && shown_lost < 2; ++it) {
+    if (it->owner != player || world.forces().day() > it->day + 90) continue;
+    ++shown_lost;
+    rows.push_back({tacmap::k_tone_bad, short_name(it->name) + " is gone",
+                    std::string(company_tier_name(company_tier(it->experience))) + ", " + std::to_string(it->battles) +
+                        (it->battles == 1 ? " battle" : " battles")});
+  }
+  for (auto it = world.forces().recent_reports().rbegin(); it != world.forces().recent_reports().rend(); ++it) {
+    const bool mine = (it->attacker_promoted && it->attacker_country == player) ||
+                      (it->defender_promoted && it->defender_country == player);
+    if (!mine || world.forces().day() > it->day + 60) continue;
+    const auto& name = it->attacker_promoted && it->attacker_country == player ? it->attacker_name : it->defender_name;
+    const auto& all = world.forces().companies();
+    const auto co = std::find_if(all.begin(), all.end(),
+                                 [&](const Company& c) { return c.owner == player && c.name == name; });
+    if (co == all.end()) continue;
+    rows.push_back({tacmap::rank_color(static_cast<int>(company_tier(*co))), short_name(name),
+                    "now " + std::string(company_tier_name(company_tier(*co)))});
+    break;
+  }
   int battles = 0;
   const auto& reports = world.forces().recent_reports();
   for (auto it = reports.rbegin(); it != reports.rend() && battles < 3; ++it) {

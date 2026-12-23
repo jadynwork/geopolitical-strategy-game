@@ -4,6 +4,7 @@
 
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/civil_war.hpp"
+#include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/crisis.hpp"
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/external.hpp"
@@ -61,6 +62,24 @@ std::vector<TuningEntry> build() {
       {"AssessmentParams.k_allied_projection", &AssessmentParams::k_allied_projection},
       {"AssessmentParams.k_allied_projection_far", &AssessmentParams::k_allied_projection_far},
       {"AssessmentParams.k_supplier_ratio", &AssessmentParams::k_supplier_ratio},
+      {"CompanyParams.k_regular", &CompanyParams::k_regular},
+      {"CompanyParams.k_veteran", &CompanyParams::k_veteran},
+      {"CompanyParams.k_elite", &CompanyParams::k_elite},
+      {"CompanyParams.k_recruit_schooling", &CompanyParams::k_recruit_schooling},
+      {"CompanyParams.k_ceiling_schooling", &CompanyParams::k_ceiling_schooling},
+      {"CompanyParams.k_training_per_day", &CompanyParams::k_training_per_day},
+      {"CompanyParams.k_favored_weight", &CompanyParams::k_favored_weight},
+      {"CompanyParams.k_share_floor", &CompanyParams::k_share_floor},
+      {"CompanyParams.k_recruit_musd", &CompanyParams::k_recruit_musd},
+      {"CompanyParams.k_refill_days", &CompanyParams::k_refill_days},
+      {"CompanyParams.k_veteran_morale", &CompanyParams::k_veteran_morale},
+      {"CompanyParams.k_loss_exhaustion", &CompanyParams::k_loss_exhaustion},
+      {"CompanyParams.k_loss_morale", &CompanyParams::k_loss_morale},
+      {"CompanyParams.k_modern_sets", &CompanyParams::k_modern_sets},
+      {"CompanyParams.k_licence_sets", &CompanyParams::k_licence_sets},
+      {"CompanyParams.k_refit_days", &CompanyParams::k_refit_days},
+      {"CompanyParams.k_ai_refill_strength", &CompanyParams::k_ai_refill_strength},
+      {"CompanyParams.k_ai_gear_reserve", &CompanyParams::k_ai_gear_reserve},
       {"CrisisParams.k_full_grievance", &CrisisParams::k_full_grievance},
       {"CrisisParams.k_war_scale_max", &CrisisParams::k_war_scale_max},
       {"CrisisParams.k_talks_base", &CrisisParams::k_talks_base},

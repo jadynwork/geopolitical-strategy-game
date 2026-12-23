@@ -143,20 +143,68 @@ void WarRoom::run_command(WorldState& world, Command c) {
     reinforce_mode_ = true;
     raise_open_ = true;
     resources_open_ = false;
+    company_open_ = false;
     basket_ = UnitCounts{};
     basket_[static_cast<std::size_t>(UnitKind::Rifle)] = 1;
     return;
   case Command::Raise:
     reinforce_mode_ = false;
     raise_open_ = !raise_open_;
-    if (raise_open_) resources_open_ = false;
+    if (raise_open_) resources_open_ = company_open_ = false;
     return;
   case Command::Resources:
     resources_open_ = !resources_open_;
-    if (resources_open_) raise_open_ = false;
+    if (resources_open_) raise_open_ = company_open_ = false;
+    return;
+  case Command::Company:
+    if (!own) {
+      status_ = "Select one of your companies first.";
+      return;
+    }
+    company_open_ = !company_open_;
+    if (company_open_) raise_open_ = resources_open_ = false;
     return;
   case Command::Count:
     return;
+  }
+}
+
+void WarRoom::run_company_button(WorldState& world, int id) {
+  const auto* co = world.forces().find_company(selected_);
+  if (!co || co->owner != world.player_country()) return;
+  const std::string name = co->name;
+  const double per = money_per_musd(world, co->owner);
+  auto spent = [&](const PurchaseResult& r) { return money_text(per > 0.0 ? r.cost_money / per : 0.0); };
+  if (id == k_favor) {
+    const bool on = !co->favored;
+    (void)set_favored(world, selected_, on);
+    status_ = on ? name + " now gets your best recruits and training." : name + " gets an even share again.";
+  } else if (id == k_refill) {
+    const auto r = refill_company(world, selected_);
+    status_ = r.error == ForcesError::None ? "Recruits join " + name + " for " + spent(r) + "."
+                                           : std::string(forces_error_text(r.error));
+  } else if (id == k_refit_action) {
+    if (refit_for_ != selected_) return;
+    const auto* spec = find_equipment(refit_id_);
+    const auto r = refit_company(world, selected_, refit_kind_, refit_id_, true);
+    status_ = r.error == ForcesError::None && spec ? name + " trains with its new gear: " + spec->name + "."
+                                                   : std::string(forces_error_text(r.error));
+    refit_for_ = 0;
+  } else {
+    const int slot = id - k_gear_base;
+    const auto kind = static_cast<UnitKind>(slot / k_gear_stride);
+    const auto choices = gear_choices(world, *co, kind);
+    const auto at = static_cast<std::size_t>(slot % k_gear_stride);
+    if (at >= choices.size()) return;
+    // Picking what it already has drops the pending choice.
+    const auto error = refit_quote(world, selected_, kind, choices[at]->id, true).error;
+    if (error != ForcesError::None && error != ForcesError::NotEnoughMoney) {
+      refit_for_ = 0;
+      return;
+    }
+    refit_for_ = selected_;
+    refit_kind_ = kind;
+    refit_id_ = choices[at]->id;
   }
 }
 
@@ -169,9 +217,11 @@ bool WarRoom::on_key(WorldState& world, char key) {
   case 'W': case 'w': run_command(world, Command::Waypoint); return true;
   case 'C': case 'c': run_command(world, Command::Raise); return true;
   case 'G': case 'g': run_command(world, Command::Resources); return true;
+  case 'K': case 'k': run_command(world, Command::Company); return true;
   case 27:
     if (armed_ || raise_open_ || resources_open_ || selected_ != 0) {
       armed_.reset();
+      company_open_ = false;
       raise_open_ = false;
       resources_open_ = false;
       selected_ = 0;
@@ -260,7 +310,8 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
         if (r.error == ForcesError::None) raise_open_ = false;
       } else {
         const auto where = buy_region(world);
-        const auto r = purchase_company(world, world.player_country(), where, basket_);
+        const auto r = purchase_company(world, world.player_country(), where, basket_, {},
+                                        gear_of_generation(raise_generation_));
         if (r.error == ForcesError::None) {
           selected_ = r.company;
           const auto* co = world.forces().find_company(r.company);
@@ -272,6 +323,10 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
           status_ = std::string(forces_error_text(r.error));
         }
       }
+    } else if (id > k_generation_tab && id <= k_generation_tab + k_generation_modern) {
+      raise_generation_ = id - k_generation_tab;
+    } else if (id == k_favor || id == k_refill || id == k_refit_action || id >= k_gear_base) {
+      run_company_button(world, id);
     } else if (id == k_close_raise) {
       raise_open_ = false;
     } else if (id == k_close_res) {
@@ -345,6 +400,7 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
       // HQ badge: open the raise card.
       raise_open_ = true;
       resources_open_ = false;
+      company_open_ = false;
       reinforce_mode_ = false;
       return res;
     }

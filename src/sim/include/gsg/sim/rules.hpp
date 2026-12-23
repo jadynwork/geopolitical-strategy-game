@@ -1,6 +1,6 @@
 #pragma once
 
-// Game rules read from data files (fix log item 28): unit specs, the law
+// Game rules read from data files (fix log item 28): unit specs, equipment, the law
 // catalogue and resource site economics. The compiled tables are the
 // defaults, so tests and tools run without data; the game and the headless
 // runner load data/world/rules/*.csv at startup, and the shipped files hold
@@ -9,6 +9,7 @@
 // Rules are global and read-only once loaded. They are not saved: a save
 // played under other rules plays on under the ones loaded now.
 
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/laws.hpp"
 
@@ -43,10 +44,12 @@ struct RulesLoadResult {
 /// Parses rules CSV text into the rules in force. Each call replaces one
 /// table; on error nothing changes.
 RulesLoadResult load_unit_specs_csv(std::string_view text);
+/// The cheap and modern equipment; the standard sets follow the unit specs.
+RulesLoadResult load_equipment_csv(std::string_view text);
 RulesLoadResult load_laws_csv(std::string_view text);
 RulesLoadResult load_sites_csv(std::string_view text);
 
-/// Loads units.csv, laws.csv, sites.csv and tuning.csv (tuning.hpp) from `dir`. A missing file keeps
+/// Loads units.csv, equipment.csv, laws.csv, sites.csv and tuning.csv (tuning.hpp) from `dir`. A missing file keeps
 /// that table as it is; a bad one is reported and left unchanged.
 RulesLoadResult load_rules(const std::string& dir);
 
@@ -55,6 +58,7 @@ void reset_rules() noexcept;
 
 /// CSV text of the rules in force, in the format the loaders read.
 [[nodiscard]] std::string unit_specs_csv();
+[[nodiscard]] std::string equipment_csv();
 [[nodiscard]] std::string laws_csv();
 [[nodiscard]] std::string sites_csv();
 
