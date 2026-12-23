@@ -3,7 +3,9 @@ add_executable(gsg_headless
   proof.cpp
 )
 
-target_link_libraries(gsg_headless PRIVATE gsg::sim gsg::data)
+# proof.cpp runs a scenario's independent plays on threads.
+find_package(Threads REQUIRED)
+target_link_libraries(gsg_headless PRIVATE gsg::sim gsg::data Threads::Threads)
 
 target_compile_features(gsg_headless PRIVATE cxx_std_20)
 
@@ -23,8 +25,9 @@ else()
 endif()
 
 # Inertia proof scenarios (docs/INERTIA_ARCHITECTURE.md section 6). Each runs
-# four in-game years several times, so they carry the "proof" label and CI
-# runs them in their own step (ctest -L proof), apart from the quick tests.
+# four in-game years several times (side by side on threads), so they carry
+# the "proof" label and CI runs each one as its own job (ctest -R proof_<name>),
+# apart from the quick tests.
 # The same commit's divergence proof has taken 10 to 30+ minutes on hosted
 # runners (the unit tests 90 s to 230 s), so the limit is an hour: it only
 # catches a hang, not a slow machine.
