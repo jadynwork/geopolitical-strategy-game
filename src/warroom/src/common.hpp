@@ -4,6 +4,8 @@
 // (panels.cpp). Private to this library.
 
 #include "gsg/tacmap/uprising.hpp"
+#include "gsg/sim/company_quality.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
@@ -11,6 +13,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace gsg::warroom {
 
@@ -26,6 +29,27 @@ constexpr int k_build_depot = 460;
 constexpr int k_fight = 500;
 constexpr int k_auto = 501;
 constexpr int k_send_relief = 600;
+constexpr int k_generation_tab = 320;  // + generation
+constexpr int k_favor = 520;
+constexpr int k_refill = 521;
+constexpr int k_refit_action = 522;
+constexpr int k_gear_base = 1000;    // + kind * k_gear_stride + choice
+constexpr int k_gear_stride = 16;
+
+/// The equipment a country can pick from for a unit type, cheapest first:
+/// what everyone knows, and foreign designs it owns or may build.
+[[nodiscard]] inline std::vector<const EquipmentSpec*> gear_choices(const WorldState& w, const Company& c,
+                                                                    UnitKind kind) {
+  std::vector<const EquipmentSpec*> out;
+  for (const auto& e : equipment_catalogue()) {
+    if (e.unit != kind || static_cast<int>(out.size()) >= k_gear_stride) continue;
+    if (e.maker.empty() || e.maker == c.owner || has_licence(w, c.owner, e.id) ||
+        equipment_held(w, c.owner, e.id) > 0) {
+      out.push_back(&e);
+    }
+  }
+  return out;
+}
 
 [[nodiscard]] inline const RegionState* find_region(const WorldState& w, std::string_view id) {
   for (const auto& r : w.regions()) {
@@ -101,5 +125,9 @@ struct TownOnMap {
 
 /// What a company is doing, in a few words ("Moving to Kidal, 3 days").
 [[nodiscard]] std::string company_status(const WorldState& world, const Company& c);
+
+/// Every open crisis as a red line along the border between the two countries,
+/// strongest and with who threatens whom where the player is involved.
+void paint_crisis_borders(draw::Image& image, const WorldState& world, const MapProjector& proj);
 
 } // namespace gsg::warroom

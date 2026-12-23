@@ -21,6 +21,7 @@
 #include "gsg/borders/lookup.hpp"
 #include "gsg/globe/map_view.hpp"
 #include "gsg/globe/pick.hpp"
+#include "gsg/globe/shared_border.hpp"
 #include "gsg/terrain/terrain.hpp"
 #include "gsg/warroom/demo.hpp"
 #include "gsg/data/loader.hpp"
@@ -32,6 +33,8 @@
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/text/raster.hpp"
+#include "gsg/sim/company_quality.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
@@ -87,6 +90,29 @@ struct Imagery {
     return {p[0], p[1], p[2], 255};
   }
 };
+
+/// GSG_SAMPLE_CARD=company: the selected company with a record, some losses
+/// and a rich country behind it.
+void stage_company_card(gsg::WorldState& world, gsg::warroom::WarRoom& room) {
+  auto* co = world.forces().find_company(room.selected_company());
+  auto* owner = co ? world.find_country(co->owner) : nullptr;
+  if (!owner) return;
+  owner->treasury = 2000.0 * gsg::money_per_musd(world, co->owner);
+  owner->inertia.industrial_depth = 0.6;
+  owner->inertia.mass = 0.5;
+  owner->inertia.seeded = true;
+  co->units = {2, 0, 4, 0, 1, 0};
+  co->troops = co->full_troops() - 24;
+  co->vehicles = co->full_vehicles();
+  co->experience = 0.62;
+  co->battles = 6;
+  co->wins = 4;
+  co->honours = {co->region};
+  co->engagement = 0;
+  co->path.clear();
+  (void)gsg::set_favored(world, co->id, true);
+  (void)room.on_key(world, 'K');
+}
 
 int run_theater(const std::string& out_path, int W, int H) {
   gsg::terrain::TerrainSet terrain;
@@ -217,12 +243,26 @@ int run_theater(const std::string& out_path, int W, int H) {
     if (std::string(card) == "raise") {
       (void)room.on_key(world, 'C');
       room.set_basket({3, 1, 1, 0, 0, 0});
+    } else if (std::string(card) == "company") {
+      stage_company_card(world, room);
     } else {
       (void)room.on_key(world, 'G');
     }
   }
   room.on_pointer_move(W / 2 + 160, H / 2 + 140, "");
   {
+    gsg::draw::Image scratch = image;
+    room.paint(scratch, world, mp, 0.3f);
+  }
+  if (room.company_open()) {
+    // Pick the modern tanks and leave the pointer on them.
+    for (int y = H / 4; y < H * 3 / 4 && room.pending_equipment() != "modern_tanks"; y += 20) {
+      for (int x = W - 60; x > W * 2 / 3 && room.pending_equipment() != "modern_tanks"; x -= 40) {
+        (void)room.on_click(world, x, y, "");
+        room.on_pointer_move(x, y, "");
+      }
+    }
+    (void)gsg::set_favored(world, room.selected_company(), true);
     gsg::draw::Image scratch = image;
     room.paint(scratch, world, mp, 0.3f);
   }
@@ -313,7 +353,14 @@ int main(int argc, char** argv) {
   world.forces().set_auto_resolve_player(false);
   gsg::seed_starting_forces(world);
   world.set_player_country(player);
-  if (!revolt) world.set_war(player, enemy, true);
+  // GSG_SAMPLE_CRISIS: the enemy threatens the player instead of a war.
+  const bool crisis = std::getenv("GSG_SAMPLE_CRISIS") != nullptr;
+  if (crisis) {
+    world.forces().crises().push_back({1, enemy, player, gsg::WarReason::BorderHostility, 0,
+                                       gsg::ForcesParams::k_crisis_days, 1.0});
+  } else if (!revolt) {
+    world.set_war(player, enemy, true);
+  }
 
   // Send the player's first ready company at the nearest enemy region.
   const auto& map = *world.forces().map();
@@ -358,7 +405,7 @@ int main(int argc, char** argv) {
       break;
     }
   }
-  for (int day = 0; !revolt && day < 120; ++day) {
+  for (int day = 0; day < (crisis || revolt ? 0 : 120); ++day) {
     bool waiting = false;
     for (const auto& e : world.forces().engagements()) waiting = waiting || e.awaiting_player;
     if (waiting) break;
@@ -419,11 +466,18 @@ int main(int argc, char** argv) {
   const auto dataset = gsg::borders::load_manifest(k_root + "/borders/manifest.gsgbm");
   const auto to_sim = adm1_to_sim();
   std::unordered_map<std::string, std::vector<std::vector<gsg::tacmap::Pt>>> outlines;
+  gsg::globe::SharedBorders::Outlines rings;
   gsg::tacmap::Canvas cv(image);
   for (const auto& country : dataset.countries) {
     for (const auto& region : country.regions) {
       const auto it = to_sim.find(region.id);
       if (it == to_sim.end()) continue;
+      for (const auto& ring : region.rings) {
+        auto& points = rings[it->second].emplace_back().points;
+        for (const auto& p : ring.points) {
+          points.push_back({static_cast<float>(p.lat), static_cast<float>(p.lon)});
+        }
+      }
       const auto* g = map.find(it->second);
       if (!g) continue;
       float cx = 0, cy = 0;
@@ -468,6 +522,10 @@ int main(int argc, char** argv) {
   proj.region_outline = [&](const std::string& id) {
     const auto it = outlines.find(id);
     return it == outlines.end() ? std::vector<std::vector<gsg::tacmap::Pt>>{} : it->second;
+  };
+  gsg::globe::SharedBorders shared(rings);
+  proj.shared_border = [&](const std::string& a, const std::string& b) {
+    return gsg::globe::to_lat_lon_pairs(shared.between(a, b, false));
   };
   // Hover a region next to the lead company to show the cursor hint.
   room.on_pointer_move(W / 2 + 120, H / 2 + 160, "");

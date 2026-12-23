@@ -553,8 +553,8 @@ over the GPU view.
 A country threatened by an AI country can hold talks, pay, mobilise or call the
 bluff, and anyone else can mediate or promise to defend it. Each answer uses a
 different strength (trust, treasury, army) and shows the chance of war it leads
-to. AI countries behave as before when the player does nothing. Extends D-028
-and D-032. Full note:
+to. AI countries behave as before when the player does nothing. A crisis turns
+the border between the two countries red on the map. Extends D-028 and D-032. Full note:
 `docs/decisions/2026-12-22-crises-the-player-can-answer.md`. Reopen when AI
 countries should answer crises themselves, or when the player can start one.
 
@@ -700,6 +700,63 @@ whole companies, not one elite squad.)
 
 `docs/DESIGN.md` comes from the `audit/claude-infra` branch, without its
 status tables, which described the code on Dec 17.
+
+## D-055: Companies you build up, favor and can lose (2026-12-22)
+
+**What Jadyn decided (Dec 22).** The player builds up whole companies, not one
+elite squad. How good a company is depends on how well the country has been
+built. There are tiers, so one can get attached to a company, move it around the
+map and feel its loss. More can be poured into one company at the expense of the
+others. Vehicles and units come at different price points, perhaps with the kind
+of research and design SuperPower has. Gear can also be bought from other
+countries, depending on relations with them.
+
+**Proposals, not yet confirmed.** Everything below is a first version to play and
+change. All numbers are in `data/world/rules/tuning.csv` (`CompanyParams`) and
+`data/world/rules/equipment.csv`.
+
+- **Four tiers** read from a company's experience: Militia, Regular (20%),
+  Veteran (50%) and Elite (80%).
+- **The country sets the floor.** Schools and public trust decide what recruits
+  bring and how far peacetime training goes. Training stops at Regular: Veteran
+  and Elite are earned in battle only.
+- **Favorites cost the others.** A country trains only so much a day, shared among
+  its companies. A favored company takes three shares and the pick of recruits.
+  Nothing is added, so favoring every company is the same as favoring none.
+- **Three price points per unit type.** Cheap, standard and modern sets, one choice
+  for each unit type in a company. Standard is `units.csv` unchanged, so nothing
+  moves for a company nobody re-equips. Learning new gear takes it out of action.
+- **Modern sets are scarce.** Industry decides how many a country keeps in service
+  (industrial depth times size squared; at the start about 35 for China, 17 for the USA,
+  16 for Germany, 2 for Ghana). Past that, a company can only take them over from another
+  one, which gets the old sets back. Licences raise the limit, and sets bought
+  abroad don't count against it.
+- **Refilling dilutes.** Recruits fill the ranks quickly but pull the average
+  experience down, and a company can drop a tier.
+- **Loss has weight.** A company that is wiped out is gone with its name and
+  record. Losing a Veteran or Elite one raises war exhaustion and lowers the
+  morale of the others. The news list says who was lost and what they had done.
+
+**On screen.** Tier and chevrons on the unit bar and under both names on the
+battle card. A Company card (`K`) holds the record, the way to the next tier,
+Favor, Refill and the equipment choices. The recruiting card has one switch for
+the price point. The Military page lists the companies, best first.
+
+**Doctrine.** The army's doctrine follows its companies' experience. Drill alone
+no longer raises it past the default: a company counts for more only once it has
+fought or is a Veteran. Without that rule, peacetime training moved milestones by
+months.
+
+**AI countries** follow the same rules: they refill, favor their most experienced
+company and modernize it in peacetime while the treasury holds twenty times the
+price.
+
+**Saves.** Version 54 with optional keys; older saves load with standard gear and
+no records.
+
+**Next.** A vehicle designer: research opens generations, and the player trades
+firepower, armor and speed within a budget. Designs become rows beside the ones
+in `equipment.csv`.
 
 ## D-056: Civil war is fought town by town, over what caused it (2026-12-22)
 
