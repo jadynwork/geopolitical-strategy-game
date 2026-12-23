@@ -1172,10 +1172,14 @@ void test_highlight_shader_stays_off_the_border_clip() {
   expect(false, "GSG_GLOBE_GPU_SRC is required");
 #endif
 
-#ifdef GSG_BLANK_MAIN_SRC
-  std::ifstream blank(GSG_BLANK_MAIN_SRC);
+#if defined(GSG_GAME_APP_SRC) && defined(GSG_GLOBE_SCENE_SRC)
+  // The game window's selection and globe drawing (split by screen, fix log
+  // item 27).
   std::stringstream blank_buf;
-  blank_buf << blank.rdbuf();
+  for (const char* path : {GSG_GAME_APP_SRC, GSG_GLOBE_SCENE_SRC}) {
+    std::ifstream file(path);
+    blank_buf << file.rdbuf();
+  }
   const std::string main_src = blank_buf.str();
   expect(main_src.find("build_selection_highlight") != std::string::npos,
          "window builds a selection mesh on click");
@@ -1188,7 +1192,7 @@ void test_highlight_shader_stays_off_the_border_clip() {
   expect(main_src.find("paint_highlight_mesh") != std::string::npos,
          "CPU fallback paints the selection fill");
 #else
-  expect(false, "GSG_BLANK_MAIN_SRC is required");
+  expect(false, "GSG_GAME_APP_SRC and GSG_GLOBE_SCENE_SRC are required");
 #endif
 }
 

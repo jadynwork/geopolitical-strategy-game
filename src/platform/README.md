@@ -66,7 +66,14 @@ it and uploads the `globe-snapshots` artifact.
 |------|------|
 | `include/gsg/platform/window.hpp` | Win32 window API (pointer, keys, text input) |
 | `src/window.cpp` | Create / pump / resize / close |
-| `src/blank_main.cpp` | The game: menus, simulation loop, play pages, war room, region view, battle screen |
+| `src/blank_main.cpp` | Entry point: opens the window, shows the loading screen, starts `GameApp` |
+| `src/startup.cpp` | What loads before the menu: borders, region outlines, terrain, world roster |
+| `src/game_app.hpp`, `src/game_app.cpp` | `GameApp`: the state the screens share, setup, the frame loop, picking places on the globe |
+| `src/menu_screens.cpp` | Main menu and country list: new game, load |
+| `src/play_screen.cpp` | Play screen input: time, threats and offers, keys, HUD pages and pop-ups, moving the globe |
+| `src/play_draw.cpp` | Drawing the play screen: globe, region view labels, war-room map, HUD |
+| `src/battle_layer.cpp` | The tactical battle while one is open |
+| `src/globe_scene.cpp` | Globe GPU uploads (borders, highlights, space backdrop) and the CPU fallback frame |
 | `src/region_view.cpp` | Region view: bird's-eye camera over one region's sector map |
 | `src/map_render.cpp` | Glue between terrain packs, the map camera and the DX12 globe |
 | `src/globe_snapshot_main.cpp` | `gsg_globe_snapshot`: offscreen WARP renders for review |
