@@ -30,6 +30,8 @@ enum class Glyph : std::uint8_t {
   Recruit,      // flag on a pole
   Star,         // five-pointed star (a favored company)
   Company,      // three chevrons (rank)
+  Design,       // pencil over a baseline
+  Speed,        // double arrow
 };
 
 /// Draws `glyph` centred in a square of side `size` at `c`.

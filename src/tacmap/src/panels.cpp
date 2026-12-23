@@ -129,6 +129,26 @@ void stat_tiles(Canvas& cv, float x, float y, float w, const std::vector<StatTil
   }
 }
 
+constexpr float k_tab_h = 32.f;
+
+/// A row of choices, one of them active.
+void tab_strip(Canvas& cv, RectF area, const std::vector<PanelTab>& tabs, int hovered, std::vector<ButtonHit>& hits) {
+  const float tw = area.w / static_cast<float>(tabs.size());
+  cv.rect(area, k_well);
+  for (std::size_t i = 0; i < tabs.size(); ++i) {
+    const auto& t = tabs[i];
+    const RectF r{area.x + tw * static_cast<float>(i), area.y, tw, area.h};
+    const bool hov = hovered == t.id && t.enabled;
+    if (t.active || hov) {
+      cv.panel(r, t.active ? Rgba{18, 62, 78, 255} : Rgba{26, 44, 56, 255},
+               t.active ? k_own : with_alpha(k_own, 0.5f));
+    }
+    put_centered(cv, t.label, r.x + tw * 0.5f, r.y + (r.h - line(k_px_small)) * 0.5f, k_px_small,
+                 !t.enabled ? k_off : t.active ? k_bright : k_quiet, t.active);
+    if (t.enabled) hits.push_back({t.id, r});
+  }
+}
+
 void action_button(Canvas& cv, RectF r, std::string_view label, bool enabled, bool hovered) {
   const bool hov = hovered && enabled;
   cv.panel(r, enabled ? (hov ? Rgba{30, 104, 126, 255} : Rgba{20, 78, 96, 255}) : k_well,
@@ -247,10 +267,6 @@ std::vector<ButtonHit> paint_battle_panel(draw::Image& image, RectF a, const Bat
 
 // ------------------------------------------------------------- build card
 
-namespace {
-constexpr float k_tab_h = 32.f;
-} // namespace
-
 float build_panel_height(const BuildPanelView& v) {
   float h = k_pad + line(k_px_title) + line(k_px_small) + 12.f;
   if (!v.tabs.empty()) h += k_tab_h + 8.f;
@@ -283,20 +299,7 @@ std::vector<ButtonHit> paint_build_panel(draw::Image& image, RectF a, const Buil
   y += line(k_px_small) + 12.f;
 
   if (!v.tabs.empty()) {
-    const float tw = w / static_cast<float>(v.tabs.size());
-    cv.rect({x, y, w, k_tab_h}, k_well);
-    for (std::size_t i = 0; i < v.tabs.size(); ++i) {
-      const auto& t = v.tabs[i];
-      const RectF r{x + tw * static_cast<float>(i), y, tw, k_tab_h};
-      const bool hov = v.hovered == t.id;
-      if (t.active || hov) {
-        cv.panel(r, t.active ? Rgba{18, 62, 78, 255} : Rgba{26, 44, 56, 255},
-                 t.active ? k_own : with_alpha(k_own, 0.5f));
-      }
-      put_centered(cv, t.label, r.x + tw * 0.5f, y + (k_tab_h - line(k_px_small)) * 0.5f, k_px_small,
-                   t.active ? k_bright : k_quiet, t.active);
-      hits.push_back({t.id, r});
-    }
+    tab_strip(cv, {x, y, w, k_tab_h}, v.tabs, v.hovered, hits);
     y += k_tab_h + 8.f;
   }
 
@@ -384,14 +387,20 @@ constexpr float k_duo_h = 38.f;                        // the Favor and Refill b
 constexpr float k_gear_head = 24.f;
 constexpr float k_gear_side = 34.f;                    // icon column without headings
 constexpr float k_gear_gap = 8.f;
+constexpr std::size_t k_chips_per_line = 3;
 float chip_height(const CompanyPanelView& v) { return v.compact ? 46.f : 62.f; }
+/// A unit type with more choices than fit on a line wraps.
+float chips_height(const CompanyPanelView& v, const GearRow& row) {
+  const auto lines = std::max<std::size_t>(1, (row.chips.size() + k_chips_per_line - 1) / k_chips_per_line);
+  return static_cast<float>(lines) * (chip_height(v) + 6.f) - 6.f;
+}
 } // namespace
 
 float company_panel_height(const CompanyPanelView& v) {
   float h = k_pad + line(k_px_title) + line(k_px_small) + 12.f;
   h += line(k_px_body) + 6.f + 7.f + 4.f + line(k_px_small) + 10.f;     // rank
   h += k_duo_h + 14.f;
-  h += static_cast<float>(v.rows.size()) * ((v.headless ? 0.f : k_gear_head) + chip_height(v) + k_gear_gap);
+  for (const auto& row : v.rows) h += (v.headless ? 0.f : k_gear_head) + chips_height(v, row) + k_gear_gap;
   h += line(k_px_small) + 10.f;                                         // hint line, always reserved
   if (!v.tiles.empty()) h += k_tile_h + 10.f;
   if (!v.action.empty()) h += k_action_h + 6.f;
@@ -460,10 +469,12 @@ std::vector<ButtonHit> paint_company_panel(draw::Image& image, RectF a, const Co
       put_right(cv, row.count, right, y - 1.f, k_px_small, k_quiet);
       y += k_gear_head;
     }
-    const float n = static_cast<float>(std::max<std::size_t>(row.chips.size(), 3));
+    constexpr float n = static_cast<float>(k_chips_per_line);
     const float cw = (right - cx - 6.f * (n - 1.f)) / n;
-    for (const auto& c : row.chips) {
-      const RectF r{cx, y, cw, ch};
+    for (std::size_t i = 0; i < row.chips.size(); ++i) {
+      const auto& c = row.chips[i];
+      const RectF r{cx + (cw + 6.f) * static_cast<float>(i % k_chips_per_line),
+                    y + (ch + 6.f) * static_cast<float>(i / k_chips_per_line), cw, ch};
       const bool hov = v.hovered == c.id;
       const Rgba edge = c.chosen ? k_gold : c.in_use ? k_own : hov && c.enabled ? with_alpha(k_own, 0.8f)
                                                                               : Rgba{60, 80, 92, 255};
@@ -481,9 +492,8 @@ std::vector<ButtonHit> paint_company_panel(draw::Image& image, RectF a, const Co
       put(cv, fit(c.status, cw - 14.f, k_px_small), r.x + 8.f, sy, k_px_small, c.status_color);
       hits.push_back({c.id, r});
       if (hov && !c.hint.empty()) hint = c.hint;
-      cx += cw + 6.f;
     }
-    y += ch + k_gear_gap;
+    y += chips_height(v, row) + k_gear_gap;
   }
   put(cv, fit(hint, w, k_px_small), x, y, k_px_small, k_quiet);
   y += line(k_px_small) + 10.f;
@@ -501,6 +511,114 @@ std::vector<ButtonHit> paint_company_panel(draw::Image& image, RectF a, const Co
   if (!v.action_note.empty()) {
     put_centered(cv, fit(v.action_note, w, k_px_small), x + w * 0.5f, y, k_px_small, v.action_note_color);
   }
+  return hits;
+}
+
+// --------------------------------------------------------- vehicle designer
+
+namespace {
+constexpr float k_preview_h = 56.f;
+constexpr float k_trait_h = 34.f;
+constexpr float k_design_chip_h = 42.f;
+} // namespace
+
+float design_panel_height(const DesignPanelView& v) {
+  float h = k_pad + line(k_px_title) + line(k_px_small) + 10.f;
+  h += 2.f * k_tab_h + 6.f + 8.f;
+  h += k_preview_h + 6.f;
+  h += static_cast<float>(v.traits.size()) * k_trait_h + 6.f;
+  if (!v.designs.empty()) h += k_design_chip_h + 8.f;
+  if (!v.tiles.empty()) h += k_tile_h + 8.f;
+  h += k_action_h + 4.f + line(k_px_small);
+  return h + 8.f;
+}
+
+std::vector<ButtonHit> paint_design_panel(draw::Image& image, RectF a, const DesignPanelView& v, float scale) {
+  Canvas cv(image, scale);
+  std::vector<ButtonHit> hits;
+  a.h = design_panel_height(v);
+  cv.panel(a, k_card, k_edge, 3.f);
+  const float x = a.x + k_pad;
+  const float w = a.w - 2.f * k_pad;
+  const float right = x + w;
+  float y = a.y + k_pad;
+  const float money_w = width_of(v.money, k_px_title);
+  put_bold(cv, fit(v.title, w - money_w - 16.f, k_px_title), x, y, k_px_title, k_bright);
+  put_bold(cv, v.money, right - money_w - 1.f, y, k_px_title, k_gold);
+  y += line(k_px_title);
+  put(cv, fit(v.subtitle, w - width_of("to spend", k_px_small) - 16.f, k_px_small), x, y, k_px_small, k_quiet);
+  put_right(cv, "to spend", right, y, k_px_small, k_quiet);
+  y += line(k_px_small) + 10.f;
+  tab_strip(cv, {x, y, w, k_tab_h}, v.kinds, v.hovered, hits);
+  y += k_tab_h + 6.f;
+  tab_strip(cv, {x, y, w, k_tab_h}, v.generations, v.hovered, hits);
+  y += k_tab_h + 8.f;
+
+  // The vehicle on a stand, its name beside it.
+  cv.rect({x, y, w, k_preview_h}, k_well);
+  draw_miniature(cv, v.vehicle, {x + 62.f, y + k_preview_h - 18.f}, 66.f, k_own, false);
+  const float nx = x + 128.f;
+  put_bold(cv, fit(v.name, right - nx - 10.f, 22), nx, y + 4.f, 22, k_bright);
+  put(cv, fit(v.summary, right - nx - width_of(v.points_left, k_px_small) - 22.f, k_px_small), nx, y + 4.f + line(22),
+      k_px_small, k_quiet);
+  put_right(cv, v.points_left, right - 10.f, y + 4.f + line(22), k_px_small, k_gold);
+  y += k_preview_h + 6.f;
+
+  for (const auto& t : v.traits) {
+    const float mid = y + k_trait_h * 0.5f;
+    draw_glyph(cv, t.glyph, {x + 11.f, mid}, 20.f, k_own);
+    put(cv, t.name, x + 30.f, mid - line(k_px_body) * 0.5f, k_px_body, k_bright);
+    constexpr float k_step = 28.f;
+    const float effect_w = 54.f;
+    const RectF plus{right - effect_w - k_step, mid - k_step * 0.5f, k_step, k_step};
+    const float bar_x = x + 126.f + k_step + 8.f;
+    const RectF minus{x + 126.f, plus.y, k_step, k_step};
+    small_button(cv, minus, "-", t.minus_enabled, v.hovered == t.minus_id);
+    small_button(cv, plus, "+", t.plus_enabled, v.hovered == t.plus_id);
+    if (t.minus_enabled) hits.push_back({t.minus_id, minus});
+    if (t.plus_enabled) hits.push_back({t.plus_id, plus});
+    const float gap = 4.f;
+    const float seg = (plus.x - 8.f - bar_x - gap * static_cast<float>(t.max_points - 1)) /
+                      static_cast<float>(t.max_points);
+    for (int i = 0; i < t.max_points; ++i) {
+      const RectF s{bar_x + (seg + gap) * static_cast<float>(i), mid - 6.f, seg, 12.f};
+      cv.rect(s, i < t.points ? (i >= t.ordinary ? k_gold : k_own) : Rgba{44, 60, 70, 255});
+    }
+    put_right(cv, t.effect, right, mid - line(k_px_body) * 0.5f, k_px_body, t.effect_color);
+    y += k_trait_h;
+  }
+  y += 6.f;
+
+  if (!v.designs.empty()) {
+    constexpr float k_gap = 6.f;
+    const float cw = (w - 2.f * k_gap) / 3.f;
+    float cx = x;
+    for (const auto& d : v.designs) {
+      const RectF r{cx, y, cw, k_design_chip_h};
+      const bool hov = v.hovered == d.id;
+      cv.panel(r, d.active ? Rgba{16, 52, 66, 255} : hov ? Rgba{28, 48, 60, 255} : k_well,
+               d.active ? k_own : hov ? with_alpha(k_own, 0.8f) : Rgba{60, 80, 92, 255});
+      put(cv, fit(d.name, cw - 14.f, k_px_small), r.x + 8.f, r.y + 1.f, k_px_small, k_bright);
+      put(cv, fit(d.status, cw - 14.f, k_px_small), r.x + 8.f, r.y + 1.f + line(k_px_small), k_px_small, k_quiet);
+      hits.push_back({d.id, r});
+      cx += cw + k_gap;
+    }
+    y += k_design_chip_h + 8.f;
+  }
+  if (!v.tiles.empty()) {
+    stat_tiles(cv, x, y, w, v.tiles);
+    y += k_tile_h + 8.f;
+  }
+  const RectF r{x, y, w, k_action_h};
+  action_button(cv, r, v.progress01 >= 0.f ? "" : v.action, v.action_enabled, v.hovered == v.action_id);
+  if (v.progress01 >= 0.f) {
+    cv.rect({r.x + 1.f, r.y + 1.f, (r.w - 2.f) * std::clamp(v.progress01, 0.f, 1.f), r.h - 2.f},
+            Rgba{20, 78, 96, 255});
+    put_centered(cv, v.action, r.x + r.w * 0.5f, r.y + (r.h - line(22)) * 0.5f, 22, k_bright, true);
+  }
+  if (v.action_enabled) hits.push_back({v.action_id, r});
+  y += k_action_h + 4.f;
+  put_centered(cv, fit(v.action_note, w, k_px_small), x + w * 0.5f, y, k_px_small, v.action_note_color);
   return hits;
 }
 

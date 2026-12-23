@@ -953,6 +953,46 @@ prices, picked by what lowers the chance of war most and by their government's
 character. An ally promises to fight when that alone stops the attack, the
 player's allies included. Extends D-045; wars between AI countries fall from
 about 20 to about 12 in four years. Reopen when wars feel too rare.
+
+## D-062: Vehicles the player designs (2026-12-22)
+
+**What Jadyn decided (Dec 22).** Various vehicles at different price points, or
+the kind of research and design SuperPower has. D-055 is the first half, this is
+the second.
+
+**Proposals, not yet confirmed.** All numbers are in
+`data/world/rules/tuning.csv` (`DesignParams`).
+
+- **Three traits, few points.** A design is a tank, carrier, artillery piece or
+  scout car with 1 to 5 points each in firepower, armor and speed. Nine points
+  make the ordinary vehicle of its generation. Each point more or less moves one
+  trait by 15% (speed 12%) and the price by 10%, so the choice is what to give
+  up, or how much to save.
+- **Research opens generations.** Weapons research is the research level plus a
+  part for industry and size. It opens modern designs at 0.45, which the USA,
+  China, South Korea and Germany have at the start, and next-generation ones at
+  1.0, which nobody has. Research past the threshold adds up to three points.
+- **Next-gen exists only as designs.** It is 30% stronger than modern equipment at
+  half again the price, so long-run research spending ends in something no price
+  can buy at the start.
+- **Money and time.** Development costs ten sets of the design and takes 180 to
+  360 days for a modern one, faster with more research spending. A country works
+  on one design at a time and keeps three per vehicle type. Retiring one leaves
+  its sets in service.
+- **Modern and next-gen designs count against the modern set limit** of D-055.
+- **Names** come from what the design is best at ("Hammer 2" is a firepower
+  tank), so a name says something at a glance.
+- **AI countries** develop a design for the vehicle they use most when research
+  opens a generation they have none in, and equip their best company with it.
+
+**How it is stored.** A design's id says everything about it
+(`USA:tank:3:532:2`), so depots, refits, licences and the market take it like any
+row of `equipment.csv`. The world keeps only its progress and whether it was
+retired. Saves stay at version 54 with optional keys.
+
+**On screen.** A Design card (`N`) on the map's command bar. Finished designs
+appear on the Company card and as "Yours" when recruiting.
+
 ## D-063: Deficits are borrowed, and the treasury keeps a reserve (2026-12-23)
 
 Starting budgets run a planned deficit: inflation and growth shrink old debt, so

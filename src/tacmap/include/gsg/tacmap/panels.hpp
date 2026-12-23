@@ -115,6 +115,7 @@ struct PanelTab {
   int id = 0;
   std::string label;
   bool active = false;
+  bool enabled = true;
 };
 
 struct BuildPanelView {
@@ -196,6 +197,58 @@ struct CompanyPanelView {
 [[nodiscard]] float company_panel_height(const CompanyPanelView& view);
 std::vector<ButtonHit> paint_company_panel(draw::Image& image, RectF area,
                                            const CompanyPanelView& view, float scale = 1.f);
+
+// --------------------------------------------------------- vehicle designer
+
+/// One trait to put points in, as a row of segments with - and +.
+struct TraitRow {
+  Glyph glyph = Glyph::Swords;
+  std::string name;            // "Firepower"
+  int points = 3;
+  int max_points = 5;
+  int ordinary = 3;            // marked on the segments
+  std::string effect;          // "+30%"
+  Rgba effect_color = k_tone_plain;
+  int minus_id = 0;
+  int plus_id = 0;
+  bool minus_enabled = true;
+  bool plus_enabled = true;
+};
+
+/// A finished design, or the one being developed.
+struct DesignChip {
+  int id = 0;
+  std::string name;
+  std::string status;          // "Modern", "120 days"
+  bool active = false;
+};
+
+struct DesignPanelView {
+  std::string title;           // "Design a vehicle"
+  std::string subtitle;        // "Next: Modern, needs more research"
+  std::string money;
+  std::vector<PanelTab> kinds;
+  std::vector<PanelTab> generations;
+  Miniature vehicle = Miniature::Tank;
+  std::string name;            // "Hammer 2"
+  std::string summary;         // "Modern tank"
+  std::string points_left;     // "2 points left"
+  std::vector<TraitRow> traits;
+  std::vector<DesignChip> designs;
+  std::vector<StatTile> tiles;
+  std::string action;
+  int action_id = 0;
+  bool action_enabled = true;
+  /// Fills the main button from the left while a design is under way, 0 to 1.
+  float progress01 = -1.f;
+  std::string action_note;
+  Rgba action_note_color{170, 186, 196, 255};
+  int hovered = 0;
+};
+
+[[nodiscard]] float design_panel_height(const DesignPanelView& view);
+std::vector<ButtonHit> paint_design_panel(draw::Image& image, RectF area,
+                                          const DesignPanelView& view, float scale = 1.f);
 
 // --------------------------------------------------------------- unit bar
 

@@ -22,6 +22,7 @@
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/sea.hpp"
 #include "gsg/sim/settlement.hpp"
+#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/sim/war_support.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "gsg/sim/world_bodies.hpp"
@@ -115,6 +116,18 @@ std::vector<TuningEntry> build() {
       {"CrisisParams.k_bluff_approval", &CrisisParams::k_bluff_approval},
       {"CrisisParams.k_ai_answer_fear", &CrisisParams::k_ai_answer_fear},
       {"CrisisParams.k_ai_answer_gain", &CrisisParams::k_ai_answer_gain},
+      {"DesignParams.k_tech_industry", &DesignParams::k_tech_industry},
+      {"DesignParams.k_tech_size", &DesignParams::k_tech_size},
+      {"DesignParams.k_modern_tech", &DesignParams::k_modern_tech},
+      {"DesignParams.k_next_tech", &DesignParams::k_next_tech},
+      {"DesignParams.k_point_tech", &DesignParams::k_point_tech},
+      {"DesignParams.k_power_step", &DesignParams::k_power_step},
+      {"DesignParams.k_speed_step", &DesignParams::k_speed_step},
+      {"DesignParams.k_price_step", &DesignParams::k_price_step},
+      {"DesignParams.k_next_power", &DesignParams::k_next_power},
+      {"DesignParams.k_next_price", &DesignParams::k_next_price},
+      {"DesignParams.k_develop_sets", &DesignParams::k_develop_sets},
+      {"DesignParams.k_develop_days", &DesignParams::k_develop_days},
       {"DiplomacyParams.k_aid_gdp_share", &DiplomacyParams::k_aid_gdp_share},
       {"DiplomacyParams.k_aid_min", &DiplomacyParams::k_aid_min},
       {"DiplomacyParams.k_aid_relation_per_gdp_share", &DiplomacyParams::k_aid_relation_per_gdp_share},

@@ -234,6 +234,14 @@ void draw_glyph(Canvas& cv, Glyph g, Pt c, float size, Rgba col) {
     cv.fill(t.poly({{-0.26f, -0.42f}, {0.42f, -0.22f}, {-0.26f, 0.04f}}), col);
     break;
   }
+  case Glyph::Design:
+    cv.fill(t.poly({{-0.34f, 0.14f}, {0.18f, -0.38f}, {0.36f, -0.20f}, {-0.16f, 0.32f}, {-0.42f, 0.40f}}), col);
+    cv.stroke(t.line({{0.00f, 0.42f}, {0.42f, 0.42f}}), lw, col);
+    break;
+  case Glyph::Speed:
+    cv.stroke(t.line({{-0.34f, -0.30f}, {-0.04f, 0.f}, {-0.34f, 0.30f}}), lw * 1.4f, col);
+    cv.stroke(t.line({{0.04f, -0.30f}, {0.34f, 0.f}, {0.04f, 0.30f}}), lw * 1.4f, col);
+    break;
   case Glyph::Star: {
     Polygon p;
     for (int i = 0; i < 10; ++i) {

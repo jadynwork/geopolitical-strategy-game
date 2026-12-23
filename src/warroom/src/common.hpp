@@ -36,17 +36,27 @@ constexpr int k_refit_action = 522;
 constexpr int k_gear_base = 1000;    // + kind * k_gear_stride + choice
 constexpr int k_gear_stride = 16;
 
-/// The equipment a country can pick from for a unit type, cheapest first:
-/// what everyone knows, and foreign designs it owns or may build.
+constexpr int k_design_kind = 1200;       // + UnitKind
+constexpr int k_design_generation = 1210; // + generation
+constexpr int k_design_trait = 1220;      // + trait * 2, + 1 for plus
+constexpr int k_design_action = 1230;
+constexpr int k_design_chip = 1240;       // + place in the list
+
+/// The equipment on offer for a unit type on the company card.
 [[nodiscard]] inline std::vector<const EquipmentSpec*> gear_choices(const WorldState& w, const Company& c,
                                                                     UnitKind kind) {
-  std::vector<const EquipmentSpec*> out;
-  for (const auto& e : equipment_catalogue()) {
-    if (e.unit != kind || static_cast<int>(out.size()) >= k_gear_stride) continue;
-    if (e.maker.empty() || e.maker == c.owner || has_licence(w, c.owner, e.id) ||
-        equipment_held(w, c.owner, e.id) > 0) {
-      out.push_back(&e);
-    }
+  auto out = equipment_choices(w, c.owner, kind);
+  if (out.size() > k_gear_stride) out.erase(out.begin(), out.end() - k_gear_stride);
+  return out;
+}
+
+/// The country's designs of a unit type still in use, oldest first.
+[[nodiscard]] inline std::vector<const VehicleDesign*> designs_of(const WorldState& w, std::string_view country,
+                                                                  UnitKind kind) {
+  std::vector<const VehicleDesign*> out;
+  for (const auto& d : w.forces().designs()) {
+    const auto* s = d.owner == country && !d.retired ? find_equipment(d.id) : nullptr;
+    if (s && s->unit == kind) out.push_back(&d);
   }
   return out;
 }

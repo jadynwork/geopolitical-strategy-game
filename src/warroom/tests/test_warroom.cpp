@@ -271,6 +271,35 @@ void test_wide_and_small_windows_keep_the_company_card_on_screen() {
   }
 }
 
+void test_design_card() {
+  auto w = make_world();
+  auto& c = *w.find_country("aaa");
+  c.research_level = 0.7;
+  c.treasury = 1.0e9;
+  gsg::warroom::WarRoom room;
+  EXPECT(room.on_key(w, 'C'));
+  EXPECT(room.on_key(w, 'N'));
+  EXPECT(room.design_open() && !room.raise_open());
+  gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
+  const auto& d = room.design_choice();
+  EXPECT(click_until(room, w, img, 200, 400, [&] { return d.unit == gsg::UnitKind::Artillery; }, 1100));
+  EXPECT(click_until(room, w, img, 200, 400, [&] { return d.generation == gsg::k_generation_modern; }, 1100));
+  // The points run out: 9, and one more for the research.
+  const int most = gsg::design_points(w, "aaa", d.generation);
+  EXPECT(most == 10);
+  int spent = 0;
+  (void)click_until(room, w, img, 380, 600, [&] {
+    spent = std::max(spent, d.points());
+    return false;
+  }, 1440);  // the + buttons
+  EXPECT(spent == most);
+  EXPECT(gsg::current_design(w, "aaa") == nullptr || gsg::current_design(w, "aaa")->progress01 == 0.0);
+  w.forces().designs().clear();
+  EXPECT(click_until(room, w, img, 500, 860, [&] { return gsg::current_design(w, "aaa") != nullptr; }, 1100));
+  EXPECT(room.on_key(w, 27));
+  EXPECT(!room.design_open());
+}
+
 void test_engagement_waits_and_auto_resolves() {
   auto w = make_world();
   const auto r = gsg::purchase_company(w, "aaa", "aaa_2", {0, 2, 4, 0, 0, 0});
@@ -363,6 +392,7 @@ int main() {
   test_raise_card_buys_a_company();
   test_raise_card_buys_at_a_price_point();
   test_company_card();
+  test_design_card();
   test_wide_and_small_windows_keep_the_company_card_on_screen();
   test_engagement_waits_and_auto_resolves();
   test_manual_fight_is_handed_to_caller();

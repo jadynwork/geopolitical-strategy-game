@@ -50,6 +50,7 @@ add_executable(gsg_tests
   test_forces.cpp
   test_civil_war.cpp
   test_companies.cpp
+  test_vehicle_design.cpp
   test_scale.cpp
   test_sea.cpp
   test_supply.cpp

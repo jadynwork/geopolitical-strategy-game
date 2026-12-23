@@ -47,12 +47,18 @@ struct EquipmentSpec {
 
 /// Everything in the rules, by unit type and then by generation.
 [[nodiscard]] std::span<const EquipmentSpec> equipment_catalogue() noexcept;
-/// Null for an unknown id.
+/// Null for an unknown id. Knows vehicle designs too (vehicle_design.hpp).
 [[nodiscard]] const EquipmentSpec* find_equipment(std::string_view id) noexcept;
 /// The unit type's standard set.
 [[nodiscard]] const EquipmentSpec& standard_equipment(UnitKind kind) noexcept;
 /// The unit type's set of a generation (its standard one when it has none).
 [[nodiscard]] const EquipmentSpec& equipment_of(UnitKind kind, int generation) noexcept;
+
+/// What a country can pick from for a unit type, cheapest generation first:
+/// what everyone knows, its own designs, and foreign equipment it owns or may
+/// build under licence.
+[[nodiscard]] std::vector<const EquipmentSpec*> equipment_choices(const WorldState& world,
+                                                                  std::string_view country, UnitKind kind);
 
 /// What the equipment alone costs (the price less the platoon's recruits):
 /// what re-equipping a platoon, or selling a set, is worth.
@@ -80,8 +86,8 @@ void settle_arsenal(WorldState& world, std::string_view country);
 // ----------------------------------------------------------- what one builds
 
 /// Whether the country can build the set at all: basic and standard always,
-/// modern with the industry for it or a licence, another country's design
-/// only under licence.
+/// modern with the industry for it or a licence, its own designs once they
+/// are ready, another country's only under licence.
 [[nodiscard]] bool can_make(const WorldState& world, std::string_view country,
                             const EquipmentSpec& spec);
 [[nodiscard]] bool can_make(const WorldState& world, std::string_view country, std::string_view id);

@@ -140,32 +140,94 @@ void WarRoom::run_command(WorldState& world, Command c) {
       status_ = "Select one of your companies first.";
       return;
     }
-    reinforce_mode_ = true;
-    raise_open_ = true;
-    resources_open_ = false;
-    company_open_ = false;
+    toggle_card(Command::Reinforce);
     basket_ = UnitCounts{};
     basket_[static_cast<std::size_t>(UnitKind::Rifle)] = 1;
     return;
   case Command::Raise:
-    reinforce_mode_ = false;
-    raise_open_ = !raise_open_;
-    if (raise_open_) resources_open_ = company_open_ = false;
-    return;
   case Command::Resources:
-    resources_open_ = !resources_open_;
-    if (resources_open_) raise_open_ = company_open_ = false;
+  case Command::Design:
+    toggle_card(c);
     return;
   case Command::Company:
     if (!own) {
       status_ = "Select one of your companies first.";
       return;
     }
-    company_open_ = !company_open_;
-    if (company_open_) raise_open_ = resources_open_ = false;
+    toggle_card(c);
     return;
   case Command::Count:
     return;
+  }
+}
+
+void WarRoom::toggle_card(Command c) {
+  const bool raise = c == Command::Raise && !(raise_open_ && !reinforce_mode_);
+  const bool reinforce = c == Command::Reinforce;
+  const bool resources = c == Command::Resources && !resources_open_;
+  const bool company = c == Command::Company && !company_open_;
+  const bool design = c == Command::Design && !design_open_;
+  raise_open_ = raise || reinforce;
+  reinforce_mode_ = reinforce;
+  resources_open_ = resources;
+  company_open_ = company;
+  design_open_ = design;
+}
+
+GearChoice WarRoom::raise_gear(const WorldState& world) const {
+  if (raise_generation_ < k_generation_next) return gear_of_generation(raise_generation_);
+  // The newest design of each vehicle, and standard gear for the rest.
+  GearChoice gear{};
+  for (const auto& d : world.forces().designs()) {
+    const auto* s = d.owner == world.player_country() && design_ready(world, d.id) ? find_equipment(d.id) : nullptr;
+    if (s) gear[static_cast<std::size_t>(s->unit)] = d.id;
+  }
+  return gear;
+}
+
+void WarRoom::run_design_button(WorldState& world, int id) {
+  const std::string player = world.player_country();
+  if (id >= k_design_chip) {
+    const auto list = designs_of(world, player, design_.unit);
+    const auto at = static_cast<std::size_t>(id - k_design_chip);
+    if (at < list.size()) design_id_ = design_id_ == list[at]->id ? std::string{} : list[at]->id;
+    return;
+  }
+  if (id == k_design_action && !design_id_.empty()) {
+    const auto* s = find_equipment(design_id_);
+    if (s && retire_design(world, design_id_)) status_ = s->name + " is no longer built. Those in service stay.";
+    design_id_.clear();
+    return;
+  }
+  design_id_.clear();
+  if (id == k_design_action) {
+    const auto r = start_design(world, player, design_);
+    const auto* d = current_design(world, player);
+    const auto* s = r.error == ForcesError::None && d ? find_equipment(d->id) : nullptr;
+    status_ = s ? "Your engineers start on the " + s->name + "." : std::string(forces_error_text(r.error));
+  } else if (id >= k_design_trait) {
+    std::array<int*, 3> traits{&design_.firepower, &design_.armor, &design_.speed};
+    const int slot = id - k_design_trait;
+    const auto at = static_cast<std::size_t>(slot / 2);
+    if (at >= traits.size()) return;
+    const bool plus = slot % 2 == 1;
+    if (plus && (*traits[at] >= k_design_trait_max ||
+                 design_.points() >= design_points(world, player, design_.generation))) {
+      return;
+    }
+    *traits[at] = std::max(1, *traits[at] + (plus ? 1 : -1));
+  } else if (id >= k_design_generation) {
+    design_.generation = id - k_design_generation;
+    // A generation with fewer points takes them off the strongest trait.
+    const int most = std::max(3, design_points(world, player, design_.generation));
+    while (design_.points() > most) {
+      int& top = design_.firepower >= std::max(design_.armor, design_.speed) ? design_.firepower
+                 : design_.armor >= design_.speed                            ? design_.armor
+                                                                             : design_.speed;
+      --top;
+    }
+  } else {
+    design_.unit = static_cast<UnitKind>(id - k_design_kind);
   }
 }
 
@@ -218,10 +280,12 @@ bool WarRoom::on_key(WorldState& world, char key) {
   case 'C': case 'c': run_command(world, Command::Raise); return true;
   case 'G': case 'g': run_command(world, Command::Resources); return true;
   case 'K': case 'k': run_command(world, Command::Company); return true;
+  case 'N': case 'n': run_command(world, Command::Design); return true;
   case 27:
-    if (armed_ || raise_open_ || resources_open_ || selected_ != 0) {
+    if (armed_ || raise_open_ || resources_open_ || design_open_ || selected_ != 0) {
       armed_.reset();
       company_open_ = false;
+      design_open_ = false;
       raise_open_ = false;
       resources_open_ = false;
       selected_ = 0;
@@ -311,7 +375,7 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
       } else {
         const auto where = buy_region(world);
         const auto r = purchase_company(world, world.player_country(), where, basket_, {},
-                                        gear_of_generation(raise_generation_));
+                                        raise_gear(world));
         if (r.error == ForcesError::None) {
           selected_ = r.company;
           const auto* co = world.forces().find_company(r.company);
@@ -323,8 +387,10 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
           status_ = std::string(forces_error_text(r.error));
         }
       }
-    } else if (id > k_generation_tab && id <= k_generation_tab + k_generation_modern) {
+    } else if (id > k_generation_tab && id <= k_generation_tab + k_generation_next) {
       raise_generation_ = id - k_generation_tab;
+    } else if (id >= k_design_kind) {
+      run_design_button(world, id);
     } else if (id == k_favor || id == k_refill || id == k_refit_action || id >= k_gear_base) {
       run_company_button(world, id);
     } else if (id == k_close_raise) {
@@ -398,10 +464,8 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     res.consumed = true;
     if (it->id < 0) {
       // HQ badge: open the raise card.
-      raise_open_ = true;
-      resources_open_ = false;
-      company_open_ = false;
-      reinforce_mode_ = false;
+      raise_open_ = false;
+      toggle_card(Command::Raise);
       return res;
     }
     selected_ = static_cast<std::uint32_t>(it->id);

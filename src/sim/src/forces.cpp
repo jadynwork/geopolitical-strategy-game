@@ -8,6 +8,7 @@
 #include "gsg/sim/rules.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/supply.hpp"
+#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/sim/war_support.hpp"
 
 #include "gsg/sim/world_state.hpp"
@@ -687,6 +688,8 @@ std::string_view forces_error_text(ForcesError e) noexcept {
   case ForcesError::SameEquipment: return "it already has this equipment";
   case ForcesError::NoEquipment: return "no sets to spare, and your industry can't build more";
   case ForcesError::FullStrength: return "nobody to replace";
+  case ForcesError::DesignersBusy: return "the designers are busy";
+  case ForcesError::TooManyDesigns: return "retire a design first";
   }
   return "error";
 }
@@ -922,6 +925,7 @@ void ForcesState::clear() noexcept {
   arsenals_.clear();
   licences_.clear();
   fallen_.clear();
+  designs_.clear();
   occupations_.clear();
   next_company_id_ = 1;
   next_engagement_id_ = 1;
@@ -2191,26 +2195,42 @@ void ai_tend_companies(WorldState& world, const std::string& country, bool at_wa
       (void)refill_company(world, id);
     }
   }
+  if (!at_war) ai_start_design(world, country);
   const auto* owner = world.find_country(country);
   const double per_musd = money_per_musd(world, country);
   double top_cost = -1.0;  // sets it has bought cost nothing to issue
   UnitKind top = UnitKind::Rifle;
+  std::string top_id;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
     const auto kind = static_cast<UnitKind>(k);
-    const auto& next = equipment_of(kind, k_generation_modern);
-    if (next.generation != k_generation_modern) continue;
-    const auto q = refit_quote(world, best, kind, next.id);
-    // At war it only hands out sets it already has.
-    if (at_war && q.from_stock < q.sets) continue;
-    if (q.error == ForcesError::None && q.cost_musd > top_cost &&
-        owner->treasury > q.cost_musd * per_musd * CompanyParams::k_ai_gear_reserve) {
-      top_cost = q.cost_musd;
+    // The best newer sets it can get: its own design, the ordinary modern set
+    // or what it bought.
+    const int now = company_equipment(*f.find_company(best), kind).generation;
+    const EquipmentSpec* pick = nullptr;
+    double pick_cost = 0.0;
+    for (const auto* e : equipment_choices(world, country, kind)) {
+      if (e->generation < k_generation_modern || e->generation <= now) continue;
+      if (pick && (e->generation < pick->generation ||
+                   (e->generation == pick->generation &&
+                    e->attack + e->defense <= pick->attack + pick->defense))) {
+        continue;
+      }
+      const auto q = refit_quote(world, best, kind, e->id);
+      // At war it only hands out sets it already has.
+      if (q.error != ForcesError::None || (at_war && q.from_stock < q.sets) ||
+          !(owner->treasury > q.cost_musd * per_musd * CompanyParams::k_ai_gear_reserve)) {
+        continue;
+      }
+      pick = e;
+      pick_cost = q.cost_musd;
+    }
+    if (pick && pick_cost > top_cost) {
+      top_cost = pick_cost;
       top = kind;
+      top_id = pick->id;
     }
   }
-  if (top_cost >= 0.0) {
-    (void)refit_company(world, best, top, equipment_of(top, k_generation_modern).id);
-  }
+  if (top_cost >= 0.0) (void)refit_company(world, best, top, top_id);
 }
 
 void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx) {
@@ -2480,6 +2500,7 @@ bool declare_war(WorldState& world, std::string_view from, std::string_view to) 
 void apply_forces_day(WorldState& world) noexcept {
   auto& f = world.forces();
   f.set_counters(f.next_company_id(), f.next_engagement_id(), f.day() + 1);
+  advance_designs(world);
   sweep_occupations(world);
   if (f.companies().empty() && f.sites().empty() && f.engagements().empty() && f.depots().empty()) {
     f.summaries().clear();

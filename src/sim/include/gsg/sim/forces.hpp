@@ -234,6 +234,17 @@ struct ArsenalEntry {
 using Arsenals = std::map<std::string, std::map<std::string, ArsenalEntry, std::less<>>, std::less<>>;
 using Licences = std::map<std::string, std::set<std::string, std::less<>>, std::less<>>;
 
+/// A vehicle a country designed (D-062). What it is stands in its id: see
+/// vehicle_design.hpp.
+struct VehicleDesign {
+  std::string id;
+  std::string owner;
+  double progress01{0.0}; // 1 = ready to build
+  bool retired{false};    // no longer built; its sets stay in service
+
+  [[nodiscard]] friend bool operator==(const VehicleDesign&, const VehicleDesign&) = default;
+};
+
 /// A company that was wiped out: its name and record outlive it.
 struct FallenCompany {
   std::uint64_t day{0};
@@ -825,6 +836,10 @@ public:
   [[nodiscard]] const std::vector<FallenCompany>& fallen() const noexcept { return fallen_; }
   [[nodiscard]] std::vector<FallenCompany>& fallen() noexcept { return fallen_; }
   static constexpr std::size_t k_fallen_keep = 128;
+  /// Vehicle designs of every country, oldest first (D-062; optional save
+  /// keys).
+  [[nodiscard]] const std::vector<VehicleDesign>& designs() const noexcept { return designs_; }
+  [[nodiscard]] std::vector<VehicleDesign>& designs() noexcept { return designs_; }
   /// Land taken in wars that still go on, sorted by region (D-046; saved as
   /// optional keys, so older saves load with none).
   [[nodiscard]] const std::vector<Occupation>& occupations() const noexcept { return occupations_; }
@@ -845,7 +860,7 @@ public:
            a.war_goals_ == b.war_goals_ && a.depots_ == b.depots_ &&
            a.uprisings_ == b.uprisings_ && a.uprising_events_ == b.uprising_events_ &&
            a.occupations_ == b.occupations_ && a.arsenals_ == b.arsenals_ &&
-           a.licences_ == b.licences_ && a.fallen_ == b.fallen_;
+           a.licences_ == b.licences_ && a.fallen_ == b.fallen_ && a.designs_ == b.designs_;
   }
 
 private:
@@ -864,6 +879,7 @@ private:
   Arsenals arsenals_;
   Licences licences_;
   std::vector<FallenCompany> fallen_;
+  std::vector<VehicleDesign> designs_;
   std::vector<Occupation> occupations_;
   std::uint32_t next_company_id_{1};
   std::uint32_t next_engagement_id_{1};
@@ -903,6 +919,8 @@ enum class ForcesError : std::uint8_t {
   SameEquipment,
   NoEquipment,
   FullStrength,
+  DesignersBusy,
+  TooManyDesigns,
 };
 [[nodiscard]] std::string_view forces_error_text(ForcesError error) noexcept;
 

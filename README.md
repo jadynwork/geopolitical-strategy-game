@@ -60,6 +60,9 @@ rasterizer are written in this repo.
   Schools and trust decide how good recruits are; the top tiers are earned in
   battle. Favor one at the others' expense, and give it cheap, standard or
   modern equipment. One that is wiped out is gone for good.
+- **Design your own vehicles.** Share points between firepower, armor and speed.
+  Research opens modern and next-generation designs, which your factories then
+  build for your companies.
 - **Region view.** Zoom all the way in (or click a company) to fly down over
   one region: a sector map that follows real state borders, with rivers,
   towns, roads, coasts, fields and mountains in every biome, and companies
@@ -114,6 +117,7 @@ On the map:
 | `+` / `-` | Faster / slower |
 | `M` `F` `T` `E` `W` | Company orders: move, defend, retreat, reinforce, waypoint |
 | `K` | Company card: tier, record, favor, refill and equipment |
+| `N` | Design a tank, carrier, artillery piece or scout car |
 | `C` / `G` | Raise a company / resource sites |
 | `D` | Show or hide the policy and diplomacy panels |
 | `V` | Tactical view of the region in view |

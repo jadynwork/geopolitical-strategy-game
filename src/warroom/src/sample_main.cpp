@@ -93,6 +93,19 @@ struct Imagery {
   }
 };
 
+/// GSG_SAMPLE_CARD=design: a country with some research and one design done.
+void stage_design_card(gsg::WorldState& world, gsg::warroom::WarRoom& room) {
+  auto* c = world.find_country(world.player_country());
+  if (!c) return;
+  c->treasury = 9000.0 * gsg::money_per_musd(world, c->id);
+  c->research_level = 0.8;
+  c->research_spending = 0.5;
+  (void)gsg::start_design(world, c->id, {gsg::UnitKind::Tank, gsg::k_generation_standard, 2, 5, 2});
+  for (int i = 0; i < 400; ++i) gsg::advance_designs(world);
+  room.set_design_choice({gsg::UnitKind::Tank, gsg::k_generation_modern, 5, 3, 2});
+  (void)room.on_key(world, 'N');
+}
+
 /// GSG_SAMPLE_CARD=company: the selected company with a record, some losses
 /// and a rich country behind it.
 void stage_company_card(gsg::WorldState& world, gsg::warroom::WarRoom& room) {
@@ -245,6 +258,8 @@ int run_theater(const std::string& out_path, int W, int H) {
     if (std::string(card) == "raise") {
       (void)room.on_key(world, 'C');
       room.set_basket({3, 1, 1, 0, 0, 0});
+    } else if (std::string(card) == "design") {
+      stage_design_card(world, room);
     } else if (std::string(card) == "company") {
       stage_company_card(world, room);
     } else {
