@@ -23,11 +23,6 @@ int main(int argc, char** argv) {
   if (!gsg::text::load_font_file(GSG_TACTICAL_FONT)) {
     std::fprintf(stderr, "font not loaded (%s); using bitmap face\n", GSG_TACTICAL_FONT);
   }
-  (void)gsg::tactical::load_battle_fonts(GSG_TACTICAL_FONT_DIR "/JetBrainsMono-Regular.ttf",
-                                         GSG_TACTICAL_FONT_DIR "/JetBrainsMono-Bold.ttf");
-  gsg::tactical::BattleScreenOptions opt;
-  opt.player_label = "AFGHANISTAN [AFG]";
-  opt.army_strength = 0;
   auto setup = gsg::tactical::make_sample_setup(seed);
   // Optional 7th argument: terrain (urban, desert, forest, plains, mountain).
   if (argc > 7) {
@@ -48,7 +43,7 @@ int main(int argc, char** argv) {
   if (argc > 8 && std::string(argv[8]) == "patrol") {
     setup.patrol = true;
   }
-  gsg::tactical::BattleScreen screen(setup, opt);
+  gsg::tactical::BattleScreen screen(setup);
   gsg::draw::Image img(w, h);
   screen.render(img);
   screen.debug_select(2);
@@ -59,7 +54,6 @@ int main(int argc, char** argv) {
   } else {
     screen.debug_hover_cover();
   }
-  screen.debug_ambient(8);
   screen.render(img);
   if (!gsg::draw::write_ppm(img, out)) {
     std::fprintf(stderr, "could not write %s\n", out);
