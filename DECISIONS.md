@@ -573,6 +573,17 @@ region no longer ends the war: the player sets the terms. Reopens the
 `docs/decisions/2026-12-22-land-settlements.md`. Reopen when peace should
 carry money, demilitarized zones or land that was never captured.
 
+## D-047: AI countries make offers (2026-12-22)
+
+*Decided for Jadyn while away.* AI countries with a reason now come to the
+player with an alliance, a trade agreement, or goods one side is short of. The
+best case each month goes out, at most one every 60 days and one a year per
+country, on a card that says why and what it brings. A country at war with the player
+offers peace as soon as it would take its own terms. Nothing is random, and a
+stronger, more trusted player is courted by more countries. Full note:
+`docs/decisions/2026-12-22-ai-offers.md`. Reopen when AI countries should make
+each other offers, or when an alliance should bind the player to fight.
+
 ## D-048: What wears a strength down, and who can't be attacked cheaply (2026-12-22)
 
 The design notes ask that national strengths compound and can also be lost.
