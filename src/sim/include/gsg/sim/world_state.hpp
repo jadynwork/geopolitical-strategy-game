@@ -1430,6 +1430,9 @@ struct RegionState {
   /// Unrest change on the latest day, by cause. Sums to the day's change.
   /// Ephemeral; not saved; omitted from equality. Reset each advance_day.
   UnrestCauses unrest_causes{};
+  /// Unrest each cause has added since the region began to grumble: why it
+  /// may revolt (civil_war.hpp). Saved when any is set; cleared once calm.
+  UnrestCauses grievances{};
 
   [[nodiscard]] friend bool operator==(const RegionState& a, const RegionState& b) noexcept {
     return a.id == b.id && a.country == b.country && a.name == b.name && a.unrest == b.unrest &&
@@ -1444,7 +1447,8 @@ struct RegionState {
            a.structure == b.structure && a.structure_set == b.structure_set &&
            a.unemployment_offset == b.unemployment_offset &&
            a.unemployment_offset_set == b.unemployment_offset_set &&
-           a.chronic_unrest == b.chronic_unrest && a.war_damage == b.war_damage;
+           a.chronic_unrest == b.chronic_unrest && a.war_damage == b.war_damage &&
+           a.grievances == b.grievances;
   }
 };
 

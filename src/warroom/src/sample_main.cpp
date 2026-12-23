@@ -5,10 +5,14 @@
 //
 //   gsg_warroom_sample out.ppm [PLAYER_ISO3 ENEMY_ISO3 [width height]]
 //   gsg_warroom_sample out.ppm --theater [width height]
+//   gsg_warroom_sample out.ppm --revolt PLAYER_ISO3 [battle|card [width height]]
 //
 // --theater stages the demo scene (gsg/warroom/demo.hpp) in the Gao theater
 // and draws its imagery on the CPU (no relief): a quick local preview of what
 // gsg_globe_snapshot renders with the real DX12 shaders.
+//
+// --revolt runs a country into civil war with high taxes and thin services
+// and frames the region where the first battle waits (or its uprising card).
 //
 // The region fills here are a stand-in for the world-map renderer: a flat
 // colour per terrain class so the overlay can be judged on a map.
@@ -25,6 +29,7 @@
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/polyline.hpp"
 #include "gsg/globe/shade.hpp"
+#include "gsg/sim/civil_war.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/text/raster.hpp"
@@ -265,6 +270,53 @@ int run_theater(const std::string& out_path, int W, int H) {
   return gsg::draw::write_ppm(image, out_path) ? 0 : 1;
 }
 
+/// Bad policy until a civil war is under way and the player's nearest company
+/// has a battle waiting there. Returns the region, or "" if nobody rose.
+std::string stage_revolt(gsg::Simulation& sim, const std::string& player) {
+  auto& world = sim.world();
+  const auto& f = world.forces();
+  for (int day = 0; day < 500; ++day) {
+    world.set_tax_rate(player, 0.8);
+    world.set_spending_level(player, 0.2);
+    for (const auto& u : f.uprisings()) {
+      if (u.country != player) continue;
+      const auto it = std::find_if(world.regions().begin(), world.regions().end(),
+                                   [&](const gsg::RegionState& r) { return r.id == u.region; });
+      // One with real towns on the map makes the better picture.
+      const auto* geo = f.map()->find(u.region);
+      if (it == world.regions().end() || geo == nullptr || geo->towns.size() < 3) continue;
+      if (it->rebelling_days < 22) continue;
+      for (const auto& e : f.engagements()) {
+        if (e.region == u.region && e.awaiting_player && it->rebelling_days >= 30) return u.region;
+      }
+      const bool sent = std::any_of(f.companies().begin(), f.companies().end(), [&](const gsg::Company& c) {
+        return c.owner == player && (c.region == u.region || (!c.path.empty() && c.path.back() == u.region));
+      });
+      if (sent) continue;
+      std::uint32_t nearest = 0;
+      std::size_t steps = 1000;
+      for (const auto& c : f.companies()) {
+        if (c.owner != player || c.engagement != 0 || !c.path.empty()) continue;
+        if (gsg::find_uprising(f, c.region) != nullptr) continue;
+        const auto path = gsg::find_path(world, player, c.region, u.region);
+        if (!path.empty() && path.size() < steps) {
+          steps = path.size();
+          nearest = c.id;
+        }
+      }
+      if (nearest != 0) (void)gsg::order_move(world, nearest, u.region);
+    }
+    // Battles away from the camera are settled by the generals.
+    std::vector<std::uint32_t> waiting;
+    for (const auto& e : f.engagements()) {
+      if (e.awaiting_player) waiting.push_back(e.id);
+    }
+    for (const auto id : waiting) (void)gsg::auto_resolve_pending(world, id);
+    sim.tick_one_day();
+  }
+  return {};
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -275,7 +327,14 @@ int main(int argc, char** argv) {
   if (argc > 2 && std::string(argv[2]) == "--theater") {
     return run_theater(out_path, argc > 4 ? std::stoi(argv[3]) : 1920, argc > 4 ? std::stoi(argv[4]) : 1080);
   }
-  const std::string player = argc > 3 ? argv[2] : "AFG";
+  const bool revolt = argc > 3 && std::string(argv[2]) == "--revolt";
+  const bool revolt_card = revolt && argc > 4 && std::string(argv[4]) == "card";
+  if (revolt) {
+    // --revolt PLAYER MODE W H reads as PLAYER MODE W H below.
+    for (int i = 2; i + 1 < argc; ++i) argv[i] = argv[i + 1];
+    --argc;
+  }
+  const std::string player = argc > 3 || revolt ? argv[2] : "AFG";
   const std::string enemy = argc > 3 ? argv[3] : "PAK";
   const int W = argc > 5 ? std::stoi(argv[4]) : 1920;
   const int H = argc > 5 ? std::stoi(argv[5]) : 1080;
@@ -299,15 +358,35 @@ int main(int argc, char** argv) {
   if (crisis) {
     world.forces().crises().push_back({1, enemy, player, gsg::WarReason::BorderHostility, 0,
                                        gsg::ForcesParams::k_crisis_days, 1.0});
-  } else {
+  } else if (!revolt) {
     world.set_war(player, enemy, true);
   }
 
   // Send the player's first ready company at the nearest enemy region.
   const auto& map = *world.forces().map();
   std::uint32_t lead = 0;
+  std::string revolt_region;
+  if (revolt) {
+    revolt_region = stage_revolt(sim, player);
+    if (revolt_region.empty()) {
+      std::cerr << "nobody rose\n";
+      return 1;
+    }
+    for (const auto& e : world.forces().engagements()) {
+      if (e.region != revolt_region || !e.awaiting_player) continue;
+      lead = e.attacker != 0 ? e.attacker : e.defender;
+      break;
+    }
+    if (revolt_card) {
+      std::vector<std::uint32_t> waiting;
+      for (const auto& e : world.forces().engagements()) {
+        if (e.awaiting_player) waiting.push_back(e.id);
+      }
+      for (const auto id : waiting) (void)gsg::auto_resolve_pending(world, id);
+    }
+  }
   for (auto& c : world.forces().companies()) {
-    if (c.owner != player) continue;
+    if (revolt || c.owner != player) continue;
     std::string target;
     double best = 1e18;
     const auto* g0 = map.find(c.region);
@@ -326,7 +405,7 @@ int main(int argc, char** argv) {
       break;
     }
   }
-  for (int day = 0; day < (crisis ? 0 : 120); ++day) {
+  for (int day = 0; day < (crisis || revolt ? 0 : 120); ++day) {
     bool waiting = false;
     for (const auto& e : world.forces().engagements()) waiting = waiting || e.awaiting_player;
     if (waiting) break;
@@ -334,7 +413,7 @@ int main(int argc, char** argv) {
   }
   // A second company heading out, so a dashed order shows.
   for (auto& c : world.forces().companies()) {
-    if (c.owner == player && c.id != lead && c.engagement == 0 && c.path.empty()) {
+    if (!revolt && c.owner == player && c.id != lead && c.engagement == 0 && c.path.empty()) {
       std::string best_id;
       double best_d = 1e18;
       const auto* g0 = map.find(c.region);
@@ -358,12 +437,13 @@ int main(int argc, char** argv) {
   // Camera over the lead company (or the player's capital).
   const gsg::RegionGeo* focus = nullptr;
   if (const auto* c = world.forces().find_company(lead)) focus = map.find(c->region);
+  if (revolt) focus = map.find(revolt_region);
   if (!focus) focus = map.find(world.find_country(player)->capital_region);
   gsg::globe::OrbitCamera camera;
   const auto dir = gsg::globe::lat_lon_to_unit(static_cast<float>(focus->lat), static_cast<float>(focus->lon));
   camera.pitch_radians = std::asin(std::clamp(dir.y, -1.f, 1.f)) - 0.02f;
   camera.yaw_radians = std::atan2(dir.x, dir.z);
-  camera.distance = 1.22f;
+  camera.distance = revolt ? 1.07f : 1.22f;
   camera.z_near = 0.01f;
   const float aspect = static_cast<float>(W) / static_cast<float>(H);
   const auto vp = camera.view_projection_matrix(aspect);
@@ -435,6 +515,7 @@ int main(int argc, char** argv) {
   gsg::warroom::WarRoom room;
   room.set_manual_available(true);
   room.select_company(lead);
+  if (revolt) room.set_focus_region(revolt_region);
   gsg::warroom::MapProjector proj;
   proj.project = project;
   proj.detail = 1.f;

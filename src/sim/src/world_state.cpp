@@ -505,6 +505,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
   apply_population_day();
   apply_relations_day();
   apply_resources_day();
+  apply_civil_war_day(*this);
   apply_forces_day(*this);
   apply_offers_day(*this);
 }

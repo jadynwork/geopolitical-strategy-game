@@ -3,6 +3,7 @@
 #include "gsg/sim/rules.hpp"
 
 #include "gsg/sim/assessment.hpp"
+#include "gsg/sim/civil_war.hpp"
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/crisis.hpp"
 #include "gsg/sim/diplomacy.hpp"
@@ -157,6 +158,27 @@ std::vector<TuningEntry> build() {
       {"ExternalParams.k_q_bound", &ExternalParams::k_q_bound},
       {"ExternalParams.k_min_import_share", &ExternalParams::k_min_import_share},
       {"ExternalParams.k_days_per_year", &ExternalParams::k_days_per_year},
+      {"CivilWarParams.k_ledger_from", &CivilWarParams::k_ledger_from},
+      {"CivilWarParams.k_ledger_clear", &CivilWarParams::k_ledger_clear},
+      {"CivilWarParams.k_hardship_from", &CivilWarParams::k_hardship_from},
+      {"CivilWarParams.k_hardship_over_normal", &CivilWarParams::k_hardship_over_normal},
+      {"CivilWarParams.k_hardship_poverty", &CivilWarParams::k_hardship_poverty},
+      {"CivilWarParams.k_hardship_jobless", &CivilWarParams::k_hardship_jobless},
+      {"CivilWarParams.k_hardship_damage", &CivilWarParams::k_hardship_damage},
+      {"CivilWarParams.k_hardship_temper", &CivilWarParams::k_hardship_temper},
+      {"CivilWarParams.k_hardship_min", &CivilWarParams::k_hardship_min},
+      {"CivilWarParams.k_hardship_max", &CivilWarParams::k_hardship_max},
+      {"CivilWarParams.k_recruits_per_day", &CivilWarParams::k_recruits_per_day},
+      {"CivilWarParams.k_strength_cap", &CivilWarParams::k_strength_cap},
+      {"CivilWarParams.k_cause_met_relief", &CivilWarParams::k_cause_met_relief},
+      {"CivilWarParams.k_unrest_ceiling", &CivilWarParams::k_unrest_ceiling},
+      {"CivilWarParams.k_retaken_unrest", &CivilWarParams::k_retaken_unrest},
+      {"CivilWarParams.k_local_fighters", &CivilWarParams::k_local_fighters},
+      {"CivilWarParams.k_fighters_population", &CivilWarParams::k_fighters_population},
+      {"CivilWarParams.k_rally_per_day", &CivilWarParams::k_rally_per_day},
+      {"CivilWarParams.k_militia_quality", &CivilWarParams::k_militia_quality},
+      {"CivilWarParams.k_organised_quality", &CivilWarParams::k_organised_quality},
+      {"CivilWarParams.k_vehicles_per_strength", &CivilWarParams::k_vehicles_per_strength},
       {"ForcesParams.k_usd_per_capita_neutral", &ForcesParams::k_usd_per_capita_neutral},
       {"ForcesParams.k_disband_strength", &ForcesParams::k_disband_strength},
       {"ForcesParams.k_capture_unrest", &ForcesParams::k_capture_unrest},

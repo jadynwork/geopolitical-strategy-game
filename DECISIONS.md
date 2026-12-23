@@ -758,6 +758,34 @@ no records.
 firepower, armor and speed within a budget. Designs become rows beside the ones
 in `equipment.csv`.
 
+## D-056: Civil war is fought town by town, over what caused it (2026-12-22)
+
+The first idea of D-054. Before this a rebelling region was one passive force
+that a single won battle ended, and the reason people rose was not kept.
+
+- **Towns.** A region in revolt is fought over 3 or 4 places: its real towns
+  (`data/world/roster/region_towns.csv`, 4,579 towns in 2,431 regions, Natural
+  Earth), filled up with districts of the main one ("Kumo", "Gombe rail
+  yards"). The rebels start with the outer half. Each battle is for one place, named on the map,
+  the battle card and the squad battle, on town ground (rail yards are
+  industrial).
+- **Causes.** A region remembers what raised its unrest. While the main cause
+  still hurts, people join the rebels and replace the fallen. Once it stops,
+  nobody does, and support drains until the revolt fades. Fighting without
+  fixing the cause only buys time.
+- **Rebels.** Soldiers who changed sides plus locals, whose number follows
+  unrest and population. They come for a company they outnumber. From the civil
+  war stage they also attack every 8 days, are better organised and bring gun
+  trucks. A place nobody defends just falls.
+- **End.** Retaking the last place ends the revolt. A region can only secede
+  when the rebels hold all of it.
+- **Who rises first.** The same national policy lands harder on regions that are
+  poorer, more jobless or war-damaged than the rest of the country. Without
+  this all 37 Nigerian regions rose in the same week.
+
+Rules and numbers are in `civil_war.hpp` (placeholders, in the tuning file).
+Details: `docs/decisions/2026-12-22-civil-war.md`.
+
 ## D-057: Military reach guards allies and trade routes (2026-12-22)
 
 The notes ask for military strength that compounds into force projection and

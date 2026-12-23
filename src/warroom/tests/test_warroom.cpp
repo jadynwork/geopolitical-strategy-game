@@ -1,10 +1,13 @@
 // War room behaviour on a tiny world with a flat projection.
 
+#include "gsg/sim/civil_war.hpp"
+#include "gsg/tacmap/uprising.hpp"
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/equipment.hpp"
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <optional>
@@ -278,6 +281,51 @@ void test_manual_fight_is_handed_to_caller() {
   EXPECT(room.wants_pause(w)); // still pending until the battle reports back
 }
 
+void test_uprising_card_sends_the_nearest_company() {
+  auto w = make_world();
+  const auto r = gsg::purchase_company(w, "aaa", "aaa_cap", {3, 0, 0, 0, 0, 0});
+  w.forces().find_company(r.company)->training_days = 0;
+  for (auto& region : w.regions()) {
+    if (region.id != "aaa_2") continue;
+    region.unrest = 0.9;
+    region.rebelling = true;
+    region.rebelling_days = 1;
+    region.rebel_strength = 0.2;
+  }
+  gsg::apply_civil_war_day(w);
+  const auto* u = gsg::find_uprising(w.forces(), "aaa_2");
+  EXPECT(u != nullptr && u->places.size() == 3);
+  gsg::warroom::WarRoom room;
+  gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
+  // The Send button is on the card on the right.
+  bool sent = false;
+  for (int y = 140; y < 780 && !sent; y += 12) {
+    room.set_focus_region("aaa_2");
+    gsg::draw::Image scratch = img;
+    room.paint(scratch, w, projector(), 0.f);
+    (void)room.on_click(w, 1400, y, "");
+    const auto& path = w.forces().find_company(r.company)->path;
+    sent = !path.empty() && path.back() == "aaa_2";
+  }
+  EXPECT(sent);
+  // It arrives, and the battle for a named place waits for the player.
+  for (int i = 0; i < 20 && !room.wants_pause(w); ++i) gsg::apply_forces_day(w);
+  EXPECT(room.wants_pause(w));
+  EXPECT(!w.forces().engagements().empty() && !w.forces().engagements().front().place.empty());
+}
+
+void test_crowded_towns_are_moved_apart() {
+  std::vector<gsg::tacmap::TownMarker> towns(4);
+  for (auto& t : towns) t.at = {100.f, 100.f};
+  gsg::tacmap::spread_towns(towns, {{100.f, 100.f}}, 60.f);
+  for (std::size_t i = 0; i < towns.size(); ++i) {
+    EXPECT(std::hypot(towns[i].at.x - 100.f, towns[i].at.y - 100.f) > 59.f);
+    for (std::size_t j = 0; j < i; ++j) {
+      EXPECT(std::hypot(towns[i].at.x - towns[j].at.x, towns[i].at.y - towns[j].at.y) > 59.f);
+    }
+  }
+}
+
 } // namespace
 
 int main() {
@@ -291,6 +339,8 @@ int main() {
   test_wide_and_small_windows_keep_the_company_card_on_screen();
   test_engagement_waits_and_auto_resolves();
   test_manual_fight_is_handed_to_caller();
+  test_uprising_card_sends_the_nearest_company();
+  test_crowded_towns_are_moved_apart();
   if (g_failed) {
     std::fprintf(stderr, "%d expectation(s) failed\n", g_failed);
     return 1;

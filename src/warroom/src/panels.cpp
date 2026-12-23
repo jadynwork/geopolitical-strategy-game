@@ -154,7 +154,7 @@ std::string company_status(const WorldState& world, const Company& c) {
 void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
   if (!panels_ready_) return;
   panels_ready_ = false;
-  if (const auto* e = player_engagement(world)) {
+  if (const auto* e = player_engagement(world, selected_)) {
     paint_battle(image, world, *e);
   } else if (raise_open_) {
     paint_raise(image, world);
@@ -163,6 +163,8 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
     paint_company(image, world, *co);
   } else if (resources_open_) {
     paint_resources(image, world);
+  } else if (const auto* u = shown_uprising(world)) {
+    paint_uprising(image, world, *u);
   }
   paint_commands(image, world);
   paint_reports(image, world);
@@ -180,6 +182,12 @@ void WarRoom::paint_battle(draw::Image& image, const WorldState& world, const En
   tacmap::BattlePanelView v;
   v.title = (attacking ? "Attack " : "Defend ") + where;
   v.subtitle = attacking ? "Held by " + foe_name : foe_name + " is attacking";
+  // Civil war: a town of the player's own region (D-056).
+  const auto* revolt = e.rebels ? find_uprising(world.forces(), e.region) : nullptr;
+  if (e.rebels) {
+    v.title = (attacking ? "Retake " : "Hold ") + (e.place.empty() ? where : e.place);
+    v.subtitle = attacking ? "Held by " + foe_name : foe_name + " are attacking";
+  }
   auto side = [](const ForceSide& s) {
     tacmap::BattleSide b;
     b.glyph = s.company != 0 ? gsg::warroom::glyph_for(company_role(s.units)) : Glyph::Militia;
@@ -209,6 +217,16 @@ void WarRoom::paint_battle(draw::Image& image, const WorldState& world, const En
   v.fight_note = manual_available_ ? "Lead your squad on the battlefield" : "Not available in this build";
   v.auto_note = "Expect about " + std::to_string(hurt) + " killed or wounded";
   v.stake = attacking ? "Win to take " + where + " and its resources" : "Win to keep " + where;
+  if (e.rebels) {
+    const std::size_t rebel_held = revolt ? revolt->rebel_places() : 0;
+    if (!attacking) {
+      v.stake = "Lose and the rebels take it";
+    } else if (rebel_held > 1) {
+      v.stake = "Rebels hold " + std::to_string(rebel_held) + " places in " + where;
+    } else {
+      v.stake = "Win and the revolt in " + where + " is over";
+    }
+  }
   v.hovered_button = hovered_id_ == k_fight  ? tacmap::k_button_fight
                      : hovered_id_ == k_auto ? tacmap::k_button_auto
                                              : 0;
@@ -764,6 +782,8 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
     ++shown_politics;
     rows.push_back(politics_row(*it));
   }
+  // The player's civil wars.
+  for (auto& row : uprising_news(world, rows.size() > 3 ? 2 : 3)) rows.push_back(std::move(row));
   // Companies wiped out for good, and those that rose a tier (D-055).
   int shown_lost = 0;
   const auto& fallen = world.forces().fallen();
@@ -792,14 +812,18 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
   for (auto it = reports.rbegin(); it != reports.rend() && battles < 3; ++it) {
     const bool attacked = it->attacker_country == player;
     if (!attacked && it->defender_country != player) continue;
-    ++battles;
     const auto winner = it->outcome.winner;
     const bool won = winner == (attacked ? EngagementWinner::Attacker : EngagementWinner::Defender);
     const bool drawn = winner == EngagementWinner::Inconclusive;
-    const std::string where = region_name(world, it->region);
+    // A town changing hands already has its own line.
+    if (!it->place.empty() && (attacked ? won : !won && !drawn)) continue;
+    ++battles;
+    const std::string where = it->place.empty() ? region_name(world, it->region) : it->place;
     tacmap::NewsRow row;
     row.color = won ? tacmap::k_tone_good : drawn ? tacmap::k_tone_warn : tacmap::k_tone_bad;
-    if (it->region_captured && attacked) {
+    if (!it->place.empty() && won) {
+      row.text = "Held " + where;
+    } else if (it->region_captured && attacked) {
       row.text = "Took " + where;
     } else if (it->region_captured) {
       row.text = "Lost " + where;
