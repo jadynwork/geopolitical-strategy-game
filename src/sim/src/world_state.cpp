@@ -185,31 +185,81 @@ std::size_t WorldState::pair_index(std::size_t i, std::size_t j, std::size_t n) 
   return i * (2 * n - i - 1) / 2 + (j - i - 1);
 }
 
-std::size_t WorldState::find_country_index(std::string_view id) const noexcept {
-  for (std::size_t i = 0; i < countries_.size(); ++i) {
-    if (countries_[i].id == id) {
+namespace {
+
+[[nodiscard]] std::size_t hash_id(std::string_view id) noexcept {
+  std::uint32_t h = 2166136261u;
+  for (const char c : id) {
+    h = (h ^ static_cast<unsigned char>(c)) * 16777619u;
+  }
+  return h ^ (h >> 15);
+}
+
+} // namespace
+
+void CountryLookup::rebuild(const std::vector<CountryState>& countries) {
+  std::size_t size = 16;
+  while (size < countries.size() * 4) {
+    size *= 2;
+  }
+  slots_.assign(size, 0);
+  for (std::size_t i = 0; i < countries.size(); ++i) {
+    std::size_t at = hash_id(countries[i].id) & (size - 1);
+    while (slots_[at] != 0) {
+      at = (at + 1) & (size - 1);
+    }
+    slots_[at] = static_cast<std::uint32_t>(i + 1);
+  }
+  count_ = countries.size();
+}
+
+std::size_t CountryLookup::find(const std::vector<CountryState>& countries,
+                                std::string_view id) noexcept {
+  const auto look = [&]() noexcept {
+    if (!slots_.empty()) {
+      const std::size_t mask = slots_.size() - 1;
+      for (std::size_t at = hash_id(id) & mask; slots_[at] != 0; at = (at + 1) & mask) {
+        const std::size_t i = slots_[at] - 1;
+        if (i < countries.size() && countries[i].id == id) {
+          return i;
+        }
+      }
+    }
+    return countries.size();
+  };
+  if (count_ == countries.size()) {
+    if (const std::size_t i = look(); i < countries.size()) {
       return i;
     }
   }
-  return countries_.size();
+  // Not listed: an unknown id, or the list has changed since.
+  std::size_t i = 0;
+  while (i < countries.size() && countries[i].id != id) {
+    ++i;
+  }
+  if (count_ != countries.size() || i < countries.size()) {
+    try {
+      rebuild(countries);
+    } catch (...) {
+      slots_.clear();  // out of memory: keep walking the list
+      count_ = 0;
+    }
+  }
+  return i;
+}
+
+std::size_t WorldState::find_country_index(std::string_view id) const noexcept {
+  return lookup_.find(countries_, id);
 }
 
 const CountryState* WorldState::find_country(std::string_view id) const noexcept {
-  for (const auto& c : countries_) {
-    if (c.id == id) {
-      return &c;
-    }
-  }
-  return nullptr;
+  const std::size_t i = find_country_index(id);
+  return i < countries_.size() ? &countries_[i] : nullptr;
 }
 
 CountryState* WorldState::find_country(std::string_view id) noexcept {
-  for (auto& c : countries_) {
-    if (c.id == id) {
-      return &c;
-    }
-  }
-  return nullptr;
+  const std::size_t i = find_country_index(id);
+  return i < countries_.size() ? &countries_[i] : nullptr;
 }
 
 std::size_t WorldState::seed_starting_programs(const std::vector<data::StatRow>& rows) {

@@ -14,13 +14,6 @@ namespace {
 
 double clamp01(double v) noexcept { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
 
-bool at_war_any(const WorldState& world, std::string_view country) {
-  for (const auto& other : world.countries()) {
-    if (other.id != country && world.at_war(country, other.id)) return true;
-  }
-  return false;
-}
-
 } // namespace
 
 bool defending_war(const WorldState& world, std::string_view country) {
@@ -42,7 +35,7 @@ double war_support(const WorldState& world, std::string_view country) {
 void apply_war_support_day(WorldState& world) {
   std::vector<std::pair<std::string_view, double>> pressure;
   for (const auto& c : world.countries()) {
-    if (!at_war_any(world, c.id)) continue;
+    if (!world.at_war_with_anyone(c.id)) continue;
     const double s = war_support(world, c.id);
     if (s >= WarSupportParams::k_low) continue;
     pressure.emplace_back(c.id, WarSupportParams::k_unrest_per_day *

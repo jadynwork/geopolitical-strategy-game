@@ -1321,6 +1321,29 @@ void test_sim_time_resume_and_speed() {
   expect(sim.clock().day_index() == paused_day, "day index frozen while paused");
 }
 
+void test_sim_time_days_worked_out_elsewhere() {
+  gsg::ui::SimTimeController sim(gsg::CalendarDate{2000, 1, 1});
+  expect(!sim.day_due(5.0), "no day is owed while paused");
+  sim.resume();
+  sim.set_speed_days_per_second(gsg::ui::SimTimeController::k_speed_month);
+  expect(!sim.day_due(0.02), "20 ms at 30d/s is not a day yet");
+  expect(sim.day_due(0.02), "40 ms at 30d/s is");
+  expect(sim.clock().day_index() == 0, "the clock waits for the day to be done");
+  sim.finish_day();
+  expect(sim.clock().day_index() == 1, "then moves on");
+  expect(!sim.day_due(0.0), "and the day is paid for");
+
+  // Three seconds behind: the arrears are dropped, not worked off in a burst.
+  int days = 0;
+  bool due = sim.day_due(3.0);
+  while (due && days < 100) {
+    sim.finish_day();
+    ++days;
+    due = sim.day_due(0.0);
+  }
+  expect(days == 2, "at most two days are owed at once");
+}
+
 void test_sim_time_speed_cycle_and_toggle() {
   gsg::ui::SimTimeController sim;
   expect(sim.clock().speed() == 1, "cycle starts at 1d/s");
@@ -1370,6 +1393,7 @@ int main() {
   test_play_hud_layout();
   test_sim_time_starts_paused();
   test_sim_time_resume_and_speed();
+  test_sim_time_days_worked_out_elsewhere();
   test_sim_time_speed_cycle_and_toggle();
 
   if (g_failed != 0) {

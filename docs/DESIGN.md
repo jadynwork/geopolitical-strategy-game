@@ -45,7 +45,7 @@ Jadyn's question: the region view gives the RTS feel, but the squad view one ste
 - You sell your own equipment too, and arming a country at war angers its enemies.
 
 ## Systems (status in the design: P = Proposal)
-- **Time (P):** fixed one-day step; economy settles monthly/quarterly; deterministic; sim never depends on the screen.
+- **Time (P):** fixed one-day step; economy settles monthly/quarterly; deterministic; sim never depends on the screen, and the screen never waits for the sim (D-065).
 - **World and map:** countries (Decided); regions as the unit of unrest with own population, industry, approval, makeup, terrain (P); cities/key sites (P); terrain (P); globe with overlays for economy, mood, military, diplomacy (Decided). Data must be licensed for this use and checked before import.
 - **Government (P):** regime types, laws with multi-system effects and political-capital cost, approval vs elite/military support, factions, elections/coups/succession, corruption, institutions. Rule: the player gets leverage, not control.
 - **Economy (P):** Cobb-Douglas output `Y = A·K^α·L^(1−α)` by region and sector; input-output supply chains; supply/demand prices for food, energy, metals, consumer goods, arms; Phillips curve + Taylor rule `i = r* + π + 0.5(π−π*) + 0.5·gap`; Okun employment; taxes by type with elasticities; debt `d' = d·(1+r)/(1+g) − pb` with risk premium; gravity trade model with exchange rates; Gini inequality. Rule: real model structure, calibrated, cause chain always visible; simplify and say so in help text.

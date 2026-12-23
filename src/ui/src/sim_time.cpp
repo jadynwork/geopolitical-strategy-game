@@ -95,6 +95,24 @@ std::uint32_t SimTimeController::update(double dt_seconds) noexcept {
   return ticks;
 }
 
+bool SimTimeController::day_due(double dt_seconds) noexcept {
+  if (clock_.paused()) {
+    return false;
+  }
+  if (dt_seconds > 0.0 && std::isfinite(dt_seconds)) {
+    // Up to two days owed smooths over an uneven frame.
+    constexpr double k_max_owed_days = 2.0;
+    day_accum_ = std::min(k_max_owed_days,
+                          day_accum_ + dt_seconds * static_cast<double>(clock_.speed()));
+  }
+  return day_accum_ >= 1.0;
+}
+
+void SimTimeController::finish_day() noexcept {
+  clock_.tick_one_day();
+  day_accum_ = std::max(0.0, day_accum_ - 1.0);
+}
+
 std::string SimTimeController::status_line() const {
   std::ostringstream out;
   out << clock_.current_date().to_string();

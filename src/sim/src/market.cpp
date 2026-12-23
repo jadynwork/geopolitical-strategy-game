@@ -19,12 +19,12 @@ namespace detail {
 using EP = EconomyParams;
 
 bool at_war_with_anyone(const WorldState& world, std::string_view country) {
-  return std::any_of(world.countries().begin(), world.countries().end(),
-                     [&](const auto& o) { return world.at_war(country, o.id); });
+  return world.at_war_with_anyone(country);
 }
 
 bool fights_friend(const WorldState& world, std::string_view seller,
                                  std::string_view buyer) {
+  if (!world.at_war_with_anyone(buyer)) return false;
   return std::any_of(world.countries().begin(), world.countries().end(), [&](const auto& o) {
     return o.id != seller && world.at_war(buyer, o.id) &&
            (world.allied(seller, o.id) ||

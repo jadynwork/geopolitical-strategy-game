@@ -1062,3 +1062,27 @@ the same world output, because AI countries rarely fight a strait's holder.
 
 Navies are not modelled, so army strength stands in for control of the water.
 Reopen when ships exist.
+
+## D-065: Days are worked out off the drawing thread (2026-12-23)
+
+Month speed asks for 30 days a second. A day took about 75 ms on the thread that
+draws and reads input, so the window froze for seconds at a time and never caught
+up.
+
+- **A second thread.** `DayRunner` works out one day at a time on a copy of the
+  world. The window picks up a finished day between two frames and never waits
+  for one.
+- **The calendar gives way, not the picture.** When days take longer than the
+  speed allows, the date moves slower. At most two days are ever owed.
+- **Orders come first.** A click or a key press drops the day under way, which is
+  worked out again from the world with the order in it. The same choices from the
+  same save still give the same result. Code that changes the world in any other
+  way (a drag, typed text, a timer) must call `day_runner.abandon()` first, or its
+  change is lost.
+
+A day is also about seven times cheaper. Countries are found by hash, not by walking
+the list, and each step gathers every country's regions once. Saves after 1,100 days
+are the same, byte for byte.
+
+Reopen if a day takes longer than about 30 ms on a player's PC: the date then falls
+behind month speed.

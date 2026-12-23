@@ -113,13 +113,13 @@ void WorldState::apply_even_output_day() noexcept {
   }
 
   // 2) Domestic sharing within each country (non-rebelling only).
-  auto share_one = [this](double RegionState::*stock_member,
+  const OwnedRegions owned_regions(countries_, regions_);
+  auto share_one = [this, &owned_regions](double RegionState::*stock_member,
                           double (*use_of)(const RegionState&)) {
     for (const auto& country : countries_) {
       std::vector<std::size_t> idxs;
-      idxs.reserve(regions_.size());
-      for (std::size_t i = 0; i < regions_.size(); ++i) {
-        if (regions_[i].country == country.id && !regions_[i].rebelling) {
+      for (const std::size_t i : owned_regions.indices(country)) {
+        if (!regions_[i].rebelling) {
           idxs.push_back(i);
         }
       }
@@ -485,10 +485,11 @@ void WorldState::apply_resource_gdp_penalties_day() noexcept {
       }
     }
   }
+  const OwnedRegions owned_regions(countries_, regions_);
   for (auto& country : countries_) {
     double weight = 0.0;
-    for (const auto& region : regions_) {
-      if (region.country == country.id && region.population > 0.0) {
+    for (const auto& region : owned_regions.of(country)) {
+      if (region.population > 0.0) {
         weight += region.population;
       }
     }

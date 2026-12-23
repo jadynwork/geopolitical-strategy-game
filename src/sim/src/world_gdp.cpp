@@ -40,9 +40,10 @@ void WorldState::apply_gdp_day() noexcept {
     country.period.gdp_inertia = 0.0;
   }
 
+  const OwnedRegions owned_regions(countries_, regions_);
   std::vector<double> national_gdp(countries_.size(), 0.0);
   for (std::size_t i = 0; i < countries_.size(); ++i) {
-    national_gdp[i] = national_gdp_of(regions_, countries_[i].id);
+    national_gdp[i] = national_gdp_of(owned_regions.of(countries_[i]), countries_[i].id);
   }
 
   for (auto& region : regions_) {
@@ -295,6 +296,7 @@ void WorldState::apply_gdp_day() noexcept {
 }
 
 std::size_t WorldState::seed_external_sector(const std::vector<data::StatRow>& rows) {
+  const OwnedRegions owned_regions(countries_, regions_);
   // (iso3, indicator) -> value, only for rows that carry a number.
   std::unordered_map<std::string, double> values;
   values.reserve(rows.size());
@@ -365,7 +367,7 @@ std::size_t WorldState::seed_external_sector(const std::vector<data::StatRow>& r
   double usd_sum = 0.0;
   double gdp_sum = 0.0;
   for (auto& country : countries_) {
-    const double gdp = national_gdp_of(regions_, country.id);
+    const double gdp = national_gdp_of(owned_regions.of(country), country.id);
     country.usd_per_unit = 0.0;
     if (country.external.world_weight > 0.0 && gdp > 0.0) {
       country.usd_per_unit = country.external.world_weight / gdp;
@@ -441,6 +443,7 @@ void WorldState::apply_industry_day() noexcept {
 }
 
 void WorldState::apply_external_day() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   using P = ExternalParams;
   // World demand: output gaps of the calibrated trading countries, weighted
   // by their sourced GDP in US dollars (game GDP is not comparable across
@@ -463,7 +466,7 @@ void WorldState::apply_external_day() noexcept {
       country.external_explain = e;
       continue;
     }
-    const double national = national_gdp_of(regions_, country.id);
+    const double national = national_gdp_of(owned_regions.of(country), country.id);
     const double premium = country_premium(country, debt_ratio_of(country.debt, national));
     // Real return a foreign saver earns: the rate, net of the default premium,
     // less today's inflation. Today's inflation rather than the expected path,

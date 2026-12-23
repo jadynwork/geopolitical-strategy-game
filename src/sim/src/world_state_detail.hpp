@@ -10,6 +10,8 @@
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -17,6 +19,64 @@
 #include <vector>
 
 namespace gsg::detail {
+
+/// Every country's regions, in list order, sorted out in one pass. A daily
+/// step that visits each country's regions builds this once instead of
+/// walking the whole region list per country (195 x 3,360 string compares).
+/// Valid only while no region changes hands and neither list is resized.
+class OwnedRegions {
+public:
+  OwnedRegions(const std::vector<CountryState>& countries, std::vector<RegionState>& regions)
+      : countries_(countries.data()), regions_(regions.data()), start_(countries.size() + 1, 0) {
+    std::unordered_map<std::string_view, std::size_t> place;
+    place.reserve(countries.size());
+    for (std::size_t c = 0; c < countries.size(); ++c) {
+      place.emplace(countries[c].id, c);
+    }
+    constexpr std::size_t k_none = static_cast<std::size_t>(-1);
+    std::vector<std::size_t> owner(regions.size(), k_none);
+    for (std::size_t i = 0; i < regions.size(); ++i) {
+      if (i > 0 && regions[i].country == regions[i - 1].country) {
+        owner[i] = owner[i - 1];  // the roster lists a country's regions together
+      } else if (const auto it = place.find(regions[i].country); it != place.end()) {
+        owner[i] = it->second;
+      }
+      if (owner[i] != k_none) {
+        ++start_[owner[i] + 1];
+      }
+    }
+    for (std::size_t c = 0; c < countries.size(); ++c) {
+      start_[c + 1] += start_[c];
+    }
+    list_.resize(start_.back());
+    std::vector<std::size_t> next(start_.begin(), start_.end() - 1);
+    for (std::size_t i = 0; i < regions.size(); ++i) {
+      if (owner[i] != k_none) {
+        list_[next[owner[i]]++] = i;
+      }
+    }
+  }
+
+  /// Places in the region list of the regions this member of the country list owns.
+  [[nodiscard]] std::span<const std::size_t> indices(const CountryState& country) const noexcept {
+    const auto c = static_cast<std::size_t>(&country - countries_);
+    return std::span<const std::size_t>(list_).subspan(start_[c], start_[c + 1] - start_[c]);
+  }
+
+  /// The regions themselves, for a range-based for.
+  [[nodiscard]] auto of(const CountryState& country) const noexcept {
+    return indices(country) |
+           std::views::transform([regions = regions_](std::size_t i) -> RegionState& {
+             return regions[i];
+           });
+  }
+
+private:
+  const CountryState* countries_;
+  RegionState* regions_;
+  std::vector<std::size_t> start_;  // where each country's run begins in list_
+  std::vector<std::size_t> list_;
+};
 
 
 [[nodiscard]] inline double clamp01(double value) noexcept {
@@ -281,7 +341,9 @@ inline void write_sector_output(RegionState& region, const CountryState* owner) 
   return trade;
 }
 
-[[nodiscard]] inline double national_gdp_of(const std::vector<RegionState>& regions,
+/// `regions` is the whole list, or just the country's own (OwnedRegions::of).
+template <typename Regions>
+[[nodiscard]] double national_gdp_of(const Regions& regions,
                                      std::string_view country_id) noexcept {
   double gdp = 0.0;
   for (const auto& region : regions) {
@@ -468,7 +530,8 @@ struct MacroTotals {
   double unemployed{0.0};
 };
 
-[[nodiscard]] inline MacroTotals macro_totals(const std::vector<RegionState>& regions,
+template <typename Regions>
+[[nodiscard]] MacroTotals macro_totals(const Regions& regions,
                                        std::string_view country_id) noexcept {
   MacroTotals t;
   for (const auto& region : regions) {
@@ -555,7 +618,8 @@ struct MacroTotals {
          (1.0 - InertiaParams::k_wartime_stability * clamp01(c.stability_spending));
 }
 
-[[nodiscard]] inline double war_damage_index(const std::vector<RegionState>& regions,
+template <typename Regions>
+[[nodiscard]] double war_damage_index(const Regions& regions,
                                              std::string_view country) noexcept {
   double pop = 0.0;
   double damaged = 0.0;
