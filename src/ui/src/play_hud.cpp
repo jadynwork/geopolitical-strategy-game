@@ -76,6 +76,10 @@ constexpr int k_policy_bar_h = 9;
 constexpr int k_law_row_h = 25;
 constexpr std::size_t k_law_rows_per_col = 3;
 constexpr int k_law_btn_w = 76;
+/// Row pitch of the company list, and its tier and bar columns.
+constexpr int k_roster_row_h = 26;
+constexpr int k_roster_tier_w = 74;
+constexpr int k_roster_bar_w = 90;
 constexpr int k_law_btn_h = 21;
 
 /// Heading band: title, then a rule. Sized from the active face so the rule
@@ -385,6 +389,42 @@ int place_cards(PlayHud& hud, const std::vector<PlayCard>& cards, int x, int y,
     place_panel(hud.ui, card.panel, {col.x, y, col.w, h}, heading_band());
     place_heading(hud.ui, card.icon, card.title, col.x, y);
     (void)place_body(hud, card, col.x, y + heading_band() + k_body_gap, col.w);
+  }
+  return y + h + k_card_gap;
+}
+
+/// The player's companies in two columns under the cards.
+int place_roster(PlayHud& hud, int x, int y, int w) {
+  auto& ui = hud.ui;
+  const RosterCard& card = hud.roster;
+  if (card.shown == 0) {
+    return y;
+  }
+  constexpr int k_cols = 2;
+  const int cell = gsg::text::cell_height();
+  const int per_col = (static_cast<int>(card.shown) + k_cols - 1) / k_cols;
+  const int h = heading_band() + 5 + per_col * k_roster_row_h + 5;
+  place_panel(ui, card.panel, {x, y, w, h}, heading_band());
+  place_heading(ui, card.icon, card.title, x, y);
+  (void)ui.set_bounds(card.summary,
+                      {x + w - k_pad - text_width(ui, card.summary), y + k_pad, 0, 0});
+  for (std::size_t i = 0; i < card.shown; ++i) {
+    const auto& row = card.rows[i];
+    const Column cards = page_column(x, w, static_cast<int>(i) / per_col, k_cols, k_card_gap);
+    const Column col{cards.x + k_pad, cards.w - 2 * k_pad};
+    const int ry = y + heading_band() + 5 + (static_cast<int>(i) % per_col) * k_roster_row_h;
+    const int text_y = ry + (k_roster_row_h - cell) / 2;
+    // Name and place share what the fixed columns leave.
+    const int text_w = std::max(0, col.w - k_roster_tier_w - k_roster_bar_w - 3 * 12);
+    const int name_w = text_w * 45 / 100;
+    fit_label(ui, row.name, name_w);
+    fit_label(ui, row.place, text_w - name_w);
+    (void)ui.set_bounds(row.name, {col.x, text_y, 0, 0});
+    (void)ui.set_bounds(row.tier, {col.x + name_w + 12, text_y, 0, 0});
+    (void)ui.set_bounds(row.bar, {col.x + name_w + 12 + k_roster_tier_w,
+                                  ry + (k_roster_row_h - k_policy_bar_h) / 2, k_roster_bar_w,
+                                  k_policy_bar_h});
+    (void)ui.set_bounds(row.place, {col.x + col.w - text_width(ui, row.place), text_y, 0, 0});
   }
   return y + h + k_card_gap;
 }
@@ -704,6 +744,7 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       break;
     case PlayTab::Military:
       hud.page_bottom = place_cards(hud, hud.military, k_margin, top, page_w);
+      hud.page_bottom = place_roster(hud, k_margin, hud.page_bottom, page_w);
       break;
     case PlayTab::Diplomacy:
       hud.page_bottom = place_diplo(hud, k_margin, top, std::min(k_diplo_w, page_w));
@@ -758,6 +799,36 @@ void set_content_visible(PlayHud& hud, WidgetId id, bool visible) {
     apply_visibility(hud);
   } else {
     (void)hud.ui.set_visible(id, visible);
+  }
+}
+
+void set_roster(PlayHud& hud, const std::vector<RosterEntry>& entries, std::string_view summary) {
+  auto& card = hud.roster;
+  card.shown = std::min(entries.size(), card.rows.size());
+  for (const WidgetId id : {card.panel, card.title, card.icon, card.summary}) {
+    set_content_visible(hud, id, card.shown > 0);
+  }
+  (void)hud.ui.set_label_text(card.summary, std::string(summary));
+  for (std::size_t i = 0; i < card.rows.size(); ++i) {
+    const auto& row = card.rows[i];
+    const bool on = i < card.shown;
+    for (const WidgetId id : {row.name, row.tier, row.bar, row.place}) {
+      set_content_visible(hud, id, on);
+    }
+    if (!on) {
+      continue;
+    }
+    const RosterEntry& e = entries[i];
+    (void)hud.ui.set_label_text(row.name, e.name);
+    (void)hud.ui.set_label_style(row.name, e.favored ? TextStyle::Heading : TextStyle::Body);
+    (void)hud.ui.set_label_text(row.tier, e.tier);
+    (void)hud.ui.set_label_style(row.tier, e.tier_tone);
+    (void)hud.ui.set_label_text(row.place, e.place);
+    (void)hud.ui.set_label_style(row.place, e.place_tone);
+    if (Widget* bar = hud.ui.find(row.bar)) {
+      bar->level = e.progress;
+      bar->style = e.tier_tone;
+    }
   }
 }
 
@@ -1181,6 +1252,16 @@ PlayHud build_play_hud(int width, int height) {
   hud.military.push_back(card("Condition", Icon::Target, 1, {},
                               {"Readiness", "Doctrine", "War exhaustion",
                                "Public support for the war"}));
+  hud.roster.panel = panel();
+  hud.roster.title = label("Your companies", TextStyle::Heading);
+  hud.roster.icon = icon(Icon::Users, TextStyle::Heading);
+  hud.roster.summary = label("", TextStyle::Muted);
+  for (auto& row : hud.roster.rows) {
+    row.name = label("");
+    row.tier = label("");
+    row.bar = keep(ui.add_bar({0, 0, k_roster_bar_w, k_policy_bar_h}, k_z_label));
+    row.place = label("", TextStyle::Muted);
+  }
   claim_page(PlayTab::Military);
 
   // P3e: goods in and out, supply chains, and what makes them resilient.
@@ -1254,6 +1335,7 @@ PlayHud build_play_hud(int width, int height) {
                         hud.laws.crackdown_btn};
   set_region_card(hud, false);
   hide_crisis_card(hud);
+  set_roster(hud, {}, "");
   set_notice(hud, "");
   set_peace_card(hud, false);
   for (const Meter& m : hud.diplo_exhaustion) {
