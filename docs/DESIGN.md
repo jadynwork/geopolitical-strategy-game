@@ -39,6 +39,10 @@ Jadyn's question: the region view gives the RTS feel, but the squad view one ste
 - A seller you fall out with stops the spare parts, and its equipment wears down.
 - You sell your own equipment too, and arming a country at war angers its enemies.
 
+## Companies you build up (Jadyn, Dec 22 2026)
+- **Decided.** The unit you get attached to is a whole company. Its quality depends on how well the country is built, companies have tiers, you can pour resources into one at the expense of the others, vehicles come at different price points, and losing one has weight.
+- **Proposed, and built that way for now (D-055).** Four tiers (Militia, Regular, Veteran, Elite), three price points of equipment, favored companies that train faster while the others train slower, and a company that is wiped out is gone for good. Every number is in `data/world/rules/`.
+
 ## Systems (status in the design: P = Proposal)
 - **Time (P):** fixed one-day step; economy settles monthly/quarterly; deterministic; sim never depends on the screen.
 - **World and map:** countries (Decided); regions as the unit of unrest with own population, industry, approval, makeup, terrain (P); cities/key sites (P); terrain (P); globe with overlays for economy, mood, military, diplomacy (Decided). Data must be licensed for this use and checked before import.

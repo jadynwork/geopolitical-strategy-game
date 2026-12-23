@@ -701,112 +701,6 @@ whole companies, not one elite squad.)
 `docs/DESIGN.md` comes from the `audit/claude-infra` branch, without its
 status tables, which described the code on Dec 17.
 
-## D-057: Military reach guards allies and trade routes (2026-12-22)
-
-The notes ask for military strength that compounds into force projection and
-corridor control. Until now power projection only calmed unrest at home.
-
-A country that projects power (Forward Basing, or a credible deterrent) now
-counts for more when an AI weighs attacking its ally: 80% of its army instead of
-50%. It also keeps trade routes open for itself and its allies: 15% more of any
-newly blocked trade still gets through, on top of Strategic Reserves and
-Sanction-resistant. The Market page says who guards the routes.
-
-There is no map of sea lanes or straits. The sim has no trade routes to place on
-one, so control is a national property, not a place. Reopen this if routes are
-modelled.
-
-**Key suppliers, corrected.** D-048 counted world output of a resource as at least
-10% of what every deposit could give. At the start of a game nothing is built, so
-four countries became Indispensable suppliers within 105 days on their first
-wells and mines. The floor is now 30% (`k_site_world_floor`): over two years of
-default play only Russia gets there, after seven months of building oil.
-
-The small-country proof now checks deterrence too: with one ally every land
-neighbour is deterred from attacking the built-up Estonia, and in the control
-at least one is not.
-
-## D-058: Armies start at their real size and follow the military budget (2026-12-22)
-
-An army used to grow toward 40 points per region at a full budget, whatever its
-sourced troop numbers were. Region counts are map detail, not strength: with 83
-regions, Russia went from 1.45 million soldiers to 28.9 million within a year of
-default play. No ally could deter that, so small countries had no answer to a
-large neighbour.
-
-- **Size.** `InertiaState` keeps the starting army, as a share of the people, and
-  the budget that paid for it (optional save key `army_base`). A budget held still
-  keeps that army; twice the budget supports twice the army. It is built or stood
-  down at 0.5% of the starting army a day (`k_army_build_rate`), for the player
-  and AI countries alike. A country with no army can raise one from 0.1% of its
-  people.
-- **Cost.** The budget lines were tuned for the old sizes, so upkeep counts an
-  army relative to its starting one. The starting army costs what it did.
-- **AI budgets.** An AI's peacetime military budget is the one its country
-  started with, not one shared default. Cuts and build-ups are in proportion to it, and a
-  deficit cuts it half as hard as before.
-- **Older saves** start from the army they hold when loaded.
-
-Measured over four years of default play, seed 1: Russia stays between 1.4 and
-1.6 million soldiers, and AI countries declare 19 wars against 22 before. The
-five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
-breakaway countries, keep the old rule.
-Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
-
-## D-054: What sets the game apart, civil war first (2026-12-22)
-
-Jadyn agreed to four ideas for standing out from SuperPower 3, Red Lines and
-Systemic War, and to build civil war first:
-
-1. Civil war is the signature: a region your policies wrecked rebels, and you
-   fight your own people in its towns.
-2. Policy shows up in battle (ammunition, morale).
-3. Battles hit home (approval, elections, allies).
-4. After a war the game tells the story back, from the first decision to the end.
-
-Civil war goes first because it builds on what is already here: the five unrest
-stages, rebels as a force (D-019) and the squad battles. The wording is in
-`docs/DESIGN.md`, "What sets it apart".
-
-**Not decided:** what the squad view is for, and whether skipping it should
-cost something. Those are listed in `docs/DESIGN.md` as open ideas. Don't build
-on them until Jadyn picks. (Jadyn has since settled that the player builds up
-whole companies, not one elite squad.)
-
-`docs/DESIGN.md` comes from the `audit/claude-infra` branch, without its
-status tables, which described the code on Dec 17.
-
-## D-060: The Trade page becomes a market (2026-12-22)
-
-Jadyn: "you can trade with other nations dependant upon your relationship with
-them. We should whip up a whole marketplace tab. Could also include
-tech/vehicles/specialized units in the trade area. Tie those together somehow."
-
-**Decided (Jadyn):** a marketplace tab, trade that depends on the relationship,
-and tech, vehicles and specialized units traded there alongside goods.
-
-**Proposal** (Claude's, built this way until Jadyn says otherwise):
-
-- **One place to trade.** The Market replaces the Trade page, and the country
-  menu's buy and sell rows become one that opens the market on that country.
-- **Four terms.** Closed (war, sanctions, cold relations, or fighting the
-  seller's friend), stranger (equipment at a 25% markup), partner (a trade
-  agreement or relations of 0.35: list price, troops and trainers), ally (10%
-  less, and licences).
-- **Dependence.** Foreign equipment needs the seller's spare parts. Fall out
-  with the seller and those sets lose up to half their strength over 120 days.
-  A licence ends that.
-- **Same rules for everyone.** AI countries buy goods, equipment, trainers,
-  licences and troops from each other. They never sell to or buy from the
-  player unasked.
-
-Strangers sell modern sets, not older ones as first proposed: every country can
-already build basic and standard sets (D-055), so nobody would buy them.
-
-Full note: `docs/decisions/2026-12-22-market.md`. Reopen when R&D designs exist
-(they are extra rows in the equipment catalogue, with a maker), or when AI
-countries should ask the player for arms.
-
 ## D-055: Companies you build up, favor and can lose (2026-12-22)
 
 **What Jadyn decided (Dec 22).** The player builds up whole companies, not one
@@ -863,6 +757,59 @@ no records.
 **Next.** A vehicle designer: research opens generations, and the player trades
 firepower, armor and speed within a budget. Designs become rows beside the ones
 in `equipment.csv`.
+
+## D-057: Military reach guards allies and trade routes (2026-12-22)
+
+The notes ask for military strength that compounds into force projection and
+corridor control. Until now power projection only calmed unrest at home.
+
+A country that projects power (Forward Basing, or a credible deterrent) now
+counts for more when an AI weighs attacking its ally: 80% of its army instead of
+50%. It also keeps trade routes open for itself and its allies: 15% more of any
+newly blocked trade still gets through, on top of Strategic Reserves and
+Sanction-resistant. The Market page says who guards the routes.
+
+There is no map of sea lanes or straits. The sim has no trade routes to place on
+one, so control is a national property, not a place. Reopen this if routes are
+modelled.
+
+**Key suppliers, corrected.** D-048 counted world output of a resource as at least
+10% of what every deposit could give. At the start of a game nothing is built, so
+four countries became Indispensable suppliers within 105 days on their first
+wells and mines. The floor is now 30% (`k_site_world_floor`): over two years of
+default play only Russia gets there, after seven months of building oil.
+
+The small-country proof now checks deterrence too: with one ally every land
+neighbour is deterred from attacking the built-up Estonia, and in the control
+at least one is not.
+
+## D-058: Armies start at their real size and follow the military budget (2026-12-22)
+
+An army used to grow toward 40 points per region at a full budget, whatever its
+sourced troop numbers were. Region counts are map detail, not strength: with 83
+regions, Russia went from 1.45 million soldiers to 28.9 million within a year of
+default play. No ally could deter that, so small countries had no answer to a
+large neighbour.
+
+- **Size.** `InertiaState` keeps the starting army, as a share of the people, and
+  the budget that paid for it (optional save key `army_base`). A budget held still
+  keeps that army; twice the budget supports twice the army. It is built or stood
+  down at 0.5% of the starting army a day (`k_army_build_rate`), for the player
+  and AI countries alike. A country with no army can raise one from 0.1% of its
+  people.
+- **Cost.** The budget lines were tuned for the old sizes, so upkeep counts an
+  army relative to its starting one. The starting army costs what it did.
+- **AI budgets.** An AI's peacetime military budget is the one its country
+  started with, not one shared default. Cuts and build-ups are in proportion to it, and a
+  deficit cuts it half as hard as before.
+- **Older saves** start from the army they hold when loaded.
+
+Measured over four years of default play, seed 1: Russia stays between 1.4 and
+1.6 million soldiers, and AI countries declare 19 wars against 22 before. The
+five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
+breakaway countries, keep the old rule.
+Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
+
 ## D-059: Real shortages and surpluses (2026-12-23)
 
 Every country made more food, energy and materials than it used. In a two-year
@@ -904,3 +851,34 @@ that runs dry.
 Reopen when use per person differs between rich and poor countries (today it is
 the same everywhere, so rich importers look less dependent than they are), or when
 coal is split from minerals: it counts as a material here, not as energy.
+
+## D-060: The Trade page becomes a market (2026-12-22)
+
+Jadyn: "you can trade with other nations dependant upon your relationship with
+them. We should whip up a whole marketplace tab. Could also include
+tech/vehicles/specialized units in the trade area. Tie those together somehow."
+
+**Decided (Jadyn):** a marketplace tab, trade that depends on the relationship,
+and tech, vehicles and specialized units traded there alongside goods.
+
+**Proposal** (Claude's, built this way until Jadyn says otherwise):
+
+- **One place to trade.** The Market replaces the Trade page, and the country
+  menu's buy and sell rows become one that opens the market on that country.
+- **Four terms.** Closed (war, sanctions, cold relations, or fighting the
+  seller's friend), stranger (equipment at a 25% markup), partner (a trade
+  agreement or relations of 0.35: list price, troops and trainers), ally (10%
+  less, and licences).
+- **Dependence.** Foreign equipment needs the seller's spare parts. Fall out
+  with the seller and those sets lose up to half their strength over 120 days.
+  A licence ends that.
+- **Same rules for everyone.** AI countries buy goods, equipment, trainers,
+  licences and troops from each other. They never sell to or buy from the
+  player unasked.
+
+Strangers sell modern sets, not older ones as first proposed: every country can
+already build basic and standard sets (D-055), so nobody would buy them.
+
+Full note: `docs/decisions/2026-12-22-market.md`. Reopen when R&D designs exist
+(they are extra rows in the equipment catalogue, with a maker), or when AI
+countries should ask the player for arms.
