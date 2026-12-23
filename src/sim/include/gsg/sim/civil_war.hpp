@@ -82,6 +82,9 @@ struct CivilWarParams {
   /// in a region of k_fighters_population people at full unrest, more or
   /// fewer with its size.
   static inline double k_local_fighters = 85.0;
+  /// The same once the civil war stage has organised them: an uprising left
+  /// alone digs in, and a fresh company can lose to it.
+  static inline double k_organised_fighters = 135.0;
   static inline double k_fighters_population = 3.0e6;
   /// Fighters a day who come forward to replace the fallen at full unrest,
   /// while the main cause persists. Nobody does once it is fixed.
@@ -89,9 +92,10 @@ struct CivilWarParams {
   /// Rebel fighters' quality while they are militia, and once the civil war
   /// stage has organised them around the soldiers who changed sides.
   static inline double k_militia_quality = 0.45;
-  static inline double k_organised_quality = 0.7;
-  /// Once organised the rebels field a gun truck, and more vehicles for each
-  /// point of army strength they hold, up to the most.
+  static inline double k_organised_quality = 0.9;
+  /// Once organised the rebels field k_organised_trucks gun trucks. More
+  /// vehicles come with each point of army strength they hold, up to the most.
+  static inline double k_organised_trucks = 2.0;
   static inline double k_vehicles_per_strength = 1.0;
   static constexpr int k_max_vehicles = 2;
 };

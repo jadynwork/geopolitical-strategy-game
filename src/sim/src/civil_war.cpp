@@ -201,8 +201,11 @@ int rebel_troops(const ForcesState& forces, const RegionState& region) noexcept 
   const double size = std::clamp(
       std::sqrt(clamp_low_zero(region.population) / CivilWarParams::k_fighters_population), 0.4, 1.5);
   const auto* u = find_uprising(forces, region.id);
+  const double per_region = unrest_stage(region) == UnrestStage::CivilWar
+                                ? CivilWarParams::k_organised_fighters
+                                : CivilWarParams::k_local_fighters;
   const double locals = clamp_low_zero(
-      CivilWarParams::k_local_fighters * clamp01(region.unrest) * size - (u ? u->fallen : 0.0));
+      per_region * clamp01(region.unrest) * size - (u ? u->fallen : 0.0));
   return static_cast<int>(std::lround(soldiers + locals));
 }
 
@@ -210,7 +213,7 @@ int rebel_vehicles(const RegionState& region) noexcept {
   if (!region.rebelling || !(region.rebel_strength > 0.0)) {
     return 0;
   }
-  const double trucks = unrest_stage(region) == UnrestStage::CivilWar ? 1.0 : 0.0;
+  const double trucks = unrest_stage(region) == UnrestStage::CivilWar ? CivilWarParams::k_organised_trucks : 0.0;
   return static_cast<int>(
       std::min(trucks + region.rebel_strength * CivilWarParams::k_vehicles_per_strength,
                static_cast<double>(CivilWarParams::k_max_vehicles)));
