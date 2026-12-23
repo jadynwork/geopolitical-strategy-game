@@ -9,6 +9,7 @@
 #include "gsg/globe/controls.hpp"
 #include "gsg/globe/highlight.hpp"
 #include "gsg/globe/map_view.hpp"
+#include "gsg/globe/shared_border.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
 #include "gsg/globe/polyline.hpp"
@@ -1459,6 +1460,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     };
     // Latitude / longitude to screen for the war-room overlay: the camera's
     // view-projection plus a front-face test on the unit globe.
+    // Borders between neighbouring states, for the crisis lines.
+    gsg::globe::SharedBorders shared_borders(grouped.outlines);
     auto make_projector = [&] {
       gsg::warroom::MapProjector proj;
       const int w = framebuffer.width();
@@ -1511,6 +1514,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           }
         }
         return rings;
+      };
+      const bool coarse = gsg::globe::map_altitude(cam) > gsg::globe::k_coarse_border_altitude;
+      proj.shared_border = [&shared_borders, coarse](const std::string& a, const std::string& b) {
+        return gsg::globe::to_lat_lon_pairs(shared_borders.between(a, b, coarse));
       };
       // Region view: companies stand on their state or province (the sim
       // region) at every zoom; moves and fights go state to state.
