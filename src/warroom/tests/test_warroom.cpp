@@ -124,6 +124,30 @@ void test_tired_company_is_marked() {
   EXPECT(!std::equal(fresh.bytes().begin(), fresh.bytes().end(), tired.bytes().begin()));
 }
 
+void test_crisis_marks_the_border() {
+  auto w = make_world();
+  gsg::draw::Image img(1280, 720, {10, 10, 10, 255});
+  auto proj = projector();
+  std::string asked;
+  proj.shared_border = [&](const std::string& a, const std::string& b) {
+    asked += a + ">" + b + ";";
+    return std::vector<std::vector<std::pair<double, double>>>{{{0.5, 1.5}, {-0.5, 1.5}}};
+  };
+  // The border stands at x = 650; look below the name in its middle.
+  auto red = [&] {
+    const auto p = img.get(650, 600);
+    return p.r > 180 && p.g < 130;
+  };
+  gsg::warroom::WarRoom room;
+  room.paint_map(img, w, proj, 0.f);
+  EXPECT(asked.empty() && !red());
+  w.forces().crises().push_back(
+      {1, "bbb", "aaa", gsg::WarReason::BorderHostility, 0, gsg::ForcesParams::k_crisis_days, 1.0});
+  room.paint_map(img, w, proj, 0.f);
+  EXPECT(asked == "bbb_2>aaa_2;"); // the only two that touch across the border
+  EXPECT(red());
+}
+
 void test_right_click_orders_move() {
   auto w = make_world();
   const auto r = gsg::purchase_company(w, "aaa", "aaa_cap", {3, 0, 0, 0, 0, 0});
@@ -288,6 +312,7 @@ void test_manual_fight_is_handed_to_caller() {
 int main() {
   test_paint_shows_companies_and_hq();
   test_tired_company_is_marked();
+  test_crisis_marks_the_border();
   test_right_click_orders_move();
   test_raise_card_buys_a_company();
   test_raise_card_buys_at_a_price_point();
