@@ -126,6 +126,8 @@ std::vector<TuningEntry> build() {
       {"MarketParams.k_hire_min_strength", &MarketParams::k_hire_min_strength},
       {"MarketParams.k_hire_loss_relation", &MarketParams::k_hire_loss_relation},
       {"MarketParams.k_ai_hire_reserve", &MarketParams::k_ai_hire_reserve},
+      {"MarketParams.k_ai_goods_days", &MarketParams::k_ai_goods_days},
+      {"MarketParams.k_ai_goods_reserve", &MarketParams::k_ai_goods_reserve},
       {"MarketParams.k_gear_markup", &MarketParams::k_gear_markup},
       {"MarketParams.k_export_share", &MarketParams::k_export_share},
       {"MarketParams.k_licence_price_sets", &MarketParams::k_licence_price_sets},

@@ -181,7 +181,7 @@ constexpr GoodText k_goods[] = {
     Ranked r{make_offer(world, other.id, block, selling,
                         block == MarketBlock::None ? with_terms(terms, days_text(days)) : "",
                         money),
-             block != MarketBlock::None ? 2 : (!selling && plan.quantity < 0.99 * most ? 1 : 0),
+             block != MarketBlock::None ? 2 : (!selling && plan.quantity < 0.5 * most ? 1 : 0),
              block != MarketBlock::None ? -world.relation_between(player.id, other.id)
              : selling                  ? -std::round(money)
                                         : plan.price / std::max(1e-9, plan.quantity),

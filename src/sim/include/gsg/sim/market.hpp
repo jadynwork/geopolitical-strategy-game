@@ -107,6 +107,12 @@ struct MarketParams {
   static constexpr std::uint32_t k_trainer_days = 30;
   static inline double k_trainer_gain = 0.10;
   static inline double k_trainer_experience = 0.25;
+  /// An AI country buys a good when it has less than this many days of it left
+  /// and the treasury holds this many times the price. Private trade
+  /// (world_resources) already covers the day to day; this is a reserve for
+  /// those who can afford one.
+  static inline double k_ai_goods_days = 5.0;
+  static inline double k_ai_goods_reserve = 20.0;
   /// Days between AI visits to the market.
   static constexpr std::uint64_t k_ai_days = 30;
 };

@@ -226,12 +226,18 @@ GSG_TEST(market_limits_what_a_buyer_can_hire) {
 
 GSG_TEST(market_ai_countries_trade_with_each_other_only) {
   auto world = make_world();
-  // bbb is short of food; the player is the cheapest seller, ccc the other.
-  world.regions()[1].food /= 3.0;
+  // bbb is almost out of food; the player is the cheapest seller, ccc the other.
+  world.regions()[1].food /= 30.0;
   (void)world.set_trade_pact("aaa", "bbb", true);
   const double mine = world.regions()[0].food;
   const double short_of = world.regions()[1].food;
+  const double money = world.find_country("bbb")->treasury;
   set_day(world, MarketParams::k_ai_days);
+  // It keeps its last money rather than spend it on a reserve.
+  world.find_country("bbb")->treasury = 1.0;
+  gsg::apply_market_day(world);
+  GSG_EXPECT(world.regions()[1].food == short_of);
+  world.find_country("bbb")->treasury = money;
   gsg::apply_market_day(world);
   GSG_EXPECT(world.regions()[1].food > short_of);
   GSG_EXPECT(world.regions()[0].food == mine);

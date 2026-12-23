@@ -195,7 +195,7 @@ void ai_buy_goods(WorldState& world) {
     if (countries[b].id == player) continue;
     for (std::size_t g = 0; g < GoodsBook::k_goods; ++g) {
       const auto& row = book.rows[b];
-      if (!(row.use[g] > 0.0) || row.stock[g] >= row.use[g] * OfferParams::k_short_days) continue;
+      if (!(row.use[g] > 0.0) || row.stock[g] >= row.use[g] * MP::k_ai_goods_days) continue;
       const auto good = static_cast<DealGood>(g);
       const double smallest = smallest_deal(book, b, good);
       std::size_t best = countries.size();
@@ -204,7 +204,8 @@ void ai_buy_goods(WorldState& world) {
         if (s == b || countries[s].id == player || book.rows[s].spare[g] < smallest) continue;
         if (goods_block(world, countries[s].id, countries[b].id) != MarketBlock::None) continue;
         const ResourceDeal deal = plan_resource_deal(world, book, s, b, good);
-        if (deal.quantity < smallest || deal.price > countries[b].treasury) continue;
+        if (deal.quantity < smallest ||
+            deal.price * MP::k_ai_goods_reserve > countries[b].treasury) continue;
         const double price = deal.price / deal.quantity;
         if (best == countries.size() || price < best_price) {
           best = s;

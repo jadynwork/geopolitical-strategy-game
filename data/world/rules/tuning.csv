@@ -87,6 +87,8 @@ MarketParams.k_hire_fee_share,0.35
 MarketParams.k_hire_min_strength,0.8
 MarketParams.k_hire_loss_relation,0.15
 MarketParams.k_ai_hire_reserve,6.0
+MarketParams.k_ai_goods_days,5.0
+MarketParams.k_ai_goods_reserve,20.0
 MarketParams.k_gear_markup,1.15
 MarketParams.k_export_share,0.34
 MarketParams.k_licence_price_sets,12.0
