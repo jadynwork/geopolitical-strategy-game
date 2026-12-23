@@ -44,6 +44,7 @@ add_executable(gsg_tests
   test_offers.cpp
   test_crisis.cpp
   test_forces.cpp
+  test_scale.cpp
   test_supply.cpp
   test_settlement.cpp
   test_rules.cpp
