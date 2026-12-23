@@ -82,11 +82,6 @@ std::vector<std::vector<std::size_t>> land_neighbours(const WorldState& world) {
 
 namespace {
 
-[[nodiscard]] bool projects_power(const CountryState& c) noexcept {
-  return is_adopted(c.government, "forward_basing") ||
-         ratchet_tier(c, Ratchet::CredibleDeterrent) > 0;
-}
-
 [[nodiscard]] bool rising(const InertiaState& n) noexcept {
   const double g = national_gravity(n);
   return n.gravity_slow > 0.0 &&
@@ -200,6 +195,23 @@ double rising_power_military(const WorldState& world, std::size_t country_index,
   return AssessmentParams::k_rising_military * pressure;
 }
 
+double credible_defence(const WorldState& world, const CountryState& target,
+                        std::string_view attacker) noexcept {
+  double credibility = 1.0;
+  if (target.inertia.seeded) {
+    credibility += std::max(0.0, target.inertia.doctrine - target.inertia.anchor[2]);
+  }
+  double defence = std::max(0.0, target.army_strength) * credibility;
+  for (const auto& ally : world.countries()) {
+    if (ally.id != target.id && ally.id != attacker && world.allied(target.id, ally.id)) {
+      defence += (projects_power(ally) ? AssessmentParams::k_allied_projection_far
+                                       : AssessmentParams::k_allied_projection) *
+                 std::max(0.0, ally.army_strength);
+    }
+  }
+  return defence;
+}
+
 WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
                            const CountryState& target) noexcept {
   for (const auto& c : world.forces().crises()) {
@@ -214,27 +226,15 @@ WarReadiness war_readiness(const WorldState& world, const CountryState& aggresso
                            const CountryState& target, const Crisis* crisis) noexcept {
   WarReadiness r;
   r.own = std::max(0.0, aggressor.army_strength);
-  double credibility = 1.0;
-  if (target.inertia.seeded) {
-    credibility += std::max(0.0, target.inertia.doctrine - target.inertia.anchor[2]);
-  }
+  r.defence = credible_defence(world, target, aggressor.id);
   // A crisis between the two: the target's mobilised army counts for more, and
   // so does a country that has promised to fight beside it (crisis.hpp).
   if (crisis && crisis->stood_firm) {
-    credibility += CrisisParams::k_firm_boost;
+    r.defence += CrisisParams::k_firm_boost * std::max(0.0, target.army_strength);
   }
-  r.defence = std::max(0.0, target.army_strength) * credibility;
   if (crisis && !crisis->guarantor.empty()) {
     if (const auto* backer = world.find_country(crisis->guarantor)) {
       r.defence += CrisisParams::k_guarantee_share * std::max(0.0, backer->army_strength);
-    }
-  }
-  for (const auto& ally : world.countries()) {
-    if (ally.id == target.id || ally.id == aggressor.id) {
-      continue;
-    }
-    if (world.allied(target.id, ally.id)) {
-      r.defence += AssessmentParams::k_allied_projection * std::max(0.0, ally.army_strength);
     }
   }
   r.ratio_needed = ratchet_tier(target, Ratchet::CredibleDeterrent) > 0

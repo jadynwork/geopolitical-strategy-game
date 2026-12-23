@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <future>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -203,6 +204,11 @@ struct Run {
   std::vector<gsg::StanceReason> reason_toward;  // and why, from the assessment at the end
   std::vector<double> military;  // every country's military slider at the end
   std::size_t ai_wars = 0;
+  /// Land neighbours at the end, and how many of them an attack would not pay
+  /// for (the pure war-readiness check, no dice), alone and with `ally`.
+  int neighbours = 0;
+  int deterred = 0;
+  int deterred_with_ally = 0;
 };
 
 [[nodiscard]] double owned_gdp(const WorldState& world, const std::string& id) {
@@ -282,7 +288,8 @@ private:
 };
 
 [[nodiscard]] Run play(const Pack& pack, std::uint64_t seed, const std::string& id,
-                       const Plan& plan, std::vector<int> days, const Events& events = {}) {
+                       const Plan& plan, std::vector<int> days, const Events& events = {},
+                       const std::string& ally = {}) {
   auto sim = new_game(pack, seed);
   auto& world = sim->world();
   world.set_scripted_laws(id);
@@ -319,6 +326,19 @@ private:
     run.reason_toward.push_back(gsg::assess_pair(world, all[k], *me, next_door, share).reason);
   }
   run.ai_wars = world.forces().war_declarations().size();
+  const auto count_deterred = [&] {
+    int n = 0;
+    for (const auto k : neighbours[mi]) {
+      n += gsg::war_readiness(world, all[k], *me).deterred ? 1 : 0;
+    }
+    return n;
+  };
+  run.neighbours = static_cast<int>(neighbours[mi].size());
+  run.deterred = count_deterred();
+  if (!ally.empty()) {
+    (void)world.set_alliance(id, ally, true);
+    run.deterred_with_ally = count_deterred();
+  }
   return run;
 }
 
@@ -384,6 +404,23 @@ struct Check {
   return -1;
 }
 
+// Runs independent plays side by side. Each builds its own Simulation from
+// the shared, read-only pack, so the results match running them one after
+// another; the scenarios just finish in a fraction of the time.
+[[nodiscard]] std::vector<Run> play_parallel(const std::vector<std::function<Run()>>& jobs) {
+  std::vector<std::future<Run>> pending;
+  pending.reserve(jobs.size());
+  for (const auto& job : jobs) {
+    pending.push_back(std::async(std::launch::async, job));
+  }
+  std::vector<Run> out;
+  out.reserve(jobs.size());
+  for (auto& f : pending) {
+    out.push_back(f.get());
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- S1
 
 int tanker(const Pack& pack, std::uint64_t seed) {
@@ -393,9 +430,14 @@ int tanker(const Pack& pack, std::uint64_t seed) {
   const auto cut = back_to_start(730, {Lever::Education, Lever::Healthcare, Lever::Research,
                                        Lever::Infrastructure});
   const auto days = {0, 90, 365, 730, 820, 1095};
-  const Run ctl = play(pack, seed, id, {}, days);
-  const Run keep = play(pack, seed, id, boost, days);
-  const Run cutr = play(pack, seed, id, join({boost, cut}), days);
+  const auto runs = play_parallel({
+      [&] { return play(pack, seed, id, {}, days); },
+      [&] { return play(pack, seed, id, boost, days); },
+      [&] { return play(pack, seed, id, join({boost, cut}), days); },
+  });
+  const Run& ctl = runs[0];
+  const Run& keep = runs[1];
+  const Run& cutr = runs[2];
 
   std::vector<Check> checks;
   const double lead730 = keep.at.at(730).gdp - ctl.at.at(730).gdp;
@@ -454,11 +496,17 @@ int divergence(const Pack& pack, std::uint64_t seed) {
              enact(0, {"industrial_policy_act", "strategic_reserves_act"})}),
        gsg::StanceReason::Trade},
   };
+  std::vector<std::function<Run()>> jobs;
+  for (const auto& f : focus) {
+    jobs.push_back([&] { return play(pack, seed, f.id, {}, {0, k_days}); });
+    jobs.push_back([&] { return play(pack, seed, f.id, f.plan, {0, k_days}); });
+  }
+  const auto runs = play_parallel(jobs);
   std::vector<Run> ctl;
   std::vector<Run> run;
-  for (const auto& f : focus) {
-    ctl.push_back(play(pack, seed, f.id, {}, {0, k_days}));
-    run.push_back(play(pack, seed, f.id, f.plan, {0, k_days}));
+  for (std::size_t i = 0; i < focus.size(); ++i) {
+    ctl.push_back(runs[2 * i]);
+    run.push_back(runs[2 * i + 1]);
   }
   std::vector<Check> checks;
   int rising = 0;
@@ -523,7 +571,8 @@ int small(const Pack& pack, std::uint64_t seed) {
   const auto plan =
       join({raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Military, 0.3}}),
             enact(0, {"professional_army", "civil_service_reform"})});
-  const Run est = play(pack, seed, "EST", plan, {0, 365, k_days});
+  const Run est = play(pack, seed, "EST", plan, {0, 365, k_days}, {}, "USA");
+  const Run est_ctl = play(pack, seed, "EST", {}, {});
   const Run usa = play(pack, seed, "USA", plan, {0, 365});
   const Sample& est_end = est.at.at(k_days);
   const auto trust_gain = [](const Run& r) {
@@ -543,6 +592,14 @@ int small(const Pack& pack, std::uint64_t seed) {
   checks.push_back({"Estonia's new companies start at 20% experience or more by the end",
                     k_check_mass, est_end.new_company_experience >= 0.20,
                     fmt("%.2f", est_end.new_company_experience)});
+  // Deterrence: with one strong ally, attacking the built-up Estonia pays for
+  // no neighbour, while at least one could afford to attack it as it was.
+  checks.push_back({"with one ally every neighbour is deterred from attacking Estonia", k_check_ai,
+                    est.neighbours > 0 && est.deterred_with_ally == est.neighbours,
+                    fmt2("%.0f of %.0f", est.deterred_with_ally, est.neighbours)});
+  checks.push_back({"in the control at least one is not", k_check_ai,
+                    est_ctl.deterred < est_ctl.neighbours,
+                    fmt2("%.0f of %.0f deterred", est_ctl.deterred, est_ctl.neighbours)});
   // Mass costs: the USA carries more friction per unit of effort and waits
   // longer between laws.
   checks.push_back({"the USA's law cooldown is longer than Estonia's", k_check_mass,
@@ -581,17 +638,6 @@ int lockin(const Pack& pack, std::uint64_t seed) {
                          }}};
   std::vector<int> after;
   for (int d = k_shock; d <= k_shock + 180; d += 15) after.push_back(d);
-  const auto worst_loss = [&](const Run& r) {
-    double loss = 0.0;
-    for (const int d : after) loss = std::max(loss, 1.0 - r.at.at(d).supply_factor);
-    return loss;
-  };
-  const Run chn = play(pack, seed, "CHN", china, after, sanction);
-  const Run chn_ctl = play(pack, seed, "CHN", {}, after, sanction);
-  const double lf = worst_loss(chn);
-  const double lc = worst_loss(chn_ctl);
-  checks.push_back({"China's supply loss from a US sanction is at least 40% smaller with its plan",
-                    true, lc > 0.0 && lf <= 0.6 * lc, fmt2("%.4f vs %.4f", lf, lc)});
   // The UK: the same debt shock after its legitimacy plan, taking debt to half
   // a year's GDP above the ratio it started at; a trusted borrower with a
   // fiscal rule pays far less for it.
@@ -607,15 +653,6 @@ int lockin(const Pack& pack, std::uint64_t seed) {
                        }
                      }}};
   const std::vector<int> around{k_shock - 1, k_shock + 180};
-  const Run gbr = play(pack, seed, "GBR", uk, around, debt);
-  const Run gbr_ctl = play(pack, seed, "GBR", {}, around, debt);
-  const auto rise = [&](const Run& r) {
-    return r.at.at(k_shock + 180).risk_premium - r.at.at(k_shock - 1).risk_premium;
-  };
-  const double rf = rise(gbr);
-  const double rc = rise(gbr_ctl);
-  checks.push_back({"the UK's risk premium rises at least 30% less after a debt shock with its plan",
-                    true, rc > 0.0 && rf <= 0.7 * rc, fmt2("%+.4f vs %+.4f", rf, rc)});
   // Path dependence: two years of legitimacy, then two of military, against
   // four of military.
   const Plan military = join({raise(0, {{Lever::Military, 0.3}}), enact(0, {"professional_army"})});
@@ -625,8 +662,38 @@ int lockin(const Pack& pack, std::uint64_t seed) {
                           back_to_start(730, {Lever::Stability, Lever::Education,
                                               Lever::Healthcare}),
                           raise(730, {{Lever::Military, 0.3}}), enact(730, {"professional_army"})});
-  const Run switched = play(pack, seed, "GBR", path, {k_days});
-  const Run soldier = play(pack, seed, "GBR", military, {k_days});
+
+  const auto runs = play_parallel({
+      [&] { return play(pack, seed, "CHN", china, after, sanction); },
+      [&] { return play(pack, seed, "CHN", {}, after, sanction); },
+      [&] { return play(pack, seed, "GBR", uk, around, debt); },
+      [&] { return play(pack, seed, "GBR", {}, around, debt); },
+      [&] { return play(pack, seed, "GBR", path, {k_days}); },
+      [&] { return play(pack, seed, "GBR", military, {k_days}); },
+  });
+  const Run& chn = runs[0];
+  const Run& chn_ctl = runs[1];
+  const Run& gbr = runs[2];
+  const Run& gbr_ctl = runs[3];
+  const Run& switched = runs[4];
+  const Run& soldier = runs[5];
+
+  const auto worst_loss = [&](const Run& r) {
+    double loss = 0.0;
+    for (const int d : after) loss = std::max(loss, 1.0 - r.at.at(d).supply_factor);
+    return loss;
+  };
+  const double lf = worst_loss(chn);
+  const double lc = worst_loss(chn_ctl);
+  checks.push_back({"China's supply loss from a US sanction is at least 40% smaller with its plan",
+                    true, lc > 0.0 && lf <= 0.6 * lc, fmt2("%.4f vs %.4f", lf, lc)});
+  const auto rise = [&](const Run& r) {
+    return r.at.at(k_shock + 180).risk_premium - r.at.at(k_shock - 1).risk_premium;
+  };
+  const double rf = rise(gbr);
+  const double rc = rise(gbr_ctl);
+  checks.push_back({"the UK's risk premium rises at least 30% less after a debt shock with its plan",
+                    true, rc > 0.0 && rf <= 0.7 * rc, fmt2("%+.4f vs %+.4f", rf, rc)});
   const auto& s = switched.at.at(k_days).inertia;
   const auto& m = soldier.at.at(k_days).inertia;
   checks.push_back({"a UK that switches from legitimacy to military keeps more trust", true,

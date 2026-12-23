@@ -153,8 +153,20 @@ struct ResourceDeal {
   /// The same money in the seller's units (convert_treasury).
   double proceeds = 0.0;
 };
-enum class DealGood : std::uint8_t { Food, Energy, Materials };
 [[nodiscard]] ResourceDeal plan_resource_deal(const WorldState& world, std::string_view seller,
                                               std::string_view buyer, DealGood good);
+/// What `country` uses of a good in a day.
+[[nodiscard]] double daily_use_of(const WorldState& world, std::string_view country,
+                                  DealGood good) noexcept;
+/// Whether that deal can go ahead: the pair trades, the seller has goods to
+/// spare, the buyer has room for them and can pay.
+[[nodiscard]] bool resource_deal_open(const WorldState& world, std::string_view seller,
+                                      std::string_view buyer, DealGood good);
+/// Ships the planned deal and moves the money. False when it cannot be paid.
+bool carry_out_deal(WorldState& world, std::string_view seller, std::string_view buyer,
+                    DealGood good);
+/// Allies the pair and raises both stances to friendly, so the daily alliance
+/// rule keeps it.
+bool form_alliance(WorldState& world, std::string_view a, std::string_view b);
 
 }  // namespace gsg

@@ -193,6 +193,15 @@ void write_forces(std::ostream& out, const ForcesState& f) {
   for (std::size_t i = 0; i < f.depots().size(); ++i) {
     out << key_for("depot", i, "region") << '=' << f.depots()[i] << '\n';
   }
+  // Occupied land (D-046). Optional keys, like the depots.
+  out << "occupation_count=" << f.occupations().size() << '\n';
+  for (std::size_t i = 0; i < f.occupations().size(); ++i) {
+    const auto& o = f.occupations()[i];
+    out << key_for("occupation", i, "region") << '=' << o.region << '\n';
+    out << key_for("occupation", i, "owner") << '=' << o.owner << '\n';
+    out << key_for("occupation", i, "holder") << '=' << o.holder << '\n';
+    out << key_for("occupation", i, "day") << '=' << o.day << '\n';
+  }
   out << "war_declaration_count=" << f.war_declarations().size() << '\n';
   for (std::size_t i = 0; i < f.war_declarations().size(); ++i) {
     const auto& d = f.war_declarations()[i];
@@ -268,6 +277,76 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("name_counter", i, "key") << '=' << name_keys[i] << '\n';
     out << key_for("name_counter", i, "value") << '=' << f.name_counters().at(name_keys[i])
         << '\n';
+  }
+}
+
+/// Offers from AI countries (offers.hpp). Optional keys inside v54: older
+/// saves simply have none.
+void write_offers(std::ostream& out, const OffersState& s) {
+  out << "offer_next_id=" << s.next_id << '\n';
+  out << "offer_count=" << s.open.size() << '\n';
+  for (std::size_t i = 0; i < s.open.size(); ++i) {
+    const auto& o = s.open[i];
+    out << key_for("offer", i, "id") << '=' << o.id << '\n';
+    out << key_for("offer", i, "from") << '=' << o.from << '\n';
+    out << key_for("offer", i, "kind") << '=' << static_cast<int>(o.kind) << '\n';
+    out << key_for("offer", i, "reason") << '=' << static_cast<int>(o.reason) << '\n';
+    out << key_for("offer", i, "third") << '=' << o.third << '\n';
+    out << key_for("offer", i, "good") << '=' << static_cast<int>(o.good) << '\n';
+    if (o.kind == OfferKind::Peace) {
+      out << key_for("offer", i, "terms") << '=' << peace_terms_to_string(o.terms) << '\n';
+    }
+    out << key_for("offer", i, "day") << '=' << o.day << '\n';
+    out << key_for("offer", i, "day_ends") << '=' << o.day_ends << '\n';
+    out << key_for("offer", i, "seen") << '=' << (o.seen ? 1 : 0) << '\n';
+  }
+  out << "offer_sent_count=" << s.sent.size() << '\n';
+  for (std::size_t i = 0; i < s.sent.size(); ++i) {
+    out << key_for("offer_sent", i, "country") << '=' << s.sent[i].country << '\n';
+    out << key_for("offer_sent", i, "day") << '=' << s.sent[i].day << '\n';
+    if (s.sent[i].peace) {
+      out << key_for("offer_sent", i, "peace") << "=1\n";
+    }
+  }
+}
+
+void read_offers(const std::unordered_map<std::string, std::string>& map, OffersState& s) {
+  if (!map.contains("offer_count")) {
+    return;
+  }
+  const auto u64 = [&](const std::string& key) {
+    return parse_u64(require_key(map, key), key.c_str());
+  };
+  const auto code = [&](const std::string& key, auto count) {
+    const auto v = u64(key);
+    if (v >= static_cast<std::uint64_t>(count)) {
+      throw SaveError(key + " out of range");
+    }
+    return static_cast<decltype(count)>(v);
+  };
+  s.next_id = static_cast<std::uint32_t>(u64("offer_next_id"));
+  const auto n = u64("offer_count");
+  for (std::size_t i = 0; i < n; ++i) {
+    DiploOffer o;
+    o.id = static_cast<std::uint32_t>(u64(key_for("offer", i, "id")));
+    o.from = require_key(map, key_for("offer", i, "from"));
+    o.kind = code(key_for("offer", i, "kind"), OfferKind::Count);
+    o.reason = code(key_for("offer", i, "reason"), OfferReason::Count);
+    o.third = require_key(map, key_for("offer", i, "third"));
+    o.good = code(key_for("offer", i, "good"), DealGood::Count);
+    if (o.kind == OfferKind::Peace) {
+      o.terms = peace_terms_from_string(require_key(map, key_for("offer", i, "terms")));
+    }
+    o.day = u64(key_for("offer", i, "day"));
+    o.day_ends = u64(key_for("offer", i, "day_ends"));
+    o.seen = u64(key_for("offer", i, "seen")) != 0;
+    s.open.push_back(std::move(o));
+  }
+  const auto n_sent = u64("offer_sent_count");
+  for (std::size_t i = 0; i < n_sent; ++i) {
+    s.sent.push_back({require_key(map, key_for("offer_sent", i, "country")),
+                      u64(key_for("offer_sent", i, "day")),
+                      map.contains(key_for("offer_sent", i, "peace"))});
   }
 }
 
@@ -481,6 +560,19 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     std::sort(depots.begin(), depots.end());
     depots.erase(std::unique(depots.begin(), depots.end()), depots.end());
   }
+  if (const auto oc = map.find("occupation_count"); oc != map.end()) {
+    const auto n_occ = static_cast<std::size_t>(parse_u64(oc->second, "occupation_count"));
+    for (std::size_t i = 0; i < n_occ; ++i) {
+      Occupation o;
+      o.region = require_key(map, key_for("occupation", i, "region"));
+      o.owner = require_key(map, key_for("occupation", i, "owner"));
+      o.holder = require_key(map, key_for("occupation", i, "holder"));
+      o.day = u64(key_for("occupation", i, "day"));
+      f.occupations().push_back(std::move(o));
+    }
+    std::sort(f.occupations().begin(), f.occupations().end(),
+              [](const Occupation& a, const Occupation& b) { return a.region < b.region; });
+  }
   const auto n_names = static_cast<std::size_t>(u64("name_counter_count"));
   for (std::size_t i = 0; i < n_names; ++i) {
     f.name_counters()[require_key(map, key_for("name_counter", i, "key"))] =
@@ -529,9 +621,11 @@ void write_inertia(std::ostream& out, const WorldState& world) {
         << '\n';
     out << key_for("inertia", i, "anchor") << '=' << list(n.anchor) << '\n';
     out << key_for("inertia", i, "start_sliders") << '=' << list(n.start_sliders) << '\n';
-    // D-048 (optional keys): army at calibration and the workers it took.
+    // D-058 (optional keys): the starting army, its budget, and the workers
+    // soldiers beyond it took.
     if (n.army_start >= 0.0) {
-      out << key_for("inertia", i, "army") << '=' << n.army_start << ',' << n.army_labour << '\n';
+      out << key_for("inertia", i, "army_base") << '=' << n.army_start << ','
+          << n.army_start_budget << ',' << n.army_labour << '\n';
     }
     out << key_for("government", i, "capital") << '=' << c.government.political_capital << '\n';
     out << key_for("government", i, "cooldown") << '=' << c.government.cooldown_days << '\n';
@@ -644,13 +738,16 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
     } else {
       n.start_sliders = inertia_start_sliders(c);
     }
-    if (const auto it = map.find(key_for("inertia", i, "army")); it != map.end()) {
-      const auto army = doubles(key_for("inertia", i, "army"), 2);
-      if (army[0] < 0.0 || army[0] > 1.0 || army[1] < 0.0 || army[1] > 1.0) {
-        throw SaveError("inertia army out of range");
+    if (const auto it = map.find(key_for("inertia", i, "army_base")); it != map.end()) {
+      const auto army = doubles(key_for("inertia", i, "army_base"), 3);
+      for (const double v : army) {
+        if (v < 0.0 || v > 1.0) {
+          throw SaveError("inertia army_base out of range");
+        }
       }
       n.army_start = army[0];
-      n.army_labour = army[1];
+      n.army_start_budget = army[1];
+      n.army_labour = army[2];
     }
     c.government.political_capital = f64(key_for("government", i, "capital"));
     if (c.government.political_capital < 0.0) {
@@ -1003,6 +1100,7 @@ std::string serialize_simulation(const Simulation& sim) {
   }
   write_inertia(out, world);
   write_forces(out, world.forces());
+  write_offers(out, world.offers());
   return out.str();
 }
 
@@ -1690,6 +1788,7 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
     read_forces(map, world.forces());
   }
   // else: v2–v46 have no companies, engagements or resource sites
+  read_offers(map, world.offers());
   // Runtime parts (region map, resolver) stay with the live game.
   world.forces().adopt_runtime(sim.world().forces());
 
