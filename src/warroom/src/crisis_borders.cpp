@@ -36,7 +36,7 @@ void draw_name(Canvas& cv, const std::string& text, Pt at) {
 void add_visible(const std::vector<std::pair<double, double>>& points, const MapProjector& proj,
                  float w, float h, std::vector<std::vector<tacmap::Pt>>& out) {
   constexpr float k_margin = 60.f;
-  constexpr float k_min_step = 1.5f;
+  constexpr float k_min_step = 3.f;
   std::vector<Pt> line;
   auto finish = [&] {
     if (line.size() >= 2) out.push_back(std::move(line));

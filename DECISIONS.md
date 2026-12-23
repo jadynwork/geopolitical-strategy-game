@@ -1095,3 +1095,22 @@ are the same, byte for byte.
 
 Reopen if a day takes longer than about 30 ms on a player's PC: the date then falls
 behind month speed.
+
+## D-066: A frame only draws the outlines that can be seen (2026-12-23)
+
+The region outlines hold 63.7 million points, 3.8 million of them in Ontario with
+its 37,206 islets. A revolt or a battle walked the whole outline on every frame: in
+Ontario that took 33 seconds a frame on the test machine, and war damage across
+Canada took three. The first sight of a crisis over a long border froze the window
+for about a second on a player's PC.
+
+- **Two ways to draw an outline.** `RegionShapes` gives a region's rings for a
+  highlight or a tint, `SharedBorders` the border between two regions. Both leave
+  out what is off the screen, past the horizon or too small to see, and keep what
+  they worked out for the next frame. Code that runs every frame uses these and
+  never walks `GroupedRegions::outlines` itself.
+- **Islets need not show.** A highlight skips rings under 8 pixels, unless there
+  is little else of the region to see.
+- **Lines get coarser from higher up**, by about one to three pixels.
+
+Nothing the simulation does depends on this.

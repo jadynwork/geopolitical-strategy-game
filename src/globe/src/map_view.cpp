@@ -1,5 +1,7 @@
 #include "gsg/globe/map_view.hpp"
 
+#include "gsg/globe/ground_view.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -73,116 +75,59 @@ OrbitControlConfig map_control_config() noexcept {
 bool project_lat_lon(const OrbitCamera& camera, int width, int height,
                      double lat_deg, double lon_deg, float& px, float& py,
                      const SurfaceHeightFn& height_fn) noexcept {
-  if (width <= 0 || height <= 0) {
-    return false;
-  }
-  const Vec3 n = lat_lon_to_unit(lat_deg, lon_deg);
-  float r = camera.surface_radius;
-  if (height_fn) {
-    r += height_fn(lat_deg, lon_deg, map_exaggeration(camera));
-  }
-  const Vec3 eye = camera.eye_position() - camera.target;
-  // Past the horizon of the (unit) globe.
-  if (dot(n, eye) <= camera.surface_radius) {
-    return false;
-  }
-  const Vec3 p = camera.target + n * r;
-  const float aspect = static_cast<float>(width) / static_cast<float>(height);
-  if (!project_to_pixel(camera.view_projection_matrix(aspect), p, width,
-                        height, px, py)) {
-    return false;
-  }
-  return px >= 0.f && py >= 0.f && px < static_cast<float>(width) &&
-         py < static_cast<float>(height);
+  return GroundView(camera, width, height, height_fn)
+      .project_lat_lon(lat_deg, lon_deg, px, py);
 }
 
-void shade_rings(gsg::draw::Image& image, const OrbitCamera& camera,
-                 const std::vector<LatLonRing>& rings, gsg::draw::Rgba color,
-                 const SurfaceHeightFn& height_fn) {
+void shade_polygons(gsg::draw::Image& image,
+                    const std::vector<std::vector<std::array<float, 2>>>& rings,
+                    gsg::draw::Rgba color) {
   const int w = image.width();
   const int h = image.height();
   if (w <= 0 || h <= 0 || color.a == 0) {
     return;
   }
-  const Mat4 vp = camera.view_projection_matrix(static_cast<float>(w) / static_cast<float>(h));
-  const Vec3 eye = camera.eye_position() - camera.target;
-  const float exaggeration = map_exaggeration(camera);
-  struct Edge {
-    float x0, y0, x1, y1;
+  // Rows of the image an edge crosses, at the middle of each row.
+  const auto row_from = [h](float y) {
+    return static_cast<int>(std::clamp(std::ceil(y - 0.5f), 0.f, static_cast<float>(h)));
   };
-  std::vector<Edge> edges;
-  std::vector<std::array<float, 2>> pts;
-  float top = static_cast<float>(h);
-  float bottom = 0.f;
-  for (const auto& ring : rings) {
-    // Full outlines run to tens of thousands of points: keep one per step of
-    // ground. By distance, not by count, so corners on sparse stretches
-    // (straight borders beside a detailed coast) survive.
-    float lat0 = 90.f;
-    float lat1 = -90.f;
-    float lon0 = 180.f;
-    float lon1 = -180.f;
-    for (const auto& p : ring.points) {
-      lat0 = std::min(lat0, p.latitude_deg);
-      lat1 = std::max(lat1, p.latitude_deg);
-      lon0 = std::min(lon0, p.longitude_deg);
-      lon1 = std::max(lon1, p.longitude_deg);
-    }
-    const float step = std::max(lat1 - lat0, lon1 - lon0) / 400.f;
-    const LatLon* kept = nullptr;
-    pts.clear();
-    for (const auto& p : ring.points) {
-      if (kept != nullptr && std::abs(p.latitude_deg - kept->latitude_deg) < step &&
-          std::abs(p.longitude_deg - kept->longitude_deg) < step) {
-        continue;
-      }
-      kept = &p;
-      const Vec3 n = lat_lon_to_unit(p.latitude_deg, p.longitude_deg);
-      float x = 0.f;
-      float y = 0.f;
-      if (dot(n, eye) <= camera.surface_radius) {
-        continue;
-      }
-      float r = camera.surface_radius;
-      if (height_fn) {
-        r += height_fn(p.latitude_deg, p.longitude_deg, exaggeration);
-      }
-      if (project_to_pixel(vp, camera.target + n * r, w, h, x, y)) {
-        pts.push_back({x, y});
+  const auto each_edge = [&](auto&& visit) {
+    for (const auto& ring : rings) {
+      for (std::size_t i = 0; i < ring.size(); ++i) {
+        const auto& a = ring[i];
+        const auto& b = ring[i + 1 < ring.size() ? i + 1 : 0];
+        visit(a, b, row_from(std::min(a[1], b[1])), row_from(std::max(a[1], b[1])));
       }
     }
-    if (pts.size() < 3) {
-      continue;
+  };
+  // Where edges cross each row: counted first, then kept row after row.
+  std::vector<std::size_t> start(static_cast<std::size_t>(h) + 1, 0);
+  each_edge([&](const auto&, const auto&, int y0, int y1) {
+    for (int y = y0; y < y1; ++y) {
+      ++start[static_cast<std::size_t>(y) + 1];
     }
-    for (std::size_t i = 0; i < pts.size(); ++i) {
-      const auto& a = pts[i];
-      const auto& b = pts[(i + 1) % pts.size()];
-      if (a[1] != b[1]) {
-        edges.push_back({a[0], a[1], b[0], b[1]});
-        top = std::min({top, a[1], b[1]});
-        bottom = std::max({bottom, a[1], b[1]});
-      }
-    }
+  });
+  for (std::size_t y = 1; y < start.size(); ++y) {
+    start[y] += start[y - 1];
   }
-  if (edges.empty()) {
-    return;
-  }
-  const int y0 = static_cast<int>(std::clamp(std::floor(top), 0.f, static_cast<float>(h)));
-  const int y1 = static_cast<int>(std::clamp(std::ceil(bottom), 0.f, static_cast<float>(h)));
-  std::vector<float> cross;
-  for (int y = y0; y < y1; ++y) {
-    const float sy = static_cast<float>(y) + 0.5f;
-    cross.clear();
-    for (const auto& e : edges) {
-      if ((e.y0 <= sy) != (e.y1 <= sy)) {
-        cross.push_back(e.x0 + (sy - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0));
-      }
+  std::vector<float> cross(start.back());
+  std::vector<std::size_t> next(start.begin(), start.end() - 1);
+  each_edge([&](const auto& a, const auto& b, int y0, int y1) {
+    for (int y = y0; y < y1; ++y) {
+      const float sy = static_cast<float>(y) + 0.5f;
+      cross[next[static_cast<std::size_t>(y)]++] =
+          a[0] + (sy - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
     }
-    std::sort(cross.begin(), cross.end());
-    for (std::size_t i = 0; i + 1 < cross.size(); i += 2) {
-      const auto edge_px = [w](float x) {
-        return static_cast<int>(std::clamp(std::ceil(x - 0.5f), 0.f, static_cast<float>(w)));
-      };
+  });
+
+  const auto edge_px = [w](float x) {
+    return static_cast<int>(std::clamp(std::ceil(x - 0.5f), 0.f, static_cast<float>(w)));
+  };
+  for (int y = 0; y < h; ++y) {
+    const std::size_t from = start[static_cast<std::size_t>(y)];
+    const std::size_t to = start[static_cast<std::size_t>(y) + 1];
+    std::sort(cross.data() + from, cross.data() + to);
+    for (std::size_t i = from; i + 1 < to; i += 2) {
       const int x1 = edge_px(cross[i + 1]);
       for (int x = edge_px(cross[i]); x < x1; ++x) {
         std::uint8_t* p =

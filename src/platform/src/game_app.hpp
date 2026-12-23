@@ -18,8 +18,10 @@
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/controls.hpp"
+#include "gsg/globe/ground_view.hpp"
 #include "gsg/globe/highlight.hpp"
 #include "gsg/globe/map_view.hpp"
+#include "gsg/globe/region_shapes.hpp"
 #include "gsg/globe/shared_border.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
@@ -70,7 +72,6 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <limits>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -258,8 +259,10 @@ class GameApp {
   // Opaque charcoal panels, quiet edges, amber selection. Defined once
   // on UiTheme so the menu and the in-game column match.
   gsg::draw::UiTheme theme{};
-  // Borders between neighbouring states, for the crisis lines.
+  // Borders between neighbouring states, for the crisis lines, and state
+  // outlines for highlights and war damage.
   gsg::globe::SharedBorders shared_borders;
+  gsg::globe::RegionShapes region_shapes;
 
   clock::time_point last_tick = clock::now();
 
