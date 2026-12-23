@@ -454,6 +454,51 @@ GSG_TEST(fiscal_reply_is_absent_for_a_debt_free_start) {
   GSG_EXPECT(world.countries()[0].macro.cost_scale == before);
 }
 
+GSG_TEST(a_deficit_is_borrowed_and_leaves_the_cash_reserve_alone) {
+  auto world = make_world();
+  const double national = calibrate_with_gdp(world, 400.0);
+  auto& c = world.countries()[0];
+  c.treasury = 0.5 * gsg::MacroParams::k_starting_cash_share * national;
+  c.spending_level = 1.0;
+  const double cash = c.treasury;
+  const double debt = c.debt;
+  world.apply_economy_day();
+  GSG_EXPECT(c.period.budget_balance < 0.0);
+  GSG_EXPECT(nearly_equal(c.treasury, cash, 1e-9 * cash));
+  GSG_EXPECT(nearly_equal(c.period.borrowing, -c.period.budget_balance, 1e-9));
+  GSG_EXPECT(nearly_equal(c.debt, debt + c.period.borrowing - c.period.debt_inflation_erosion,
+                          1e-9 * debt));
+
+  // Cash above the reserve is used before anything is borrowed.
+  c.treasury = 2.0 * gsg::MacroParams::k_starting_cash_share * national;
+  const double rich = c.treasury;
+  world.apply_economy_day();
+  GSG_EXPECT(c.period.budget_balance < 0.0);
+  GSG_EXPECT(c.period.borrowing == 0.0);
+  GSG_EXPECT(nearly_equal(c.treasury, rich + c.period.budget_balance, 1e-9 * rich));
+}
+
+GSG_TEST(a_surplus_refills_the_cash_reserve_before_it_repays_debt) {
+  auto world = make_world();
+  const double national = calibrate_with_gdp(world, 400.0);
+  auto& c = world.countries()[0];
+  // The player has spent everything and now saves.
+  c.treasury = 0.0;
+  c.spending_level = 0.0;
+  c.tax_rate = 1.0;
+  world.apply_economy_day();
+  GSG_EXPECT(c.period.budget_balance > 0.0);
+  GSG_EXPECT(nearly_equal(c.treasury, c.period.budget_balance, 1e-9));
+  GSG_EXPECT(c.period.debt_repayment == 0.0);
+
+  // With the reserve full, the surplus pays debt as before.
+  const double full = 1.5 * gsg::MacroParams::k_starting_cash_share * national;
+  c.treasury = full;
+  world.apply_economy_day();
+  GSG_EXPECT(nearly_equal(c.period.debt_repayment, c.period.budget_balance, 1e-9));
+  GSG_EXPECT(nearly_equal(c.treasury, full, 1e-9 * full));
+}
+
 // The day-one army upkeep shown before the first economy day must match the
 // figure after it: calibration applies the same military scale that the
 // pre-calibration formula uses.

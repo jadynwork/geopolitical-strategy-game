@@ -729,3 +729,35 @@ Measured over four years of default play, seed 1: Russia stays between 1.4 and
 five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
 breakaway countries, keep the old rule.
 Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
+
+## D-062: Deficits are borrowed, and the treasury keeps a reserve (2026-12-23)
+
+Starting budgets run a planned deficit: inflation and growth shrink old debt, so
+a country can borrow a little each year and keep the same debt to GDP. But the
+deficit came out of cash first and became debt only at zero. With a player who
+changed nothing, Japan's $177B was gone in about 275 days, and 70 of 195
+countries were at zero within two years. A surplus went to debt first, so money
+once spent never came back either.
+
+- **Rule.** Calibrated countries hold a reserve of 5% of GDP
+  (`k_starting_cash_share`, the cash they start with). While cash is under it,
+  the day's deficit is borrowed, and a surplus fills the reserve before it pays
+  debt. Cash above the reserve is used before borrowing.
+- **Player spending stays spent.** Only the budget is refinanced. Orders, aid
+  and unit upkeep still come out of cash.
+- **Shown to the player.** The Treasury card says "borrowing $X a year" while
+  the deficit is borrowed.
+- **Five-year limit.** The debt limit (10% over the start above 100% of GDP) now
+  counts debt net of cash. It was set when debt at the limit had an empty
+  treasury behind it. Only Bahrain needs this: 1.81 of GDP owed and 0.05 held
+  after five years, against a limit of 1.79. It ended at 1.75 with no cash
+  before. Its data gives it tax revenue of 2.8% of GDP, without oil income, so
+  it has almost no spending to cut.
+
+Measured with a player who changes nothing: Japan holds $178B for two years and
+its debt goes from 1.99 to 1.93 of GDP. Four island states (the Marshall
+Islands, Nauru, Palau and Tuvalu) still run out, because their starting
+units cost more than they can pay.
+
+This does what D-014 left open. Its gain of 10 is kept: no country needs a
+weaker brake now, and Bahrain is still close to its limit.
