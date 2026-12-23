@@ -624,6 +624,41 @@ void test_diplomacy_page() {
   gsg::ui::layout_play_hud(hud, 1280, 720);
   expect(card && card->bounds.height < tall, "diplomacy card shrinks when there is less to say");
 
+  // The peace card at its fullest still fits a 720p window under a full
+  // Diplomacy card, and nothing on it overlaps.
+  fill_sample_labels(hud);
+  for (const auto& m : hud.diplo_exhaustion) gsg::ui::set_meter_visible(hud, m, true);
+  gsg::ui::set_peace_card(hud, true);
+  for (std::size_t i = 0; i < hud.peace.rows.size(); ++i) {
+    gsg::ui::set_peace_row(hud, i, "R" + std::to_string(i),
+                           "Provincia Autonoma di Trento e del Lago Maggiore", "They keep",
+                           "Give back", i % 2 == 0);
+  }
+  (void)hud.ui.set_label_text(hud.peace.more_label, "6 to 10 of 12 regions");
+  gsg::ui::set_meter_visible(hud, hud.peace.ask, true);
+  for (const auto id : {hud.peace.more_label, hud.peace.more_btn, hud.peace.best_btn, hud.peace_btn}) {
+    gsg::ui::set_content_visible(hud, id, true);
+  }
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  const auto* peace_panel = widget_of(hud, hud.peace.panel);
+  expect(peace_panel && card && peace_panel->bounds.y >= card->bounds.y + card->bounds.height,
+         "the peace card sits under the Diplomacy card");
+  expect_in_window(peace_panel, "the peace card fits a 1280x720 window");
+  for (const auto& row : hud.peace.rows) {
+    const auto* name = widget_of(hud, row.name);
+    const auto* keep = widget_of(hud, row.keep_btn);
+    const auto* back = widget_of(hud, row.back_btn);
+    expect_clear(keep, back, "the two choices do not overlap");
+    expect(name && keep &&
+               name->bounds.x + gsg::text::measure(name->text).width <= keep->bounds.x,
+           "a long region name stops before the choices");
+  }
+  expect_clear(widget_of(hud, hud.peace.best_btn), widget_of(hud, hud.peace_btn),
+               "best deal and offer peace do not overlap");
+  gsg::ui::set_peace_card(hud, false);
+  expect(!shown_widget(hud, hud.peace.panel) && !shown_widget(hud, hud.peace_btn),
+         "the peace card hides whole");
+
   gsg::ui::set_content_visible(hud, hud.peace_btn, true);
   expect(shown_widget(hud, hud.peace_btn), "offer peace shows once the country is at war");
   layout_at_720(hud, gsg::ui::PlayTab::Globe);

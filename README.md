@@ -39,6 +39,8 @@ rasterizer are written in this repo.
 - **Diplomacy.** Stances, relations, alliances, sanctions, aid, war and peace.
   Right-click any country you do not control for every option toward it, each
   with what it will do or why it is closed right now.
+- **Peace settlements.** Captured land is occupied until a peace settles it:
+  pick region by region what changes hands, and the rest goes back.
 - **Trade between countries.** Trade agreements pay both treasuries and warm
   relations every day; one-off government deals sell or buy food, energy and
   materials and add goodwill. Money that crosses a border keeps its dollar value.

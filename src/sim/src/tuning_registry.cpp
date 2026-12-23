@@ -12,6 +12,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/politics.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/war_support.hpp"
 #include "gsg/sim/world_state.hpp"
 
@@ -338,6 +339,13 @@ std::vector<TuningEntry> build() {
       {"PoliticsParams.k_crackdown_labour", &PoliticsParams::k_crackdown_labour},
       {"PoliticsParams.k_crackdown_unrest", &PoliticsParams::k_crackdown_unrest},
       {"PoliticsParams.k_crackdown_cooldown", &PoliticsParams::k_crackdown_cooldown},
+      {"SettlementParams.k_yield_base", &SettlementParams::k_yield_base},
+      {"SettlementParams.k_yield_exhausted", &SettlementParams::k_yield_exhausted},
+      {"SettlementParams.k_yield_capital", &SettlementParams::k_yield_capital},
+      {"SettlementParams.k_yield_occupied", &SettlementParams::k_yield_occupied},
+      {"SettlementParams.k_captured_weight", &SettlementParams::k_captured_weight},
+      {"SettlementParams.k_opening_offer", &SettlementParams::k_opening_offer},
+      {"SettlementParams.k_losing_occupied", &SettlementParams::k_losing_occupied},
       {"WarSupportParams.k_base", &WarSupportParams::k_base},
       {"WarSupportParams.k_trust", &WarSupportParams::k_trust},
       {"WarSupportParams.k_rally", &WarSupportParams::k_rally},
