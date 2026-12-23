@@ -5,6 +5,7 @@
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/goods.hpp"
 
 #include <algorithm>
 #include <array>
@@ -133,7 +134,9 @@ constexpr GoodText k_goods[] = {
   const auto& mine = book.rows[me];
   const auto& player = world.countries()[me];
   Listing l;
-  l.note = text.note;
+  const double made = gsg::goods_position(world, player.id, g).self_sufficiency();
+  l.note = std::string(text.note) + ". You make " + std::to_string(std::lround(100.0 * made)) +
+           "% of what you use.";
   l.item.icon = text.icon;
   l.item.name = text.name;
   const double stored = mine.use[g] > 0.0 ? mine.stock[g] / mine.use[g] : 0.0;
