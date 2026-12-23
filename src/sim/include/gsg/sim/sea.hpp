@@ -1,6 +1,6 @@
 #pragma once
 
-/// Sea lanes and straits (D-062; data/world/roster/sea_lanes.csv).
+/// Sea lanes and straits (D-064; data/world/roster/sea_lanes.csv).
 ///
 /// Trade between two countries takes the shortest way, by sea or overland
 /// (k_land_cost times dearer per km). Eight straits sit on the busiest lanes.

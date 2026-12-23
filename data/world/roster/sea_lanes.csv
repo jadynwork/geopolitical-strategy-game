@@ -1,4 +1,4 @@
-# Sea lanes for trade (D-062). Hand-drawn on real coasts; checked against the
+# Sea lanes for trade (D-064). Hand-drawn on real coasts; checked against the
 # border data; hand edits are fine as long as lines stay off land. Records:
 #   point,<id>,<lat>,<lon>             where lanes meet
 #   strait,<id>,<name>,<lat>,<lon>,<regions on its shores>

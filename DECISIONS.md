@@ -691,7 +691,7 @@ Sanction-resistant. The Trade page says who guards the routes.
 
 There is no map of sea lanes or straits. The sim has no trade routes to place on
 one, so control is a national property, not a place. Reopen this if routes are
-modelled. (D-062 adds them.)
+modelled. (D-064 adds them.)
 
 **Key suppliers, corrected.** D-048 counted world output of a resource as at least
 10% of what every deposit could give. At the start of a game nothing is built, so
@@ -730,7 +730,7 @@ five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
 breakaway countries, keep the old rule.
 Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
 
-## D-062: Trade takes sea lanes, and straits can be closed (2026-12-23)
+## D-064: Trade takes sea lanes, and straits can be closed (2026-12-23)
 
 The notes ask for trade routes and corridors that a country can hold or lose.
 D-057 left them out because nothing in the sim was a place at sea.
