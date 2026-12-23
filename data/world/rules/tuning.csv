@@ -115,7 +115,7 @@ NuclearParams.k_umbrella,0.6
 NuclearParams.k_warning_shield,0.5
 NuclearParams.k_shield_ratio,4
 NuclearParams.k_shield_floor,0.2
-NuclearParams.k_program_depth,0.45
+NuclearParams.k_program_base,0.4
 NuclearParams.k_program_capital,2
 NuclearParams.k_program_rate,0.14
 NuclearParams.k_program_gdp_share,0.0015

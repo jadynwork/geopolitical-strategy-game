@@ -134,7 +134,7 @@ GSG_TEST(nuclear_umbrella_covers_allies) {
 GSG_TEST(nuclear_program_takes_years_and_money) {
   auto world = make_world();
   world.find_country("aaa")->inertia.industrial_depth = 0.2;
-  GSG_EXPECT(gsg::program_blocked(world, "aaa") == "Needs 45% industry");
+  GSG_EXPECT(gsg::program_blocked(world, "aaa") == "Needs a bigger industry");
   world.find_country("aaa")->inertia.industrial_depth = 0.6;
   const double expose = NuclearParams::k_expose_base;
   const double grow = NuclearParams::k_expose_progress;

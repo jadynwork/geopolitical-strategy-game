@@ -76,7 +76,7 @@ The plan has nine phases. Each one ends with something you can run.
 | 1 | World data and the globe: 195 countries, their regions, sourced statistics, the 3D globe | Done |
 | 2 | First playable slice: pick a country, panels and graphs, levers, unrest to secession, save and reload | Done |
 | 3 | Deeper country: debt, rates, supply chains, laws, cause-chain views | Partly built. Laws exist as a mechanism but are not in play yet. Labour and wages (economy stage 4) and R&D capital (stage 7) are planned |
-| 4 | The world acts: trade, diplomacy, sanctions, alliances, AI countries | Partly built. AI countries set budgets, make offers, start crises and spy on the player. Nuclear weapons and world bodies are not started |
+| 4 | The world acts: trade, diplomacy, sanctions, alliances, AI countries | Partly built. AI countries set budgets, make offers, start crises, spy on the player and weigh nuclear weapons. World bodies are not started |
 | 5 | War, strategic layer: forces, procurement, marching, capture, auto-resolve | Partly built |
 | 6 | Tactical land battles wired to the strategic map | Partly built |
 | 7 | Tactical air and naval | Not started |

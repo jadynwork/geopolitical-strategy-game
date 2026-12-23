@@ -40,6 +40,7 @@ add_library(gsg_game
   src/hud.cpp
   src/intel.cpp
   src/menus.cpp
+  src/nuclear.cpp
   src/offers.cpp
   src/policy.cpp
 )

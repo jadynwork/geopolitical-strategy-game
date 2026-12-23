@@ -7,6 +7,7 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/reputation.hpp"
 #include "gsg/sim/settlement.hpp"
@@ -210,6 +211,13 @@ void show_target(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   }
   if (world.sanctioning(me, target.id)) {
     lines.emplace_back("You have sanctions on them", TextStyle::Warning);
+  }
+  if (gsg::nuclear_power(world, target.id)) {
+    const double risk = gsg::strike_risk(world, target.id);
+    lines.emplace_back(risk > 0.0 ? format_percent(risk) +
+                                        " risk a month that they use nuclear weapons"
+                                  : "They have nuclear weapons",
+                       risk > 0.0 ? TextStyle::Bad : TextStyle::Warning);
   }
   if (!wartime) {
     if (const auto deed = gsg::judge_war(world, me, target.id); deed != gsg::Deed::Count) {

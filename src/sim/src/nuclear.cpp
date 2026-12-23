@@ -73,8 +73,14 @@ void alarm(WorldState& world, std::string_view country) {
   return clamp01(c.inertia.industrial_depth);
 }
 
+/// What a country can put behind a program: its industry and its size alike, so
+/// neither a small rich country nor a big poor one is shut out.
+[[nodiscard]] double base_of(const CountryState& c) noexcept {
+  return 0.5 * (depth_of(c) + clamp01(c.inertia.mass));
+}
+
 [[nodiscard]] double program_rate(const CountryState& c) noexcept {
-  return std::max(0.0, NP::k_program_rate) * (0.5 + depth_of(c));
+  return std::max(0.0, NP::k_program_rate) * (0.5 + base_of(c));
 }
 
 /// Take a day's share of a yearly cost. False when the treasury can't.
@@ -151,9 +157,9 @@ void ai_month(WorldState& world) {
       }
       continue;
     }
-    if (hostile && feared && !(a && a->pursuing) && depth_of(c) > deepest &&
+    if (hostile && feared && !(a && a->pursuing) && base_of(c) > deepest &&
         program_blocked(world, c.id).empty()) {
-      deepest = depth_of(c);
+      deepest = base_of(c);
       next = c.id;
     }
   }
@@ -220,9 +226,7 @@ std::string program_blocked(const WorldState& world, std::string_view country) {
   const auto* a = find_arsenal(world, country);
   if (a && a->warheads >= 1.0) return "You already have nuclear weapons";
   if (a && a->pursuing) return "The program is under way";
-  if (depth_of(*c) < NP::k_program_depth) {
-    return "Needs " + std::to_string(std::lround(NP::k_program_depth * 100.0)) + "% industry";
-  }
+  if (base_of(*c) < NP::k_program_base) return "Needs a bigger industry";
   if (c->government.political_capital < NP::k_program_capital) {
     return "Not enough political capital";
   }

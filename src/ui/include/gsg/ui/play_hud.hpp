@@ -321,9 +321,10 @@ struct CrisisCardView {
 enum class DiploTopic : std::uint8_t {
   Relations,
   Intelligence,
+  Nuclear,
 };
 
-inline constexpr std::size_t k_diplo_topic_count = 2;
+inline constexpr std::size_t k_diplo_topic_count = 3;
 inline constexpr std::size_t k_topic_meters = 7;
 inline constexpr std::size_t k_topic_lines = 6;
 inline constexpr std::size_t k_topic_actions = 6;

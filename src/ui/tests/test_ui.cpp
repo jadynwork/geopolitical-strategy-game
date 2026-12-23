@@ -874,7 +874,12 @@ void test_topic_card() {
            "the topic card and the offers under it fit the window");
     expect_clear(panel, widget_of(hud, hud.crisis.panel), "topic card is clear of the crisis");
     expect_clear(panel, offers, "topic card is clear of the offers");
-    expect_clear(panel, widget_of(hud, hud.topic_buttons[1]), "topic card is clear of the strip");
+    for (const auto id : hud.topic_buttons) {
+      const auto* b = widget_of(hud, id);
+      expect_clear(panel, b, "topic card is clear of the strip");
+      expect(b && gsg::text::measure(b->text).width + 40 <= b->bounds.width,
+             "topic names fit their buttons");
+    }
     std::vector<gsg::ui::WidgetId> parts = {card.title, card.meters[0].bar, card.meters[1].bar,
                                             card.reply};
     for (std::size_t i = 0; i < 3; ++i) parts.push_back(card.lines[i].text);

@@ -10,4 +10,5 @@
 #include "gsg/game/crisis.hpp"
 #include "gsg/game/diplomacy.hpp"
 #include "gsg/game/intel.hpp"
+#include "gsg/game/nuclear.hpp"
 #include "gsg/game/battle_bridge.hpp"

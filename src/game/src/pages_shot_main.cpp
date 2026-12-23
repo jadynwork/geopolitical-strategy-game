@@ -144,6 +144,8 @@ int main(int argc, char** argv) {
       {gsg::ui::PlayTab::Diplomacy, "diplomacy_own", DiploTopic::Relations, false},
       {gsg::ui::PlayTab::Diplomacy, "intelligence", DiploTopic::Intelligence},
       {gsg::ui::PlayTab::Diplomacy, "intelligence_own", DiploTopic::Intelligence, false},
+      {gsg::ui::PlayTab::Diplomacy, "nuclear", DiploTopic::Nuclear},
+      {gsg::ui::PlayTab::Diplomacy, "nuclear_own", DiploTopic::Nuclear, false},
       {gsg::ui::PlayTab::Globe, "overview"},
   };
   const auto picked_country = selection;
@@ -151,6 +153,7 @@ int main(int argc, char** argv) {
   CrisisFocus crisis_focus;
   bool offer_drawn = false;
   IntelFocus intel_focus;
+  NuclearFocus nuclear_focus;
   for (const auto& [tab, name, topic, picked] : pages) {
     selection = picked ? picked_country : std::nullopt;
     gsg::ui::set_diplo_topic(hud, topic);
@@ -162,6 +165,7 @@ int main(int argc, char** argv) {
     refresh_policy_rows(hud, sim.world());
     refresh_diplomacy(hud, sim.world(), selection);
     refresh_intel(hud, sim.world(), selection, intel_focus);
+    refresh_nuclear(hud, sim.world(), selection, nuclear_focus);
     refresh_offers(hud, sim.world());
     refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
     refresh_info_cards(hud, sim.world());

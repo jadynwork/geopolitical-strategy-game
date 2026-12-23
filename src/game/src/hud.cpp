@@ -415,6 +415,9 @@ void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& worl
   if (refresh_crisis_notice(hud, world)) {
     return;
   }
+  if (refresh_nuclear_notice(hud, world)) {
+    return;
+  }
   if (refresh_intel_notice(hud, world)) {
     return;
   }

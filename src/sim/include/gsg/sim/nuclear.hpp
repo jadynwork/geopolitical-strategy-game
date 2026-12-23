@@ -102,9 +102,10 @@ struct NuclearParams {
   static inline double k_shield_floor = 0.2;
 
   // The way to a first weapon.
-  static inline double k_program_depth = 0.45;
+  /// The mean of industrial depth and mass it takes to try.
+  static inline double k_program_base = 0.40;
   static inline double k_program_capital = 2.0;
-  /// Yearly progress, times (0.5 + industrial depth).
+  /// Yearly progress, times (0.5 + that mean).
   static inline double k_program_rate = 0.14;
   static inline double k_program_gdp_share = 0.0015;
   /// Yearly loss of a program that was stopped.

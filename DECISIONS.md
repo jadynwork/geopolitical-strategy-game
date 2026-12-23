@@ -740,3 +740,14 @@ number that every AI country reads and that takes years to recover. AI
 countries spy only on the player for now. Full note:
 `docs/decisions/2026-12-22-spy-networks-and-reputation.md`. Reopen when AI
 countries should spy on each other, or once playtests can set the odds.
+
+## D-052: Nuclear weapons deter, and cost everything to use (2026-12-22)
+
+*Decided for Jadyn while away.* The nine arsenals of 2026 are in the game, from
+published estimates. They shield their owners and, less, their allies when an AI
+country weighs a war. Any country with the industry can build its own over years,
+in secret, at the risk of being found out. Using them is answered in kind and
+ends every alliance. An AI country goes first only when the player is
+overrunning it, and the risk is shown. Full note:
+`docs/decisions/2026-12-22-nuclear-deterrence.md`. Reopen when alliances are in
+the starting data, or when AI countries should use them on each other.

@@ -155,7 +155,7 @@ std::vector<TuningEntry> build() {
       {"NuclearParams.k_warning_shield", &NuclearParams::k_warning_shield},
       {"NuclearParams.k_shield_ratio", &NuclearParams::k_shield_ratio},
       {"NuclearParams.k_shield_floor", &NuclearParams::k_shield_floor},
-      {"NuclearParams.k_program_depth", &NuclearParams::k_program_depth},
+      {"NuclearParams.k_program_base", &NuclearParams::k_program_base},
       {"NuclearParams.k_program_capital", &NuclearParams::k_program_capital},
       {"NuclearParams.k_program_rate", &NuclearParams::k_program_rate},
       {"NuclearParams.k_program_gdp_share", &NuclearParams::k_program_gdp_share},

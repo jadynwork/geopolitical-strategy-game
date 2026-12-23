@@ -1500,7 +1500,7 @@ PlayHud build_play_hud(int width, int height) {
     }
   };
   static constexpr std::pair<const char*, Icon> k_topics[] = {
-      {"Relations", Icon::Users}, {"Intelligence", Icon::Target}};
+      {"Relations", Icon::Users}, {"Intelligence", Icon::Target}, {"Nuclear", Icon::Shield}};
   static_assert(std::size(k_topics) == k_diplo_topic_count);
   for (std::size_t i = 0; i < k_diplo_topic_count; ++i) {
     hud.topic_buttons[i] = button(k_topics[i].first);
