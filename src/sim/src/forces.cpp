@@ -1,5 +1,6 @@
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/rules.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/supply.hpp"
 #include "gsg/sim/war_support.hpp"
 
@@ -851,10 +852,12 @@ void ForcesState::clear() noexcept {
   depots_.clear();
   uprisings_.clear();
   uprising_events_.clear();
+  occupations_.clear();
   next_company_id_ = 1;
   next_engagement_id_ = 1;
   day_ = 0;
   reports_.clear();
+  peaces_.clear();
   summaries_.clear();
 }
 
@@ -1539,14 +1542,14 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
       if (r.id != e.region) continue;
       if (r.country == e.defender_country && !other_defenders &&
           out.territory_secured01 >= 0.5) {
-        r.country = e.attacker_country;
-        r.unrest = clamp01(r.unrest + ForcesParams::k_capture_unrest);
+        (void)capture_region(world, r, e.attacker_country);
         rep.region_captured = true;
       }
       break;
     }
     if (rep.region_captured) {
-      // War ends if the loser has no region left.
+      // A loser with no region left makes peace. The player decides on the
+      // terms itself; an AI victor keeps what it came for (D-046).
       bool any = false;
       for (const auto& r : regions) {
         if (r.country == e.defender_country) {
@@ -1554,7 +1557,10 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
           break;
         }
       }
-      if (!any) world.set_war(e.attacker_country, e.defender_country, false);
+      if (!any && e.attacker_country != world.player_country()) {
+        (void)apply_settlement(world, e.attacker_country, e.defender_country,
+                               settlement_terms(world, e.attacker_country, e.defender_country));
+      }
     }
   }
   remove_dead_companies(f);
@@ -1864,9 +1870,10 @@ void detect_contact(WorldState& world,
   return h;
 }
 
-/// P2d: what a declared war is for. A breakaway's regions next to the
-/// aggressor, or the target's border region with the most output, at most
-/// k_war_goal_regions, in region order.
+/// P2d: what a declared war is for. An ally's regions the target has taken,
+/// a breakaway's regions next to the aggressor, or the target's border region
+/// with the most output (its capital only if there is no other: a peace never
+/// signs a capital away). At most k_war_goal_regions, dearest first.
 WarGoal war_goal_for(const WorldState& world,
                      const std::unordered_map<std::string_view, std::size_t>& idx,
                      const WarDeclaration& d) {
@@ -1878,51 +1885,37 @@ WarGoal war_goal_for(const WorldState& world,
   const auto& map = world.forces().map();
   if (!map) return goal;
   std::vector<std::pair<double, std::string>> border;
+  if (d.reason == WarReason::DefendAlly) {
+    for (const auto& o : world.forces().occupations()) {
+      if (o.holder != d.target || !world.allied(d.aggressor, o.owner)) continue;
+      if (const auto* r = region_by_id(world, o.region)) border.emplace_back(r->gdp, r->id);
+    }
+  }
+  const bool for_ally = !border.empty();
+  const auto* target = world.find_country(d.target);
   for (const auto& r : world.regions()) {
+    if (for_ally) break;
     if (r.country != d.target) continue;
     const auto* g = map->find(r.id);
     if (!g) continue;
     for (const auto n : g->neighbors) {
       const auto it = idx.find(map->regions[n].id);
       if (it != idx.end() && world.regions()[it->second].country == d.aggressor) {
-        border.emplace_back(r.gdp, r.id);
+        const bool capital = target && r.id == target->capital_region;
+        border.emplace_back(capital ? -1.0 : r.gdp, r.id);
         break;
       }
     }
   }
   std::stable_sort(border.begin(), border.end(),
                    [](const auto& x, const auto& y) { return x.first > y.first; });
-  const std::size_t keep = d.reason == WarReason::ReclaimBreakaway
+  const std::size_t keep = for_ally || d.reason == WarReason::ReclaimBreakaway
                                ? ForcesParams::k_war_goal_regions
                                : std::size_t{1};
   for (std::size_t i = 0; i < border.size() && i < keep; ++i) {
     goal.regions.push_back(border[i].second);
   }
   return goal;
-}
-
-/// The aggressor holds every region of its goal.
-bool goal_achieved(const WorldState& world, const std::string& aggressor,
-                   const std::string& target) {
-  for (const auto& g : world.forces().war_goals()) {
-    if (g.aggressor != aggressor || g.target != target) continue;
-    if (g.regions.empty()) return false;
-    for (const auto& id : g.regions) {
-      const auto* r = region_by_id(world, id);
-      if (!r || r->country != aggressor) return false;
-    }
-    return true;
-  }
-  return false;
-}
-
-void drop_war_goal(ForcesState& f, const std::string& aggressor, const std::string& target) {
-  auto& goals = f.war_goals();
-  goals.erase(std::remove_if(goals.begin(), goals.end(),
-                             [&](const WarGoal& g) {
-                               return g.aggressor == aggressor && g.target == target;
-                             }),
-              goals.end());
 }
 
 /// Fix log item 8, with P2f crises: whether this AI country declares war
@@ -2272,7 +2265,8 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
       if (cap && cap->country != country.id) {
         for (const auto& other : world.countries()) {
           if (other.id != country.id && world.at_war(country.id, other.id) && other.id != player) {
-            world.set_war(country.id, other.id, false);
+            (void)apply_settlement(world, other.id, country.id,
+                                   settlement_terms(world, other.id, country.id));
           }
         }
       }
@@ -2293,8 +2287,8 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
                    war_support(world, t->id) < WarSupportParams::k_peace));
         const bool won = goal_achieved(world, d.aggressor, d.target);
         if (tired || won || day >= d.day + ForcesParams::k_ai_war_exhaustion_days) {
-          world.set_war(d.aggressor, d.target, false);
-          drop_war_goal(f, d.aggressor, d.target);
+          (void)apply_settlement(world, d.aggressor, d.target,
+                                 settlement_terms(world, d.aggressor, d.target));
         }
       }
     }
@@ -2323,22 +2317,7 @@ void send_strays_home(WorldState& world,
 
 } // namespace
 
-// ---------------------------------------------------------------- peace
-
-std::string_view peace_answer_text(PeaceAnswer answer) noexcept {
-  switch (answer) {
-  case PeaceAnswer::NotAtWar: return "you are not at war";
-  case PeaceAnswer::AcceptCapitalLost: return "its capital has fallen";
-  case PeaceAnswer::AcceptExhausted: return "it is exhausted";
-  case PeaceAnswer::AcceptGoalHeld: return "it has what it wanted";
-  case PeaceAnswer::AcceptLongWar: return "the war has gone on too long";
-  case PeaceAnswer::AcceptDefender: return "it never wanted this war";
-  case PeaceAnswer::RefuseGoal: return "it still wants its war goal";
-  case PeaceAnswer::RefuseWinning: return "it expects to win";
-  case PeaceAnswer::RefuseTooSoon: return "it is still defending itself";
-  }
-  return "";
-}
+// ---------------------------------------------------------------- war
 
 bool ai_declare_war(WorldState& world, const WarDeclaration& d) {
   if (!world.set_war(d.aggressor, d.target, true)) return false;
@@ -2348,47 +2327,6 @@ bool ai_declare_war(WorldState& world, const WarDeclaration& d) {
   decl.push_back(d);
   if (decl.size() > ForcesParams::k_war_declaration_keep) decl.erase(decl.begin());
   return true;
-}
-
-PeaceAnswer peace_answer(const WorldState& world, std::string_view from, std::string_view to) {
-  const auto* us = world.find_country(from);
-  const auto* them = world.find_country(to);
-  if (!us || !them || !world.at_war(us->id, them->id)) return PeaceAnswer::NotAtWar;
-  const auto* cap = region_by_id(world, them->capital_region);
-  if (cap && cap->country != them->id) return PeaceAnswer::AcceptCapitalLost;
-  if (them->inertia.war_exhaustion >= ForcesParams::k_peace_exhaustion ||
-      war_support(world, them->id) < WarSupportParams::k_peace) {
-    return PeaceAnswer::AcceptExhausted;
-  }
-  const std::uint64_t day = world.forces().day();
-  for (const auto& g : world.forces().war_goals()) {
-    const bool theirs = g.aggressor == them->id && g.target == us->id;
-    const bool ours = g.aggressor == us->id && g.target == them->id;
-    if (!theirs && !ours) continue;
-    if (day >= g.day + ForcesParams::k_ai_war_exhaustion_days) return PeaceAnswer::AcceptLongWar;
-    if (theirs) {
-      return goal_achieved(world, them->id, us->id) ? PeaceAnswer::AcceptGoalHeld
-                                                    : PeaceAnswer::RefuseGoal;
-    }
-    if (day < g.day + ForcesParams::k_peace_min_war_days) return PeaceAnswer::RefuseTooSoon;
-  }
-  if (them->army_strength > 0.0 &&
-      them->army_strength >= ForcesParams::k_peace_winning_ratio * us->army_strength) {
-    return PeaceAnswer::RefuseWinning;
-  }
-  return PeaceAnswer::AcceptDefender;
-}
-
-PeaceAnswer offer_peace(WorldState& world, std::string_view from, std::string_view to) {
-  const PeaceAnswer answer = peace_answer(world, from, to);
-  if (accepts(answer)) {
-    const std::string a = world.find_country(from)->id;
-    const std::string b = world.find_country(to)->id;
-    world.set_war(a, b, false);
-    drop_war_goal(world.forces(), a, b);
-    drop_war_goal(world.forces(), b, a);
-  }
-  return answer;
 }
 
 bool declare_war(WorldState& world, std::string_view from, std::string_view to) {
@@ -2407,6 +2345,7 @@ bool declare_war(WorldState& world, std::string_view from, std::string_view to) 
 void apply_forces_day(WorldState& world) noexcept {
   auto& f = world.forces();
   f.set_counters(f.next_company_id(), f.next_engagement_id(), f.day() + 1);
+  sweep_occupations(world);
   if (f.companies().empty() && f.sites().empty() && f.engagements().empty() && f.depots().empty()) {
     f.summaries().clear();
     return;

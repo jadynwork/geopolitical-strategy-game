@@ -35,10 +35,16 @@ rasterizer are written in this repo.
 - **Unrest and rebellion.** Unrest moves through five stages: grumbling,
   protests, strikes and riots, insurgency and civil war. Harsh tax rises and
   spending cuts lead to protests and then revolt. Rebels take their share of
-  the army and can be fought, and a region can secede.
+  the army, locals join them, and the region is fought over town by town, on
+  the map and in squad battles. Fixing what drove people to it drains their
+  support. If they take every town the region can secede.
 - **Diplomacy.** Stances, relations, alliances, sanctions, aid, war and peace.
+  Countries with a reason come to you with offers of their own: an alliance, a
+  trade agreement, goods one of you is short of, or peace.
   Right-click any country you do not control for every option toward it, each
   with what it will do or why it is closed right now.
+- **Peace settlements.** Captured land is occupied until a peace settles it:
+  pick region by region what changes hands, and the rest goes back.
 - **Trade between countries.** Trade agreements pay both treasuries and warm
   relations every day; one-off government deals sell or buy food, energy and
   materials and add goodwill. Money that crosses a border keeps its dollar value.

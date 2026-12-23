@@ -1,6 +1,7 @@
 // Fix log item 19: war support (built on war exhaustion) and armies living
 // on national Food, Energy (fuel) and Materials (ammunition).
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/supply.hpp"
 #include "gsg/sim/war_support.hpp"
 #include "gsg/sim/world_state.hpp"

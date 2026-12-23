@@ -2,11 +2,13 @@
 
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/settlement.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 namespace gsg {
 namespace {
@@ -278,6 +280,40 @@ ResourceDeal plan_resource_deal(const WorldState& world, std::string_view seller
   return deal;
 }
 
+double daily_use_of(const WorldState& world, std::string_view country, DealGood good) noexcept {
+  return daily_use_of(world, country, good_info(good));
+}
+
+bool resource_deal_open(const WorldState& world, std::string_view seller, std::string_view buyer,
+                        DealGood good) {
+  return check_deal(world, seller, buyer, good, true).reason.empty();
+}
+
+bool carry_out_deal(WorldState& world, std::string_view seller, std::string_view buyer,
+                    DealGood good) {
+  const ResourceDeal deal = plan_resource_deal(world, seller, buyer, good);
+  auto* s = world.find_country(seller);
+  auto* b = world.find_country(buyer);
+  if (!s || !b || !(deal.quantity > 0.0) || b->treasury < deal.price) {
+    return false;
+  }
+  ship(world, seller, buyer, good_info(good), deal.quantity);
+  b->treasury -= deal.price;
+  b->period.trade -= deal.price;
+  s->treasury += deal.proceeds;
+  s->period.trade += deal.proceeds;
+  bump_relation(world, seller, buyer, DP::k_deal_relation_bonus);
+  return true;
+}
+
+bool form_alliance(WorldState& world, std::string_view a, std::string_view b) {
+  for (const auto& [from, toward] : {std::pair{a, b}, std::pair{b, a}}) {
+    (void)world.set_stance(from, toward, std::max(world.stance_toward(from, toward),
+                                                  EP::k_relation_friendly_threshold));
+  }
+  return world.set_alliance(a, b, true);
+}
+
 std::string relation_summary(const WorldState& world, std::string_view actor,
                              std::string_view target) {
   const double r = world.relation_between(actor, target);
@@ -439,10 +475,15 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
             fmt("-%.2f", EP::k_sanction_relation_step * MacroParams::k_days_per_year) + "/yr");
   }
   if (war) {
-    const PeaceAnswer answer = peace_answer(world, actor, target);
-    add(DiploAction::MakePeace, DiploGroup::Hostile, "Make peace", accepts(answer),
-        accepts(answer) ? "They accept: " + std::string(peace_answer_text(answer))
-                        : "They refuse: " + std::string(peace_answer_text(answer)));
+    // On the best terms they would take, unless those sign the actor's own
+    // land away: that is for the Diplomacy page, region by region.
+    const PeaceTerms terms = best_terms(world, actor, target);
+    const PeaceAnswer answer = peace_answer(world, actor, target, terms);
+    const int price = accepts(answer) ? regions_lost(world, actor, target, terms) : 0;
+    add(DiploAction::MakePeace, DiploGroup::Hostile, "Make peace", accepts(answer) && price == 0,
+        price > 0         ? "They refuse: it wants to keep " + std::to_string(price) + " of your regions"
+        : accepts(answer) ? peace_terms_text(world, actor, target, terms)
+                          : "They refuse: " + std::string(peace_answer_text(answer)));
   } else {
     add(DiploAction::DeclareWar, DiploGroup::Hostile, "Declare war", true,
         "Ends alliance and trade; relations to hostile");
@@ -510,14 +551,7 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
       break;
     }
     case DiploAction::ProposeAlliance:
-      // Both sides commit, so the daily alliance rule keeps it.
-      (void)world.set_stance(actor, target,
-                             std::max(world.stance_toward(actor, target),
-                                      EP::k_relation_friendly_threshold));
-      (void)world.set_stance(target, actor,
-                             std::max(world.stance_toward(target, actor),
-                                      EP::k_relation_friendly_threshold));
-      res.done = world.set_alliance(actor, target, true);
+      res.done = form_alliance(world, actor, target);
       res.message = them + " accepted an alliance";
       break;
     case DiploAction::LeaveAlliance:
@@ -538,7 +572,7 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
       res.message = "War declared on " + them;
       break;
     case DiploAction::MakePeace:
-      res.done = accepts(offer_peace(world, actor, target));
+      res.done = accepts(offer_peace(world, actor, target, best_terms(world, actor, target)));
       res.message = "Peace made with " + them;
       break;
     default: {
@@ -549,18 +583,10 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
       const DealGood good = good_of(action);
       const GoodInfo g = good_info(good);
       const ResourceDeal deal = plan_resource_deal(world, seller, buyer, good);
-      auto* s = world.find_country(seller);
-      auto* b = world.find_country(buyer);
-      if (!s || !b || !(deal.quantity > 0.0) || b->treasury < deal.price) {
+      if (!carry_out_deal(world, seller, buyer, good)) {
         res.message = "Deal failed";
         break;
       }
-      ship(world, seller, buyer, g, deal.quantity);
-      b->treasury -= deal.price;
-      b->period.trade -= deal.price;
-      s->treasury += deal.proceeds;
-      s->period.trade += deal.proceeds;
-      bump_relation(world, actor, target, DP::k_deal_relation_bonus);
       res.done = true;
       res.message = std::string(sell ? "Sold " : "Bought ") + amount(deal.quantity) + " " +
                     g.name + (sell ? " to " : " from ") + them + " for " +

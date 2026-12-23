@@ -76,8 +76,10 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
   // The title names the state or province the fight is in.
   s.sector_name = in.region_name.empty() ? in.region : in.region_name;
   // In a civil war it is fought in one of its towns.
-  if (!in.place.empty() && in.place != in.region_name) {
-    s.sector_name = in.place + ", " + s.sector_name;
+  // "Kumo, Gombe", but "Gombe rail yards" says the region already.
+  if (!in.place.empty()) {
+    const bool named = !in.region_name.empty() && in.place.rfind(in.region_name, 0) == 0;
+    s.sector_name = named ? in.place : in.place + ", " + s.sector_name;
   }
   switch (in.terrain) {
   case gsg::Terrain::Urban: s.terrain = gsg::tactical::Terrain::Urban; break;
