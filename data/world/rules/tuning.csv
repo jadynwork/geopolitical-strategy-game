@@ -543,6 +543,7 @@ ReputationParams.k_vetoed,0.04
 ReputationParams.k_defied_council,0.08
 ReputationParams.k_broke_loan,0.12
 ReputationParams.k_kept_loan,-0.08
+SeaParams.k_detour_loss,1
 SettlementParams.k_yield_base,0.05
 SettlementParams.k_yield_exhausted,0.25
 SettlementParams.k_yield_capital,0.35

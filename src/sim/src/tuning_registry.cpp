@@ -20,6 +20,7 @@
 #include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/reputation.hpp"
 #include "gsg/sim/politics.hpp"
+#include "gsg/sim/sea.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/war_support.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -588,6 +589,7 @@ std::vector<TuningEntry> build() {
       {"ReputationParams.k_defied_council", &ReputationParams::k_defied_council},
       {"ReputationParams.k_broke_loan", &ReputationParams::k_broke_loan},
       {"ReputationParams.k_kept_loan", &ReputationParams::k_kept_loan},
+      {"SeaParams.k_detour_loss", &SeaParams::k_detour_loss},
       {"SettlementParams.k_yield_base", &SettlementParams::k_yield_base},
       {"SettlementParams.k_yield_exhausted", &SettlementParams::k_yield_exhausted},
       {"SettlementParams.k_yield_capital", &SettlementParams::k_yield_capital},

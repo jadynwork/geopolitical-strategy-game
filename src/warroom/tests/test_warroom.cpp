@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <optional>
 
 namespace {
@@ -149,6 +150,31 @@ void test_crisis_marks_the_border() {
   room.paint_map(img, w, proj, 0.f);
   EXPECT(asked == "bbb_2>aaa_2;"); // the only two that touch across the border
   EXPECT(red());
+}
+
+void test_strait_shows_who_holds_it() {
+  auto w = make_world();
+  for (auto& c : w.countries()) c.external.world_weight = 1.0;
+  auto map = std::make_shared<gsg::RegionMap>(*w.forces().map());
+  map->sea = gsg::parse_sea_map("point,west,1,0.5\npoint,east,1,3.5\n"
+                                "strait,narrows,The Narrows,1,2,bbb_cap\n"
+                                "lane,west,narrows\nlane,narrows,east\n"
+                                "access,aaa,west\naccess,bbb,east\n",
+                                *map);
+  w.forces().set_map(map);
+  // The strait stands at (800, 200), its lane at x = 500 on the same height.
+  gsg::warroom::WarRoom room;
+  gsg::draw::Image img(1280, 720, {10, 10, 10, 255});
+  room.paint_map(img, w, projector(), 0.f);
+  const auto open = img.get(800, 200);
+  EXPECT(open.r > 180 && open.g > 180);  // held by a neutral country
+  EXPECT(img.get(500, 200).b > 60);      // the player's trade passes
+  EXPECT(w.set_war("aaa", "bbb", true));
+  gsg::draw::Image shut(1280, 720, {10, 10, 10, 255});
+  room.paint_map(shut, w, projector(), 0.f);
+  const auto red = shut.get(800, 200);
+  EXPECT(red.r > 180 && red.g < 130);
+  EXPECT(shut.get(500, 200).b < 20);     // no way around: no lane
 }
 
 void test_right_click_orders_move() {
@@ -332,6 +358,7 @@ int main() {
   test_paint_shows_companies_and_hq();
   test_tired_company_is_marked();
   test_crisis_marks_the_border();
+  test_strait_shows_who_holds_it();
   test_right_click_orders_move();
   test_raise_card_buys_a_company();
   test_raise_card_buys_at_a_price_point();

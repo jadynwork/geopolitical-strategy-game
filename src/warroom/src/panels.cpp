@@ -737,6 +737,16 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
     row.value = std::to_string(c.day_ends > today ? c.day_ends - today : 0) + " days";
     rows.push_back(std::move(row));
   }
+  // Straits an enemy keeps the player's trade out of.
+  const auto& sea = sea_lanes_.control;
+  for (std::size_t s = 0; sea.map && s < sea.holder.size() && rows.size() < 3; ++s) {
+    if ((sea_lanes_.closed & (1u << s)) == 0) continue;
+    tacmap::NewsRow row;
+    row.color = tacmap::k_tone_bad;
+    row.text = sea.map->straits[s].name + " closed to you";
+    row.value = world.countries()[sea.holder[s]].name;
+    rows.push_back(std::move(row));
+  }
   const auto& ended = world.forces().crisis_outcomes();
   for (auto it = ended.rbegin(); it != ended.rend(); ++it) {
     if (world.forces().day() > it->day + 60) break;

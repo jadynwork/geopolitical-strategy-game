@@ -13,9 +13,11 @@
 #include "gsg/sim/world_state.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/crisis.hpp"
+#include "gsg/sim/sea.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -783,6 +785,12 @@ std::shared_ptr<RegionMap> load_region_map(const std::string& path) {
     std::ostringstream text;
     text << towns.rdbuf();
     add_region_towns(*map, text.str());
+  }
+  // Its sea lanes, likewise.
+  if (std::ifstream lanes(dir + "sea_lanes.csv", std::ios::binary); lanes) {
+    std::ostringstream text;
+    text << lanes.rdbuf();
+    map->sea = parse_sea_map(text.str(), *map);
   }
   return map;
 }

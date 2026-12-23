@@ -833,7 +833,7 @@ Sanction-resistant. The Trade page says who guards the routes.
 
 There is no map of sea lanes or straits. The sim has no trade routes to place on
 one, so control is a national property, not a place. Reopen this if routes are
-modelled.
+modelled. (D-064 adds them.)
 
 **Key suppliers, corrected.** D-048 counted world output of a resource as at least
 10% of what every deposit could give. At the start of a game nothing is built, so
@@ -953,3 +953,36 @@ prices, picked by what lowers the chance of war most and by their government's
 character. An ally promises to fight when that alone stops the attack, the
 player's allies included. Extends D-045; wars between AI countries fall from
 about 20 to about 12 in four years. Reopen when wars feel too rare.
+## D-064: Trade takes sea lanes, and straits can be closed (2026-12-23)
+
+The notes ask for trade routes and corridors that a country can hold or lose.
+D-057 left them out because nothing in the sim was a place at sea.
+
+- **Lanes.** `data/world/roster/sea_lanes.csv` holds hand-drawn lanes between
+  points at sea, bent to stay off the real coasts, and the points each country's
+  trade leaves from. Landlocked countries use a neighbour's port. Each pair of
+  countries trades by the shortest way; a kilometre overland counts as five by
+  sea (`k_land_cost`). The ways are worked out once, when the map loads.
+- **Straits.** Eight can be held: the Danish and Turkish Straits, Gibraltar, Suez,
+  Bab el-Mandeb, Hormuz, Malacca and Panama. The holder is the strongest army
+  among the countries on the shore, or an ally of one that projects power, at 80%
+  of its army. Take the shore and you hold the strait.
+- **Closing.** A strait is closed to every country at war with its holder, unless
+  that country, or an ally that projects power, brings the stronger army and forces it
+  open.
+- **Cost.** Trade between two countries drops by the share its way gets longer
+  (`k_detour_loss` 1.0), and stops when there is no other way. Germany loses about
+  a third of its trade with China when Suez closes; Kuwait loses all of it with
+  Japan when Hormuz does. It counts as blocked trade, so diversion, reserves and
+  recovery work as they do for sanctions.
+- **On the map.** The globe shows the lanes the player's trade takes, wider where more of
+  it passes, and a marker on each strait in the color of its holder. Pointing at
+  one tells who holds it and how much of the player's trade needs it. A closed one is
+  red, is in the news list, and the lanes visibly go around it.
+
+Nothing is saved: holders and closures follow from who owns the shores and who
+is at war. Four years of default play (seed 1) come out as before, 20 wars and
+the same world output, because AI countries rarely fight a strait's holder.
+
+Navies are not modelled, so army strength stands in for control of the water.
+Reopen when ships exist.

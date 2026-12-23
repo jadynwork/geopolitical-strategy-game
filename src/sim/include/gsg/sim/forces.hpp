@@ -70,9 +70,13 @@ struct RegionGeo {
 };
 
 /// Region graph and centroids. Not saved: loaded from data at startup.
+class SeaMap;
+
 struct RegionMap {
   std::vector<RegionGeo> regions;
   std::unordered_map<std::string, std::uint32_t> index_of;
+  /// Sea lanes and straits (sea.hpp); null without lane data.
+  std::shared_ptr<const SeaMap> sea;
 
   [[nodiscard]] const RegionGeo* find(std::string_view id) const noexcept;
   [[nodiscard]] std::uint32_t index(std::string_view id) const noexcept; // npos -> UINT32_MAX
@@ -83,7 +87,7 @@ inline constexpr std::uint32_t k_no_region = 0xFFFFFFFFu;
 /// Parses region_geo.csv text. Lines starting with '#' are comments.
 /// Throws std::runtime_error on a malformed row.
 [[nodiscard]] std::shared_ptr<RegionMap> parse_region_map(std::string_view csv_text);
-/// Also reads region_towns.csv next to it, when there is one.
+/// Also reads region_towns.csv and sea_lanes.csv next to it, when they are there.
 [[nodiscard]] std::shared_ptr<RegionMap> load_region_map(const std::string& path);
 /// Adds the towns of a region_towns.csv text to `map`. Throws like
 /// parse_region_map; towns of unknown regions are skipped.

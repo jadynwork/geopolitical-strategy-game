@@ -126,6 +126,22 @@ struct TownOnMap {
 /// What a company is doing, in a few words ("Moving to Kidal, 3 days").
 [[nodiscard]] std::string company_status(const WorldState& world, const Company& c);
 
+/// The parts of a line of (latitude, longitude) that are on screen, added to
+/// `out`. It is cut where it goes behind the globe or out of sight, and points
+/// on the same pixel are dropped.
+void add_visible(const std::vector<std::pair<double, double>>& points, const MapProjector& proj,
+                 float w, float h, std::vector<std::vector<tacmap::Pt>>& out);
+
+/// Reads who holds the straits and, when needed, the player's lanes.
+void refresh_sea_lanes(SeaLaneView& view, const WorldState& world);
+/// The sea lanes the player's trade takes, wider where more of it passes, and
+/// the straits, colored by who holds them: red where closed to the player.
+void paint_sea_lanes(draw::Image& image, const WorldState& world, const MapProjector& proj,
+                     const SeaLaneView& view);
+/// Names closed straits, and describes the one under the pointer.
+void paint_strait_notes(draw::Image& image, const WorldState& world, const MapProjector& proj,
+                        const SeaLaneView& view, int pointer_x, int pointer_y);
+
 /// Every open crisis as a red line along the border between the two countries,
 /// strongest and with who threatens whom where the player is involved.
 void paint_crisis_borders(draw::Image& image, const WorldState& world, const MapProjector& proj);
