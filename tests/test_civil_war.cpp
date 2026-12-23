@@ -224,7 +224,7 @@ GSG_TEST(civil_war_rebels_attack_a_company_that_defends) {
   w.forces().find_company(id)->order = gsg::CompanyOrder::Defend;
   // Told to defend, it starts nothing during the insurgency.
   while (region(w, "aaa_2").rebelling_days < gsg::EconomyParams::k_civil_war_rebelling_days - 1) {
-    w.forces().find_company(id)->troops = 200;  // enough that the rebels wait
+    w.forces().find_company(id)->troops = 400;  // enough that the rebels wait
     revolt_day(w);
     GSG_EXPECT(w.forces().engagements().empty());
   }
