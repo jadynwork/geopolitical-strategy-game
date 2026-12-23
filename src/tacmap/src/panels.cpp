@@ -213,7 +213,7 @@ std::vector<ButtonHit> paint_battle_panel(draw::Image& image, RectF a, const Bat
     put_bold(cv, men, mx, men_y, k_px_title, k_bright);
     put(cv, "men", mx + men_w, men_y + line(k_px_title) - line(k_px_small) - 3.f, k_px_small, k_quiet);
     const std::string name = fit(s.name, half, k_px_body);
-    const std::string kit = s.vehicles > 0 ? std::to_string(s.vehicles) + " vehicles" : "";
+    const std::string kit = s.vehicles > 0 ? std::to_string(s.vehicles) + (s.vehicles == 1 ? " vehicle" : " vehicles") : "";
     const float ny = y + k_flag_h + 8.f;
     const float ry = ny + line(k_px_body) + 2.f;
     const float ky = s.rank.level < 0 ? ry - 2.f : ry + line(k_px_small);

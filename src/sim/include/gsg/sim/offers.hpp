@@ -82,7 +82,7 @@ struct DiploOffer {
 struct OfferRecord {
   std::string country;
   std::uint64_t day{0};
-  bool peace{false};  ///< a peace offer, which has its own cooldown
+  OfferKind kind{OfferKind::Alliance};
 
   [[nodiscard]] friend bool operator==(const OfferRecord&, const OfferRecord&) = default;
 };
@@ -101,6 +101,8 @@ struct OfferParams {
   /// Days between two weighings, and between two peacetime offers at least.
   static constexpr std::uint64_t k_weigh_days = 30;
   static constexpr std::uint64_t k_gap_days = 60;
+  /// Goods deals are the smallest news, so they come half as often.
+  static constexpr std::uint64_t k_goods_gap_days = 120;
   static constexpr std::uint64_t k_open_days = 60;
   static constexpr std::uint64_t k_cooldown_days = 365;
   static constexpr std::size_t k_max_open = 3;
@@ -142,6 +144,12 @@ struct OfferParams {
   /// empty stores add.
   static inline double k_goods_score = 0.45;
   static inline double k_goods_urgency = 0.3;
+  /// What a full-sized deal adds: one that moves as much as the player's
+  /// country uses in k_deal_max_days. Deals under k_goods_min_size of that are
+  /// not worth the player's time.
+  static inline double k_goods_size = 0.3;
+  static inline double k_goods_min_size = 0.01;
+  static inline double k_goods_neighbour = 0.1;
 
   /// Alliances rank ahead of trade when both would do.
   static inline double k_alliance_priority = 0.5;
@@ -156,7 +164,10 @@ struct OfferParams {
 void apply_offers_day(WorldState& world) noexcept;
 
 /// The best peacetime offer any AI country would make the player today,
-/// ignoring the gap between offers and the limit on open ones. False when
+/// ignoring the gap between offers and the limit on open ones. Alliances,
+/// trade agreements and goods take turns, so shortages, which last for years,
+/// do not drown out the rest: of those with a case, the sort the player heard
+/// of longest ago goes first. False when
 /// none has reason enough. (For the weighing, tests and tools.)
 [[nodiscard]] bool best_offer(const WorldState& world, DiploOffer& out);
 

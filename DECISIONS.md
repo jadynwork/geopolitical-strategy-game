@@ -553,10 +553,10 @@ over the GPU view.
 A country threatened by an AI country can hold talks, pay, mobilise or call the
 bluff, and anyone else can mediate or promise to defend it. Each answer uses a
 different strength (trust, treasury, army) and shows the chance of war it leads
-to. AI countries behave as before when the player does nothing. A crisis turns
+to. A crisis turns
 the border between the two countries red on the map. Extends D-028 and D-032. Full note:
-`docs/decisions/2026-12-22-crises-the-player-can-answer.md`. Reopen when AI
-countries should answer crises themselves, or when the player can start one.
+`docs/decisions/2026-12-22-crises-the-player-can-answer.md`. AI countries answer
+too since D-061. Reopen when the player can start a crisis.
 
 ## D-046: Wars end in land settlements (2026-12-22)
 
@@ -577,8 +577,8 @@ carry money, demilitarized zones or land that was never captured.
 
 *Decided for Jadyn while away.* AI countries with a reason now come to the
 player with an alliance, a trade agreement, or goods one side is short of. The
-best case each month goes out, at most one every 60 days and one a year per
-country, on a card that says why and what it brings. A country at war with the player
+sorts take turns, the best case first, at most one every 60 days and one a year
+per country, on a card that says why and what it brings. A country at war with the player
 offers peace as soon as it would take its own terms. Nothing is random, and a
 stronger, more trusted player is courted by more countries. Full note:
 `docs/decisions/2026-12-22-ai-offers.md`. Reopen when AI countries should make
@@ -678,6 +678,40 @@ suboptimal gaming experience."
 - **Keys.** Orders have letters as on the map (`M` `F` `P` `W` `G` `H` `R`);
   `1` to `7` still work.
 
+## D-051: Spy networks and reputation (2026-12-22)
+
+*Decided for Jadyn while away.* Countries build spy networks that take about a
+year to grow, warn of a crisis before it opens, and can steal technology, leak
+war plans, sabotage or stir up unrest, each with its odds shown first. Getting
+caught, breaking an agreement or attacking without cause costs reputation, one
+number that every AI country reads and that takes years to recover. AI
+countries spy only on the player for now. Full note:
+`docs/decisions/2026-12-22-spy-networks-and-reputation.md`. Reopen when AI
+countries should spy on each other, or once playtests can set the odds.
+
+## D-052: Nuclear weapons deter, and cost everything to use (2026-12-22)
+
+*Decided for Jadyn while away.* The nine arsenals of 2026 are in the game, from
+published estimates. They shield their owners and, less, their allies when an AI
+country weighs a war. Any country with the industry can build its own over years,
+in secret, at the risk of being found out. Using them is answered in kind and
+ends every alliance. An AI country goes first only when the player is
+overrunning it, and the risk is shown. Full note:
+`docs/decisions/2026-12-22-nuclear-deterrence.md`. Reopen when alliances are in
+the starting data, or when AI countries should use them on each other.
+
+## D-053: The Security Council votes and the IMF lends (2026-12-22)
+
+*Decided for Jadyn while away.* The council starts with its real members, five
+of them with a veto, and seats rotate every January. A country can only be
+brought up for something it did. Nine votes condemn it, put it under sanctions,
+or allow a war on it without the reputation cost. The screen shows how each
+member would vote and why it fails, and the player can lobby, run for a seat, or
+veto. A country that runs out of money can borrow from the IMF on two years of
+budget terms. AI countries bring resolutions only against the player for now.
+Full note: `docs/decisions/2026-12-22-world-bodies.md`. Reopen when AI countries
+should accuse each other, or once playtests can set the numbers.
+
 ## D-054: What sets the game apart, civil war first (2026-12-22)
 
 Jadyn agreed to four ideas for standing out from SuperPower 3, Red Lines and
@@ -758,6 +792,34 @@ no records.
 firepower, armor and speed within a budget. Designs become rows beside the ones
 in `equipment.csv`.
 
+## D-056: Civil war is fought town by town, over what caused it (2026-12-22)
+
+The first idea of D-054. Before this a rebelling region was one passive force
+that a single won battle ended, and the reason people rose was not kept.
+
+- **Towns.** A region in revolt is fought over 3 or 4 places: its real towns
+  (`data/world/roster/region_towns.csv`, 4,579 towns in 2,431 regions, Natural
+  Earth), filled up with districts of the main one ("Kumo", "Gombe rail
+  yards"). The rebels start with the outer half. Each battle is for one place, named on the map,
+  the battle card and the squad battle, on town ground (rail yards are
+  industrial).
+- **Causes.** A region remembers what raised its unrest. While the main cause
+  still hurts, people join the rebels and replace the fallen. Once it stops,
+  nobody does, and support drains until the revolt fades. Fighting without
+  fixing the cause only buys time.
+- **Rebels.** Soldiers who changed sides plus locals, whose number follows
+  unrest and population. They come for a company they outnumber. From the civil
+  war stage they also attack every 8 days, are better organised and bring gun
+  trucks. A place nobody defends just falls.
+- **End.** Retaking the last place ends the revolt. A region can only secede
+  when the rebels hold all of it.
+- **Who rises first.** The same national policy lands harder on regions that are
+  poorer, more jobless or war-damaged than the rest of the country. Without
+  this all 37 Nigerian regions rose in the same week.
+
+Rules and numbers are in `civil_war.hpp` (placeholders, in the tuning file).
+Details: `docs/decisions/2026-12-22-civil-war.md`.
+
 ## D-057: Military reach guards allies and trade routes (2026-12-22)
 
 The notes ask for military strength that compounds into force projection and
@@ -771,7 +833,7 @@ Sanction-resistant. The Trade page says who guards the routes.
 
 There is no map of sea lanes or straits. The sim has no trade routes to place on
 one, so control is a national property, not a place. Reopen this if routes are
-modelled.
+modelled. (D-064 adds them.)
 
 **Key suppliers, corrected.** D-048 counted world output of a resource as at least
 10% of what every deposit could give. At the start of a game nothing is built, so
@@ -809,6 +871,88 @@ Measured over four years of default play, seed 1: Russia stays between 1.4 and
 five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
 breakaway countries, keep the old rule.
 Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
+
+## D-059: Real shortages and surpluses (2026-12-23)
+
+Every country made more food, energy and materials than it used. In a two-year
+game as France all 195 were past 120 days of stock by day 180, which is where
+governments stop buying, so goods deals dried up after four months.
+
+- **Output follows the land.** In a new game a country makes `base + gain ·
+  richness ^ power` of its own use: food from arable land per person, energy from
+  oil and gas, materials from minerals and timber (`region_geo.csv`). The part
+  above the base sits in the regions that hold the land or deposit, so taking an
+  oil region takes its energy. France makes 1.5 times its food and half its
+  energy; Saudi Arabia, Russia and Norway live off energy; Japan and Korea are
+  short of everything. All figures are `GoodsParams` in `tuning.csv`, and they
+  are game estimates like the deposits they come from.
+- **Ways out.** The matching program adds up to 50% output, each resource site
+  level 10% in its region, and infrastructure and research raise everything.
+- **One national store**, shared by population and full at 180 days.
+- **Private trade is fair.** It used to empty the first country in the list.
+  Buyers now draw on every seller open to them, by what each has spare and how
+  friendly it is, and a seller with too many orders fills the same share of each.
+  Sellers keep 30 days.
+- **Living on the market costs a little.** Private imports hold a country at 0.95
+  days, just under the one-day shortage line. A government deal lifts it. With
+  every partner cut off, Japan's economy ends two years about 10% smaller than
+  with trade open.
+- **Armies** check food, fuel and ammunition against a day of the country's use,
+  not a flat 100 a region, which would have starved countries of small regions.
+- **Saves** gain two optional keys (`goods_yield`, `domestic_prices`); the version
+  stays 54. Raised prices feed the next day's inflation, so a save now keeps them.
+  Older saves keep the old even output.
+
+Measured with `gsg_diag_balance --years 5`, which now prints this table: 0 of 195
+countries break a bound in any year, with the bounds unchanged. At the end of year
+five 81 countries are short of food, 135 of energy and 113 of materials, 55 to 107
+can sell each good, and the world makes about 11% more than it uses. That margin is
+deliberate: shortages should come from who will trade with whom, not from a world
+that runs dry.
+
+Reopen when use per person differs between rich and poor countries (today it is
+the same everywhere, so rich importers look less dependent than they are), or when
+coal is split from minerals: it counts as a material here, not as energy.
+
+## D-060: The Trade page becomes a market (2026-12-22)
+
+Jadyn: "you can trade with other nations dependant upon your relationship with
+them. We should whip up a whole marketplace tab. Could also include
+tech/vehicles/specialized units in the trade area. Tie those together somehow."
+
+**Decided (Jadyn):** a marketplace tab, trade that depends on the relationship,
+and tech, vehicles and specialized units traded there alongside goods.
+
+**Proposal** (Claude's, built this way until Jadyn says otherwise):
+
+- **One place to trade.** The Market replaces the Trade page, and the country
+  menu's buy and sell rows become one that opens the market on that country.
+- **Four terms.** Closed (war, sanctions, cold relations, or fighting the
+  seller's friend), stranger (equipment at a 25% markup), partner (a trade
+  agreement or relations of 0.35: list price, troops and trainers), ally (10%
+  less, and licences).
+- **Dependence.** Foreign equipment needs the seller's spare parts. Fall out
+  with the seller and those sets lose up to half their strength over 120 days.
+  A licence ends that.
+- **Same rules for everyone.** AI countries buy goods, equipment, trainers,
+  licences and troops from each other. They never sell to or buy from the
+  player unasked.
+
+Strangers sell modern sets, not older ones as first proposed: every country can
+already build basic and standard sets (D-055), so nobody would buy them.
+
+Full note: `docs/decisions/2026-12-22-market.md`. Reopen when R&D designs exist
+(they are extra rows in the equipment catalogue, with a maker), or when AI
+countries should ask the player for arms.
+
+## D-061: AI countries answer crises too (2026-12-23)
+
+The design notes let any threatened country lower a grievance, not only the
+player. AI countries now answer once per crisis with the player's own moves and
+prices, picked by what lowers the chance of war most and by their government's
+character. An ally promises to fight when that alone stops the attack, the
+player's allies included. Extends D-045; wars between AI countries fall from
+about 20 to about 12 in four years. Reopen when wars feel too rare.
 
 ## D-062: Vehicles the player designs (2026-12-22)
 
@@ -848,3 +992,69 @@ retired. Saves stay at version 54 with optional keys.
 
 **On screen.** A Design card (`N`) on the map's command bar. Finished designs
 appear on the Company card and as "Yours" when recruiting.
+
+## D-063: Deficits are borrowed, and the treasury keeps a reserve (2026-12-23)
+
+Starting budgets run a planned deficit: inflation and growth shrink old debt, so
+a country can borrow a little each year and keep the same debt to GDP. But the
+deficit came out of cash first and became debt only at zero. With a player who
+changed nothing, Japan's $177B was gone in about 275 days, and 70 of 195
+countries were at zero within two years. A surplus went to debt first, so money
+once spent never came back either.
+
+- **Rule.** Calibrated countries hold a reserve of 5% of GDP
+  (`k_starting_cash_share`, the cash they start with). While cash is under it,
+  the day's deficit is borrowed, and a surplus fills the reserve before it pays
+  debt. Cash above the reserve is used before borrowing.
+- **Player spending stays spent.** Only the budget is refinanced. Orders, aid
+  and unit upkeep still come out of cash.
+- **Shown to the player.** The Treasury card says "borrowing $X a year" while
+  the deficit is borrowed.
+- **Runaway debt.** The reserve shrinks as debt to GDP climbs over its start and
+  is gone at 5% above it (`k_reserve_debt_drift`), so such a country spends its
+  cash instead of paying interest to hold it. Without this, Bahrain passed the
+  five-year debt limit (10% over its start). Its data gives it tax revenue of
+  2.8% of GDP, without oil income, so it has almost no spending to cut. With it,
+  Bahrain ends at 1.77 of GDP against a limit of 1.79. The limits are unchanged.
+
+Measured with a player who changes nothing: Japan holds $178B for two years and
+its debt goes from 1.99 to 1.95 of GDP. Four island states (Antigua and
+Barbuda, Nauru, Palau and Tuvalu) still run out, because their starting
+units cost more than they can pay.
+
+This does what D-014 left open. Its gain of 10 is kept: no country needs a
+weaker brake now, and Bahrain is still close to its limit.
+
+## D-064: Trade takes sea lanes, and straits can be closed (2026-12-23)
+
+The notes ask for trade routes and corridors that a country can hold or lose.
+D-057 left them out because nothing in the sim was a place at sea.
+
+- **Lanes.** `data/world/roster/sea_lanes.csv` holds hand-drawn lanes between
+  points at sea, bent to stay off the real coasts, and the points each country's
+  trade leaves from. Landlocked countries use a neighbour's port. Each pair of
+  countries trades by the shortest way; a kilometre overland counts as five by
+  sea (`k_land_cost`). The ways are worked out once, when the map loads.
+- **Straits.** Eight can be held: the Danish and Turkish Straits, Gibraltar, Suez,
+  Bab el-Mandeb, Hormuz, Malacca and Panama. The holder is the strongest army
+  among the countries on the shore, or an ally of one that projects power, at 80%
+  of its army. Take the shore and you hold the strait.
+- **Closing.** A strait is closed to every country at war with its holder, unless
+  that country, or an ally that projects power, brings the stronger army and forces it
+  open.
+- **Cost.** Trade between two countries drops by the share its way gets longer
+  (`k_detour_loss` 1.0), and stops when there is no other way. Germany loses about
+  a third of its trade with China when Suez closes; Kuwait loses all of it with
+  Japan when Hormuz does. It counts as blocked trade, so diversion, reserves and
+  recovery work as they do for sanctions.
+- **On the map.** The globe shows the lanes the player's trade takes, wider where more of
+  it passes, and a marker on each strait in the color of its holder. Pointing at
+  one tells who holds it and how much of the player's trade needs it. A closed one is
+  red, is in the news list, and the lanes visibly go around it.
+
+Nothing is saved: holders and closures follow from who owns the shores and who
+is at war. Four years of default play (seed 1) come out as before, 20 wars and
+the same world output, because AI countries rarely fight a strait's holder.
+
+Navies are not modelled, so army strength stands in for control of the water.
+Reopen when ships exist.

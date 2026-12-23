@@ -33,6 +33,17 @@ Jadyn's question: the region view gives the RTS feel, but the squad view one ste
 - **Proposed, and built that way for now (D-055).** Four tiers (Militia, Regular, Veteran, Elite), three price points of equipment, favored companies that train faster while the others train slower, and a company that is wiped out is gone for good. Every number is in `data/world/rules/`.
 - **Design your own vehicles.** Jadyn raised SuperPower-style research and design as one way to do price points. Proposed, and built that way for now (D-062): share a few points between firepower, armor and speed; research opens modern designs, and next-generation ones that no money can buy at the start.
 
+## The market (Jadyn, Dec 22 2026)
+**Decided.** You trade with other nations depending on your relationship with them, on a marketplace tab that also covers tech, vehicles and specialized units, tied together.
+
+**Proposal** (how it is built, D-060). Everything bought ends up in the economy or in one of your companies: good policy builds industry, industry builds equipment, equipment earns money and friends, and friends sell better equipment for less.
+
+- Strangers sell equipment at a markup, partners at the list price, allies for less. Rivals sell nothing.
+- Partners also lend out whole companies and send trainers. Trainers stop at Regular; Veteran is earned in battle.
+- Allies also sell licences to build a design yourself.
+- A seller you fall out with stops the spare parts, and its equipment wears down.
+- You sell your own equipment too, and arming a country at war angers its enemies.
+
 ## Systems (status in the design: P = Proposal)
 - **Time (P):** fixed one-day step; economy settles monthly/quarterly; deterministic; sim never depends on the screen.
 - **World and map:** countries (Decided); regions as the unit of unrest with own population, industry, approval, makeup, terrain (P); cities/key sites (P); terrain (P); globe with overlays for economy, mood, military, diplomacy (Decided). Data must be licensed for this use and checked before import.

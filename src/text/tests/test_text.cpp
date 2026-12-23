@@ -307,7 +307,11 @@ void test_icon_face() {
                       Icon::Shield,       Icon::Cash,         Icon::Flag,
                       Icon::Scale,        Icon::Flame,        Icon::GasStation,
                       Icon::Package,      Icon::ArrowsExchange, Icon::TrendingUp,
-                      Icon::TrendingDown, Icon::AlertTriangle, Icon::Target};
+                      Icon::TrendingDown, Icon::AlertTriangle, Icon::Target,
+                      Icon::Tank,         Icon::Truck,        Icon::Squad,
+                      Icon::Binoculars,   Icon::Crosshair,    Icon::Rocket,
+                      Icon::School,       Icon::Certificate,  Icon::Lock,
+                      Icon::Bread,        Icon::Store,        Icon::Clock};
   bool all_ink = true;
   bool all_sized = true;
   for (const Icon icon : all) {

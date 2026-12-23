@@ -1,4 +1,5 @@
 // Regional GDP, the external sector and industry.
+#include "gsg/sim/sea.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
 
@@ -385,6 +386,7 @@ std::size_t WorldState::seed_external_sector(const std::vector<data::StatRow>& r
 void WorldState::apply_industry_day() noexcept {
   const std::size_t n = countries_.size();
   const double dt = 1.0 / IndustryParams::k_days_per_year;
+  const SeaControl sea = sea_control(*this);
   for (std::size_t i = 0; i < n; ++i) {
     CountryState& country = countries_[i];
     IndustryExplain e;
@@ -407,6 +409,8 @@ void WorldState::apply_industry_day() noexcept {
         weight += w;
         if (trade_blocked_between(i, j)) {
           blocked += w;
+        } else {
+          blocked += w * sea.loss(i, j); // the way round a closed strait
         }
       }
       e.blocked = weight > 0.0 ? blocked / weight : 0.0;

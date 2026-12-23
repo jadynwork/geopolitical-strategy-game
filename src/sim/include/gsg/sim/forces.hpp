@@ -20,6 +20,8 @@
 // index in this simulation, so the same dollar price is a larger share of a
 // small country's budget). This file does not change the macro economy.
 
+#include "gsg/sim/civil_war.hpp"
+
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -63,12 +65,18 @@ struct RegionGeo {
   std::vector<std::uint32_t> neighbors;
   /// Deposit size in [0, 1] per ResourceKind.
   std::array<double, k_resource_kind_count> deposits{};
+  /// Real towns, biggest first (region_towns.csv). May be empty.
+  std::vector<RegionTown> towns;
 };
 
 /// Region graph and centroids. Not saved: loaded from data at startup.
+class SeaMap;
+
 struct RegionMap {
   std::vector<RegionGeo> regions;
   std::unordered_map<std::string, std::uint32_t> index_of;
+  /// Sea lanes and straits (sea.hpp); null without lane data.
+  std::shared_ptr<const SeaMap> sea;
 
   [[nodiscard]] const RegionGeo* find(std::string_view id) const noexcept;
   [[nodiscard]] std::uint32_t index(std::string_view id) const noexcept; // npos -> UINT32_MAX
@@ -79,7 +87,11 @@ inline constexpr std::uint32_t k_no_region = 0xFFFFFFFFu;
 /// Parses region_geo.csv text. Lines starting with '#' are comments.
 /// Throws std::runtime_error on a malformed row.
 [[nodiscard]] std::shared_ptr<RegionMap> parse_region_map(std::string_view csv_text);
+/// Also reads region_towns.csv and sea_lanes.csv next to it, when they are there.
 [[nodiscard]] std::shared_ptr<RegionMap> load_region_map(const std::string& path);
+/// Adds the towns of a region_towns.csv text to `map`. Throws like
+/// parse_region_map; towns of unknown regions are skipped.
+void add_region_towns(RegionMap& map, std::string_view csv_text);
 
 /// Great-circle distance in km between two regions' centroids.
 /// Output scale of a region's resource sites by its area (0.25 to 4).
@@ -281,6 +293,8 @@ struct EngagementInput {
   std::uint32_t id{0};
   std::string region;
   std::string region_name;
+  /// Town or district fought over in a civil war (empty = the open region).
+  std::string place;
   Terrain terrain{Terrain::Plains};
   std::uint64_t seed{0};
   ForceSide attacker;
@@ -339,8 +353,12 @@ struct Engagement {
   /// The defender is the region's own rebels (fix log item 2): the attacker
   /// is the region's owner, defender_country is empty, and garrison_troops
   /// are the rebel fighters. Winning lowers the region's unrest instead of
-  /// capturing it.
+  /// capturing it. In a civil war the rebels may be the attacker instead:
+  /// attacker is then 0, attacker_country empty, and the owner's company
+  /// defends.
   bool rebels{false};
+  /// Town or district fought over (civil war only; saved when set).
+  std::string place;
 
   [[nodiscard]] friend bool operator==(const Engagement&, const Engagement&) = default;
 };
@@ -356,6 +374,9 @@ struct EngagementReport {
   EngagementOutcome outcome;
   bool region_captured{false};
   std::uint64_t day{0};
+  /// A fight against the region's own rebels, and the place it was over.
+  bool rebels{false};
+  std::string place;
   /// The company reached its next tier in this battle (D-055).
   bool attacker_promoted{false};
   bool defender_promoted{false};
@@ -687,7 +708,8 @@ struct ForcesParams {
   /// battle, on top of D-022's vehicle losses.
   static inline double k_ammo_per_soldier_battle = 0.004;
   static inline double k_ammo_per_battery_battle = 0.5;
-  /// A national stock under this share of its default (100 a region) leaves
+  /// A national stock under this share of its reference (a day of the
+  /// country's own use, army_reference_stock in goods.hpp) leaves
   /// armies short: hungry troops count as under-supplied for morale and
   /// attrition, and short ammunition weakens a company in battle down to
   /// k_ammo_floor of its strength with none at all.
@@ -795,6 +817,14 @@ public:
   [[nodiscard]] std::vector<std::string>& depots() noexcept { return depots_; }
   [[nodiscard]] bool has_depot(std::string_view region) const noexcept;
 
+  /// Civil wars under way and what has happened in them (civil_war.hpp;
+  /// saved as optional keys).
+  [[nodiscard]] const std::vector<Uprising>& uprisings() const noexcept { return uprisings_; }
+  [[nodiscard]] std::vector<Uprising>& uprisings() noexcept { return uprisings_; }
+  [[nodiscard]] const std::vector<UprisingEvent>& uprising_events() const noexcept {
+    return uprising_events_;
+  }
+  [[nodiscard]] std::vector<UprisingEvent>& uprising_events() noexcept { return uprising_events_; }
   /// Spare equipment and build licences by country (D-055; optional save
   /// keys). Change them through equipment.hpp.
   [[nodiscard]] const Arsenals& arsenals() const noexcept { return arsenals_; }
@@ -828,6 +858,7 @@ public:
            a.grievances_ == b.grievances_ && a.crises_ == b.crises_ &&
            a.crisis_outcomes_ == b.crisis_outcomes_ &&
            a.war_goals_ == b.war_goals_ && a.depots_ == b.depots_ &&
+           a.uprisings_ == b.uprisings_ && a.uprising_events_ == b.uprising_events_ &&
            a.occupations_ == b.occupations_ && a.arsenals_ == b.arsenals_ &&
            a.licences_ == b.licences_ && a.fallen_ == b.fallen_ && a.designs_ == b.designs_;
   }
@@ -843,6 +874,8 @@ private:
   std::vector<CrisisOutcome> crisis_outcomes_;
   std::vector<WarGoal> war_goals_;
   std::vector<std::string> depots_;
+  std::vector<Uprising> uprisings_;
+  std::vector<UprisingEvent> uprising_events_;
   Arsenals arsenals_;
   Licences licences_;
   std::vector<FallenCompany> fallen_;

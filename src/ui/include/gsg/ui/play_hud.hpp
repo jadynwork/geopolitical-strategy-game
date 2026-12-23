@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gsg/text/icons.hpp"
+#include "gsg/ui/market_page.hpp"
 #include "gsg/ui/ui.hpp"
 
 #include <array>
@@ -119,7 +120,7 @@ enum class PlayTab : std::uint8_t {
   Policy,
   Military,
   Diplomacy,
-  Trade,
+  Trade,  ///< the Market page
 };
 
 inline constexpr std::size_t k_play_tab_count = 5;
@@ -345,6 +346,76 @@ struct RosterEntry {
   TextStyle place_tone = TextStyle::Muted;
 };
 
+/// What the left column of the Diplomacy page is about, picked on the strip of
+/// buttons above it. Relations is the country card and its peace terms; every
+/// other topic fills the topic card.
+enum class DiploTopic : std::uint8_t {
+  Relations,
+  Intelligence,
+  Nuclear,
+  Bodies,
+};
+
+inline constexpr std::size_t k_diplo_topic_count = 4;
+/// The Security Council: the five permanent seats, then the ten elected ones.
+inline constexpr std::size_t k_council_seats = 15;
+inline constexpr std::size_t k_council_permanent = 5;
+inline constexpr std::size_t k_topic_meters = 7;
+inline constexpr std::size_t k_topic_lines = 6;
+inline constexpr std::size_t k_topic_actions = 6;
+
+/// One card for every topic but Relations: the council's seats when the topic
+/// is about them, meters, then lines with an icon,
+/// then actions two to a row, each with what it does and what it costs. Filled
+/// by `set_topic_card`; anything unused takes no room.
+struct TopicCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId swatch = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId seats_head = k_invalid_id;
+  struct Seat {
+    WidgetId tile = k_invalid_id;
+    WidgetId text = k_invalid_id;
+  };
+  std::array<Seat, k_council_seats> seats{};
+  std::array<Meter, k_topic_meters> meters{};
+  struct Line {
+    WidgetId icon = k_invalid_id;
+    WidgetId text = k_invalid_id;
+  };
+  std::array<Line, k_topic_lines> lines{};
+  std::array<CrisisAction, k_topic_actions> actions{};
+  WidgetId reply = k_invalid_id;
+};
+
+struct TopicCardView {
+  struct Gauge {
+    std::string name;
+    MeterView view;
+    bool centered = false;  ///< runs from -1 to 1
+  };
+  /// About one country, whose swatch the caller colours, or about the topic.
+  bool country = false;
+  gsg::text::Icon icon = gsg::text::Icon::Target;
+  std::string title;
+  /// Two rows of tiles, the permanent seats first. Good is green, Bad is red,
+  /// anything else is plain.
+  struct Seat {
+    std::string text;
+    TextStyle tone = TextStyle::Body;
+  };
+  std::string seats_head;
+  std::vector<Seat> seats;
+  std::vector<Gauge> meters;
+  std::vector<DecisionLine> lines;
+  /// The same as the crisis card's: a closed action is greyed, with the reason
+  /// in `cost`.
+  std::vector<CrisisCardView::Action> actions;
+  std::string reply;
+  TextStyle reply_tone = TextStyle::Body;
+};
+
 struct PlayHud {
   Ui ui;
   PlayTab tab = PlayTab::Globe;
@@ -409,6 +480,14 @@ struct PlayHud {
   std::array<PlayPolicyRow, 15> rows{};
   PlayLawsCard laws;
 
+  /// The strip at the top of the Diplomacy page's left column.
+  DiploTopic topic = DiploTopic::Relations;
+  std::array<WidgetId, k_diplo_topic_count> topic_buttons{};
+  TopicCard topic_card;
+  /// Widgets that belong to one side of the strip: true for Relations, false
+  /// for the topic card.
+  std::vector<std::pair<WidgetId, bool>> topic_members;
+
   /// The country the player is dealing with, or an overview of the player's
   /// wars, allies and threats while none is selected.
   WidgetId diplo_panel = k_invalid_id;
@@ -416,6 +495,8 @@ struct PlayHud {
   WidgetId diplo_title = k_invalid_id;
   WidgetId diplo_status = k_invalid_id;
   Meter diplo_stance;                 ///< how they see the player, -1 to 1
+  /// The player's name in the world, -1 to 1, on the overview (D-051).
+  Meter diplo_reputation;
   std::array<WidgetId, 6> diplo_lines{};
   std::array<Meter, 2> diplo_exhaustion{};  ///< the player's, then theirs
   WidgetId sanction_btn = k_invalid_id;
@@ -438,7 +519,10 @@ struct PlayHud {
   /// One column each.
   std::vector<PlayCard> military;
   RosterCard roster;
+  /// Under the market's shelf: one card with the country's trade figures.
   std::vector<PlayCard> trade;
+  MarketPage market;
+  Rect market_strip{};  ///< where the trade figures go, set by the layout
 
   /// Widgets that belong to one page: visible only while `tab` is that page
   /// and they are not in `content_hidden`.
@@ -449,6 +533,16 @@ struct PlayHud {
 };
 
 [[nodiscard]] PlayHud build_play_hud(int width, int height);
+
+/// The Market page (market_page.hpp): makes its widgets, fills them, and places
+/// them from (x, y) across `w`, returning the first free row. build_play_hud
+/// and layout_play_hud call the first and the last.
+void build_market_page(PlayHud& hud);
+void set_market(PlayHud& hud, const MarketView& view);
+int place_market_page(PlayHud& hud, int x, int y, int w);
+
+/// What a click on this widget asks of the market, or nullopt for any other.
+[[nodiscard]] std::optional<MarketClick> market_click(const PlayHud& hud, WidgetId id);
 
 /// Reposition the top bar, tab bar and the cards of the current page for a
 /// new window size. Does not reset label text.
@@ -461,6 +555,19 @@ void set_play_tab(PlayHud& hud, PlayTab tab);
 /// The page a tab button opens, or nullopt for any other widget.
 [[nodiscard]] std::optional<PlayTab> tab_for_button(const PlayHud& hud,
                                                     WidgetId id);
+
+/// Switch the Diplomacy page to another topic. Refill the page and call
+/// `layout_play_hud` afterwards.
+void set_diplo_topic(PlayHud& hud, DiploTopic topic);
+
+/// The topic a button of the strip opens, or nullopt for any other widget.
+[[nodiscard]] std::optional<DiploTopic> topic_for_button(const PlayHud& hud, WidgetId id);
+
+/// Fill the topic card. Entries past the ones it has are dropped.
+void set_topic_card(PlayHud& hud, const TopicCardView& view);
+
+/// Action of the topic card whose button this is.
+[[nodiscard]] std::optional<std::size_t> topic_action_for_button(const PlayHud& hud, WidgetId id);
 
 /// Show or hide a widget because of its data. Pages still decide whether it
 /// can show at all.

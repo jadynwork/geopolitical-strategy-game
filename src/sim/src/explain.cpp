@@ -118,7 +118,8 @@ std::vector<CauseTerm> interest_causes(const CountryState& country) {
 std::vector<CauseTerm> trade_causes(const CountryState& country) {
   const auto& p = country.period;
   return {
-      {"Resource deals", p.trade},
+      // Single payments would read as a yearly flow.
+      {"Resource deals", p.trade - p.deals},
       {"Goods exports, net", p.net_exports},
       {"Unpaid imports (borrowed)", -p.net_exports_borrowing},
       {"Trade deficit (borrowed)", -p.trade_borrowing},

@@ -5,6 +5,9 @@
 // for none. `threat_from` opens a crisis: that country threatens the player,
 // "-" for none. With `taken` or `lost`, the player and `selected_id` are at war
 // and hold that many of each other's regions, which fills the peace card.
+// The Market page is drawn once for each aisle, buying and selling, and the
+// GSG_SHOT_PARTNERS environment variable lists countries to sign a trade
+// agreement with first ("DEU,ITA"), or to ally with ("+DEU").
 // The Map page is drawn once more with the newest offer from an AI country on
 // it, when one is open.
 #include "gsg/data/loader.hpp"
@@ -13,6 +16,7 @@
 #include "gsg/draw/paint.hpp"
 #include "gsg/draw/ppm.hpp"
 #include "gsg/game/play_pages.hpp"
+#include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/simulation.hpp"
@@ -25,6 +29,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <sstream>
 #include <string>
 
 using namespace gsg::game;
@@ -66,6 +71,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   sim.world().forces().set_map(gsg::load_region_map(world_dir + "/region_geo.csv"));
+  (void)sim.world().seed_goods_output(*sim.world().forces().map());
   gsg::seed_starting_forces(sim.world());
   gsg::ui::SimTimeController sim_time(cfg.start_date);
 
@@ -108,6 +114,38 @@ int main(int argc, char** argv) {
       }
     }
   }
+  if (const char* partners = std::getenv("GSG_SHOT_PARTNERS")) {
+    std::stringstream list(partners);
+    for (std::string id; std::getline(list, id, ',');) {
+      if (id.starts_with('+')) {
+        (void)gsg::form_alliance(sim.world(), country, id.substr(1));
+      } else {
+        (void)sim.world().set_trade_pact(country, id, true);
+      }
+    }
+  }
+  // GSG_SHOT_DEALS=1 orders tanks and hires a company, to show them agreed.
+  if (std::getenv("GSG_SHOT_DEALS")) {
+    MarketFocus shop;
+    shop.item = 2;
+    using W = gsg::ui::MarketClick::What;
+    (void)click_market(sim.world(), shop, {W::Row, 0});
+    shop.aisle = MarketAisle::Troops;
+    (void)click_market(sim.world(), shop, {W::Row, 0});
+  }
+  // A spy network a year into its work, so the Intelligence topic has one.
+  if (selection && gsg::start_network(sim.world(), country, selection->place.iso).done) {
+    sim.world().espionage().networks.back().reach = 0.5;
+  }
+  // And a weapons program found out, so the UN has a case to hear.
+  if (selection) {
+    gsg::NuclearEvent found;
+    found.day = sim.world().forces().day();
+    found.kind = gsg::NuclearEventKind::Exposed;
+    found.country = selection->place.iso;
+    sim.world().nuclear().events.push_back(found);
+    gsg::record_deed(sim.world(), selection->place.iso, gsg::Deed::SecretWeapons, {});
+  }
   if (argc > 8 && selection) {
     auto& world = sim.world();
     const std::string enemy = argv[6];
@@ -125,17 +163,44 @@ int main(int argc, char** argv) {
     for (int d = 0; d < 120; ++d) gsg::apply_forces_day(world);
   }
   fs::create_directories(out_dir);
-  const std::pair<gsg::ui::PlayTab, const char*> pages[] = {
+  using gsg::ui::DiploTopic;
+  struct Page {
+    gsg::ui::PlayTab tab;
+    const char* name;
+    DiploTopic topic = DiploTopic::Relations;
+    bool picked = true;  ///< with the picked country, or without one
+  };
+  const Page pages[] = {
       {gsg::ui::PlayTab::Policy, "policy"},
       {gsg::ui::PlayTab::Military, "military"},
-      {gsg::ui::PlayTab::Trade, "trade"},
+      {gsg::ui::PlayTab::Trade, "market"},
       {gsg::ui::PlayTab::Diplomacy, "diplomacy"},
+      {gsg::ui::PlayTab::Diplomacy, "diplomacy_own", DiploTopic::Relations, false},
+      {gsg::ui::PlayTab::Diplomacy, "intelligence", DiploTopic::Intelligence},
+      {gsg::ui::PlayTab::Diplomacy, "intelligence_own", DiploTopic::Intelligence, false},
+      {gsg::ui::PlayTab::Diplomacy, "nuclear", DiploTopic::Nuclear},
+      {gsg::ui::PlayTab::Diplomacy, "nuclear_own", DiploTopic::Nuclear, false},
+      {gsg::ui::PlayTab::Diplomacy, "bodies", DiploTopic::Bodies},
+      {gsg::ui::PlayTab::Diplomacy, "bodies_own", DiploTopic::Bodies, false},
+      {gsg::ui::PlayTab::Diplomacy, "bodies_vote", DiploTopic::Bodies},
       {gsg::ui::PlayTab::Globe, "overview"},
   };
+  const auto picked_country = selection;
   int failed = 0;
   CrisisFocus crisis_focus;
   bool offer_drawn = false;
-  for (const auto& [tab, name] : pages) {
+  MarketFocus market_focus;
+  market_focus.partner = selection ? selection->place.iso : "";
+  IntelFocus intel_focus;
+  NuclearFocus nuclear_focus;
+  BodiesFocus bodies_focus;
+  for (const auto& [tab, name, topic, picked] : pages) {
+    selection = picked ? picked_country : std::nullopt;
+    if (selection && std::string_view(name) == "bodies_vote") {
+      (void)gsg::propose_resolution(sim.world(), country, selection->place.iso,
+                                    gsg::ResolutionKind::Condemn);
+    }
+    gsg::ui::set_diplo_topic(hud, topic);
     gsg::ui::set_play_tab(hud, tab);
     refresh_top_bar(hud, sim.world(), sim_time);
     refresh_country_card(hud, sim.world(), sim_time, selection, roster, debt_index, gdp_pc_index);
@@ -143,9 +208,13 @@ int main(int argc, char** argv) {
     refresh_milestone_notice(hud, sim.world());
     refresh_policy_rows(hud, sim.world());
     refresh_diplomacy(hud, sim.world(), selection);
+    refresh_intel(hud, sim.world(), selection, intel_focus);
+    refresh_nuclear(hud, sim.world(), selection, nuclear_focus);
+    refresh_bodies(hud, sim.world(), selection, bodies_focus);
     refresh_offers(hud, sim.world());
     refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
     refresh_info_cards(hud, sim.world());
+    refresh_market(hud, sim.world(), market_focus);
     gsg::ui::layout_play_hud(hud, width, height);
     refresh_cause_panels(causes, hud.ui, sim.world());
     gsg::draw::Image image(width, height);
@@ -159,6 +228,23 @@ int main(int argc, char** argv) {
       ++failed;
     } else {
       std::printf("%s\n", path.c_str());
+    }
+    // The Market page once more for each aisle, buying and selling.
+    if (tab == gsg::ui::PlayTab::Trade) {
+      for (std::size_t aisle = 0; aisle < gsg::ui::k_market_aisles; ++aisle) {
+        for (const bool selling : {false, true}) {
+          market_focus.aisle = static_cast<MarketAisle>(aisle);
+          market_focus.selling = selling;
+          refresh_market(hud, sim.world(), market_focus);
+          gsg::ui::layout_play_hud(hud, width, height);
+          image.clear(gsg::draw::Rgba{18, 22, 28, 255});
+          show_page_charts(hud, graphs, causes, width);
+          gsg::draw::paint_ui(image, hud.ui, gsg::draw::UiTheme{});
+          const auto market_path = (out_dir / ("market" + std::to_string(aisle) +
+                                               (selling ? "_sell.ppm" : "_buy.ppm"))).string();
+          if (!gsg::draw::write_ppm(image, market_path)) ++failed;
+        }
+      }
     }
     const auto& offers = sim.world().offers().open;
     if (tab == gsg::ui::PlayTab::Globe && !offers.empty() && !offer_drawn) {

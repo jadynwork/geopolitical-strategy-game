@@ -1,6 +1,6 @@
 #pragma once
 
-/// Crises the player can talk down or face down (docs/INERTIA_ARCHITECTURE.md
+/// Crises that can be talked down or faced down (docs/INERTIA_ARCHITECTURE.md
 /// 2.8, D-045).
 ///
 /// An AI country's grievance opens a 60-day crisis (forces.hpp). If it still
@@ -28,8 +28,11 @@
 /// player's army joins its defence, and the player joins the war if it comes.
 ///
 /// A country the player talked or faced down leaves that target alone for a
-/// while (`CrisisOutcome::respite_until`). With no player action nothing here
-/// changes how AI countries behave toward each other.
+/// while (`CrisisOutcome::respite_until`).
+///
+/// AI countries answer too, from the same moves at the same price (D-061): a
+/// threatened one once per crisis, in the way its government leans, and an
+/// ally that can stop the attack by standing behind it.
 
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -83,6 +86,11 @@ struct CrisisParams {
   static inline double k_bluff_pressure = 0.3;
   static inline double k_bluff_max = 0.9;
   static inline double k_bluff_approval = 0.03;
+
+  /// An AI country leaves a threat alone below this chance of war, and wants
+  /// at least this much off it (weighed by its character) to act.
+  static inline double k_ai_answer_fear = 0.05;
+  static inline double k_ai_answer_gain = 0.03;
 
   static constexpr std::uint64_t k_respite_talks_days = 180;
   static constexpr std::uint64_t k_respite_deterred_days = 365;
@@ -152,6 +160,17 @@ struct CrisisResult {
 /// Carry out one move. Re-checks the rules.
 CrisisResult perform_crisis_move(WorldState& world, std::string_view actor,
                                  std::uint32_t crisis_id, CrisisMove move);
+
+/// What the AI country `actor` would do about a crisis today: the move that
+/// takes most off the chance of war, weighed by its personality, or standing
+/// behind an ally when that deters the attack. Nothing when the threat is
+/// slight, it has answered already, or nothing it can afford helps.
+[[nodiscard]] std::optional<CrisisMove> ai_crisis_answer(const WorldState& world,
+                                                         const CountryState& actor,
+                                                         const Crisis& crisis);
+
+/// The AI country's turn: answer every crisis it has a stake in.
+void ai_answer_crises(WorldState& world, std::string_view country);
 
 /// The open crisis with this id, or null.
 [[nodiscard]] const Crisis* find_crisis(const WorldState& world, std::uint32_t id) noexcept;

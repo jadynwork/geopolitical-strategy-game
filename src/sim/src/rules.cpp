@@ -132,6 +132,8 @@ struct Store {
   std::vector<LawDef> laws{k_default_laws.begin(), k_default_laws.end()};
   std::vector<EquipmentSpec> equipment_rows{default_equipment()};
   std::vector<EquipmentSpec> equipment{catalogue_of(units, equipment_rows)};
+  std::vector<StartingArsenal> arsenals{default_starting_arsenals()};
+  std::vector<UnMember> un{default_un_members()};
   /// Text the loaded tables point into; kept for the life of the program so
   /// a view taken before a reload stays valid.
   std::deque<std::string> text;
@@ -221,6 +223,8 @@ constexpr std::string_view k_equipment_header =
 /// Longest equipment name the loadout card has room for.
 constexpr std::size_t k_equipment_name_max = 18;
 constexpr std::string_view k_sites_header = "resource,cost_musd,revenue_musd_year";
+constexpr std::string_view k_arsenals_header = "country,warheads";
+constexpr std::string_view k_council_header = "country,group,seat";
 constexpr std::string_view k_laws_header =
     "id,name,engine,political_capital_cost,lever_1,min_1,max_1,lever_2,min_2,max_2,"
     "gain_multiplier,lag_multiplier,approval_daily_delta,effect";
@@ -427,6 +431,61 @@ RulesLoadResult load_laws_csv(std::string_view text) {
   return {};
 }
 
+std::span<const StartingArsenal> starting_arsenals() noexcept { return store().arsenals; }
+
+RulesLoadResult load_arsenals_csv(std::string_view text) {
+  constexpr std::string_view file = "arsenals.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::string err;
+  if (!rows_of(text, k_arsenals_header, rows, err)) return fail(file, 0, err);
+  std::vector<StartingArsenal> arsenals;
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const auto& c = rows[r];
+    if (c.size() != 2 || c[0].empty()) return fail(file, r + 1, "needs a country and a number");
+    StartingArsenal a{c[0], 0.0};
+    if (!number(c[1], a.warheads)) return fail(file, r + 1, "bad number");
+    if (a.warheads < 1.0 || a.warheads > 1.0e5) return fail(file, r + 1, "value out of range");
+    for (const auto& other : arsenals) {
+      if (other.country == a.country) return fail(file, r + 1, "country listed twice");
+    }
+    arsenals.push_back(std::move(a));
+  }
+  store().arsenals = std::move(arsenals);
+  return {};
+}
+
+std::span<const UnMember> un_members() noexcept { return store().un; }
+
+RulesLoadResult load_council_csv(std::string_view text) {
+  constexpr std::string_view file = "council.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::string err;
+  if (!rows_of(text, k_council_header, rows, err)) return fail(file, 0, err);
+  std::vector<UnMember> members;
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const auto& c = rows[r];
+    if (c.size() != 3 || c[0].empty()) return fail(file, r + 1, "needs 3 columns");
+    UnMember m;
+    m.country = c[0];
+    m.group = UnGroup::Count;
+    for (std::size_t g = 0; g < static_cast<std::size_t>(UnGroup::Count); ++g) {
+      if (un_group_id(static_cast<UnGroup>(g)) == c[1]) m.group = static_cast<UnGroup>(g);
+    }
+    if (m.group == UnGroup::Count) return fail(file, r + 1, "unknown group " + c[1]);
+    m.permanent = c[2] == "permanent";
+    if (!m.permanent && !c[2].empty() &&
+        (!whole(c[2], m.until) || m.until < 2026 || m.until > 2100)) {
+      return fail(file, r + 1, "seat should be empty, permanent or a year");
+    }
+    for (const auto& other : members) {
+      if (other.country == m.country) return fail(file, r + 1, "country listed twice");
+    }
+    members.push_back(std::move(m));
+  }
+  store().un = std::move(members);
+  return {};
+}
+
 RulesLoadResult load_rules(const std::string& dir) {
   const auto read = [&](const char* name, std::string& out) {
     std::ifstream in(dir + "/" + name, std::ios::binary);
@@ -445,6 +504,8 @@ RulesLoadResult load_rules(const std::string& dir) {
   if (read("equipment.csv", text)) note(load_equipment_csv(text));
   if (read("laws.csv", text)) note(load_laws_csv(text));
   if (read("sites.csv", text)) note(load_sites_csv(text));
+  if (read("arsenals.csv", text)) note(load_arsenals_csv(text));
+  if (read("council.csv", text)) note(load_council_csv(text));
   if (read("tuning.csv", text)) note(load_tuning_csv(text));
   return first;
 }
@@ -453,6 +514,8 @@ void reset_rules() noexcept {
   auto& s = store();
   s.units = k_default_specs;
   s.sites = k_default_sites;
+  s.arsenals = default_starting_arsenals();
+  s.un = default_un_members();
   s.laws.assign(k_default_laws.begin(), k_default_laws.end());
   s.equipment_rows = default_equipment();
   s.equipment = catalogue_of(s.units, s.equipment_rows);
@@ -495,6 +558,23 @@ std::string sites_csv() {
   for (std::size_t k = 0; k < k_resource_kind_count; ++k) {
     const auto& s = store().sites[k];
     out += std::string(k_resource_ids[k]) + "," + num(s.cost_musd) + "," + num(s.revenue_musd_year) + "\n";
+  }
+  return out;
+}
+
+std::string arsenals_csv() {
+  std::string out = "# Starting nuclear arsenals (D-052).\n";
+  out += std::string(k_arsenals_header) + "\n";
+  for (const auto& a : store().arsenals) out += a.country + "," + num(a.warheads) + "\n";
+  return out;
+}
+
+std::string council_csv() {
+  std::string out = "# UN membership: regional group, and the council seat at the start (D-053).\n";
+  out += std::string(k_council_header) + "\n";
+  for (const auto& m : store().un) {
+    out += m.country + "," + std::string(un_group_id(m.group)) + "," +
+           (m.permanent ? "permanent" : m.until > 0 ? std::to_string(m.until) : "") + "\n";
   }
   return out;
 }

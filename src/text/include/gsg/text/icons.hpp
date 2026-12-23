@@ -25,6 +25,18 @@ enum class Icon : char32_t {
   TrendingDown = 0xEB42,   ///< trending-down: bad trend
   AlertTriangle = 0xEA06,  ///< alert-triangle: warning
   Target = 0xEB35,         ///< target: goal or focus
+  Tank = 0xED95,           ///< tank: armour
+  Truck = 0xEBC4,          ///< truck: mechanized troops
+  Squad = 0xFA21,          ///< users-group: infantry
+  Binoculars = 0xFEFE,     ///< binoculars: recon
+  Crosshair = 0xEC3E,      ///< crosshair: artillery
+  Rocket = 0xEC45,         ///< rocket: anti-tank weapons
+  School = 0xECF7,         ///< school: training
+  Certificate = 0xED76,    ///< certificate: a licence
+  Lock = 0xEAE2,           ///< lock: not open to you
+  Bread = 0xEFA3,          ///< bread: food
+  Store = 0xEA4E,          ///< building-store: the market
+  Clock = 0xEA70,          ///< clock: time left
 };
 
 /// Load the icon face (Tabler subset). Returns false and keeps icons disabled

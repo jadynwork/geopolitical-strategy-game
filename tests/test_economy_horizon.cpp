@@ -66,7 +66,10 @@ GSG_TEST(default_sliders_five_year_economy_stays_in_bounds) {
     const auto rows = gsg::data::load_statistics_file(
         (root.parent_path() / "statistics" / "indicators.csv").string(), error);
     GSG_EXPECT(error.empty());
-    const auto seeded = gsg::test::horizon::seed_new_game(sim.world(), rows);
+    const auto seeded = gsg::test::horizon::seed_new_game(
+        sim.world(), rows, *gsg::load_region_map((root / "region_geo.csv").string()));
+    // Every region but the Holy See, which has no outline in the border data.
+    GSG_EXPECT(seeded.goods + 1 >= sim.world().regions().size());
     GSG_EXPECT(seeded.external >= 150);
     // 116 countries have a sourced R&D share; the rest keep the neutral level.
     GSG_EXPECT(seeded.programs >= 100);

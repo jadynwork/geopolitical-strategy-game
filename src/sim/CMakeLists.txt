@@ -13,7 +13,9 @@ add_library(gsg_sim
   src/world_society.cpp
   src/world_gdp.cpp
   src/world_rebellion.cpp
+  src/civil_war.cpp
   src/world_resources.cpp
+  src/world_goods.cpp
   src/world_ai.cpp
   src/world_inertia.cpp
   src/world_assessment.cpp
@@ -23,6 +25,7 @@ add_library(gsg_sim
   src/rules.cpp
   src/tuning_registry.cpp
   src/war_support.cpp
+  src/sea.cpp
   src/settlement.cpp
   src/explain.cpp
   src/macro.cpp
@@ -35,6 +38,12 @@ add_library(gsg_sim
   src/vehicle_design.cpp
   src/company_quality.cpp
   src/diplomacy.cpp
+  src/arms_market.cpp
+  src/market.cpp
+  src/espionage.cpp
+  src/nuclear.cpp
+  src/reputation.cpp
+  src/world_bodies.cpp
   src/offers.cpp
 )
 

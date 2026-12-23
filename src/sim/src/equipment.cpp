@@ -3,6 +3,7 @@
 #include "forces_detail.hpp"
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/inertia.hpp"
+#include "gsg/sim/market.hpp"
 #include "gsg/sim/rules.hpp"
 #include "gsg/sim/vehicle_design.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -28,11 +29,17 @@ constexpr int k_no_limit = std::numeric_limits<int>::max() / 4;
   return e == c->second.end() ? nullptr : &e->second;
 }
 
-/// Sets of `id` the owner's companies use.
+/// Whose company this is: a hired one still belongs to its own country.
+[[nodiscard]] std::string_view home_of(const WorldState& w, const Company& c) noexcept {
+  const auto* h = w.market().find(c.id);
+  return h ? std::string_view(h->home) : std::string_view(c.owner);
+}
+
+/// Sets of `id` the owner's companies use, at home or lent out.
 [[nodiscard]] int issued(const WorldState& w, std::string_view country, const EquipmentSpec& s) noexcept {
   int n = 0;
   for (const auto& c : w.forces().companies()) {
-    if (c.owner == country && c.units[at(s.unit)] > 0 && company_equipment(c, s.unit).id == s.id) {
+    if (c.units[at(s.unit)] > 0 && home_of(w, c) == country && company_equipment(c, s.unit).id == s.id) {
       n += c.units[at(s.unit)];
     }
   }
@@ -201,9 +208,9 @@ int modern_built(const WorldState& w, std::string_view country) noexcept {
   return n;
 }
 
-double equipment_parts01(const WorldState& /*world*/, std::string_view /*owner*/,
-                         std::string_view /*id*/) noexcept {
-  return 1.0;
+double equipment_parts01(const WorldState& world, std::string_view owner,
+                         std::string_view id) noexcept {
+  return parts_supply(world, owner, id);
 }
 
 // ---------------------------------------------------------------- company
