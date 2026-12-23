@@ -160,6 +160,77 @@ struct CountryMenu {
   std::string target;
 };
 
+/// One thing a decision would bring: an icon and a few words.
+struct DecisionLine {
+  gsg::text::Icon icon = gsg::text::Icon::Target;
+  std::string text;
+  TextStyle tone = TextStyle::Body;
+};
+
+/// What the decision card says. `who` sits in the heading band beside the
+/// country's swatch, with `when` at its right.
+struct DecisionView {
+  std::string who;
+  std::string when;
+  gsg::text::Icon icon = gsg::text::Icon::Flag;
+  std::string title;   ///< what is on the table, in large type
+  std::string reason;  ///< why
+  std::vector<DecisionLine> lines;
+  std::string note;    ///< small print, what refusing costs
+  std::string accept = "Accept";
+  std::string decline = "Decline";
+  std::string later = "Decide later";
+};
+
+inline constexpr std::size_t k_decision_lines = 5;
+
+/// A card in the middle of the screen, over every page, for a choice someone
+/// else put to the player. Made once and hidden; `open_decision` fills it.
+struct DecisionCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId swatch = k_invalid_id;
+  WidgetId who = k_invalid_id;
+  WidgetId when = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId reason = k_invalid_id;
+  struct Line {
+    WidgetId icon = k_invalid_id;
+    WidgetId text = k_invalid_id;
+  };
+  std::array<Line, k_decision_lines> lines{};
+  WidgetId note = k_invalid_id;
+  WidgetId accept_btn = k_invalid_id;
+  WidgetId decline_btn = k_invalid_id;
+  WidgetId later_btn = k_invalid_id;
+  bool open = false;
+  /// The caller's id for what is being decided.
+  std::uint32_t subject = 0;
+};
+
+inline constexpr std::size_t k_offer_rows = 3;
+
+/// Open offers from other countries, under the Diplomacy card.
+struct OffersCard {
+  WidgetId panel = k_invalid_id;
+  WidgetId title = k_invalid_id;
+  WidgetId icon = k_invalid_id;
+  gsg::text::Icon glyph = gsg::text::Icon::Flag;
+  struct Row {
+    WidgetId swatch = k_invalid_id;
+    WidgetId text = k_invalid_id;
+    WidgetId when = k_invalid_id;
+    WidgetId button = k_invalid_id;
+  };
+  std::array<Row, k_offer_rows> rows{};
+};
+
+struct OfferRowView {
+  std::string text;
+  std::string when;
+  TextStyle when_tone = TextStyle::Muted;
+};
+
 inline constexpr std::size_t k_peace_rows = 5;
 
 /// Peace terms with the country on the Diplomacy page, shown only while the
@@ -358,7 +429,11 @@ struct PlayHud {
 
   CrisisCard crisis;
 
+  /// Hidden while nobody has an offer open.
+  OffersCard offers;
+
   CountryMenu country_menu;
+  DecisionCard decision;
 
   /// One column each.
   std::vector<PlayCard> military;
@@ -470,6 +545,21 @@ void close_country_menu(PlayHud& hud);
 
 /// True when (x, y) is over the open menu.
 [[nodiscard]] bool country_menu_contains(const PlayHud& hud, int x, int y);
+
+/// Fill the Offers card, oldest first; no rows hides it. Rows past
+/// k_offer_rows are dropped. The Diplomacy tab shows how many are open.
+void set_offers(PlayHud& hud, const std::vector<OfferRowView>& rows);
+
+/// Row of the Offers card whose button this is.
+[[nodiscard]] std::optional<std::size_t> offer_row_for_button(const PlayHud& hud, WidgetId id);
+
+/// Show the decision card, or refill it in place. `layout_play_hud` keeps it
+/// in the middle of the window.
+void open_decision(PlayHud& hud, std::uint32_t subject, const DecisionView& view);
+void close_decision(PlayHud& hud);
+
+/// True when (x, y), in window pixels, is over the open card.
+[[nodiscard]] bool decision_contains(const PlayHud& hud, int x, int y);
 
 /// Outcome line at the bottom of the menu (good = green, else red).
 void set_country_menu_result(PlayHud& hud, std::string_view text, bool good);

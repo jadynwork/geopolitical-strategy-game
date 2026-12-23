@@ -12,6 +12,7 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/offers.hpp"
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/war_support.hpp"
@@ -58,6 +59,7 @@ std::vector<TuningEntry> build() {
       {"AssessmentParams.k_rising_military", &AssessmentParams::k_rising_military},
       {"AssessmentParams.k_rising_full", &AssessmentParams::k_rising_full},
       {"AssessmentParams.k_allied_projection", &AssessmentParams::k_allied_projection},
+      {"AssessmentParams.k_allied_projection_far", &AssessmentParams::k_allied_projection_far},
       {"AssessmentParams.k_supplier_ratio", &AssessmentParams::k_supplier_ratio},
       {"CompanyParams.k_regular", &CompanyParams::k_regular},
       {"CompanyParams.k_veteran", &CompanyParams::k_veteran},
@@ -115,6 +117,24 @@ std::vector<TuningEntry> build() {
       {"DiplomacyParams.k_materials_gdp_share", &DiplomacyParams::k_materials_gdp_share},
       {"DiplomacyParams.k_deal_pact_discount", &DiplomacyParams::k_deal_pact_discount},
       {"DiplomacyParams.k_deal_relation_bonus", &DiplomacyParams::k_deal_relation_bonus},
+      {"OfferParams.k_regime_gap", &OfferParams::k_regime_gap},
+      {"OfferParams.k_trade_stance", &OfferParams::k_trade_stance},
+      {"OfferParams.k_trade_market", &OfferParams::k_trade_market},
+      {"OfferParams.k_trade_market_far", &OfferParams::k_trade_market_far},
+      {"OfferParams.k_trade_score", &OfferParams::k_trade_score},
+      {"OfferParams.k_alliance_threat", &OfferParams::k_alliance_threat},
+      {"OfferParams.k_alliance_invaded", &OfferParams::k_alliance_invaded},
+      {"OfferParams.k_alliance_neighbour", &OfferParams::k_alliance_neighbour},
+      {"OfferParams.k_alliance_enemy", &OfferParams::k_alliance_enemy},
+      {"OfferParams.k_alliance_score", &OfferParams::k_alliance_score},
+      {"OfferParams.k_alliance_grievance", &OfferParams::k_alliance_grievance},
+      {"OfferParams.k_alliance_worth", &OfferParams::k_alliance_worth},
+      {"OfferParams.k_alliance_min_relation", &OfferParams::k_alliance_min_relation},
+      {"OfferParams.k_short_days", &OfferParams::k_short_days},
+      {"OfferParams.k_goods_score", &OfferParams::k_goods_score},
+      {"OfferParams.k_goods_urgency", &OfferParams::k_goods_urgency},
+      {"OfferParams.k_alliance_priority", &OfferParams::k_alliance_priority},
+      {"OfferParams.k_decline_relation", &OfferParams::k_decline_relation},
       {"ExternalParams.k_export_price_elasticity", &ExternalParams::k_export_price_elasticity},
       {"ExternalParams.k_import_price_elasticity", &ExternalParams::k_import_price_elasticity},
       {"ExternalParams.k_export_income_elasticity", &ExternalParams::k_export_income_elasticity},
@@ -256,7 +276,9 @@ std::vector<TuningEntry> build() {
       {"InertiaParams.k_wear_depth_blocked", &InertiaParams::k_wear_depth_blocked},
       {"InertiaParams.k_labour_slack", &InertiaParams::k_labour_slack},
       {"InertiaParams.k_labour_slack_range", &InertiaParams::k_labour_slack_range},
-      {"InertiaParams.k_army_full_time", &InertiaParams::k_army_full_time},
+      {"InertiaParams.k_army_share_min", &InertiaParams::k_army_share_min},
+      {"InertiaParams.k_army_budget_min", &InertiaParams::k_army_budget_min},
+      {"InertiaParams.k_army_build_rate", &InertiaParams::k_army_build_rate},
       {"InertiaParams.k_site_depth", &InertiaParams::k_site_depth},
       {"InertiaParams.k_site_world_floor", &InertiaParams::k_site_world_floor},
       {"InertiaParams.k_site_share_up", &InertiaParams::k_site_share_up},
@@ -274,6 +296,7 @@ std::vector<TuningEntry> build() {
       {"LawParams.k_reserves_diversion", &LawParams::k_reserves_diversion},
       {"LawParams.k_professional_upkeep", &LawParams::k_professional_upkeep},
       {"LawParams.k_conscription_ceiling", &LawParams::k_conscription_ceiling},
+      {"LawParams.k_corridor_diversion", &LawParams::k_corridor_diversion},
       {"LawParams.k_forward_basing_projection", &LawParams::k_forward_basing_projection},
       {"LawParams.k_ai_law_reserve", &LawParams::k_ai_law_reserve},
       {"LawParams.k_ai_law_shock", &LawParams::k_ai_law_shock},

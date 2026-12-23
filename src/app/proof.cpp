@@ -204,6 +204,11 @@ struct Run {
   std::vector<gsg::StanceReason> reason_toward;  // and why, from the assessment at the end
   std::vector<double> military;  // every country's military slider at the end
   std::size_t ai_wars = 0;
+  /// Land neighbours at the end, and how many of them an attack would not pay
+  /// for (the pure war-readiness check, no dice), alone and with `ally`.
+  int neighbours = 0;
+  int deterred = 0;
+  int deterred_with_ally = 0;
 };
 
 [[nodiscard]] double owned_gdp(const WorldState& world, const std::string& id) {
@@ -283,7 +288,8 @@ private:
 };
 
 [[nodiscard]] Run play(const Pack& pack, std::uint64_t seed, const std::string& id,
-                       const Plan& plan, std::vector<int> days, const Events& events = {}) {
+                       const Plan& plan, std::vector<int> days, const Events& events = {},
+                       const std::string& ally = {}) {
   auto sim = new_game(pack, seed);
   auto& world = sim->world();
   world.set_scripted_laws(id);
@@ -320,6 +326,19 @@ private:
     run.reason_toward.push_back(gsg::assess_pair(world, all[k], *me, next_door, share).reason);
   }
   run.ai_wars = world.forces().war_declarations().size();
+  const auto count_deterred = [&] {
+    int n = 0;
+    for (const auto k : neighbours[mi]) {
+      n += gsg::war_readiness(world, all[k], *me).deterred ? 1 : 0;
+    }
+    return n;
+  };
+  run.neighbours = static_cast<int>(neighbours[mi].size());
+  run.deterred = count_deterred();
+  if (!ally.empty()) {
+    (void)world.set_alliance(id, ally, true);
+    run.deterred_with_ally = count_deterred();
+  }
   return run;
 }
 
@@ -552,7 +571,8 @@ int small(const Pack& pack, std::uint64_t seed) {
   const auto plan =
       join({raise(0, {{Lever::Stability, 0.4}, {Lever::Education, 0.4}, {Lever::Military, 0.3}}),
             enact(0, {"professional_army", "civil_service_reform"})});
-  const Run est = play(pack, seed, "EST", plan, {0, 365, k_days});
+  const Run est = play(pack, seed, "EST", plan, {0, 365, k_days}, {}, "USA");
+  const Run est_ctl = play(pack, seed, "EST", {}, {});
   const Run usa = play(pack, seed, "USA", plan, {0, 365});
   const Sample& est_end = est.at.at(k_days);
   const auto trust_gain = [](const Run& r) {
@@ -572,6 +592,14 @@ int small(const Pack& pack, std::uint64_t seed) {
   checks.push_back({"Estonia's new companies start at 20% experience or more by the end",
                     k_check_mass, est_end.new_company_experience >= 0.20,
                     fmt("%.2f", est_end.new_company_experience)});
+  // Deterrence: with one strong ally, attacking the built-up Estonia pays for
+  // no neighbour, while at least one could afford to attack it as it was.
+  checks.push_back({"with one ally every neighbour is deterred from attacking Estonia", k_check_ai,
+                    est.neighbours > 0 && est.deterred_with_ally == est.neighbours,
+                    fmt2("%.0f of %.0f", est.deterred_with_ally, est.neighbours)});
+  checks.push_back({"in the control at least one is not", k_check_ai,
+                    est_ctl.deterred < est_ctl.neighbours,
+                    fmt2("%.0f of %.0f deterred", est_ctl.deterred, est_ctl.neighbours)});
   // Mass costs: the USA carries more friction per unit of effort and waits
   // longer between laws.
   checks.push_back({"the USA's law cooldown is longer than Estonia's", k_check_mass,
