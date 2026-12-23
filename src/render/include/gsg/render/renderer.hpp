@@ -9,7 +9,7 @@
 
 #include "gsg/render/battle_gpu.hpp"
 #include "gsg/render/globe_gpu.hpp"
-#include "gsg/render/land_patch_loader.hpp"
+#include "gsg/render/ground_loader.hpp"
 
 #include <Windows.h>
 #include <d3d12.h>
@@ -95,29 +95,25 @@ public:
   void clear_globe_player_hl();
   void clear_globe_player_fill();
 
-  /// Terrain textures (world colour/elevation, active theater), the close-zoom
-  /// patch grid and sector borders. See GlobeGpu.
+  /// Terrain textures (world colour/elevation), the close-zoom patch grid, the
+  /// shapes of buildings and trees, and sector borders. See GlobeGpu.
   bool upload_globe_texture(GlobeTextureSlot slot, DXGI_FORMAT format,
                             int width, int height,
                             std::span<const GlobeGpuTextureMip> mips);
   void upload_globe_patch_grid(int cells);
+  void upload_globe_prop_meshes();
   void upload_globe_sector_lines(std::span<const GlobeGpuColorVertex> vertices,
                                  std::span<const std::uint32_t> indices);
   void clear_globe_sector_lines();
   void upload_globe_admin_lines(std::span<const GlobeGpuColorVertex> vertices,
                                 std::span<const std::uint32_t> indices);
   void clear_globe_admin_lines();
-  /// Buildings and trees of the active theater (see GlobeGpu::set_props).
-  void upload_globe_props(std::span<const GlobeGpuPropInstance> props,
-                          std::uint32_t building_count);
-  void clear_globe_props();
 
-  /// Loads the ground around the camera from another thread; the window then
-  /// swaps it in with show_globe_land_patch.
-  [[nodiscard]] LandPatchLoader make_land_patch_loader() const {
-    return LandPatchLoader(device_.Get());
-  }
+  /// Loads ground from another thread. The window then swaps it in with one of
+  /// the two below.
+  [[nodiscard]] GroundLoader make_ground_loader() const { return GroundLoader(device_.Get()); }
   void show_globe_land_patch(GlobeGpuLandPatch patch);
+  void show_globe_theater(GlobeGpuTheater theater);
 
   /// Upload a full-frame space backdrop (legacy screen-space underlay).
   /// Prefer upload_space_backdrop_* world meshes so the camera can orbit.

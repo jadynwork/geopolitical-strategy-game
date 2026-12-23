@@ -1734,6 +1734,17 @@ void GlobeGpu::write_null_srv(ID3D12Device* device, int slot) {
   device->CreateShaderResourceView(nullptr, &desc, h);
 }
 
+void GlobeGpu::write_srv(ID3D12Device* device, GlobeTextureSlot slot, ID3D12Resource* picture) {
+  const int index = static_cast<int>(slot);
+  if (!picture) {
+    write_null_srv(device, index);
+    return;
+  }
+  D3D12_CPU_DESCRIPTOR_HANDLE h = srv_heap_->GetCPUDescriptorHandleForHeapStart();
+  h.ptr += static_cast<SIZE_T>(index) * srv_stride_;
+  device->CreateShaderResourceView(picture, nullptr, h);
+}
+
 bool GlobeGpu::set_texture(ID3D12Device* device,
                            ID3D12GraphicsCommandList* upload_list,
                            GlobeTextureSlot slot, DXGI_FORMAT format, int width,
@@ -1921,47 +1932,26 @@ void add_prop_tree(std::vector<GlobeGpuVertex>& v, std::vector<std::uint32_t>& i
 
 }  // namespace
 
-void GlobeGpu::set_props(ID3D12Device* device, ID3D12GraphicsCommandList* upload_list,
-                         ID3D12CommandQueue* queue,
-                         std::span<const GlobeGpuPropInstance> props,
-                         std::uint32_t building_count) {
-  if (!pso_prop_ || !pso_prop_shadow_ || props.empty()) {
-    clear_props();
-    return;
+void GlobeGpu::set_prop_meshes(ID3D12Device* device, ID3D12GraphicsCommandList* upload_list,
+                               ID3D12CommandQueue* queue) {
+  std::vector<GlobeGpuVertex> verts;
+  std::vector<std::uint32_t> indices;
+  add_prop_box(verts, indices);
+  prop_box_indices_ = static_cast<UINT>(indices.size());
+  prop_tree_first_vertex_ = static_cast<UINT>(verts.size());
+  std::vector<std::uint32_t> tree_idx;
+  add_prop_tree(verts, tree_idx);
+  for (auto& i : tree_idx) {
+    i -= prop_tree_first_vertex_;  // drawn with a base vertex
   }
-  if (prop_mesh_.index_count == 0) {
-    std::vector<GlobeGpuVertex> verts;
-    std::vector<std::uint32_t> indices;
-    add_prop_box(verts, indices);
-    prop_box_indices_ = static_cast<UINT>(indices.size());
-    prop_tree_first_vertex_ = static_cast<UINT>(verts.size());
-    std::vector<std::uint32_t> tree_idx;
-    add_prop_tree(verts, tree_idx);
-    for (auto& i : tree_idx) {
-      i -= prop_tree_first_vertex_;  // drawn with a base vertex
-    }
-    prop_tree_indices_ = static_cast<UINT>(tree_idx.size());
-    indices.insert(indices.end(), tree_idx.begin(), tree_idx.end());
-    if (!upload_mesh(device, upload_list, queue, prop_mesh_, verts.data(),
-                     static_cast<UINT>(verts.size() * sizeof(GlobeGpuVertex)), indices.data(),
-                     static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-                     static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex))) {
-      prop_mesh_ = {};
-      return;
-    }
+  prop_tree_indices_ = static_cast<UINT>(tree_idx.size());
+  indices.insert(indices.end(), tree_idx.begin(), tree_idx.end());
+  if (!upload_mesh(device, upload_list, queue, prop_mesh_, verts.data(),
+                   static_cast<UINT>(verts.size() * sizeof(GlobeGpuVertex)), indices.data(),
+                   static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
+                   static_cast<UINT>(indices.size()), sizeof(GlobeGpuVertex))) {
+    prop_mesh_ = {};
   }
-  if (!upload_points(device, upload_list, queue, props_, props.data(),
-                     static_cast<UINT>(props.size_bytes()), static_cast<UINT>(props.size()),
-                     sizeof(GlobeGpuPropInstance))) {
-    props_ = {};
-    return;
-  }
-  prop_buildings_ = std::min<UINT>(building_count, static_cast<UINT>(props.size()));
-}
-
-void GlobeGpu::clear_props() {
-  props_.vertex_count = 0;
-  prop_buildings_ = 0;
 }
 
 void GlobeGpu::set_patch_grid(ID3D12Device* device,
@@ -2030,21 +2020,23 @@ void GlobeGpu::show_land_patch(ID3D12Device* device, GlobeGpuLandPatch patch) {
     return;
   }
   land_patch_ = std::move(patch);
-  constexpr int k_slot = static_cast<int>(GlobeTextureSlot::LandPatch);
-  if (!land_patch_.picture) {
-    write_null_srv(device, k_slot);
+  write_srv(device, GlobeTextureSlot::LandPatch, land_patch_.picture.Get());
+}
+
+void GlobeGpu::show_theater(ID3D12Device* device, GlobeGpuTheater theater) {
+  if (!ready_ || !device) {
     return;
   }
-  D3D12_CPU_DESCRIPTOR_HANDLE h = srv_heap_->GetCPUDescriptorHandleForHeapStart();
-  h.ptr += static_cast<SIZE_T>(k_slot) * srv_stride_;
-  device->CreateShaderResourceView(land_patch_.picture.Get(), nullptr, h);
+  theater_ = std::move(theater);
+  write_srv(device, GlobeTextureSlot::TheaterColor, theater_.color.Get());
+  write_srv(device, GlobeTextureSlot::TheaterHeight, theater_.height.Get());
 }
 
 void GlobeGpu::release_staging() {
   for (GpuMesh* mesh :
        {&sphere_, &borders_, &adm1_, &country_hl_, &region_hl_, &country_fill_,
         &region_fill_, &player_hl_, &player_fill_, &space_stars_, &space_orbits_, &space_sun_,
-        &space_sun_glow_, &space_bodies_, &space_rings_, &patch_, &sector_lines_,
+        &space_sun_glow_, &space_bodies_, &space_rings_, &patch_, &prop_mesh_, &sector_lines_,
         &admin_lines_}) {
     mesh->upload.Reset();
   }
@@ -2144,9 +2136,8 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   std::memcpy(packed.sun_pos, constants.sun_pos, sizeof(packed.sun_pos));
   const bool terrain_on = constants.terrain_on && has_texture(GlobeTextureSlot::WorldColor) &&
                           has_texture(GlobeTextureSlot::WorldTerrain);
-  const bool theater_on = terrain_on && constants.theater_on &&
-                          has_texture(GlobeTextureSlot::TheaterColor) &&
-                          has_texture(GlobeTextureSlot::TheaterHeight);
+  const bool theater_on =
+      terrain_on && constants.theater_on && theater_.color && theater_.height;
   const bool patch_on = terrain_on && constants.patch_on && patch_.index_count > 0;
   packed.pad_sun = constants.region_mode ? 1.f : 0.f;
   packed.terrain_a[0] = constants.lift_per_metre;
@@ -2312,22 +2303,21 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
     cmd->DrawIndexedInstanced(sphere_.index_count, 1, 0, 0, 0);
   }
   // Buildings and trees on the sector map, then their ground shadows.
-  if (theater_on && props_.vertex_count > 0 && prop_mesh_.index_count > 0 && pso_prop_ &&
+  if (theater_on && theater_.props && prop_mesh_.index_count > 0 && pso_prop_ &&
       pso_prop_shadow_ && constants.detail > 0.7f) {
-    const UINT trees = props_.vertex_count - prop_buildings_;
-    const D3D12_VERTEX_BUFFER_VIEW views[2] = {prop_mesh_.vbv, props_.vbv};
+    const D3D12_VERTEX_BUFFER_VIEW views[2] = {prop_mesh_.vbv, theater_.props_view};
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     cmd->IASetVertexBuffers(0, 2, views);
     cmd->IASetIndexBuffer(&prop_mesh_.ibv);
     for (ID3D12PipelineState* pso : {pso_prop_.Get(), pso_prop_shadow_.Get()}) {
       cmd->SetPipelineState(pso);
       cmd->OMSetStencilRef(1);
-      if (prop_buildings_ > 0) {
-        cmd->DrawIndexedInstanced(prop_box_indices_, prop_buildings_, 0, 0, 0);
+      if (theater_.buildings > 0) {
+        cmd->DrawIndexedInstanced(prop_box_indices_, theater_.buildings, 0, 0, 0);
       }
-      if (trees > 0) {
-        cmd->DrawIndexedInstanced(prop_tree_indices_, trees, prop_box_indices_,
-                                  static_cast<INT>(prop_tree_first_vertex_), prop_buildings_);
+      if (theater_.trees > 0) {
+        cmd->DrawIndexedInstanced(prop_tree_indices_, theater_.trees, prop_box_indices_,
+                                  static_cast<INT>(prop_tree_first_vertex_), theater_.buildings);
       }
     }
   }

@@ -647,6 +647,15 @@ void Renderer::upload_globe_patch_grid(int cells) {
   end_upload_list();
 }
 
+void Renderer::upload_globe_prop_meshes() {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  begin_upload_list();
+  globe_gpu_.set_prop_meshes(device_.Get(), command_list_.Get(), command_queue_.Get());
+  end_upload_list();
+}
+
 void Renderer::upload_globe_sector_lines(
     std::span<const GlobeGpuColorVertex> vertices,
     std::span<const std::uint32_t> indices) {
@@ -675,25 +684,20 @@ void Renderer::upload_globe_admin_lines(
 
 void Renderer::clear_globe_admin_lines() { globe_gpu_.clear_admin_lines(); }
 
-void Renderer::upload_globe_props(std::span<const GlobeGpuPropInstance> props,
-                                  std::uint32_t building_count) {
-  if (!globe_gpu_.ready()) {
-    return;
-  }
-  begin_upload_list();
-  globe_gpu_.set_props(device_.Get(), command_list_.Get(), command_queue_.Get(), props,
-                       building_count);
-  end_upload_list();
-}
-
-void Renderer::clear_globe_props() { globe_gpu_.clear_props(); }
-
 void Renderer::show_globe_land_patch(GlobeGpuLandPatch patch) {
   if (!globe_gpu_.ready()) {
     return;
   }
   wait_for_gpu();
   globe_gpu_.show_land_patch(device_.Get(), std::move(patch));
+}
+
+void Renderer::show_globe_theater(GlobeGpuTheater theater) {
+  if (!globe_gpu_.ready()) {
+    return;
+  }
+  wait_for_gpu();
+  globe_gpu_.show_theater(device_.Get(), std::move(theater));
 }
 
 void Renderer::clear_globe_player_hl() { globe_gpu_.clear_player_hl(); }

@@ -292,11 +292,11 @@ int main(int argc, char** argv) {
     const gsg::game::MapPlaces places(std::move(border_data),
                                       world_dir + "/observed/region_members.csv");
     log("admin areas: " + std::to_string(admin.size()));
-    gsg::app::TheaterStream stream(terrain, &features);
-    stream.set_admin(&admin);
 
     Gpu g = make_gpu(hardware);
-    gsg::app::LandPatchStream land(terrain, gsg::render::LandPatchLoader(g.device.Get()));
+    gsg::app::TheaterStream stream(terrain, &features, gsg::render::GroundLoader(g.device.Get()));
+    stream.set_admin(&admin);
+    gsg::app::LandPatchStream land(terrain, gsg::render::GroundLoader(g.device.Get()));
     land.set_admin(&admin);
     gsg::render::GlobeGpu globe;
     if (!globe.try_init(g.device.Get())) {
@@ -365,6 +365,7 @@ int main(int argc, char** argv) {
       globe.set_sphere(g.device.Get(), g.list.Get(), g.queue.Get(), v, mesh.indices);
       globe.set_patch_grid(g.device.Get(), g.list.Get(), g.queue.Get(),
                            gsg::app::k_terrain_patch_cells);
+      globe.set_prop_meshes(g.device.Get(), g.list.Get(), g.queue.Get());
       const auto& wc = terrain.world_color();
       const auto& wt = terrain.world_terrain();
       const auto wcm = gsg::app::texture_mips(wc);
@@ -471,7 +472,6 @@ int main(int argc, char** argv) {
     gsg::globe::SharedBorders shared_borders(places.regions());
     gsg::globe::RegionShapes region_shapes(places.regions());
 
-    std::string uploaded;
     for (const View& view : k_views) {
       gsg::globe::OrbitCamera camera;
       const auto dir = gsg::globe::lat_lon_to_unit(view.lat, view.lon);
@@ -508,31 +508,18 @@ int main(int argc, char** argv) {
       gsg::app::prepare_map_camera(camera, &terrain);
       region.update(camera);
 
-      const auto* theater = region.active() ? stream.update(camera, true) : nullptr;
-      region.set_theater(theater);
-      if (theater && theater->id != uploaded) {
-        g.open();
-        const auto cm = gsg::app::texture_mips(theater->color);
-        const auto hm = gsg::app::texture_mips(theater->height);
-        (void)globe.set_texture(g.device.Get(), g.list.Get(),
-                                gsg::render::GlobeTextureSlot::TheaterColor,
-                                gsg::app::dxgi_format(theater->color.format),
-                                theater->color.width, theater->color.height, cm);
-        (void)globe.set_texture(g.device.Get(), g.list.Get(),
-                                gsg::render::GlobeTextureSlot::TheaterHeight,
-                                gsg::app::dxgi_format(theater->height.format),
-                                theater->height.width, theater->height.height, hm);
-        std::uint32_t buildings = 0;
-        const auto props = gsg::app::prop_instances(*theater, buildings);
-        globe.set_props(g.device.Get(), g.list.Get(), g.queue.Get(), props, buildings);
-        log("props: " + std::to_string(buildings) + " buildings, " +
-            std::to_string(props.size() - buildings) + " trees" +
-            (globe.last_error().empty() ? std::string() : " (" + globe.last_error() + ")"));
-        g.submit_and_wait();
-        globe.release_staging();
-        uploaded = theater->id;
-        log(std::string("theater uploaded: ") + theater->id);
+      const gsg::terrain::Theater* theater = nullptr;
+      if (region.active()) {
+        auto arrived = stream.update(camera, true);
+        theater = stream.shown();
+        if (arrived) {
+          log("theater loaded: " + (theater ? theater->id : std::string("none")) + ", " +
+              std::to_string(arrived->buildings) + " buildings, " +
+              std::to_string(arrived->trees) + " trees");
+          globe.show_theater(g.device.Get(), std::move(*arrived));
+        }
       }
+      region.set_theater(theater);
 
       gsg::render::GlobeGpuConstants c{};
       const float aspect = static_cast<float>(k_width) / k_height;

@@ -11,7 +11,7 @@ add_library(gsg_render
   src/renderer.cpp
   src/globe_gpu.cpp
   src/battle_gpu.cpp
-  src/land_patch_loader.cpp
+  src/ground_loader.cpp
 )
 add_library(gsg::render ALIAS gsg_render)
 

@@ -29,8 +29,8 @@ GameApp::GameApp(gsg::platform::Window& window_in, gsg::render::Renderer& render
       roster(startup->roster),
       country_choices(startup->country_choices),
       use_gpu(renderer.try_init_globe_gpu()),
-      theater_stream(startup->terrain, &startup->features),
-      land_stream(startup->terrain, renderer.make_land_patch_loader()),
+      theater_stream(startup->terrain, &startup->features, renderer.make_ground_loader()),
+      land_stream(startup->terrain, renderer.make_ground_loader()),
       debt_index(load_stat_index(GSG_DEFAULT_WORLD_DIR, "gov_gross_debt_pct_gdp")),
       gdp_pc_index(load_stat_index(GSG_DEFAULT_WORLD_DIR, "gdp_per_capita_usd")),
       sim(paused_config()),
@@ -71,6 +71,7 @@ GameApp::GameApp(gsg::platform::Window& window_in, gsg::render::Renderer& render
               gsg::app::dxgi_format(wt.format), wt.width, wt.height,
               gsg::app::texture_mips(wt));
       renderer.upload_globe_patch_grid(gsg::app::k_terrain_patch_cells);
+      renderer.upload_globe_prop_meshes();
       std::cerr << (ok ? "GPU terrain globe enabled\n"
                        : "GPU terrain upload failed; plain globe\n");
     }
