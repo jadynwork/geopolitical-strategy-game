@@ -415,8 +415,16 @@ void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& worl
   if (refresh_crisis_notice(hud, world)) {
     return;
   }
-  constexpr std::uint64_t k_notice_days = 30;
+  // Hired troops that went home, or did not make it.
+  constexpr std::uint64_t k_contract_days = 14;
   const auto today = world.forces().day();
+  if (const std::string ended =
+          market_news(world, today > k_contract_days ? today - k_contract_days : 0);
+      !ended.empty()) {
+    gsg::ui::set_notice(hud, ended);
+    return;
+  }
+  constexpr std::uint64_t k_notice_days = 30;
   const gsg::MilestoneEvent* pick = nullptr;
   for (const auto& e : world.milestones()) {
     if (today > e.day + k_notice_days) {

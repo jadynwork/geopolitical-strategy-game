@@ -14,6 +14,7 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/market.hpp"
 #include "gsg/sim/offers.hpp"
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/settlement.hpp"
@@ -119,6 +120,25 @@ std::vector<TuningEntry> build() {
       {"DiplomacyParams.k_materials_gdp_share", &DiplomacyParams::k_materials_gdp_share},
       {"DiplomacyParams.k_deal_pact_discount", &DiplomacyParams::k_deal_pact_discount},
       {"DiplomacyParams.k_deal_relation_bonus", &DiplomacyParams::k_deal_relation_bonus},
+      {"MarketParams.k_distrust_relation", &MarketParams::k_distrust_relation},
+      {"MarketParams.k_partner_relation", &MarketParams::k_partner_relation},
+      {"MarketParams.k_basic_price", &MarketParams::k_basic_price},
+      {"MarketParams.k_ally_price", &MarketParams::k_ally_price},
+      {"MarketParams.k_hire_fee_share", &MarketParams::k_hire_fee_share},
+      {"MarketParams.k_hire_min_strength", &MarketParams::k_hire_min_strength},
+      {"MarketParams.k_hire_loss_relation", &MarketParams::k_hire_loss_relation},
+      {"MarketParams.k_ai_hire_reserve", &MarketParams::k_ai_hire_reserve},
+      {"MarketParams.k_ai_goods_days", &MarketParams::k_ai_goods_days},
+      {"MarketParams.k_ai_goods_reserve", &MarketParams::k_ai_goods_reserve},
+      {"MarketParams.k_gear_markup", &MarketParams::k_gear_markup},
+      {"MarketParams.k_export_share", &MarketParams::k_export_share},
+      {"MarketParams.k_licence_price_sets", &MarketParams::k_licence_price_sets},
+      {"MarketParams.k_arming_enemy_relation", &MarketParams::k_arming_enemy_relation},
+      {"MarketParams.k_parts_loss", &MarketParams::k_parts_loss},
+      {"MarketParams.k_parts_days", &MarketParams::k_parts_days},
+      {"MarketParams.k_trainer_musd", &MarketParams::k_trainer_musd},
+      {"MarketParams.k_trainer_gain", &MarketParams::k_trainer_gain},
+      {"MarketParams.k_trainer_experience", &MarketParams::k_trainer_experience},
       {"OfferParams.k_regime_gap", &OfferParams::k_regime_gap},
       {"OfferParams.k_trade_stance", &OfferParams::k_trade_stance},
       {"OfferParams.k_trade_market", &OfferParams::k_trade_market},

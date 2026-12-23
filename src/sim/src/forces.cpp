@@ -4,6 +4,7 @@
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/goods.hpp"
+#include "gsg/sim/market.hpp"
 #include "gsg/sim/rules.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/supply.hpp"
@@ -513,8 +514,12 @@ void remove_dead_companies(WorldState& w) {
   if (gone.empty()) return;
   cs.erase(std::remove_if(cs.begin(), cs.end(), dead), cs.end());
   for (const auto& c : gone) {
-    f.fallen().push_back({f.day(), c.owner, c.name, c.region, c.experience, c.battles, c.wins});
-    settle_arsenal(w, c.owner);
+    // A hired company is its own country's loss, and far from its people.
+    const auto* hired = w.market().find(c.id);
+    const std::string home = hired ? hired->home : c.owner;
+    f.fallen().push_back({f.day(), home, c.name, c.region, c.experience, c.battles, c.wins});
+    settle_arsenal(w, home);
+    if (hired) continue;
     const auto tier = company_tier(c);
     if (tier < CompanyTier::Veteran) continue;
     const bool elite = tier == CompanyTier::Elite;
@@ -964,6 +969,7 @@ ForcesError check_own_region(const WorldState& w, std::string_view country, std:
 ForcesError check_refit(const WorldState& w, const Company* c) {
   if (!c) return ForcesError::UnknownCompany;
   if (c->engagement != 0) return ForcesError::InCombat;
+  if (w.market().find(c->id)) return ForcesError::NotOwner;  // hired: not ours to change
   return check_own_region(w, c->owner, c->region);
 }
 
@@ -2153,15 +2159,16 @@ std::optional<WarDeclaration> ai_war_decision(
 }
 
 /// D-055: an AI country lives by the same rules. It refills battered
-/// companies, favors its best one, and in peace gives that one the modern
-/// sets its industry can build, one unit type at a time.
+/// companies, favors its best one, and gives that one modern sets, one unit
+/// type at a time: what its industry can build in peace, what it bought
+/// abroad at any time.
 void ai_tend_companies(WorldState& world, const std::string& country, bool at_war) {
   auto& f = world.forces();
   std::uint32_t best = 0;
   double best_experience = -1.0;
   std::vector<std::uint32_t> own;
   for (const auto& c : f.companies()) {
-    if (c.owner != country) continue;
+    if (c.owner != country || world.market().find(c.id)) continue;
     own.push_back(c.id);
     if (c.experience > best_experience) {
       best_experience = c.experience;
@@ -2176,23 +2183,24 @@ void ai_tend_companies(WorldState& world, const std::string& country, bool at_wa
       (void)refill_company(world, id);
     }
   }
-  if (at_war) return;
   const auto* owner = world.find_country(country);
   const double per_musd = money_per_musd(world, country);
-  double top_cost = 0.0;
+  double top_cost = -1.0;  // sets it has bought cost nothing to issue
   UnitKind top = UnitKind::Rifle;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
     const auto kind = static_cast<UnitKind>(k);
     const auto& next = equipment_of(kind, k_generation_modern);
     if (next.generation != k_generation_modern) continue;
     const auto q = refit_quote(world, best, kind, next.id);
+    // At war it only hands out sets it already has.
+    if (at_war && q.from_stock < q.sets) continue;
     if (q.error == ForcesError::None && q.cost_musd > top_cost &&
         owner->treasury > q.cost_musd * per_musd * CompanyParams::k_ai_gear_reserve) {
       top_cost = q.cost_musd;
       top = kind;
     }
   }
-  if (top_cost > 0.0) {
+  if (top_cost >= 0.0) {
     (void)refit_company(world, best, top, equipment_of(top, k_generation_modern).id);
   }
 }

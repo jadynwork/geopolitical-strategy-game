@@ -49,6 +49,8 @@
 
 #include "gsg/sim/world_state.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -155,6 +157,28 @@ struct ResourceDeal {
 };
 [[nodiscard]] ResourceDeal plan_resource_deal(const WorldState& world, std::string_view seller,
                                               std::string_view buyer, DealGood good);
+/// Every country's stores and economy, read in one pass over the regions, so
+/// the market can price thousands of pairs without walking the map for each.
+struct GoodsBook {
+  static constexpr std::size_t k_goods = static_cast<std::size_t>(DealGood::Count);
+  struct Row {
+    double gdp = 0.0;
+    std::array<double, k_goods> stock{};
+    std::array<double, k_goods> use{};    ///< a day
+    std::array<double, k_goods> spare{};  ///< above k_deal_seller_keep_days
+    std::array<double, k_goods> room{};   ///< below k_deal_buyer_target_days
+  };
+  std::vector<Row> rows;  ///< in the order of WorldState::countries()
+};
+[[nodiscard]] GoodsBook goods_book(const WorldState& world);
+/// The same deal as plan_resource_deal below, priced from the book. `seller`
+/// and `buyer` are positions in WorldState::countries().
+[[nodiscard]] ResourceDeal plan_resource_deal(const WorldState& world, const GoodsBook& book,
+                                              std::size_t seller, std::size_t buyer,
+                                              DealGood good);
+/// The smallest deal worth making for this buyer, in units of the good.
+[[nodiscard]] double smallest_deal(const GoodsBook& book, std::size_t buyer,
+                                   DealGood good) noexcept;
 /// What `country` uses of a good in a day.
 [[nodiscard]] double daily_use_of(const WorldState& world, std::string_view country,
                                   DealGood good) noexcept;

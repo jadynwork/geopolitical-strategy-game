@@ -389,10 +389,9 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
   return place_laws(hud, x, bottom + k_card_gap, w);
 }
 
-/// Cards side by side, all as tall as the tallest.
+/// Cards side by side, all as tall as the tallest, and at least `h`.
 int place_cards(PlayHud& hud, const std::vector<PlayCard>& cards, int x, int y,
-                int w) {
-  int h = 0;
+                int w, int h = 0) {
   for (const PlayCard& card : cards) {
     h = std::max(h, card_height(hud, card));
   }
@@ -898,7 +897,9 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       }
       break;
     case PlayTab::Trade:
-      hud.page_bottom = place_cards(hud, hud.trade, k_margin, top, page_w);
+      hud.page_bottom = place_market_page(hud, k_margin, top, page_w);
+      (void)place_cards(hud, hud.trade, hud.market_strip.x, hud.market_strip.y,
+                        hud.market_strip.width, hud.market_strip.height);
       break;
   }
   place_decision(hud, width, height);
@@ -1301,7 +1302,7 @@ PlayHud build_play_hud(int width, int height) {
   static constexpr std::pair<const char*, Icon> k_tabs[] = {
       {"Map", Icon::Target},     {"Policy", Icon::Scale},
       {"Military", Icon::Shield}, {"Diplomacy", Icon::Flag},
-      {"Trade", Icon::ArrowsExchange},
+      {"Market", Icon::Store},
   };
   static_assert(std::size(k_tabs) == k_play_tab_count);
   for (std::size_t i = 0; i < k_play_tab_count; ++i) {
@@ -1403,13 +1404,15 @@ PlayHud build_play_hud(int width, int height) {
   }
   claim_page(PlayTab::Military);
 
-  // P3e: goods in and out, supply chains, and what makes them resilient.
-  hud.trade.push_back(card("Goods trade", Icon::Scale, 1, {}, {"Exports", "Imports"}));
-  hud.trade.push_back(card("Supply chains", Icon::Package, 1, {},
-                           {"Factory supplies", "Supplies cut off"}));
-  hud.trade.push_back(card("Resilience", Icon::Factory, 1, {},
-                           {"Industry", "Can switch supplier"}));
+  // Under the market: goods in and out, and how safe the supply chains are.
+  hud.trade.push_back(card("Your trade", Icon::ArrowsExchange, 4,
+                           {{Icon::TrendingUp, "Exports"},
+                            {Icon::Package, "Imports"},
+                            {Icon::Factory, "Factory supplies"},
+                            {Icon::Shield, "Can switch supplier"}},
+                           {}));
   claim_page(PlayTab::Trade);
+  build_market_page(hud);
 
   hud.diplo_panel = panel();
   hud.diplo_swatch = swatch();

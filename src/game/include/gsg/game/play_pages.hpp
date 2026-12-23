@@ -2,6 +2,7 @@
 #pragma once
 
 #include "gsg/game/hud.hpp"
+#include "gsg/game/market.hpp"
 #include "gsg/game/offers.hpp"
 #include "gsg/game/menus.hpp"
 #include "gsg/game/policy.hpp"

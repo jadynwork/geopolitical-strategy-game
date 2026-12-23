@@ -879,3 +879,35 @@ that runs dry.
 Reopen when use per person differs between rich and poor countries (today it is
 the same everywhere, so rich importers look less dependent than they are), or when
 coal is split from minerals: it counts as a material here, not as energy.
+
+## D-060: The Trade page becomes a market (2026-12-22)
+
+Jadyn: "you can trade with other nations dependant upon your relationship with
+them. We should whip up a whole marketplace tab. Could also include
+tech/vehicles/specialized units in the trade area. Tie those together somehow."
+
+**Decided (Jadyn):** a marketplace tab, trade that depends on the relationship,
+and tech, vehicles and specialized units traded there alongside goods.
+
+**Proposal** (Claude's, built this way until Jadyn says otherwise):
+
+- **One place to trade.** The Market replaces the Trade page, and the country
+  menu's buy and sell rows become one that opens the market on that country.
+- **Four terms.** Closed (war, sanctions, cold relations, or fighting the
+  seller's friend), stranger (equipment at a 25% markup), partner (a trade
+  agreement or relations of 0.35: list price, troops and trainers), ally (10%
+  less, and licences).
+- **Dependence.** Foreign equipment needs the seller's spare parts. Fall out
+  with the seller and those sets lose up to half their strength over 120 days.
+  A licence ends that.
+- **Same rules for everyone.** AI countries buy goods, equipment, trainers,
+  licences and troops from each other. They never sell to or buy from the
+  player unasked.
+
+Strangers sell modern sets, not older ones as first proposed: every country can
+already build basic and standard sets (D-055), so nobody would buy them.
+
+Full note: `docs/decisions/2026-12-22-market.md`. Reopen when R&D designs exist
+(they are extra rows in the equipment catalogue, with a maker), or when AI
+countries should ask the player for arms.
+

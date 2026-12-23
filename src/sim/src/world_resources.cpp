@@ -251,6 +251,7 @@ void WorldState::apply_international_trade_day() noexcept {
   for (auto& country : countries_) {
     country.last_trade_balance = 0.0;
     country.period.trade = 0.0;
+    country.period.deals = 0.0;
     country.period.trade_borrowing = 0.0;
     country.last_food_exported = 0.0;
     country.last_food_imported = 0.0;

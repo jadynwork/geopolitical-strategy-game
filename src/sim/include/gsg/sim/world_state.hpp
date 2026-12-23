@@ -9,6 +9,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/market.hpp"
 #include "gsg/sim/offers.hpp"
 #include "gsg/sim/rng.hpp"
 
@@ -1115,6 +1116,9 @@ struct EconomyPeriod {
   double debt_repayment{0.0};
   double borrowing{0.0};
   double trade{0.0};
+  /// Of `trade`, single payments: a goods deal, an arms order, a hiring fee.
+  /// Not a flow to count by the year.
+  double deals{0.0};
   double trade_borrowing{0.0};
   /// Stage 2: real value of debt lost to inflation this day (debt is nominal).
   double debt_inflation_erosion{0.0};
@@ -1657,10 +1661,14 @@ public:
   /// What AI countries have offered the player (offers.hpp).
   [[nodiscard]] const OffersState& offers() const noexcept { return offers_; }
   [[nodiscard]] OffersState& offers() noexcept { return offers_; }
+  /// Contracts signed on the market (market.hpp).
+  [[nodiscard]] const MarketState& market() const noexcept { return market_; }
+  [[nodiscard]] MarketState& market() noexcept { return market_; }
 
   void clear() noexcept {
     forces_.clear();
     offers_ = {};
+    market_ = {};
     countries_.clear();
     regions_.clear();
     relations_.clear();
@@ -1758,7 +1766,8 @@ public:
            a.alliances_ == b.alliances_ && a.sanctions_ == b.sanctions_ &&
            a.wars_ == b.wars_ && a.trade_pacts_ == b.trade_pacts_ &&
            a.player_country_id_ == b.player_country_id_ &&
-           a.forces_ == b.forces_ && a.offers_ == b.offers_;
+           a.forces_ == b.forces_ && a.offers_ == b.offers_ &&
+           a.market_ == b.market_;
   }
 
 private:
@@ -1791,6 +1800,7 @@ private:
   std::string player_country_id_;
   ForcesState forces_;
   OffersState offers_;
+  MarketState market_;
 };
 
 } // namespace gsg

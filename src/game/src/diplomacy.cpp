@@ -1,5 +1,6 @@
 #include "gsg/game/diplomacy.hpp"
 
+#include "gsg/game/market.hpp"
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
@@ -405,25 +406,9 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
 
 namespace {
 
-/// The good a resource deal moves, and whether the player sells it.
-struct Deal {
-  gsg::DealGood good;
-  bool sell;
-  const char* name;
-};
-
-[[nodiscard]] std::optional<Deal> deal_of(gsg::DiploAction action) {
-  using A = gsg::DiploAction;
-  using G = gsg::DealGood;
-  switch (action) {
-    case A::SellFood: return Deal{G::Food, true, "food"};
-    case A::SellEnergy: return Deal{G::Energy, true, "energy"};
-    case A::SellMaterials: return Deal{G::Materials, true, "materials"};
-    case A::BuyFood: return Deal{G::Food, false, "food"};
-    case A::BuyEnergy: return Deal{G::Energy, false, "energy"};
-    case A::BuyMaterials: return Deal{G::Materials, false, "materials"};
-    default: return std::nullopt;
-  }
+/// Selling or buying goods, which the Market page handles.
+[[nodiscard]] bool moves_goods(gsg::DiploAction action) noexcept {
+  return action >= gsg::DiploAction::SellFood && action <= gsg::DiploAction::BuyMaterials;
 }
 
 /// What an open action does, in a few words.
@@ -432,11 +417,6 @@ struct Deal {
   using A = gsg::DiploAction;
   const bool allied = world.allied(me.id, target);
   const auto money = [&](double units) { return format_money(treasury_musd(world, me, units)); };
-  if (const auto deal = deal_of(option.action)) {
-    const auto plan = deal->sell ? gsg::plan_resource_deal(world, me.id, target, deal->good)
-                                 : gsg::plan_resource_deal(world, target, me.id, deal->good);
-    return deal->sell ? "Earns " + money(plan.proceeds) : "Costs " + money(plan.price);
-  }
   switch (option.action) {
     case A::ImproveRelations: return "They slowly warm to you";
     case A::StopImproving: return allied ? "Ends the alliance" : "Back to neutral";
@@ -500,6 +480,18 @@ std::vector<gsg::ui::CountryMenuEntry> country_menu_entries(const gsg::WorldStat
   }
   const bool wartime = world.at_war(me->id, target);
   for (const auto& option : gsg::diplomacy_options(world, me->id, target)) {
+    // Buying and selling happens on the Market page, one line for all of it.
+    if (moves_goods(option.action)) {
+      if (option.action == gsg::DiploAction::SellFood && world.can_trade(me->id, target)) {
+        gsg::ui::CountryMenuEntry market;
+        market.label = "Open the market";
+        market.enabled = true;
+        market.action = k_open_market_action;
+        market.detail = "Buy from them or sell to them";
+        out.push_back(std::move(market));
+      }
+      continue;
+    }
     // Goodwill and harsh words mean nothing to a country you are fighting.
     if (wartime && (option.action == gsg::DiploAction::SendAid ||
                     option.action == gsg::DiploAction::Denounce ||
@@ -550,10 +542,6 @@ std::string country_action_text(const gsg::WorldState& world, const std::string&
     return result.message;
   }
   const std::string them = name_of(world, target);
-  if (const auto deal = deal_of(action)) {
-    return std::string(deal->sell ? "Sold " : "Bought ") + deal->name +
-           (deal->sell ? " to " : " from ") + them;
-  }
   return action == gsg::DiploAction::SendAid ? "Aid sent to " + them : result.message;
 }
 

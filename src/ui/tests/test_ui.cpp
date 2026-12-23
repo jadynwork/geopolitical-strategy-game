@@ -919,7 +919,7 @@ void test_military_and_trade_pages() {
   for (const auto tab : {gsg::ui::PlayTab::Military, gsg::ui::PlayTab::Trade}) {
     layout_at_720(hud, tab);
     const auto& cards = tab == gsg::ui::PlayTab::Military ? hud.military : hud.trade;
-    expect(cards.size() == (tab == gsg::ui::PlayTab::Military ? 2u : 3u), "page has its cards");
+    expect(cards.size() == (tab == gsg::ui::PlayTab::Military ? 2u : 1u), "page has its cards");
     for (std::size_t i = 0; i < cards.size(); ++i) {
       expect_card(hud, cards[i], tab == gsg::ui::PlayTab::Military ? "military" : "trade");
       if (i > 0) {
@@ -930,6 +930,114 @@ void test_military_and_trade_pages() {
     expect(!shown_widget(hud, hud.policy_sections[0].panel) && !shown_widget(hud, hud.country.panel),
            "page hides the other pages' cards");
   }
+}
+
+/// A Market page as full as it gets, with long names.
+gsg::ui::MarketView full_market(std::size_t items) {
+  gsg::ui::MarketView view;
+  for (std::size_t i = 0; i < items; ++i) {
+    view.items.push_back({gsg::text::Icon::Tank, "Self-propelled artillery", "You have 1,240",
+                          gsg::ui::TextStyle::Muted, "$12.4B",
+                          "from Democratic Republic of the Congo"});
+  }
+  view.title = "Self-propelled artillery";
+  view.note = "Hits hard from far away and keeps up with the tanks it covers";
+  for (std::size_t i = 0; i < gsg::ui::k_market_rows; ++i) {
+    gsg::ui::MarketRowView row;
+    row.who = "Democratic Republic of the Congo";
+    row.what = "Partner, 120 men, 180 days";
+    if (i % 2 == 0) {
+      row.price = "$12.4B";
+      row.action = "Hire";
+    } else {
+      row.reason = "You are fighting their friend";
+    }
+    view.rows.push_back(row);
+  }
+  view.more = "1 to 8 of 24";
+  for (std::size_t i = 0; i < gsg::ui::k_market_deals; ++i) {
+    view.deals.push_back({gsg::text::Icon::Squad, gsg::ui::TextStyle::Accent,
+                          "3rd Mechanized Company, from Democratic Republic of the Congo",
+                          "180 days", "Send home"});
+  }
+  return view;
+}
+
+void test_market_page() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  fill_sample_labels(hud);
+  const auto& page = hud.market;
+  using What = gsg::ui::MarketClick::What;
+  for (const std::size_t items : {std::size_t{1}, std::size_t{3}, std::size_t{6},
+                                  gsg::ui::k_market_items}) {
+    gsg::ui::set_market(hud, full_market(items));
+    layout_at_720(hud, gsg::ui::PlayTab::Trade);
+    const auto* counter = widget_of(hud, page.counter);
+    const auto* deals = widget_of(hud, page.deals_panel);
+    expect_in_window(counter, "market counter fits a 1280x720 window");
+    expect_in_window(deals, "agreed deals fit a 1280x720 window");
+    expect_clear(counter, deals, "agreed deals sit under the counter");
+    expect_clear(widget_of(hud, hud.trade[0].panel), deals, "trade figures sit beside the deals");
+    for (const auto id : page.aisles) {
+      expect_in_window(widget_of(hud, id), "aisles fit the window");
+      expect_clear(widget_of(hud, id), widget_of(hud, page.buy_btn), "aisles are clear of Buy");
+    }
+    for (std::size_t i = 0; i < page.items.size(); ++i) {
+      const auto& item = page.items[i];
+      const auto* card = widget_of(hud, item.button);
+      expect(shown_widget(hud, item.button) == (i < items), "only cards with something show");
+      if (i >= items) continue;
+      expect_clear(card, counter, "shelf is clear of the counter");
+      const gsg::ui::WidgetId stack[] = {item.name, item.have, item.price, item.from};
+      for (std::size_t k = 0; k < std::size(stack); ++k) {
+        expect_inside(card, widget_of(hud, stack[k]), "card text stays inside its card");
+        expect_clear(widget_of(hud, item.icon), widget_of(hud, stack[k]), "card text is clear of the icon");
+        if (k > 0) {
+          expect_clear(widget_of(hud, stack[k - 1]), widget_of(hud, stack[k]),
+                       "card lines do not overlap");
+        }
+      }
+      if (i > 0) {
+        expect_clear(widget_of(hud, page.items[i - 1].button), card, "cards do not overlap");
+      }
+      // The text on a card does not take the click from it.
+      const auto& name = widget_of(hud, item.name)->bounds;
+      const auto hit = hud.ui.hit_test(name.x + 2, name.y + 2);
+      const auto click = hit ? gsg::ui::market_click(hud, *hit) : std::nullopt;
+      expect(click && click->what == What::Item && click->index == i, "a card is one button");
+    }
+    for (const auto& row : page.rows) {
+      const bool open = shown_widget(hud, row.button);
+      expect(open != shown_widget(hud, row.reason), "a row has a button or the reason it is closed");
+      const auto* last = widget_of(hud, open ? row.price : row.lock);
+      const auto* end = widget_of(hud, open ? row.button : row.reason);
+      expect_inside(counter, end, "rows stay inside the counter");
+      expect_clear(widget_of(hud, row.who), widget_of(hud, row.what), "who and what are apart");
+      expect_clear(widget_of(hud, row.what), last, "what is clear of the price");
+      expect_clear(last, end, "price is clear of the button");
+      expect_clear(end, widget_of(hud, page.more_btn), "rows are clear of More");
+    }
+    for (const auto& deal : page.deals) {
+      expect_inside(deals, widget_of(hud, deal.button), "deals stay inside their card");
+      expect_clear(widget_of(hud, deal.text), widget_of(hud, deal.when), "deal text is clear of its days");
+      expect_clear(widget_of(hud, deal.when), widget_of(hud, deal.button), "days are clear of the button");
+    }
+  }
+
+  auto view = full_market(2);
+  view.rows.clear();
+  view.more.clear();
+  view.deals.clear();
+  view.none = "Nobody is selling";
+  gsg::ui::set_market(hud, view);
+  layout_at_720(hud, gsg::ui::PlayTab::Trade);
+  expect(!shown_widget(hud, page.rows[0].button) && !shown_widget(hud, page.more_btn) &&
+             !shown_widget(hud, page.deals[0].text),
+         "an empty counter shows no rows");
+  expect(widget_of(hud, page.none)->text == "Nobody is selling", "and says why");
+  layout_at_720(hud, gsg::ui::PlayTab::Policy);
+  expect(!shown_widget(hud, page.counter) && !shown_widget(hud, page.items[0].button),
+         "the market stays on its own page");
 }
 
 void test_window_scale() {
@@ -1025,6 +1133,7 @@ void test_play_hud_layout() {
   test_country_menu();
   test_company_list();
   test_military_and_trade_pages();
+  test_market_page();
   test_window_scale();
   test_hidden_parts_close_up();
   test_legend_clear_of_cards();

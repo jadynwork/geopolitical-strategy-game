@@ -26,7 +26,7 @@ void refresh_country_card(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
 /// The player's country at the left of the top bar.
 void refresh_player_badge(gsg::ui::PlayHud& hud, const gsg::WorldState& world);
 
-/// Military and Trade pages: the player's latest figures.
+/// The Military page, and the trade figures on the Market page.
 void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world);
 
 } // namespace gsg::game
