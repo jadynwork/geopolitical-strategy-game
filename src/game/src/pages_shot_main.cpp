@@ -71,6 +71,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   sim.world().forces().set_map(gsg::load_region_map(world_dir + "/region_geo.csv"));
+  (void)sim.world().seed_goods_output(*sim.world().forces().map());
   gsg::seed_starting_forces(sim.world());
   gsg::ui::SimTimeController sim_time(cfg.start_date);
 

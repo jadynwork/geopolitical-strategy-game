@@ -676,7 +676,8 @@ struct ForcesParams {
   /// battle, on top of D-022's vehicle losses.
   static inline double k_ammo_per_soldier_battle = 0.004;
   static inline double k_ammo_per_battery_battle = 0.5;
-  /// A national stock under this share of its default (100 a region) leaves
+  /// A national stock under this share of its reference (a day of the
+  /// country's own use, army_reference_stock in goods.hpp) leaves
   /// armies short: hungry troops count as under-supplied for morale and
   /// attrition, and short ammunition weakens a company in battle down to
   /// k_ammo_floor of its strength with none at all.

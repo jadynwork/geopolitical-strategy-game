@@ -863,3 +863,44 @@ no records.
 **Next.** A vehicle designer: research opens generations, and the player trades
 firepower, armor and speed within a budget. Designs become rows beside the ones
 in `equipment.csv`.
+## D-059: Real shortages and surpluses (2026-12-23)
+
+Every country made more food, energy and materials than it used. In a two-year
+game as France all 195 were past 120 days of stock by day 180, which is where
+governments stop buying, so goods deals dried up after four months.
+
+- **Output follows the land.** In a new game a country makes `base + gain ·
+  richness ^ power` of its own use: food from arable land per person, energy from
+  oil and gas, materials from minerals and timber (`region_geo.csv`). The part
+  above the base sits in the regions that hold the land or deposit, so taking an
+  oil region takes its energy. France makes 1.5 times its food and half its
+  energy; Saudi Arabia, Russia and Norway live off energy; Japan and Korea are
+  short of everything. All figures are `GoodsParams` in `tuning.csv`, and they
+  are game estimates like the deposits they come from.
+- **Ways out.** The matching program adds up to 50% output, each resource site
+  level 10% in its region, and infrastructure and research raise everything.
+- **One national store**, shared by population and full at 180 days.
+- **Private trade is fair.** It used to empty the first country in the list.
+  Buyers now draw on every seller open to them, by what each has spare and how
+  friendly it is, and a seller with too many orders fills the same share of each.
+  Sellers keep 30 days.
+- **Living on the market costs a little.** Private imports hold a country at 0.95
+  days, just under the one-day shortage line. A government deal lifts it. With
+  every partner cut off, Japan's economy ends two years about 10% smaller than
+  with trade open.
+- **Armies** check food, fuel and ammunition against a day of the country's use,
+  not a flat 100 a region, which would have starved countries of small regions.
+- **Saves** gain two optional keys (`goods_yield`, `domestic_prices`); the version
+  stays 54. Raised prices feed the next day's inflation, so a save now keeps them.
+  Older saves keep the old even output.
+
+Measured with `gsg_diag_balance --years 5`, which now prints this table: 0 of 195
+countries break a bound in any year, with the bounds unchanged. At the end of year
+five 81 countries are short of food, 135 of energy and 113 of materials, 55 to 107
+can sell each good, and the world makes about 11% more than it uses. That margin is
+deliberate: shortages should come from who will trade with whom, not from a world
+that runs dry.
+
+Reopen when use per person differs between rich and poor countries (today it is
+the same everywhere, so rich importers look less dependent than they are), or when
+coal is split from minerals: it counts as a material here, not as energy.

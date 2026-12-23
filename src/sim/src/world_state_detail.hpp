@@ -290,6 +290,36 @@ inline void write_sector_output(RegionState& region, const CountryState* owner) 
   return gdp;
 }
 
+/// Books one international payment for goods.
+inline void settle_goods_payment(CountryState& buyer, CountryState& seller,
+                                 double payment) noexcept {
+  if (payment <= 0.0) {
+    return;
+  }
+  // Stage 3: once a country keeps its budget in GDP units, resource trade
+  // is settled by its private sector, not its treasury. The trade still
+  // shows in the external balance and in GDP (net exports, prices).
+  buyer.last_trade_balance -= payment;
+  seller.last_trade_balance += payment;
+  if (!seller.macro.fiscal_calibrated()) {
+    seller.treasury = clamp_low_zero(seller.treasury + payment);
+    seller.period.trade += payment;
+  }
+  if (buyer.macro.fiscal_calibrated()) {
+    return;
+  }
+  if (buyer.treasury >= payment) {
+    buyer.treasury -= payment;
+    buyer.period.trade -= payment;
+  } else {
+    const double unpaid = payment - buyer.treasury;
+    buyer.period.trade -= buyer.treasury;
+    buyer.period.trade_borrowing += unpaid;
+    buyer.debt = clamp_low_zero(buyer.debt + unpaid);
+    buyer.treasury = 0.0;
+  }
+}
+
 [[nodiscard]] inline double move_toward(double value, double target, double step) noexcept {
   if (value < target) {
     const double next = value + step;

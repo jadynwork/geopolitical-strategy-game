@@ -964,6 +964,18 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
         throw SaveError("government trust_hit out of range");
       }
     }
+    const auto prices_key = key_for("country", i, "domestic_prices");
+    if (map.find(prices_key) != map.end()) {
+      const auto prices = doubles(prices_key, 3);
+      for (const double price : prices) {
+        if (!(price >= 0.0)) {
+          throw SaveError("country domestic_prices out of range");
+        }
+      }
+      c.domestic_food_price = prices[0];
+      c.domestic_energy_price = prices[1];
+      c.domestic_materials_price = prices[2];
+    }
     // Fix log item 20: saves without politics keep Hybrid and even support,
     // unseeded, so they play on as before.
     c.politics = PoliticsState{};
@@ -1007,6 +1019,17 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
     if (r.war_damage < 0.0 || r.war_damage > 1.0) {
       throw SaveError("region war_damage out of range");
     }
+    const auto goods_key = key_for("region", i, "goods_yield");
+    if (map.find(goods_key) != map.end()) {
+      const auto yields = doubles(goods_key, r.goods_yield.size());
+      for (std::size_t g = 0; g < yields.size(); ++g) {
+        if (!(yields[g] >= 0.0)) {
+          throw SaveError("region goods_yield out of range");
+        }
+        r.goods_yield[g] = yields[g];
+      }
+      r.goods_yield_set = true;
+    }
   }
 }
 
@@ -1043,6 +1066,13 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "capital_region") << '=' << c.capital_region << '\n';
     out << key_for("country", i, "treasury") << '=' << c.treasury << '\n';
     out << key_for("country", i, "debt") << '=' << c.debt << '\n';
+    // D-059: tomorrow's inflation, tax and faction support read a price above
+    // normal. Optional: absent while nothing is short.
+    if (c.domestic_food_price > 1.0 || c.domestic_energy_price > 1.0 ||
+        c.domestic_materials_price > 1.0) {
+      out << key_for("country", i, "domestic_prices") << '=' << c.domestic_food_price << ','
+          << c.domestic_energy_price << ',' << c.domestic_materials_price << '\n';
+    }
     out << key_for("country", i, "debt_repayment") << '=' << c.debt_repayment << '\n';
     out << key_for("country", i, "spending_level") << '=' << c.spending_level << '\n';
     out << key_for("country", i, "tax_rate") << '=' << c.tax_rate << '\n';
@@ -1281,6 +1311,11 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "unemployment_offset") << '=' << r.unemployment_offset << '\n';
     out << key_for("region", i, "chronic_unrest") << '=' << r.chronic_unrest << '\n';
     out << key_for("region", i, "war_damage") << '=' << r.war_damage << '\n';
+    // D-059: optional, absent in worlds that were never seeded.
+    if (r.goods_yield_set) {
+      out << key_for("region", i, "goods_yield") << '=' << r.goods_yield[0] << ','
+          << r.goods_yield[1] << ',' << r.goods_yield[2] << '\n';
+    }
   }
   write_inertia(out, world);
   write_forces(out, world.forces());

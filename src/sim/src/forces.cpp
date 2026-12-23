@@ -4,6 +4,7 @@
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/market.hpp"
+#include "gsg/sim/goods.hpp"
 #include "gsg/sim/rules.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/supply.hpp"
@@ -1286,15 +1287,14 @@ double company_speed_km_day(const WorldState& world, const Company& c) noexcept 
   double energy = 1.0;
   if (armour) {
     double stock = 0.0;
-    int owned = 0;
+    double reference = 0.0;
     for (const auto& reg : world.regions()) {
       if (reg.country == c.owner) {
         stock += reg.energy;
-        ++owned;
+        reference += army_reference_stock(reg, &RegionState::energy);
       }
     }
-    const double coverage =
-        owned > 0 ? clamp01(stock / (owned * EconomyParams::k_default_resource_stock)) : 1.0;
+    const double coverage = reference > 0.0 ? clamp01(stock / reference) : 1.0;
     energy = ForcesParams::k_armour_energy_floor +
              (1.0 - ForcesParams::k_armour_energy_floor) * coverage;
   }
@@ -2462,7 +2462,7 @@ void apply_forces_day(WorldState& world) noexcept {
     struct Goods {
       double food{0.0};
       double energy{0.0};
-      int regions{0};
+      double food_reference{0.0};
       double food_need{0.0};
       double fuel_need{0.0};
     };
@@ -2473,12 +2473,11 @@ void apply_forces_day(WorldState& world) noexcept {
       if (it == goods.end()) continue;
       it->second.food += std::max(0.0, r.food);
       it->second.energy += std::max(0.0, r.energy);
-      ++it->second.regions;
+      it->second.food_reference += army_reference_stock(r, &RegionState::food);
     }
     const auto fed = [&](const Goods& g) {
-      if (g.regions == 0) return 1.0;
-      return clamp01(g.food / (ForcesParams::k_army_short_coverage *
-                               EconomyParams::k_default_resource_stock * g.regions));
+      if (!(g.food_reference > 0.0)) return 1.0;
+      return clamp01(g.food / (ForcesParams::k_army_short_coverage * g.food_reference));
     };
 
     // D-055: each country trains only so much a day, shared among its

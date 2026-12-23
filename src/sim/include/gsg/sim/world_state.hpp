@@ -533,6 +533,8 @@ namespace gsg {
 ///     stocked region keeps the old output; an empty basket cuts output by
 ///     k_shortage_output_cut
 ///     rebelling regions produce 0
+///   a new game replaces the output, sharing and trade rules below with the
+///     ones in goods.hpp (seed_goods_output); these stay for unseeded worlds
 ///   each day: food -= daily_use_food; food = max(0, food); same for energy/materials
 ///   domestic sharing (same country, non-rebelling only; deterministic order):
 ///     reserve_X = daily_use_X * k_resource_shortage_coverage_days
@@ -1187,7 +1189,9 @@ struct CountryState {
   double goods_exports{0.0};
   double goods_imports{0.0};
   /// Population-weighted domestic prices after the latest resource day.
-  /// 1 is neutral (stock at a one-day reserve). Ephemeral; not saved.
+  /// 1 is neutral (stock at a one-day reserve). Saved while any is above 1,
+  /// because the next day's inflation, tax and politics read it; omitted from
+  /// equality.
   double domestic_food_price{1.0};
   double domestic_energy_price{1.0};
   double domestic_materials_price{1.0};
@@ -1431,6 +1435,12 @@ struct RegionState {
   /// Battle damage still standing in the region, in [0, 1] (saved from v51;
   /// docs/INERTIA_ARCHITECTURE.md 2.8). Not yet read by the simulation.
   double war_damage{0.0};
+  /// Output of food, energy and materials as a multiple of the region's own
+  /// use, before infrastructure, research, programs and sites (goods.hpp). Set for a
+  /// new game by seed_goods_output; false keeps the old even output. Saved as
+  /// an optional key.
+  std::array<double, 3> goods_yield{1.0, 1.0, 1.0};
+  bool goods_yield_set{false};
   /// Unrest change on the latest day, by cause. Sums to the day's change.
   /// Ephemeral; not saved; omitted from equality. Reset each advance_day.
   UnrestCauses unrest_causes{};
@@ -1448,7 +1458,8 @@ struct RegionState {
            a.structure == b.structure && a.structure_set == b.structure_set &&
            a.unemployment_offset == b.unemployment_offset &&
            a.unemployment_offset_set == b.unemployment_offset_set &&
-           a.chronic_unrest == b.chronic_unrest && a.war_damage == b.war_damage;
+           a.chronic_unrest == b.chronic_unrest && a.war_damage == b.war_damage &&
+           a.goods_yield == b.goods_yield && a.goods_yield_set == b.goods_yield_set;
   }
 };
 
@@ -1514,6 +1525,11 @@ public:
   /// Starting program levels from the PR 16 pack (D-017): research from R&D
   /// spending / GDP. Returns the number of countries seeded.
   std::size_t seed_starting_programs(const std::vector<data::StatRow>& rows);
+  /// What each region makes of food, energy and materials, from its farmland
+  /// and deposits (goods.hpp, D-059). Call once for a new game, after
+  /// from_world_data. Regions missing from the map make only the base share.
+  /// Returns the number of regions found on the map.
+  std::size_t seed_goods_output(const RegionMap& map);
 
   [[nodiscard]] const std::vector<CountryState>& countries() const noexcept { return countries_; }
   [[nodiscard]] const std::vector<RegionState>& regions() const noexcept { return regions_; }
@@ -1702,6 +1718,11 @@ public:
   void apply_relations_day() noexcept;
   void apply_resources_day() noexcept;
   void apply_international_trade_day() noexcept;
+  /// Output, use and sharing for worlds with and without seeded output, and
+  /// private trade for seeded ones (goods.hpp).
+  void apply_goods_output_day() noexcept;
+  void apply_even_output_day() noexcept;
+  void apply_private_trade_day() noexcept;
   /// Trade agreement income for both partners (called at the end of
   /// apply_international_trade_day, after its period reset).
   void apply_trade_pacts_day() noexcept;
@@ -1757,6 +1778,7 @@ private:
   [[nodiscard]] std::size_t find_country_index(std::string_view id) const noexcept;
   [[nodiscard]] static std::size_t pair_index(std::size_t i, std::size_t j,
                                              std::size_t n) noexcept;
+  [[nodiscard]] bool goods_seeded() const noexcept;
   [[nodiscard]] bool trade_blocked_between(std::size_t a, std::size_t b) const noexcept;
 
   std::vector<CountryState> countries_;
