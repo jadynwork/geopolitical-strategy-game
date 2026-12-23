@@ -1055,6 +1055,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool space_backdrop_dirty = true;
     std::int32_t space_year = 0;
     int space_doy = -1;
+    std::chrono::steady_clock::time_point space_uploaded{};
     bool dirty = true;
     bool borders_need_refresh = true;
     bool was_primary_down = false;
@@ -1102,9 +1103,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       if (use_gpu) {
         // World-space GPU meshes: rebuild only when the date (or first load)
         // changes. Camera orbit/zoom updates viewProj each frame - no
-        // screen-space underlay, so drag stays transform-only.
-        if (date_changed) {
+        // screen-space underlay, so drag stays transform-only. Every upload
+        // waits for the graphics card, so while days fly past the planets move
+        // twice a second, not with each day.
+        const auto now = std::chrono::steady_clock::now();
+        if (space_backdrop_dirty ||
+            (date_changed && now - space_uploaded >= std::chrono::milliseconds(500))) {
           upload_space_backdrop_gpu(renderer, date.year, doy);
+          space_uploaded = now;
           space_year = date.year;
           space_doy = doy;
           space_backdrop_dirty = false;
