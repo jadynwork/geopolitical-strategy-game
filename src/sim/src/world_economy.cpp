@@ -343,6 +343,7 @@ void WorldState::apply_economy_day() noexcept {
     country.period.materials = materials_cost;
     country.period.army_upkeep = army_upkeep;
 
+    const double opening_cash = country.treasury;
     const double available = country.treasury + income;
     if (costs <= available) {
       country.treasury = available - costs;
@@ -386,8 +387,27 @@ void WorldState::apply_economy_day() noexcept {
       }
     }
 
-    // A primary surplus pays debt before the player slider spends the cash buffer.
-    const double operating = income - costs - country.period.interest_paid;
+    // Calibrated countries hold a cash reserve (D-063): while cash is below it,
+    // the day's deficit is borrowed instead of taken from cash, and a surplus
+    // stays in cash. Only the budget is refinanced, so money the player spends
+    // on orders or aid stays spent until a surplus earns it back.
+    double kept_surplus = 0.0;
+    if (country.macro.fiscal_calibrated()) {
+      const double reserve = MacroParams::k_starting_cash_share *
+                             detail::national_gdp_of(regions_, country.id);
+      const double room = clamp_low_zero(reserve - country.treasury);
+      const double cash_used = clamp_low_zero(opening_cash - country.treasury);
+      const double refinanced = std::min(cash_used, room);
+      country.period.borrowing += refinanced;
+      country.debt = clamp_low_zero(country.debt + refinanced);
+      country.treasury += refinanced;
+      kept_surplus = clamp_low_zero(reserve - opening_cash);
+    }
+
+    // The rest of a surplus pays debt before the player slider spends the cash
+    // buffer.
+    const double operating =
+        income - costs - country.period.interest_paid - kept_surplus;
     if (operating > 0.0 && country.debt > 0.0 && country.treasury > 0.0) {
       double surplus_pay = operating;
       if (surplus_pay > country.debt) {

@@ -222,6 +222,9 @@ namespace gsg {
 ///     (single daily charge; last_debt_interest stores it for --report)
 ///   if treasury >= interest: treasury -= interest
 ///   else: unpaid_interest = interest - treasury; treasury = 0; debt += unpaid_interest
+///   fiscally calibrated countries keep a reserve of k_starting_cash_share of
+///     GDP (D-063): below it, cash the budget used today is borrowed back, and
+///     a surplus fills the reserve before it pays debt
 ///   surplus = max(0, income - costs - interest paid in cash)
 ///     pays debt, limited by remaining treasury (the prior cash buffer stays;
 ///     included in the debt_repayment contribution)

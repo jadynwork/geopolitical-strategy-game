@@ -86,12 +86,16 @@ struct Start {
   if (!(unemployment >= u_low && unemployment <= u_high)) {
     why.emplace_back("unemployment");
   }
-  const double debt_ratio = gdp > 0.0 ? debt / gdp : -1.0;
+  // Debt counts net of cash (D-063). The limit was set when a deficit emptied
+  // the treasury before it became debt, so debt at the limit had no cash
+  // behind it; countries now borrow the same deficit and keep the cash.
+  const double net_debt = debt > treasury ? debt - treasury : 0.0;
+  const double debt_ratio = gdp > 0.0 ? net_debt / gdp : -1.0;
   if (!(debt_ratio >= 0.0 && debt_ratio <= d_high)) {
     why.emplace_back("debt");
   }
-  // Budgets are in GDP units (economy stage 3): a deficit is borrowed once
-  // the cash buffer is spent, so an empty treasury is not a collapse.
+  // Budgets are in GDP units (economy stage 3) and a deficit is borrowed, so
+  // an empty treasury is not a collapse.
   // Solvency is the debt/GDP bound above.
   const double cash_ratio = gdp > 0.0 ? treasury / gdp : 0.0;
   if (!(treasury >= 0.0 && cash_ratio <= 10.0)) {

@@ -272,13 +272,11 @@ country that starts 0.3 points under its band edge is always near the edge.
 
 Known limits, not fixed here:
 
-- **Cash drain.** Calibration sets primary spending near balance, but interest
-  is paid from cash. Dominica's treasury falls by its interest bill (about 5%
-  of GDP a year) until it is empty. Only then does borrowing add to debt, so
-  the debt ratio moves late and in steps. A financing rule that borrows each
-  settlement to cover a deficit would make the calibration's debt-stability
-  assumption hold from the start. That changes cash flow for every country, so
-  it is a separate change.
+- **Cash drain.** Fixed (D-063). A deficit used to come out of cash until the
+  treasury was empty, and only then add to debt. It is now borrowed each day
+  while cash is under the reserve (`k_starting_cash_share`, 5% of GDP), and a
+  surplus fills the reserve before it repays debt. The debt-stability
+  assumption of the calibration holds from the start.
 - **Output gap.** Chad's (TCD) output runs about 3% above potential in its
   second month, and its unemployment falls to zero. The five-year floor
   allows it (the lower of the start and 2%, less 2 points, clamped at zero). The
