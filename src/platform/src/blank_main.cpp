@@ -37,6 +37,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     {
       gsg::draw::Image loading_image(window.width(), window.height());
       const auto load_t0 = std::chrono::steady_clock::now();
+      // Compiling the globe's shaders holds this thread for about a second, so
+      // do it while the worker is busy and not before the menu.
+      present_loading_screen(renderer, loading_image, load_step.load(), 0.0);
+      (void)renderer.try_init_globe_gpu();
       for (;;) {
         if (!window.pump_events()) {
           // Closed mid-load: nothing to save, and the worker cannot be

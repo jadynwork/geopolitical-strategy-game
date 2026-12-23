@@ -48,8 +48,8 @@ void draw_marker(gsg::draw::Image& image, int cx, int cy,
   image.fill_rect(cx - 1, cy - 4, 3, 9, color);
 }
 
-/// Flatten border rings to a GPU line list (full detail). Long chords are
-/// subdivided onto the sphere so peninsula shortcuts stay on the surface.
+/// Flatten border rings to a GPU line list. Long chords are subdivided onto
+/// the sphere so peninsula shortcuts stay on the surface.
 /// Each segment stores the other endpoint in NORMAL so PSLine can reject
 /// far-side source segments whose chords hug the silhouette.
 void border_geometry_to_gpu_lines(
@@ -58,8 +58,8 @@ void border_geometry_to_gpu_lines(
     std::vector<std::uint32_t>& out_indices, float radius_scale) {
   out_verts.clear();
   out_indices.clear();
-  out_verts.reserve(geom.vertex_count * 4);
-  out_indices.reserve(geom.vertex_count * 4);
+  out_verts.reserve(geom.vertex_count * 2);
+  out_indices.reserve(geom.vertex_count * 2);
 
   auto push_segment = [&](gsg::globe::Vec3 a, gsg::globe::Vec3 b) {
     const auto na = gsg::globe::normalize(a);
@@ -113,41 +113,24 @@ void highlight_mesh_to_gpu(const gsg::globe::HighlightMesh& mesh,
 void upload_selection_highlight(gsg::render::Renderer& renderer,
                                 const gsg::globe::SelectionHighlight& hl,
                                 bool country) {
-  std::vector<gsg::render::GlobeGpuVertex> verts;
   std::vector<std::uint32_t> indices;
-  auto upload_part = [&](const gsg::globe::HighlightMesh& mesh, bool fill) {
-    if (mesh.indices.empty() || mesh.positions.empty()) {
-      if (country && fill) {
-        renderer.clear_globe_country_fill();
-      } else if (country) {
-        renderer.clear_globe_country_hl();
-      } else if (fill) {
-        renderer.clear_globe_region_fill();
-      } else {
-        renderer.clear_globe_region_hl();
-      }
-      return;
-    }
-    if (fill) {
-      highlight_mesh_to_gpu(mesh, verts, indices);
-      if (country) {
-        renderer.upload_globe_country_fill(verts, indices);
-      } else {
-        renderer.upload_globe_region_fill(verts, indices);
-      }
-      return;
-    }
+  if (hl.fill.indices.empty()) {
+    country ? renderer.clear_globe_country_fill() : renderer.clear_globe_region_fill();
+  } else {
+    std::vector<gsg::render::GlobeGpuVertex> verts;
+    highlight_mesh_to_gpu(hl.fill, verts, indices);
+    country ? renderer.upload_globe_country_fill(verts, indices)
+            : renderer.upload_globe_region_fill(verts, indices);
+  }
+  if (hl.edges.empty()) {
+    country ? renderer.clear_globe_country_hl() : renderer.clear_globe_region_hl();
+  } else {
     // Outlines are screen-width lines along the ring edges.
     std::vector<gsg::render::GlobeGpuColorVertex> lines;
     gsg::app::build_thick_lines(hl.edges, lines, indices);
-    if (country) {
-      renderer.upload_globe_country_hl(lines, indices);
-    } else {
-      renderer.upload_globe_region_hl(lines, indices);
-    }
-  };
-  upload_part(hl.fill, true);
-  upload_part(hl.outline, false);
+    country ? renderer.upload_globe_country_hl(lines, indices)
+            : renderer.upload_globe_region_hl(lines, indices);
+  }
 }
 
 // The player's own country has its own layer, so picking another country never
@@ -266,12 +249,12 @@ void sync_sim_from_sim_time(gsg::Simulation& sim,
 }
 
 void apply_player_country_highlight(
-    const gsg::borders::Dataset& dataset, const std::string& player_id,
+    const std::vector<gsg::globe::LatLonRing>& outline,
     gsg::globe::SelectionHighlight& player_hl_mesh, bool use_gpu,
     gsg::render::Renderer& renderer) {
-  const auto rings = adm0_rings_for_iso(dataset, player_id);
-  player_hl_mesh = gsg::globe::build_selection_highlight(
-      rings, gsg::globe::country_highlight_style());
+  auto style = gsg::globe::country_highlight_style();
+  style.ribbon = !use_gpu;
+  player_hl_mesh = gsg::globe::build_selection_highlight(outline, style);
   if (use_gpu) {
     upload_player_highlight(renderer, player_hl_mesh);
   }
@@ -280,16 +263,16 @@ void apply_player_country_highlight(
 /// Unit direction from the globe centre to the middle of a country's outline.
 [[nodiscard]] std::optional<gsg::globe::Vec3> country_center_direction(
     const gsg::borders::Dataset& dataset, const std::string& iso) {
-  gsg::globe::Vec3 sum{0.f, 0.f, 0.f};
-  int count = 0;
-  for (const auto& ring : adm0_rings_for_iso(dataset, iso)) {
-    for (const auto& p : ring.points) {
-      sum = sum + gsg::globe::lat_lon_to_unit(p.latitude_deg, p.longitude_deg);
-      ++count;
-    }
-  }
-  if (count == 0) {
+  const auto* country = gsg::borders::find_country(dataset, iso);
+  if (!country) {
     return std::nullopt;
+  }
+  gsg::globe::Vec3 sum{0.f, 0.f, 0.f};
+  for (const auto& ring : country->rings) {
+    for (const auto& p : ring.points) {
+      sum = sum + gsg::globe::lat_lon_to_unit(static_cast<float>(p.lat),
+                                              static_cast<float>(p.lon));
+    }
   }
   const gsg::globe::Vec3 dir = gsg::globe::normalize(sum);
   if (dir.x == 0.f && dir.y == 0.f && dir.z == 0.f) {

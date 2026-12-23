@@ -1114,3 +1114,22 @@ for about a second on a player's PC.
 - **Lines get coarser from higher up**, by about one to three pixels.
 
 Nothing the simulation does depends on this.
+
+## D-067: The map draws thinned borders (2026-12-23)
+
+The border data has 19.5 million points for the countries and 63.7 million for the
+regions, one every few metres of coast. The globe drew every country point on every
+frame, a click on a long coast built a highlight of up to 880 MB on the window's
+thread, and the copies made for drawing took about 1.5 GB of memory.
+
+- **Points go by distance.** `thin_outline` leaves out the points that a straight
+  line passes closely enough. The border data itself stays whole, and the
+  simulation, the region under the mouse and the near map still use all of it.
+- **The globe's lines are within 200 m**, a third of a pixel on a 4K screen where
+  they show. That takes 1.06 million points for the countries.
+- **A highlight is within 5 m and has at most 250,000 points.** The 56 outlines that
+  have more are thinned while the game loads, the rest on the click.
+- **The tint follows its outline to about a pixel** with the whole country in view.
+
+Reopen if the globe's lines should also show below 1,600 km: they need a smaller
+distance there.

@@ -5,6 +5,7 @@
 // Shared by the game window and the gsg_globe_snapshot tool.
 
 #include "gsg/borders/borders.hpp"
+#include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/terrain/terrain.hpp"
@@ -14,6 +15,7 @@
 #include "gsg/terrain/synth.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <deque>
@@ -30,6 +32,22 @@ namespace gsg::app {
     const terrain::Texture& tex);
 
 [[nodiscard]] DXGI_FORMAT dxgi_format(terrain::TexFormat f) noexcept;
+
+/// A border as the globe's lines draw it: within 200 m. They show from about
+/// 1,600 km up, where a pixel is 600 m across on a 4K screen. Below that the
+/// land patch has its own lines, in full.
+[[nodiscard]] std::vector<globe::LatLonRing> outline_for_globe(
+    std::span<const globe::LatLonRing> outline);
+
+/// Points a highlighted outline may have. A click builds it on the window's
+/// thread, and every point is 168 bytes for the graphics card: 42 MB at most.
+inline constexpr std::size_t k_highlight_points = 250'000;
+
+/// An outline as a highlight draws it, from any height: within 5 m. Fifteen
+/// long coasts need more to stay under k_highlight_points, most of them up to
+/// 40 m, Canada and Nunavut 160 m.
+[[nodiscard]] std::vector<globe::LatLonRing> outline_for_highlight(
+    std::span<const globe::LatLonRing> outline);
 
 /// Unit-sphere edges as GlobeGpu thick-line ribbons (see VSThick).
 void build_thick_lines(std::span<const std::array<globe::Vec3, 2>> edges,

@@ -117,6 +117,9 @@ class GameApp {
   void ensure_adm1_uploaded();
   void attach_forces();
   void clear_highlights();
+  void build_highlight(const Outline& outline, gsg::globe::HighlightStyle style,
+                       gsg::globe::BorderGeometry& geom,
+                       gsg::globe::SelectionHighlight& mesh) const;
   void upload_hl_gpu(bool country, bool region);
   /// Sim region under a screen pixel ("" off the globe or over sea).
   [[nodiscard]] std::string region_at(int x, int y) const;

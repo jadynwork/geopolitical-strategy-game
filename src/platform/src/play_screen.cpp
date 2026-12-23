@@ -32,8 +32,8 @@ void GameApp::enter_playing() {
   clear_highlights();
   const auto& player_id = sim.world().player_country();
   if (!player_id.empty()) {
-    apply_player_country_highlight(dataset, player_id, player_hl_mesh,
-                                   use_gpu, renderer);
+    apply_player_country_highlight(country_highlight_outline(*startup, player_id),
+                                   player_hl_mesh, use_gpu, renderer);
     if (const auto center = country_center_direction(dataset, player_id)) {
       point_camera_at(camera, *center);
       selection = player_selection(*center, player_id, sim.world());

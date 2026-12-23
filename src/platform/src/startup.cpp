@@ -3,6 +3,7 @@
 
 #include "gsg/draw/paint.hpp"
 #include "gsg/globe/map_view.hpp"
+#include "gsg/globe/thin_outline.hpp"
 #include "gsg/sim/rules.hpp"
 #include "gsg/terrain/synth.hpp"
 #include "gsg/ui/ui.hpp"
@@ -16,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <numeric>
 #include <stdexcept>
 
@@ -43,16 +45,55 @@ namespace {
   return out;
 }
 
-[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm0_rings_from_dataset(
-    const gsg::borders::Dataset& dataset) {
-  std::vector<gsg::globe::LatLonRing> rings;
-  rings.reserve(4096);
-  for (const auto& country : dataset.countries) {
-    for (const auto& ring : country.rings) {
-      rings.push_back(ring_to_latlon(ring));
-    }
+[[nodiscard]] Outline outline_of(const std::vector<gsg::borders::Ring>& rings) {
+  Outline out;
+  out.reserve(rings.size());
+  for (const auto& ring : rings) {
+    out.push_back(ring_to_latlon(ring));
   }
-  return rings;
+  return out;
+}
+
+/// What the window draws of a set of outlines (see StartupData).
+struct DrawnOutlines {
+  Outlines large;
+  gsg::globe::BorderGeometry lines;
+  gsg::globe::BorderGeometry drag_lines;
+};
+
+[[nodiscard]] DrawnOutlines thin_for_drawing(const Outlines& outlines) {
+  struct Item {
+    const std::string* id;
+    const Outline* full;
+    Outline highlight;
+    Outline lines;
+    Outline drag_lines;
+  };
+  std::vector<Item> items;
+  items.reserve(outlines.size());
+  for (const auto& [id, outline] : outlines) {
+    items.push_back({&id, &outline, {}, {}, {}});
+  }
+  std::for_each(std::execution::par, items.begin(), items.end(), [](Item& item) {
+    if (gsg::globe::count_points(*item.full) > k_highlight_points) {
+      item.highlight = outline_for_highlight(*item.full);
+    }
+    item.lines = outline_for_globe(*item.full);
+    item.drag_lines = gsg::globe::thin_outline(item.lines, 1'000.f, 10'000.f);
+  });
+  DrawnOutlines out;
+  Outline lines;
+  Outline drag_lines;
+  for (auto& item : items) {
+    if (!item.highlight.empty()) {
+      out.large.emplace(*item.id, std::move(item.highlight));
+    }
+    std::move(item.lines.begin(), item.lines.end(), std::back_inserter(lines));
+    std::move(item.drag_lines.begin(), item.drag_lines.end(), std::back_inserter(drag_lines));
+  }
+  out.lines = gsg::globe::build_border_geometry(lines, 1.f);
+  out.drag_lines = gsg::globe::build_border_geometry(drag_lines, 1.f);
+  return out;
 }
 
 [[nodiscard]] GroupedRegions build_grouped_regions(
@@ -110,14 +151,11 @@ namespace {
                 [&](std::size_t i) {
                   dissolved[i] = gsg::globe::dissolve_shared_edges(*work[i].second);
                 });
-  out.all.reserve(buckets.size() * 2);
   for (std::size_t i = 0; i < work.size(); ++i) {
     if (dissolved[i].empty()) {
       dissolved[i] = std::move(*work[i].second);
     }
-    auto& stored = out.outlines[*work[i].first];
-    stored = std::move(dissolved[i]);
-    out.all.insert(out.all.end(), stored.begin(), stored.end());
+    out.outlines[*work[i].first] = std::move(dissolved[i]);
     // This bucket's raw copy is no longer used; free it now, not at return.
     *work[i].second = {};
   }
@@ -161,18 +199,22 @@ namespace {
 
 }  // namespace
 
-[[nodiscard]] std::vector<gsg::globe::LatLonRing> adm0_rings_for_iso(
-    const gsg::borders::Dataset& dataset, const std::string& iso) {
-  std::vector<gsg::globe::LatLonRing> rings;
-  const auto* country = gsg::borders::find_country(dataset, iso);
-  if (!country) {
-    return rings;
+[[nodiscard]] Outline country_highlight_outline(const StartupData& data,
+                                                const std::string& iso) {
+  if (const auto it = data.large_countries.find(iso); it != data.large_countries.end()) {
+    return it->second;
   }
-  rings.reserve(country->rings.size());
-  for (const auto& ring : country->rings) {
-    rings.push_back(ring_to_latlon(ring));
+  const auto* country = gsg::borders::find_country(data.dataset, iso);
+  return country ? outline_for_highlight(outline_of(country->rings)) : Outline{};
+}
+
+[[nodiscard]] Outline region_highlight_outline(const StartupData& data,
+                                               const std::string& region) {
+  if (const auto it = data.large_regions.find(region); it != data.large_regions.end()) {
+    return it->second;
   }
-  return rings;
+  const auto it = data.grouped.outlines.find(region);
+  return it != data.grouped.outlines.end() ? outline_for_highlight(it->second) : Outline{};
 }
 
 [[nodiscard]] bool save_exists() {
@@ -200,13 +242,22 @@ namespace {
       d->dataset, std::filesystem::path(GSG_DEFAULT_WORLD_DIR) / "observed" /
                       "region_members.csv");
   mark("Building border geometry");
-  d->adm0_geom = gsg::globe::build_border_geometry(
-      adm0_rings_from_dataset(d->dataset), 1.f);
-  d->adm1_geom = gsg::globe::build_border_geometry(d->grouped.all, 1.f);
-  d->adm0_lod = gsg::globe::build_lod_border_geometry(
-      d->adm0_geom, gsg::globe::k_interactive_border_stride);
-  d->adm1_lod = gsg::globe::build_lod_border_geometry(
-      d->adm1_geom, gsg::globe::k_interactive_border_stride);
+  {
+    Outlines countries;
+    for (const auto& country : d->dataset.countries) {
+      countries.emplace(country.iso, outline_of(country.rings));
+    }
+    auto drawn = thin_for_drawing(countries);
+    d->large_countries = std::move(drawn.large);
+    d->adm0_geom = std::move(drawn.lines);
+    d->adm0_lod = std::move(drawn.drag_lines);
+  }
+  {
+    auto drawn = thin_for_drawing(d->grouped.outlines);
+    d->large_regions = std::move(drawn.large);
+    d->adm1_geom = std::move(drawn.lines);
+    d->adm1_lod = std::move(drawn.drag_lines);
+  }
   mark("Loading terrain");
   {
     std::string terrain_error;

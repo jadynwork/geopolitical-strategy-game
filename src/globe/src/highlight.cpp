@@ -1,11 +1,16 @@
 #include "gsg/globe/highlight.hpp"
 
 #include "gsg/globe/pick.hpp"
+#include "gsg/globe/thin_outline.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <numbers>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -36,15 +41,10 @@ double signed_area(const std::vector<V2>& poly) noexcept {
   return 0.5 * a;
 }
 
-bool point_in_tri(V2 p, V2 a, V2 b, V2 c) noexcept {
-  const double c1 = cross2(a, b, p);
-  const double c2 = cross2(b, c, p);
-  const double c3 = cross2(c, a, p);
-  const bool has_neg = (c1 < -k_area_eps) || (c2 < -k_area_eps) ||
-                       (c3 < -k_area_eps);
-  const bool has_pos = (c1 > k_area_eps) || (c2 > k_area_eps) ||
-                       (c3 > k_area_eps);
-  return !(has_neg && has_pos);
+/// Inside the triangle and not on its edge: outlines may touch themselves.
+bool inside_tri(V2 p, V2 a, V2 b, V2 c) noexcept {
+  return cross2(a, b, p) > k_area_eps && cross2(b, c, p) > k_area_eps &&
+         cross2(c, a, p) > k_area_eps;
 }
 
 std::vector<double> unwrap_lons(const LatLonRing& ring) {
@@ -93,158 +93,92 @@ std::vector<V2> ring_to_poly(const LatLonRing& ring) {
   return poly;
 }
 
-void decimate_poly(std::vector<V2>& poly, int max_verts) {
-  if (max_verts < 3 || static_cast<int>(poly.size()) <= max_verts) {
-    return;
-  }
-  // Degree-space spacing. Scale longitude by cos(lat) so polar rings don't
-  // keep a point at every meridian sample.
-  auto keep_stride = [&](double min_deg) {
-    std::vector<V2> kept;
-    kept.reserve(static_cast<std::size_t>(max_verts));
-    kept.push_back(poly.front());
-    for (std::size_t i = 1; i + 1 < poly.size(); ++i) {
-      const V2& prev = kept.back();
-      const V2& p = poly[i];
-      const double lat = 0.5 * (prev.y + p.y) * 0.017453292519943295;
-      const double dx = (p.x - prev.x) * std::cos(lat);
-      const double dy = p.y - prev.y;
-      if (dx * dx + dy * dy >= min_deg * min_deg) {
-        kept.push_back(p);
-      }
-    }
-    kept.push_back(poly.back());
-    if (kept.size() >= 2) {
-      const double dx = kept.front().x - kept.back().x;
-      const double dy = kept.front().y - kept.back().y;
-      if (dx * dx + dy * dy < 1e-12) {
-        kept.pop_back();
-      }
-    }
-    return kept;
+/// Whether the line from a to b crosses the one from c to d. Touching it does
+/// not count.
+bool lines_cross(V2 a, V2 b, V2 c, V2 d) noexcept {
+  return cross2(a, b, c) * cross2(a, b, d) < 0.0 &&
+         cross2(c, d, a) * cross2(c, d, b) < 0.0;
+}
+
+/// Thinning can make the shores of a narrow bay cross. Two lines that do are
+/// joined the other way round, until the polygon no longer crosses itself. Each
+/// time makes it shorter, so this ends.
+void uncross(std::vector<V2>& poly) {
+  struct Line {
+    double south;
+    double north;
+    std::size_t at;
   };
-
-  double min_deg = 0.35;
-  std::vector<V2> best = poly;
-  for (int attempt = 0; attempt < 8; ++attempt) {
-    best = keep_stride(min_deg);
-    if (static_cast<int>(best.size()) <= max_verts) {
-      poly = std::move(best);
-      return;
+  const std::size_t n = poly.size();
+  std::vector<Line> lines(n);
+  bool crossed = true;
+  for (int pass = 0; crossed && pass < 32; ++pass) {
+    crossed = false;
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto [south, north] = std::minmax(poly[i].y, poly[(i + 1) % n].y);
+      lines[i] = {south, north, i};
     }
-    min_deg *= 1.7;
-  }
-  // Still too dense: take a uniform stride so ear clipping stays bounded.
-  if (static_cast<int>(best.size()) > max_verts) {
-    std::vector<V2> uniform;
-    uniform.reserve(static_cast<std::size_t>(max_verts));
-    const double step =
-        static_cast<double>(best.size()) / static_cast<double>(max_verts);
-    double acc = 0.0;
-    for (int i = 0; i < max_verts; ++i) {
-      const auto idx = static_cast<std::size_t>(acc);
-      uniform.push_back(best[std::min(idx, best.size() - 1)]);
-      acc += step;
-    }
-    best = std::move(uniform);
-  }
-  poly = std::move(best);
-}
-
-bool ear_clip(const std::vector<V2>& poly, std::vector<std::uint32_t>& tris) {
-  const int n = static_cast<int>(poly.size());
-  if (n < 3) {
-    return false;
-  }
-  if (n == 3) {
-    tris.push_back(0);
-    tris.push_back(1);
-    tris.push_back(2);
-    return true;
-  }
-  std::vector<int> prev(static_cast<std::size_t>(n));
-  std::vector<int> next(static_cast<std::size_t>(n));
-  std::vector<char> alive(static_cast<std::size_t>(n), 1);
-  for (int i = 0; i < n; ++i) {
-    prev[static_cast<std::size_t>(i)] = (i + n - 1) % n;
-    next[static_cast<std::size_t>(i)] = (i + 1) % n;
-  }
-  int remaining = n;
-  const int guard_max = n * n;
-  for (int guard = 0; remaining > 3 && guard < guard_max; ++guard) {
-    bool clipped = false;
-    for (int i = 0; i < n; ++i) {
-      if (!alive[static_cast<std::size_t>(i)]) {
-        continue;
-      }
-      const int ip = prev[static_cast<std::size_t>(i)];
-      const int in = next[static_cast<std::size_t>(i)];
-      const V2 a = poly[static_cast<std::size_t>(ip)];
-      const V2 b = poly[static_cast<std::size_t>(i)];
-      const V2 c = poly[static_cast<std::size_t>(in)];
-      if (cross2(a, b, c) <= k_area_eps) {
-        continue;
-      }
-      bool ear = true;
-      for (int j = 0; j < n; ++j) {
-        if (!alive[static_cast<std::size_t>(j)] || j == i || j == ip ||
-            j == in) {
-          continue;
-        }
-        if (point_in_tri(poly[static_cast<std::size_t>(j)], a, b, c)) {
-          ear = false;
-          break;
+    std::sort(lines.begin(), lines.end(),
+              [](const Line& a, const Line& b) { return a.south < b.south; });
+    for (std::size_t a = 0; a < n; ++a) {
+      for (std::size_t b = a + 1; b < n && lines[b].south <= lines[a].north; ++b) {
+        const auto [i, j] = std::minmax(lines[a].at, lines[b].at);
+        if (lines_cross(poly[i], poly[i + 1], poly[j], poly[(j + 1) % n])) {
+          std::reverse(poly.begin() + static_cast<std::ptrdiff_t>(i + 1),
+                       poly.begin() + static_cast<std::ptrdiff_t>(j + 1));
+          crossed = true;
         }
       }
-      if (!ear) {
-        continue;
-      }
-      tris.push_back(static_cast<std::uint32_t>(ip));
-      tris.push_back(static_cast<std::uint32_t>(i));
-      tris.push_back(static_cast<std::uint32_t>(in));
-      next[static_cast<std::size_t>(ip)] = in;
-      prev[static_cast<std::size_t>(in)] = ip;
-      alive[static_cast<std::size_t>(i)] = 0;
-      --remaining;
-      clipped = true;
-      break;
-    }
-    if (!clipped) {
-      return false;
     }
   }
-  if (remaining != 3) {
-    return false;
+  if (signed_area(poly) < 0.0) {
+    std::reverse(poly.begin(), poly.end());
   }
-  int start = -1;
-  for (int i = 0; i < n; ++i) {
-    if (alive[static_cast<std::size_t>(i)]) {
-      start = i;
-      break;
-    }
-  }
-  if (start < 0) {
-    return false;
-  }
-  const int b = next[static_cast<std::size_t>(start)];
-  const int c = next[static_cast<std::size_t>(b)];
-  tris.push_back(static_cast<std::uint32_t>(start));
-  tris.push_back(static_cast<std::uint32_t>(b));
-  tris.push_back(static_cast<std::uint32_t>(c));
-  return true;
 }
 
-void fan_triangulate(const std::vector<V2>& poly,
-                     std::vector<std::uint32_t>& tris) {
-  tris.clear();
-  if (poly.size() < 3) {
-    return;
+/// Cuts the polygon into triangles, one free corner after the other. There is
+/// always one, but for rounding: then the smallest corner goes.
+std::vector<std::uint32_t> triangulate(const std::vector<V2>& poly) {
+  std::vector<std::uint32_t> tris;
+  std::vector<std::uint32_t> left(poly.size());
+  std::iota(left.begin(), left.end(), 0u);
+  std::size_t from = 0;
+  while (left.size() >= 3) {
+    const std::size_t n = left.size();
+    std::size_t cut = n;
+    std::size_t smallest = 0;
+    double smallest_area = std::numeric_limits<double>::max();
+    for (std::size_t k = 0; k < n && cut == n; ++k) {
+      const std::size_t i = (from + k) % n;
+      const std::size_t before = (i + n - 1) % n;
+      const std::size_t after = (i + 1) % n;
+      const V2 a = poly[left[before]];
+      const V2 b = poly[left[i]];
+      const V2 c = poly[left[after]];
+      const double area = cross2(a, b, c);
+      if (std::fabs(area) < smallest_area) {
+        smallest_area = std::fabs(area);
+        smallest = i;
+      }
+      if (area <= k_area_eps) {
+        continue;
+      }
+      bool free = true;
+      for (std::size_t j = 0; j < n && free; ++j) {
+        free = j == before || j == i || j == after || !inside_tri(poly[left[j]], a, b, c);
+      }
+      if (free) {
+        cut = i;
+      }
+    }
+    if (cut == n) {
+      cut = smallest;
+    }
+    tris.insert(tris.end(), {left[(cut + n - 1) % n], left[cut], left[(cut + 1) % n]});
+    left.erase(left.begin() + static_cast<std::ptrdiff_t>(cut));
+    from = cut;
   }
-  for (std::uint32_t i = 1; i + 1 < poly.size(); ++i) {
-    tris.push_back(0);
-    tris.push_back(i);
-    tris.push_back(i + 1);
-  }
+  return tris;
 }
 
 float chord_len(Vec3 a, Vec3 b) noexcept { return length(b - a); }
@@ -269,84 +203,104 @@ void emit_triangle(HighlightMesh& mesh, Vec3 a, Vec3 b, Vec3 c,
   mesh.indices.push_back(base + 2);
 }
 
-void subdivide_emit(HighlightMesh& mesh, Vec3 a, Vec3 b, Vec3 c, float radius,
-                    float max_edge) {
-  struct Tri {
-    Vec3 a;
-    Vec3 b;
-    Vec3 c;
-    int depth;
-  };
-  std::vector<Tri> stack;
-  stack.push_back(Tri{normalize(a), normalize(b), normalize(c), 0});
-  while (!stack.empty()) {
-    const Tri t = stack.back();
-    stack.pop_back();
-    const float ab = chord_len(t.a, t.b);
-    const float bc = chord_len(t.b, t.c);
-    const float ca = chord_len(t.c, t.a);
-    const float longest = std::max(ab, std::max(bc, ca));
-    if (longest > max_edge && t.depth < 10) {
-      auto midpoint = [](Vec3 u, Vec3 v) {
-        Vec3 sum = u + v;
-        if (length(sum) < 1e-3f) {
-          Vec3 axis = cross(u, Vec3{0.f, 1.f, 0.f});
-          if (length(axis) < 1e-4f) {
-            axis = cross(u, Vec3{1.f, 0.f, 0.f});
-          }
-          sum = axis;
-        }
-        return normalize(sum);
-      };
-      if (ab >= bc && ab >= ca) {
-        const Vec3 m = midpoint(t.a, t.b);
-        stack.push_back(Tri{t.a, m, t.c, t.depth + 1});
-        stack.push_back(Tri{m, t.b, t.c, t.depth + 1});
-      } else if (bc >= ab && bc >= ca) {
-        const Vec3 m = midpoint(t.b, t.c);
-        stack.push_back(Tri{t.a, t.b, m, t.depth + 1});
-        stack.push_back(Tri{t.a, m, t.c, t.depth + 1});
-      } else {
-        const Vec3 m = midpoint(t.c, t.a);
-        stack.push_back(Tri{t.a, t.b, m, t.depth + 1});
-        stack.push_back(Tri{m, t.b, t.c, t.depth + 1});
-      }
-      continue;
-    }
-    emit_triangle(mesh, t.a, t.b, t.c, radius);
-  }
-}
-
 Vec3 unit_from_v2(V2 p) noexcept {
   return lat_lon_to_unit(static_cast<float>(p.y), static_cast<float>(p.x));
 }
 
-void append_fill(HighlightMesh& mesh, std::vector<V2> poly,
+/// Splits a triangle until no edge is longer than `max_edge`. Half way is half
+/// way on the map: a border along a parallel stays on it, while the straight
+/// line on the globe runs nearer to the pole, across the neighbour's land.
+void subdivide_emit(HighlightMesh& mesh, V2 a, V2 b, V2 c, float radius,
+                    double max_edge) {
+  constexpr double k_rad = std::numbers::pi / 180.0;
+  struct Corner {
+    V2 at;
+    Vec3 p;
+  };
+  struct Tri {
+    std::array<Corner, 3> corners;
+    int depth;
+  };
+  auto corner = [](V2 at) { return Corner{at, unit_from_v2(at)}; };
+  auto length_of = [](V2 from, V2 to) {
+    const double east =
+        (to.x - from.x) * k_rad * std::cos(0.5 * (from.y + to.y) * k_rad);
+    const double north = (to.y - from.y) * k_rad;
+    return std::sqrt(east * east + north * north);
+  };
+  std::vector<Tri> stack{Tri{{corner(a), corner(b), corner(c)}, 0}};
+  while (!stack.empty()) {
+    const Tri tri = stack.back();
+    stack.pop_back();
+    const auto& t = tri.corners;
+    std::size_t longest = 0;
+    double edge = 0.0;
+    for (std::size_t i = 0; i < 3; ++i) {
+      const double len = length_of(t[i].at, t[(i + 1) % 3].at);
+      if (len > edge) {
+        edge = len;
+        longest = i;
+      }
+    }
+    if (edge <= max_edge || tri.depth >= 12) {
+      emit_triangle(mesh, t[0].p, t[1].p, t[2].p, radius);
+      continue;
+    }
+    const Corner& from = t[longest];
+    const Corner& to = t[(longest + 1) % 3];
+    const Corner& apex = t[(longest + 2) % 3];
+    const Corner middle =
+        corner({0.5 * (from.at.x + to.at.x), 0.5 * (from.at.y + to.at.y)});
+    stack.push_back(Tri{{from, middle, apex}, tri.depth + 1});
+    stack.push_back(Tri{{middle, to, apex}, tri.depth + 1});
+  }
+}
+
+/// Lines of the tint need no points for the hills: it lies above the ground.
+constexpr float k_any_length_m = 1e9f;
+
+/// `ring` is thinned to `tolerance_m` already.
+void append_fill(HighlightMesh& mesh, const LatLonRing& ring, float tolerance_m,
                  const HighlightStyle& style) {
+  auto poly = ring_to_poly(ring);
   if (poly.size() < 3 || signed_area(poly) <= 1e-4) {
     return;
   }
-  decimate_poly(poly, style.max_fill_vertices);
-  if (poly.size() < 3 || signed_area(poly) <= 1e-4) {
-    return;
+  const auto most = static_cast<std::size_t>(std::max(3, style.max_fill_vertices));
+  while (poly.size() > most && tolerance_m < 1e6f) {
+    tolerance_m *= 1.5f;
+    poly = ring_to_poly(
+        thin_outline(std::span(&ring, 1), tolerance_m, k_any_length_m).front());
   }
-  std::vector<std::uint32_t> tris;
-  tris.reserve(poly.size() * 3);
-  if (!ear_clip(poly, tris)) {
-    fan_triangulate(poly, tris);
-  }
+  uncross(poly);
+  const auto tris = triangulate(poly);
   const float max_edge = style.max_edge > 1e-3f ? style.max_edge : 0.07f;
   const float radius = style.fill_radius > 0.f ? style.fill_radius : 1.f;
   for (std::size_t i = 0; i + 2 < tris.size(); i += 3) {
     const V2& a = poly[tris[i]];
     const V2& b = poly[tris[i + 1]];
     const V2& c = poly[tris[i + 2]];
-    if (std::fabs(cross2(a, b, c)) <= k_area_eps) {
+    if (cross2(a, b, c) <= k_area_eps) {
       continue;
     }
-    subdivide_emit(mesh, unit_from_v2(a), unit_from_v2(b), unit_from_v2(c),
-                   radius, max_edge);
+    subdivide_emit(mesh, a, b, c, radius, max_edge);
   }
+}
+
+/// How far the tint may stray from the outline: about a pixel while its
+/// largest ring fills the window.
+float tint_tolerance_m(std::span<const LatLonRing> rings) {
+  float largest_deg = 0.f;
+  for (const auto& ring : rings) {
+    float south = 90.f;
+    float north = -90.f;
+    for (const auto& p : ring.points) {
+      south = std::min(south, p.latitude_deg);
+      north = std::max(north, p.latitude_deg);
+    }
+    largest_deg = std::max(largest_deg, north - south);
+  }
+  return largest_deg * 111.2f;  // a thousandth, in metres
 }
 
 void append_ribbon_segment(HighlightMesh& mesh, Vec3 a, Vec3 b, float radius,
@@ -496,9 +450,14 @@ bool highlight_shell_visible(Vec3 world, Vec3 eye, Vec3 center,
 SelectionHighlight build_selection_highlight(std::span<const LatLonRing> rings,
                                              const HighlightStyle& style) {
   SelectionHighlight out;
+  const float tolerance_m = tint_tolerance_m(rings);
+  for (const auto& ring : thin_outline(rings, tolerance_m, k_any_length_m)) {
+    append_fill(out.fill, ring, tolerance_m, style);
+  }
   for (const auto& ring : rings) {
-    append_outline(out.outline, ring, style);
-    append_fill(out.fill, ring_to_poly(ring), style);
+    if (style.ribbon) {
+      append_outline(out.outline, ring, style);
+    }
     Vec3 prev{};
     bool have = false;
     for (const auto& ll : ring.points) {

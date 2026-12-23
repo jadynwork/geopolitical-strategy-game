@@ -46,8 +46,13 @@ hemisphere, and **splits** segments that cross the silhouette horizon.
 
 ## ADM0 / ADM1 border overlays
 
-`border_overlay.hpp` draws full-resolution outlines from `gsg::borders` (via
-lat/lon rings — **no simplification**):
+The border data has a point every few metres of coast, far more than a globe can
+show. `thin_outline` (`thin_outline.hpp`) leaves out the points that a straight
+line passes within a given distance of. Within 200 m, 1 in 18 is enough for the
+countries, and a 1920×1080 picture of the globe has the same border pixels but
+for a few islets.
+
+`border_overlay.hpp` draws outlines from `gsg::borders` (via lat/lon rings):
 
 1. `build_border_geometry` — lat/lon → sphere `Vec3` once.
 2. `ensure_border_overlay` / `project_border_overlay` — horizon-clipped
@@ -58,16 +63,15 @@ lat/lon rings — **no simplification**):
 ADM1 is drawn under ADM0 so country borders stay readable. The DX12 window
 toggles ADM1 with **R** / **1**.
 
-**Measured** (Linux Release, parallel project, cached world points):
+**Measured** (Linux Release, 4 threads, 640×480, cached world points):
 
-| Layer | Vertices (full) | Project @ 640×480 |
-|-------|-----------------|-------------------|
-| ADM0  | ~19.5M          | ~460 ms           |
-| ADM1  | ~63.6M          | ~1510 ms          |
+| Layer | Points, project | Within 200 m, project |
+|-------|-----------------|-----------------------|
+| ADM0  | 19.5M, 304 ms   | 1.06M, 15 ms          |
+| ADM1  | 63.7M, 1122 ms  | 2.04M, 28 ms          |
 
-Earlier naïve per-frame ADM0 draw was ~1400 ms @ 1280×720; cached ADM0
-project there was ~290–350 ms. Overlay blit ≈ **0.25 ms**. Rebuild only when
-camera/size changes; mid-drag skips rebuild so orbit stays responsive.
+Overlay blit ≈ **0.25 ms**. Rebuild only when camera/size changes; mid-drag skips
+rebuild so orbit stays responsive.
 
 ## Orbit controls (no window wiring)
 

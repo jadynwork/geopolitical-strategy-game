@@ -39,6 +39,7 @@ add_library(gsg_globe
   src/ground_view.cpp
   src/region_shapes.cpp
   src/shared_border.cpp
+  src/thin_outline.cpp
 )
 add_library(gsg::globe ALIAS gsg_globe)
 

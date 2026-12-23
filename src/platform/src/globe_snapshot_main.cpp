@@ -45,6 +45,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -404,21 +405,28 @@ int main(int argc, char** argv) {
     log("world uploaded");
 
     if (borders) {
-      const auto& dataset = border_data;
+      // Thinned as the game does it, so the pictures show what it draws.
+      auto outline_of = [](const gsg::borders::Country& c) {
+        std::vector<gsg::globe::LatLonRing> outline;
+        for (const auto& r : c.rings) outline.push_back(ring_to_latlon(r));
+        return outline;
+      };
       std::vector<gsg::globe::LatLonRing> rings;
-      for (const auto& c : dataset.countries) {
-        for (const auto& r : c.rings) rings.push_back(ring_to_latlon(r));
+      for (const auto& c : border_data.countries) {
+        auto lines = gsg::app::outline_for_globe(outline_of(c));
+        std::move(lines.begin(), lines.end(), std::back_inserter(rings));
       }
       const auto geom = gsg::globe::build_border_geometry(rings, 1.f);
       std::vector<gsg::render::GlobeGpuVertex> v;
       std::vector<std::uint32_t> idx;
       border_lines(geom, v, idx);
       std::vector<gsg::globe::LatLonRing> player_rings;
-      if (const auto* c = gsg::borders::find_country(dataset, player)) {
-        for (const auto& r : c->rings) player_rings.push_back(ring_to_latlon(r));
+      if (const auto* c = gsg::borders::find_country(border_data, player)) {
+        player_rings = gsg::app::outline_for_highlight(outline_of(*c));
       }
-      const auto hl = gsg::globe::build_selection_highlight(
-          player_rings, gsg::globe::country_highlight_style());
+      auto style = gsg::globe::country_highlight_style();
+      style.ribbon = false;
+      const auto hl = gsg::globe::build_selection_highlight(player_rings, style);
       g.open();
       globe.set_border_lines(g.device.Get(), g.list.Get(), g.queue.Get(), v, idx);
       if (!hl.fill.indices.empty()) {
