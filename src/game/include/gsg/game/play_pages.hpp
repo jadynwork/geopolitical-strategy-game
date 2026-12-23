@@ -12,3 +12,4 @@
 #include "gsg/game/intel.hpp"
 #include "gsg/game/nuclear.hpp"
 #include "gsg/game/battle_bridge.hpp"
+#include "gsg/game/bodies.hpp"

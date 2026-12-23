@@ -751,3 +751,15 @@ ends every alliance. An AI country goes first only when the player is
 overrunning it, and the risk is shown. Full note:
 `docs/decisions/2026-12-22-nuclear-deterrence.md`. Reopen when alliances are in
 the starting data, or when AI countries should use them on each other.
+
+## D-053: The Security Council votes and the IMF lends (2026-12-22)
+
+*Decided for Jadyn while away.* The council starts with its real members, five
+of them with a veto, and seats rotate every January. A country can only be
+brought up for something it did. Nine votes condemn it, put it under sanctions,
+or allow a war on it without the reputation cost. The screen shows how each
+member would vote and why it fails, and the player can lobby, run for a seat, or
+veto. A country that runs out of money can borrow from the IMF on two years of
+budget terms. AI countries bring resolutions only against the player for now.
+Full note: `docs/decisions/2026-12-22-world-bodies.md`. Reopen when AI countries
+should accuse each other, or once playtests can set the numbers.

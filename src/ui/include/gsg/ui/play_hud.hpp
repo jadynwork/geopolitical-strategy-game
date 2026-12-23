@@ -322,14 +322,19 @@ enum class DiploTopic : std::uint8_t {
   Relations,
   Intelligence,
   Nuclear,
+  Bodies,
 };
 
-inline constexpr std::size_t k_diplo_topic_count = 3;
+inline constexpr std::size_t k_diplo_topic_count = 4;
+/// The Security Council: the five permanent seats, then the ten elected ones.
+inline constexpr std::size_t k_council_seats = 15;
+inline constexpr std::size_t k_council_permanent = 5;
 inline constexpr std::size_t k_topic_meters = 7;
 inline constexpr std::size_t k_topic_lines = 6;
 inline constexpr std::size_t k_topic_actions = 6;
 
-/// One card for every topic but Relations: meters, then lines with an icon,
+/// One card for every topic but Relations: the council's seats when the topic
+/// is about them, meters, then lines with an icon,
 /// then actions two to a row, each with what it does and what it costs. Filled
 /// by `set_topic_card`; anything unused takes no room.
 struct TopicCard {
@@ -337,6 +342,12 @@ struct TopicCard {
   WidgetId swatch = k_invalid_id;
   WidgetId icon = k_invalid_id;
   WidgetId title = k_invalid_id;
+  WidgetId seats_head = k_invalid_id;
+  struct Seat {
+    WidgetId tile = k_invalid_id;
+    WidgetId text = k_invalid_id;
+  };
+  std::array<Seat, k_council_seats> seats{};
   std::array<Meter, k_topic_meters> meters{};
   struct Line {
     WidgetId icon = k_invalid_id;
@@ -357,6 +368,14 @@ struct TopicCardView {
   bool country = false;
   gsg::text::Icon icon = gsg::text::Icon::Target;
   std::string title;
+  /// Two rows of tiles, the permanent seats first. Good is green, Bad is red,
+  /// anything else is plain.
+  struct Seat {
+    std::string text;
+    TextStyle tone = TextStyle::Body;
+  };
+  std::string seats_head;
+  std::vector<Seat> seats;
   std::vector<Gauge> meters;
   std::vector<DecisionLine> lines;
   /// The same as the crisis card's: a closed action is greyed, with the reason

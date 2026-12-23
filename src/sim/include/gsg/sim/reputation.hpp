@@ -35,6 +35,11 @@ enum class Deed : std::uint8_t {
   NuclearThreat,      ///< threatened to use them
   NuclearUse,         ///< used them first
   CutArsenal,         ///< a month of cutting its arsenal: earns standing
+  Condemned,          ///< condemned by the UN Security Council
+  Vetoed,             ///< vetoed what nine members wanted
+  DefiedCouncil,      ///< ignored UN sanctions it was asked to join
+  BrokeLoanTerms,     ///< took an IMF loan and broke its terms
+  KeptLoanTerms,      ///< kept them to the end: earns standing
   Count,
 };
 
@@ -73,6 +78,11 @@ struct ReputationParams {
   static inline double k_nuclear_threat = 0.08;
   static inline double k_nuclear_use = 2.0;
   static inline double k_cut_arsenal = -0.01;
+  static inline double k_condemned = 0.12;
+  static inline double k_vetoed = 0.04;
+  static inline double k_defied_council = 0.08;
+  static inline double k_broke_loan = 0.12;
+  static inline double k_kept_loan = -0.08;
 };
 
 /// Standing of a country, 0 when it has no record.

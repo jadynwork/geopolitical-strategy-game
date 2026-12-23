@@ -33,6 +33,7 @@ endif()
 
 add_library(gsg_game
   src/battle_bridge.cpp
+  src/bodies.cpp
   src/cards.cpp
   src/charts.cpp
   src/crisis.cpp

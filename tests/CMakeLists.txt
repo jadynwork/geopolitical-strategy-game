@@ -45,6 +45,7 @@ add_executable(gsg_tests
   test_crisis.cpp
   test_espionage.cpp
   test_nuclear.cpp
+  test_world_bodies.cpp
   test_forces.cpp
   test_scale.cpp
   test_supply.cpp

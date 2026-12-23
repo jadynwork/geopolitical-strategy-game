@@ -472,6 +472,77 @@ void test_nuclear_card() {
          "the second click launches, and the world hears");
 }
 
+/// The UN, IMF topic: a case, a vote the player lobbies, sanctions, a loan.
+void test_bodies_card() {
+  namespace ui = gsg::ui;
+  const std::string data = GSG_DATA_ROOT_DIR;
+  const auto loaded = gsg::data::load_world(data + "/world/roster/countries.gsd",
+                                            data + "/world/roster/regions.gsd");
+  gsg::Simulation sim{};
+  sim.load_world_data(*loaded.world);
+  auto& world = sim.world();
+  (void)world.seed_starting_programs({});
+  expect(world.set_player_country("DEU"), "player country is set");
+  auto* me = world.find_country("DEU");
+  me->treasury = 1.0e9;
+  me->government.political_capital = 9.0;
+  auto hud = ui::build_play_hud(1280, 720);
+  const std::optional<PlaceSelection> none;
+  PlaceSelection picked;
+  picked.place.found = true;
+  picked.place.iso = "IRN";
+  const std::optional<PlaceSelection> iran = picked;
+  const auto& card = hud.topic_card;
+  const auto text = [&](ui::WidgetId id) { return hud.ui.find(id)->text; };
+  using Order = BodiesFocus::Order;
+  BodiesFocus focus;
+  ui::set_diplo_topic(hud, ui::DiploTopic::Bodies);
+  refresh_bodies(hud, world, none, focus);
+  expect(text(card.title) == "UN Security Council" && text(card.seats[4].text) == "USA",
+         "the overview shows the council");
+  expect(text(card.meters[0].value) == "None" && focus.orders == (std::vector<Order>{Order::Run, Order::Loan}),
+         "a clean country can run for a seat");
+  expect(!refresh_bodies_notice(hud, world), "nothing to tell yet");
+  refresh_bodies(hud, world, iran, focus);
+  expect(focus.orders.empty() && text(card.meters[0].note) == "They have done nothing wrong",
+         "no case, nothing to ask for");
+
+  gsg::NuclearEvent strike;
+  strike.kind = gsg::NuclearEventKind::Struck;
+  strike.country = "IRN";
+  strike.target = "ISR";
+  world.nuclear().events.push_back(strike);
+  refresh_bodies(hud, world, iran, focus);
+  expect(focus.orders == (std::vector<Order>{Order::Condemn, Order::Sanction, Order::Authorise}) &&
+             text(card.meters[2].note) == "Passes",
+         "with one it says how each vote would go");
+  expect(click_bodies(hud, world, focus, card.actions[1].button) && world.bodies().floor.size() == 1,
+         "the button brings it to the council");
+  refresh_bodies(hud, world, none, focus);
+  expect(text(card.title) == "Sanctions on Iran" && text(card.meters[0].label) == "Votes for",
+         "the overview turns to the vote");
+  world.forces().set_counters(1, 1, gsg::WorldBodiesParams::k_floor_days);
+  gsg::apply_world_bodies_day(world);
+  expect(refresh_bodies_notice(hud, world), "the player is told to join");
+  refresh_bodies(hud, world, iran, focus);
+  expect(!focus.orders.empty() && focus.orders.back() == Order::Join, "and can on the card");
+  expect(click_bodies(hud, world, focus, card.actions[focus.orders.size() - 1].button) &&
+             world.sanctioning("DEU", "IRN"),
+         "the button joins them");
+
+  me->treasury = 0.0;
+  refresh_bodies(hud, world, none, focus);
+  expect(focus.orders.back() == Order::Loan &&
+             click_bodies(hud, world, focus, card.actions[focus.orders.size() - 1].button) &&
+             me->treasury > 0.0,
+         "a country in need gets its loan");
+  me->spending_level = 0.9;
+  refresh_bodies(hud, world, none, focus);
+  expect(text(card.meters[1].label) == "IMF loan" &&
+             text(card.meters[1].note) == "Taxes 50% or more, spending 45% or less",
+         "the terms show when they are not met");
+}
+
 /// Reputation on the overview, and the price of an unprovoked war.
 void test_reputation(gsg::WorldState& world) {
   auto hud = gsg::ui::build_play_hud(1280, 720);
@@ -499,6 +570,7 @@ int main() {
   test_crisis_card();
   test_intel_card();
   test_nuclear_card();
+  test_bodies_card();
   const auto loaded = gsg::data::load_world(data + "/world/roster/countries.gsd",
                                             data + "/world/roster/regions.gsd");
   if (!loaded.ok() || !loaded.world) {

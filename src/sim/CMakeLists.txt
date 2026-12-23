@@ -35,6 +35,7 @@ add_library(gsg_sim
   src/espionage.cpp
   src/nuclear.cpp
   src/reputation.cpp
+  src/world_bodies.cpp
   src/offers.cpp
 )
 

@@ -112,6 +112,15 @@ int main(int argc, char** argv) {
   if (selection && gsg::start_network(sim.world(), country, selection->place.iso).done) {
     sim.world().espionage().networks.back().reach = 0.5;
   }
+  // And a weapons program found out, so the UN has a case to hear.
+  if (selection) {
+    gsg::NuclearEvent found;
+    found.day = sim.world().forces().day();
+    found.kind = gsg::NuclearEventKind::Exposed;
+    found.country = selection->place.iso;
+    sim.world().nuclear().events.push_back(found);
+    gsg::record_deed(sim.world(), selection->place.iso, gsg::Deed::SecretWeapons, {});
+  }
   if (argc > 8 && selection) {
     auto& world = sim.world();
     const std::string enemy = argv[6];
@@ -146,6 +155,9 @@ int main(int argc, char** argv) {
       {gsg::ui::PlayTab::Diplomacy, "intelligence_own", DiploTopic::Intelligence, false},
       {gsg::ui::PlayTab::Diplomacy, "nuclear", DiploTopic::Nuclear},
       {gsg::ui::PlayTab::Diplomacy, "nuclear_own", DiploTopic::Nuclear, false},
+      {gsg::ui::PlayTab::Diplomacy, "bodies", DiploTopic::Bodies},
+      {gsg::ui::PlayTab::Diplomacy, "bodies_own", DiploTopic::Bodies, false},
+      {gsg::ui::PlayTab::Diplomacy, "bodies_vote", DiploTopic::Bodies},
       {gsg::ui::PlayTab::Globe, "overview"},
   };
   const auto picked_country = selection;
@@ -154,8 +166,13 @@ int main(int argc, char** argv) {
   bool offer_drawn = false;
   IntelFocus intel_focus;
   NuclearFocus nuclear_focus;
+  BodiesFocus bodies_focus;
   for (const auto& [tab, name, topic, picked] : pages) {
     selection = picked ? picked_country : std::nullopt;
+    if (selection && std::string_view(name) == "bodies_vote") {
+      (void)gsg::propose_resolution(sim.world(), country, selection->place.iso,
+                                    gsg::ResolutionKind::Condemn);
+    }
     gsg::ui::set_diplo_topic(hud, topic);
     gsg::ui::set_play_tab(hud, tab);
     refresh_top_bar(hud, sim.world(), sim_time);
@@ -166,6 +183,7 @@ int main(int argc, char** argv) {
     refresh_diplomacy(hud, sim.world(), selection);
     refresh_intel(hud, sim.world(), selection, intel_focus);
     refresh_nuclear(hud, sim.world(), selection, nuclear_focus);
+    refresh_bodies(hud, sim.world(), selection, bodies_focus);
     refresh_offers(hud, sim.world());
     refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
     refresh_info_cards(hud, sim.world());

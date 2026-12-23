@@ -14,6 +14,7 @@
 #include "gsg/sim/offers.hpp"
 #include "gsg/sim/reputation.hpp"
 #include "gsg/sim/rng.hpp"
+#include "gsg/sim/world_bodies.hpp"
 
 #include <array>
 #include <cstddef>
@@ -1646,6 +1647,9 @@ public:
   /// Nuclear arsenals, programs and warnings (nuclear.hpp).
   [[nodiscard]] const NuclearState& nuclear() const noexcept { return nuclear_; }
   [[nodiscard]] NuclearState& nuclear() noexcept { return nuclear_; }
+  /// The UN Security Council and IMF loans (world_bodies.hpp).
+  [[nodiscard]] const WorldBodiesState& bodies() const noexcept { return bodies_; }
+  [[nodiscard]] WorldBodiesState& bodies() noexcept { return bodies_; }
   /// What the world holds against each country (reputation.hpp).
   [[nodiscard]] const ReputationState& reputation() const noexcept { return reputation_; }
   [[nodiscard]] ReputationState& reputation() noexcept { return reputation_; }
@@ -1655,6 +1659,7 @@ public:
     offers_ = {};
     espionage_ = {};
     nuclear_ = {};
+    bodies_ = {};
     reputation_ = {};
     countries_.clear();
     regions_.clear();
@@ -1750,7 +1755,7 @@ public:
            a.player_country_id_ == b.player_country_id_ &&
            a.forces_ == b.forces_ && a.offers_ == b.offers_ &&
            a.espionage_ == b.espionage_ && a.reputation_ == b.reputation_ &&
-           a.nuclear_ == b.nuclear_;
+           a.nuclear_ == b.nuclear_ && a.bodies_ == b.bodies_;
   }
 
 private:
@@ -1784,6 +1789,7 @@ private:
   OffersState offers_;
   EspionageState espionage_;
   NuclearState nuclear_;
+  WorldBodiesState bodies_;
   ReputationState reputation_;
 };
 

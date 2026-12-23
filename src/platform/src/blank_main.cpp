@@ -1131,6 +1131,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     CrisisFocus crisis_focus;
     IntelFocus intel_focus;
     NuclearFocus nuclear_focus;
+    BodiesFocus bodies_focus;
     // Time was running when an offer came in, so it runs on once answered.
     bool resume_after_offer = false;
     int law_hint = -1;  // law row under the pointer; its effects show instead
@@ -1150,6 +1151,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
       refresh_intel(hud, sim.world(), selection, intel_focus);
       refresh_nuclear(hud, sim.world(), selection, nuclear_focus);
+      refresh_bodies(hud, sim.world(), selection, bodies_focus);
       if (!diplo_reply.text.empty()) {
         const auto* shown = selection && selection->place.found
                                 ? find_sim_country(sim.world(), selection->place.iso)
@@ -1175,6 +1177,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       crisis_focus = {};
       intel_focus = {};
       nuclear_focus = {};
+      bodies_focus = {};
       gsg::ui::set_diplo_topic(hud, gsg::ui::DiploTopic::Relations);
       grab_point.reset();
       was_primary_down = false;
@@ -2011,6 +2014,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
         refresh_intel(hud, sim.world(), selection, intel_focus);
         refresh_nuclear(hud, sim.world(), selection, nuclear_focus);
+        refresh_bodies(hud, sim.world(), selection, bodies_focus);
         bool clicked_ui = false;
         // An offer comes first. A click beside its card puts the offer off; it
         // stays on the Diplomacy page.
@@ -2097,7 +2101,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
               refresh_playing_labels();
               dirty = true;
             } else if (click_intel(hud, sim.world(), intel_focus, *hit) ||
-                       click_nuclear(hud, sim.world(), nuclear_focus, *hit)) {
+                       click_nuclear(hud, sim.world(), nuclear_focus, *hit) ||
+                       click_bodies(hud, sim.world(), bodies_focus, *hit)) {
               refresh_playing_labels();
               dirty = true;
             } else if (hit == hud.back_to_player_btn) {

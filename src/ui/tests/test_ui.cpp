@@ -909,6 +909,59 @@ void test_topic_card() {
          "and back");
 }
 
+/// The fullest council card: the seats, four meters, two lines, three actions.
+gsg::ui::TopicCardView sample_council() {
+  using gsg::ui::TextStyle;
+  gsg::ui::TopicCardView v = sample_topic();
+  const gsg::ui::MeterView votes{"11, needs 9", 0.73, -1.0, 0.6, TextStyle::Body,
+                                 gsg::ui::Trend::None, "United Kingdom vetoes it", TextStyle::Bad};
+  v.seats_head = "How they would vote to condemn them";
+  for (std::size_t i = 0; i < gsg::ui::k_council_seats; ++i) {
+    v.seats.push_back({"MMM", i % 3 == 0   ? TextStyle::Good
+                              : i % 3 == 1 ? TextStyle::Bad
+                                           : TextStyle::Body});
+  }
+  v.meters = {{"Case against them", votes, false},
+              {"Condemn them", votes, false},
+              {"Sanctions", votes, false},
+              {"A mandate for war", votes, false}};
+  v.lines.resize(2);
+  v.actions.resize(3);
+  return v;
+}
+
+void test_council_seats() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  fill_sample_labels(hud);
+  const auto& card = hud.topic_card;
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  gsg::ui::set_diplo_topic(hud, gsg::ui::DiploTopic::Bodies);
+  gsg::ui::set_topic_card(hud, sample_council());
+  gsg::ui::set_crisis_card(hud, sample_crisis());
+  gsg::ui::set_offers(hud, {{"Kiribati: trade agreement", "50 days"}});
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* offers = widget_of(hud, hud.offers.panel);
+  expect(offers->bounds.y + offers->bounds.height <= hud.ui.to_layout(720) - 12,
+         "the council card and the offers under it fit the window");
+  for (std::size_t i = 0; i < card.seats.size(); ++i) {
+    const auto* tile = widget_of(hud, card.seats[i].tile);
+    expect(shown_widget(hud, card.seats[i].tile) && shown_widget(hud, card.seats[i].text),
+           "every seat shows");
+    expect_inside(widget_of(hud, card.panel), tile, "a seat stays inside the card");
+    expect_inside(tile, widget_of(hud, card.seats[i].text), "its country fits the tile");
+    expect_clear(tile, widget_of(hud, card.meters[0].label), "seats are clear of the meters");
+    expect_clear(tile, widget_of(hud, card.seats_head), "and of the line above them");
+    for (std::size_t j = 0; j < i; ++j) {
+      expect_clear(widget_of(hud, card.seats[j].tile), tile, "seats do not overlap");
+    }
+  }
+  expect(widget_of(hud, card.seats[0].tile)->bounds.y < widget_of(hud, card.seats[5].tile)->bounds.y,
+         "the permanent seats have their own row");
+  gsg::ui::set_topic_card(hud, sample_topic());
+  expect(!shown_widget(hud, card.seats[0].tile) && !shown_widget(hud, card.seats_head),
+         "other topics have no seats");
+}
+
 void test_country_menu() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   layout_at_720(hud, gsg::ui::PlayTab::Globe);
@@ -1079,6 +1132,7 @@ void test_play_hud_layout() {
   test_decision_card();
   test_crisis_card();
   test_topic_card();
+  test_council_seats();
   test_country_menu();
   test_military_and_trade_pages();
   test_window_scale();

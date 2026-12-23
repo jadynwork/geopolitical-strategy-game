@@ -2,6 +2,7 @@
 #include "gsg/sim/reputation.hpp"
 
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/world_bodies.hpp"
 #include "gsg/sim/world_state.hpp"
 
 #include <algorithm>
@@ -26,6 +27,11 @@ std::string_view deed_text(Deed deed) noexcept {
     case Deed::NuclearThreat: return "Threatened nuclear war";
     case Deed::NuclearUse: return "Used nuclear weapons";
     case Deed::CutArsenal: return "Cut its nuclear arsenal";
+    case Deed::Condemned: return "Condemned by the UN";
+    case Deed::Vetoed: return "Used its veto";
+    case Deed::DefiedCouncil: return "Ignored UN sanctions";
+    case Deed::BrokeLoanTerms: return "Broke an IMF loan's terms";
+    case Deed::KeptLoanTerms: return "Kept an IMF loan's terms";
     case Deed::Count: break;
   }
   return "";
@@ -44,6 +50,11 @@ double deed_cost(Deed deed) noexcept {
     case Deed::NuclearThreat: return RP::k_nuclear_threat;
     case Deed::NuclearUse: return RP::k_nuclear_use;
     case Deed::CutArsenal: return RP::k_cut_arsenal;
+    case Deed::Condemned: return RP::k_condemned;
+    case Deed::Vetoed: return RP::k_vetoed;
+    case Deed::DefiedCouncil: return RP::k_defied_council;
+    case Deed::BrokeLoanTerms: return RP::k_broke_loan;
+    case Deed::KeptLoanTerms: return RP::k_kept_loan;
     case Deed::Count: break;
   }
   return 0.0;
@@ -83,6 +94,8 @@ void record_deed(WorldState& world, std::string_view country, Deed deed,
 }
 
 Deed judge_war(const WorldState& world, std::string_view from, std::string_view target) {
+  // The UN authorised it.
+  if (council_order(world, ResolutionKind::Authorise, target)) return Deed::Count;
   if (world.allied(from, target) || world.trade_pact(from, target)) return Deed::AttackedPartner;
   if (world.relation_between(from, target) <= EconomyParams::k_relation_hostile_threshold) {
     return Deed::Count;

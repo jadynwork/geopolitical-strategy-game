@@ -352,6 +352,147 @@ void read_offers(const std::unordered_map<std::string, std::string>& map, Offers
 
 /// Spies and world standing (espionage.hpp, reputation.hpp). Optional keys
 /// inside v54: older saves simply have none.
+/// The Security Council and IMF loans (D-053).
+void write_bodies(std::ostream& out, const WorldBodiesState& s) {
+  const auto put = [&](const char* list, std::size_t i, const char* key, const auto& value) {
+    out << key_for(list, i, key) << '=' << value << '\n';
+  };
+  const auto flag = [](bool b) { return b ? 1 : 0; };
+  const auto names = [&](const std::string& list, const std::vector<std::string>& ids) {
+    out << list << "_count=" << ids.size() << '\n';
+    for (std::size_t i = 0; i < ids.size(); ++i) put(list.c_str(), i, "id", ids[i]);
+  };
+  out << "council_last_case=" << s.last_case << '\n';
+  out << "council_seat_count=" << s.seats.size() << '\n';
+  for (std::size_t i = 0; i < s.seats.size(); ++i) {
+    put("council_seat", i, "country", s.seats[i].country);
+    put("council_seat", i, "permanent", flag(s.seats[i].permanent));
+    put("council_seat", i, "from", s.seats[i].from);
+    put("council_seat", i, "until", s.seats[i].until);
+  }
+  out << "council_floor_count=" << s.floor.size() << '\n';
+  for (std::size_t i = 0; i < s.floor.size(); ++i) {
+    const auto& r = s.floor[i];
+    put("council_floor", i, "kind", static_cast<int>(r.kind));
+    put("council_floor", i, "proposer", r.proposer);
+    put("council_floor", i, "target", r.target);
+    put("council_floor", i, "day_vote", r.day_vote);
+    put("council_floor", i, "player", static_cast<int>(r.player));
+    std::vector<std::string> yes;
+    std::vector<std::string> no;
+    for (const auto& l : r.lobbied) (l.yes ? yes : no).push_back(l.country);
+    names("council_lobbied_yes", yes);
+    names("council_lobbied_no", no);
+  }
+  out << "council_order_count=" << s.orders.size() << '\n';
+  for (std::size_t i = 0; i < s.orders.size(); ++i) {
+    const auto& o = s.orders[i];
+    put("council_order", i, "kind", static_cast<int>(o.kind));
+    put("council_order", i, "target", o.target);
+    put("council_order", i, "day", o.day);
+    put("council_order", i, "until", o.until);
+    put("council_order", i, "defied", flag(o.defied));
+    names("council_order_by_" + std::to_string(i), o.by);
+  }
+  out << "council_event_count=" << s.events.size() << '\n';
+  for (std::size_t i = 0; i < s.events.size(); ++i) {
+    const auto& e = s.events[i];
+    put("council_event", i, "day", e.day);
+    put("council_event", i, "outcome", static_cast<int>(e.outcome));
+    put("council_event", i, "kind", static_cast<int>(e.kind));
+    put("council_event", i, "target", e.target);
+    put("council_event", i, "country", e.country);
+    put("council_event", i, "yes", e.yes);
+  }
+  out << "imf_loan_count=" << s.loans.size() << '\n';
+  for (std::size_t i = 0; i < s.loans.size(); ++i) {
+    put("imf_loan", i, "country", s.loans[i].country);
+    put("imf_loan", i, "day", s.loans[i].day);
+    put("imf_loan", i, "until", s.loans[i].until);
+    put("imf_loan", i, "broken", flag(s.loans[i].broken));
+  }
+  names("council_campaign", s.campaigns);
+}
+
+/// A save from before the council gets the seats of the first year. The next
+/// election replaces those whose term is over.
+void read_bodies(const std::unordered_map<std::string, std::string>& map, WorldState& world) {
+  auto& s = world.bodies();
+  s = {};
+  if (!map.contains("council_seat_count")) {
+    seed_council(world);
+    return;
+  }
+  const auto text = [&](const std::string& key) { return require_key(map, key); };
+  const auto u64 = [&](const std::string& key) {
+    return parse_u64(require_key(map, key), key.c_str());
+  };
+  const auto code = [&](const std::string& key, auto count) {
+    const auto v = u64(key);
+    if (v >= static_cast<std::uint64_t>(count)) throw SaveError(key + " out of range");
+    return static_cast<decltype(count)>(v);
+  };
+  const auto number = [&](const std::string& key) {
+    const auto v = u64(key);
+    if (v > 100000) throw SaveError(key + " out of range");
+    return static_cast<int>(v);
+  };
+  const auto names = [&](const std::string& list) {
+    std::vector<std::string> ids;
+    const auto count = u64(list + "_count");
+    for (std::size_t i = 0; i < count; ++i) ids.push_back(text(key_for(list.c_str(), i, "id")));
+    return ids;
+  };
+  s.last_case = u64("council_last_case");
+  const auto seats = u64("council_seat_count");
+  for (std::size_t i = 0; i < seats; ++i) {
+    s.seats.push_back({text(key_for("council_seat", i, "country")),
+                       u64(key_for("council_seat", i, "permanent")) != 0,
+                       number(key_for("council_seat", i, "from")),
+                       number(key_for("council_seat", i, "until"))});
+  }
+  const auto floor = u64("council_floor_count");
+  if (floor > 1) throw SaveError("council_floor_count out of range");
+  for (std::size_t i = 0; i < floor; ++i) {
+    Resolution r;
+    r.kind = code(key_for("council_floor", i, "kind"), ResolutionKind::Count);
+    r.proposer = text(key_for("council_floor", i, "proposer"));
+    r.target = text(key_for("council_floor", i, "target"));
+    r.day_vote = u64(key_for("council_floor", i, "day_vote"));
+    r.player = code(key_for("council_floor", i, "player"), Vote::Count);
+    for (auto& id : names("council_lobbied_yes")) r.lobbied.push_back({std::move(id), true});
+    for (auto& id : names("council_lobbied_no")) r.lobbied.push_back({std::move(id), false});
+    s.floor.push_back(std::move(r));
+  }
+  const auto orders = u64("council_order_count");
+  for (std::size_t i = 0; i < orders; ++i) {
+    CouncilOrder o;
+    o.kind = code(key_for("council_order", i, "kind"), ResolutionKind::Count);
+    o.target = text(key_for("council_order", i, "target"));
+    o.day = u64(key_for("council_order", i, "day"));
+    o.until = u64(key_for("council_order", i, "until"));
+    o.defied = u64(key_for("council_order", i, "defied")) != 0;
+    o.by = names("council_order_by_" + std::to_string(i));
+    s.orders.push_back(std::move(o));
+  }
+  const auto events = u64("council_event_count");
+  for (std::size_t i = 0; i < events; ++i) {
+    s.events.push_back({u64(key_for("council_event", i, "day")),
+                        code(key_for("council_event", i, "outcome"), CouncilOutcome::Count),
+                        code(key_for("council_event", i, "kind"), ResolutionKind::Count),
+                        text(key_for("council_event", i, "target")),
+                        text(key_for("council_event", i, "country")),
+                        number(key_for("council_event", i, "yes"))});
+  }
+  const auto loans = u64("imf_loan_count");
+  for (std::size_t i = 0; i < loans; ++i) {
+    s.loans.push_back({text(key_for("imf_loan", i, "country")), u64(key_for("imf_loan", i, "day")),
+                       u64(key_for("imf_loan", i, "until")),
+                       u64(key_for("imf_loan", i, "broken")) != 0});
+  }
+  s.campaigns = names("council_campaign");
+}
+
 /// Nuclear weapons (D-052).
 void write_nuclear(std::ostream& out, const NuclearState& s) {
   out << "nuclear_count=" << s.arsenals.size() << '\n';
@@ -1291,6 +1432,7 @@ std::string serialize_simulation(const Simulation& sim) {
   write_offers(out, world.offers());
   write_espionage(out, world.espionage(), world.reputation());
   write_nuclear(out, world.nuclear());
+  write_bodies(out, world.bodies());
   return out.str();
 }
 
@@ -1981,6 +2123,7 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   read_offers(map, world.offers());
   read_espionage(map, world.espionage(), world.reputation());
   read_nuclear(map, world);
+  read_bodies(map, world);
   // Runtime parts (region map, resolver) stay with the live game.
   world.forces().adopt_runtime(sim.world().forces());
 

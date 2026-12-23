@@ -67,6 +67,9 @@ constexpr int k_card_icon = 34;
 constexpr int k_card_title_px = 20;
 constexpr int k_card_line = 25;
 constexpr int k_card_btn_h = 32;
+/// The council's seats on the topic card.
+constexpr int k_seat_h = 22;
+constexpr int k_seat_gap = 4;
 constexpr int k_offer_row_h = 30;
 constexpr int k_offers_min_w = 360;
 constexpr int k_offer_btn_w = 64;
@@ -710,6 +713,22 @@ int place_topic(PlayHud& hud, int x, int y, int w) {
     place_heading(ui, card.icon, card.title, x, y);
   }
   int at = y + heading_band() + k_body_gap;
+  if (content_ok(hud, card.seats[0].tile)) {
+    at += place_text_line(ui, card.seats_head, inner_x, at, inner_w) + 2;
+    for (std::size_t i = 0; i < card.seats.size(); ++i) {
+      const bool permanent = i < k_council_permanent;
+      const int count = static_cast<int>(permanent ? k_council_permanent
+                                                   : k_council_seats - k_council_permanent);
+      const int slot = static_cast<int>(permanent ? i : i - k_council_permanent);
+      const Column c = page_column(inner_x, inner_w, slot, count, k_seat_gap);
+      const int row_y = at + (permanent ? 0 : k_seat_h + k_seat_gap);
+      (void)ui.set_bounds(card.seats[i].tile, {c.x, row_y, c.w, k_seat_h});
+      (void)ui.set_bounds(card.seats[i].text,
+                          {c.x + (c.w - text_width(ui, card.seats[i].text)) / 2,
+                           row_y + (k_seat_h - cell) / 2, 0, 0});
+    }
+    at += 2 * k_seat_h + k_seat_gap + k_body_gap;
+  }
   for (const Meter& m : card.meters) {
     if (content_ok(hud, m.bar)) {
       place_meter(ui, m, inner_x, at, inner_w);
@@ -1151,6 +1170,26 @@ void set_topic_card(PlayHud& hud, const TopicCardView& view) {
     icon->icon = view.icon;
   }
   (void)ui.set_label_text(card.title, view.title);
+  // All or none, so a seat nobody holds still shows.
+  const bool council = !view.seats.empty();
+  set_content_visible(hud, card.seats_head, council);
+  (void)ui.set_label_text(card.seats_head, council ? view.seats_head : "");
+  for (std::size_t i = 0; i < card.seats.size(); ++i) {
+    set_content_visible(hud, card.seats[i].tile, council);
+    set_content_visible(hud, card.seats[i].text, council);
+    if (!council) {
+      continue;
+    }
+    const TopicCardView::Seat seat = i < view.seats.size() ? view.seats[i] : TopicCardView::Seat{};
+    (void)ui.set_label_text(card.seats[i].text, seat.text);
+    if (seat.tone == TextStyle::Good) {
+      (void)ui.set_fill(card.seats[i].tile, 34, 92, 68, 255);
+    } else if (seat.tone == TextStyle::Bad) {
+      (void)ui.set_fill(card.seats[i].tile, 110, 40, 44, 255);
+    } else {
+      (void)ui.set_fill(card.seats[i].tile, 52, 60, 70, 255);
+    }
+  }
   for (std::size_t i = 0; i < card.meters.size(); ++i) {
     const Meter& m = card.meters[i];
     const bool used = i < view.meters.size();
@@ -1500,7 +1539,8 @@ PlayHud build_play_hud(int width, int height) {
     }
   };
   static constexpr std::pair<const char*, Icon> k_topics[] = {
-      {"Relations", Icon::Users}, {"Intelligence", Icon::Target}, {"Nuclear", Icon::Shield}};
+      {"Relations", Icon::Users}, {"Intelligence", Icon::Target}, {"Nuclear", Icon::Shield},
+      {"UN, IMF", Icon::Flag}};
   static_assert(std::size(k_topics) == k_diplo_topic_count);
   for (std::size_t i = 0; i < k_diplo_topic_count; ++i) {
     hud.topic_buttons[i] = button(k_topics[i].first);
@@ -1556,6 +1596,11 @@ PlayHud build_play_hud(int width, int height) {
   hud.topic_card.swatch = swatch();
   hud.topic_card.icon = icon(Icon::Target, TextStyle::Heading);
   hud.topic_card.title = label("", TextStyle::Heading);
+  hud.topic_card.seats_head = label("", TextStyle::Muted);
+  for (auto& seat : hud.topic_card.seats) {
+    seat.tile = keep(ui.add_panel({0, 0, 10, 10}, k_z_label));
+    seat.text = keep(ui.add_label(0, 0, "", k_z_button));
+  }
   for (Meter& m : hud.topic_card.meters) {
     m = meter("");
   }
