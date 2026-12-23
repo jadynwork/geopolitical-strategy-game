@@ -8,6 +8,7 @@
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/render/globe_gpu.hpp"
+#include "gsg/render/land_patch_loader.hpp"
 #include "gsg/terrain/terrain.hpp"
 
 #include "gsg/terrain/admin.hpp"
@@ -21,8 +22,10 @@
 #include <deque>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace gsg::app {
@@ -109,42 +112,45 @@ private:
   const terrain::Theater* last_ = nullptr;
 };
 
-/// Land/sea patch from the border outlines around the camera (see
-/// terrain::make_land_patch), built in the background and kept while the
-/// camera stays in its box. Coastlines and small islands then follow the
-/// borders at mid zoom, outside any theater.
+/// Land, sea and state lines from the border outlines around the camera (see
+/// terrain::make_land_patch), kept while the camera stays in their box.
+/// Coastlines and small islands then follow the borders at mid zoom, outside
+/// any theater. A patch is built and put on the graphics card in the
+/// background, so the window only swaps it in.
 class LandPatchStream {
 public:
-  explicit LandPatchStream(const terrain::TerrainSet& terrain) : terrain_(terrain) {}
+  LandPatchStream(const terrain::TerrainSet& terrain, render::LandPatchLoader loader)
+      : terrain_(terrain), loader_(std::move(loader)) {}
   ~LandPatchStream();
   LandPatchStream(const LandPatchStream&) = delete;
   LandPatchStream& operator=(const LandPatchStream&) = delete;
 
   void set_admin(const terrain::AdminSet* admin) noexcept { admin_ = admin; }
-  /// Start or collect the patch for this camera. Returns a patch that has
-  /// just become current (upload it), else nullptr. `wait` builds at once.
-  const terrain::LandPatch* update(const globe::OrbitCamera& camera, bool wait = false);
+  /// Starts the patch for this camera if there is none yet. Returns one that
+  /// has just arrived on the graphics card, to be shown from now on. `wait`
+  /// loads it at once.
+  [[nodiscard]] std::optional<render::GlobeGpuLandPatch> update(const globe::OrbitCamera& camera,
+                                                                bool wait = false);
   /// A patch is being built in the background.
   [[nodiscard]] bool busy() const noexcept { return job_.valid(); }
   /// Fill the land fields of the GPU constants for this camera.
   void apply(render::GlobeGpuConstants& c, const globe::OrbitCamera& camera) const noexcept;
 
 private:
+  /// Where a patch lies, in degrees, with a name for the spot (none: no patch).
+  struct Box {
+    std::string key;
+    double west = 0, south = 0, east = 0, north = 0;
+  };
+  [[nodiscard]] static std::optional<Box> box_around(const globe::OrbitCamera& camera);
+
   const terrain::TerrainSet& terrain_;
   const terrain::AdminSet* admin_ = nullptr;
-  std::unique_ptr<terrain::LandPatch> current_;
-  std::string current_key_;
-  std::future<std::unique_ptr<terrain::LandPatch>> job_;
-  std::string job_key_;
+  render::LandPatchLoader loader_;
+  Box shown_;
+  Box next_;
+  std::future<render::GlobeGpuLandPatch> job_;
 };
-
-/// State / province lines of a land patch as thick-line ribbons.
-void build_state_lines(const terrain::LandPatch& patch,
-                       std::vector<render::GlobeGpuColorVertex>& verts,
-                       std::vector<std::uint32_t>& indices);
-
-/// Mip list for a land patch (one RGBA8 level).
-[[nodiscard]] std::vector<render::GlobeGpuTextureMip> land_patch_mips(const terrain::LandPatch& p);
 
 /// Set the camera tilt and clip planes for its zoom (and keep it above the
 /// ground). Call before building the view matrix for the frame.

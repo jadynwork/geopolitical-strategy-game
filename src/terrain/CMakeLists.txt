@@ -16,6 +16,7 @@ add_library(gsg_terrain
   src/dds.cpp
   src/terrain.cpp
   src/features.cpp
+  src/priority.cpp
   src/synth.cpp
   src/admin.cpp
   src/props.cpp

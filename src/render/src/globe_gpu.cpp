@@ -6,8 +6,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
-#include <vector>
 #include <string>
+#include <utility>
+#include <vector>
 
 #pragma comment(lib, "d3dcompiler.lib")
 
@@ -2024,20 +2025,19 @@ void GlobeGpu::set_admin_lines(ID3D12Device* device,
 
 void GlobeGpu::clear_admin_lines() { admin_lines_.index_count = 0; }
 
-void GlobeGpu::set_state_lines(ID3D12Device* device,
-                               ID3D12GraphicsCommandList* upload_list,
-                               ID3D12CommandQueue* queue,
-                               std::span<const GlobeGpuColorVertex> vertices,
-                               std::span<const std::uint32_t> indices) {
-  if (vertices.empty() || indices.empty()) {
-    state_lines_.index_count = 0;
+void GlobeGpu::show_land_patch(ID3D12Device* device, GlobeGpuLandPatch patch) {
+  if (!ready_ || !device) {
     return;
   }
-  upload_mesh(device, upload_list, queue, state_lines_, vertices.data(),
-              static_cast<UINT>(vertices.size() * sizeof(GlobeGpuColorVertex)),
-              indices.data(),
-              static_cast<UINT>(indices.size() * sizeof(std::uint32_t)),
-              static_cast<UINT>(indices.size()), sizeof(GlobeGpuColorVertex));
+  land_patch_ = std::move(patch);
+  constexpr int k_slot = static_cast<int>(GlobeTextureSlot::LandPatch);
+  if (!land_patch_.picture) {
+    write_null_srv(device, k_slot);
+    return;
+  }
+  D3D12_CPU_DESCRIPTOR_HANDLE h = srv_heap_->GetCPUDescriptorHandleForHeapStart();
+  h.ptr += static_cast<SIZE_T>(k_slot) * srv_stride_;
+  device->CreateShaderResourceView(land_patch_.picture.Get(), nullptr, h);
 }
 
 void GlobeGpu::release_staging() {
@@ -2045,7 +2045,7 @@ void GlobeGpu::release_staging() {
        {&sphere_, &borders_, &adm1_, &country_hl_, &region_hl_, &country_fill_,
         &region_fill_, &player_hl_, &player_fill_, &space_stars_, &space_orbits_, &space_sun_,
         &space_sun_glow_, &space_bodies_, &space_rings_, &patch_, &sector_lines_,
-        &admin_lines_, &state_lines_}) {
+        &admin_lines_}) {
     mesh->upload.Reset();
   }
   for (Texture& tex : textures_) {
@@ -2163,7 +2163,7 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
   packed.screen[1] = static_cast<float>(height);
   packed.screen[2] = 1.f / static_cast<float>(width);
   packed.screen[3] = 1.f / static_cast<float>(height);
-  if (terrain_on && constants.land_on && has_texture(GlobeTextureSlot::LandPatch)) {
+  if (terrain_on && constants.land_on && land_patch_.picture) {
     std::memcpy(packed.land_rect, constants.land_rect, sizeof(packed.land_rect));
   }
   std::memcpy(cb_mapped_, &packed, sizeof(packed));
@@ -2391,15 +2391,15 @@ void GlobeGpu::record(ID3D12GraphicsCommandList* cmd,
       draw_slot(adm1_, 1);
     }
   }
-  if (state_lines_.index_count > 0 && pso_thick_ && constants.state_lines_alpha > 0.f) {
+  if (land_patch_.index_count > 0 && pso_thick_ && constants.state_lines_alpha > 0.f) {
     cmd->SetGraphicsRootConstantBufferView(
         0, cb_upload_->GetGPUVirtualAddress() + 10ull * 256ull);
     cmd->SetPipelineState(pso_thick_.Get());
     cmd->OMSetStencilRef(1);
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    cmd->IASetVertexBuffers(0, 1, &state_lines_.vbv);
-    cmd->IASetIndexBuffer(&state_lines_.ibv);
-    cmd->DrawIndexedInstanced(state_lines_.index_count, 1, 0, 0, 0);
+    cmd->IASetVertexBuffers(0, 1, &land_patch_.vertex_view);
+    cmd->IASetIndexBuffer(&land_patch_.index_view);
+    cmd->DrawIndexedInstanced(land_patch_.index_count, 1, 0, 0, 0);
   }
   if (theater_on && sector_lines_.index_count > 0 && pso_thick_ &&
       constants.sector_alpha > 0.f) {

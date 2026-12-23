@@ -255,96 +255,7 @@ namespace {
 // Land patches exist below this altitude (globe units).
 constexpr float k_land_patch_altitude = 0.33f;
 
-struct PatchBox {
-  std::string key;
-  double west = 0, south = 0, east = 0, north = 0;
-};
-
-// Box for the camera: about three altitudes across, on a power-of-two grid
-// of sizes and quarter-box steps so small moves reuse the same patch.
-bool patch_box(const globe::OrbitCamera& camera, PatchBox& box) {
-  const float alt = globe::map_altitude(camera);
-  if (alt > k_land_patch_altitude) {
-    return false;
-  }
-  double lat = 0;
-  double lon = 0;
-  lat_lon_of(camera.focus_direction(), lat, lon);
-  const double km = std::clamp(static_cast<double>(alt) * 6371.0 * 3.2, 40.0, 5200.0);
-  const int level = static_cast<int>(std::ceil(std::log2(km / 111.2)));
-  const double size = std::ldexp(1.0, level);
-  const double step = size / 4.0;
-  const double clat = std::clamp(std::round(lat / step) * step, -80.0, 80.0);
-  const double lon_size = size / std::max(0.2, std::cos(clat * k_rad));
-  const double lstep = lon_size / 4.0;
-  const double clon = std::round(lon / lstep) * lstep;
-  box.west = clon - lon_size * 0.5;
-  box.east = clon + lon_size * 0.5;
-  box.south = std::max(-85.0, clat - size * 0.5);
-  box.north = std::min(85.0, clat + size * 0.5);
-  if (box.west < -180.0 || box.east > 180.0) {
-    return false;  // the shader's longitudes don't wrap
-  }
-  char buf[96];
-  std::snprintf(buf, sizeof(buf), "%d:%.5f:%.5f", level, clat, clon);
-  box.key = buf;
-  return true;
-}
-
-}  // namespace
-
-LandPatchStream::~LandPatchStream() {
-  if (job_.valid()) {
-    job_.wait();
-  }
-}
-
-const terrain::LandPatch* LandPatchStream::update(const globe::OrbitCamera& camera, bool wait) {
-  if (!admin_ || admin_->empty() || !terrain_.loaded()) {
-    return nullptr;
-  }
-  const terrain::LandPatch* fresh = nullptr;
-  auto collect = [&] {
-    if (job_.valid() &&
-        job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-      current_ = job_.get();
-      current_key_ = job_key_;
-      job_key_.clear();
-      fresh = current_.get();
-    }
-  };
-  collect();
-  PatchBox box;
-  if (!patch_box(camera, box) || box.key == current_key_) {
-    return fresh;
-  }
-  if (!job_.valid() && box.key != job_key_) {
-    job_key_ = box.key;
-    const terrain::TerrainSet* t = &terrain_;
-    const terrain::AdminSet* adm = admin_;
-    job_ = std::async(std::launch::async, [t, adm, box] {
-      return std::make_unique<terrain::LandPatch>(
-          terrain::make_land_patch(*t, *adm, box.west, box.south, box.east, box.north, 2048));
-    });
-  }
-  if (wait && job_.valid()) {
-    job_.wait();
-    collect();
-  }
-  return fresh;
-}
-
-void LandPatchStream::apply(render::GlobeGpuConstants& c,
-                            const globe::OrbitCamera& camera) const noexcept {
-  c.land_on = current_ && globe::map_altitude(camera) <= k_land_patch_altitude;
-  if (c.land_on) {
-    c.land_rect[0] = static_cast<float>(current_->west);
-    c.land_rect[1] = static_cast<float>(current_->south);
-    c.land_rect[2] = static_cast<float>(current_->east);
-    c.land_rect[3] = static_cast<float>(current_->north);
-  }
-}
-
+/// State / province lines of a land patch as thick-line ribbons.
 void build_state_lines(const terrain::LandPatch& patch,
                        std::vector<render::GlobeGpuColorVertex>& verts,
                        std::vector<std::uint32_t>& indices) {
@@ -357,12 +268,91 @@ void build_state_lines(const terrain::LandPatch& patch,
   build_thick_lines(edges, verts, indices);
 }
 
-std::vector<render::GlobeGpuTextureMip> land_patch_mips(const terrain::LandPatch& p) {
-  std::vector<render::GlobeGpuTextureMip> mips;
-  if (p.size > 0 && p.rgba.size() >= static_cast<std::size_t>(p.size) * p.size * 4) {
-    mips.push_back({p.rgba.data(), static_cast<std::size_t>(p.size) * 4, p.size});
+}  // namespace
+
+// Box for the camera: about three altitudes across, on a power-of-two grid
+// of sizes and quarter-box steps so small moves reuse the same patch.
+std::optional<LandPatchStream::Box> LandPatchStream::box_around(const globe::OrbitCamera& camera) {
+  const float alt = globe::map_altitude(camera);
+  if (alt > k_land_patch_altitude) {
+    return std::nullopt;
   }
-  return mips;
+  double lat = 0;
+  double lon = 0;
+  lat_lon_of(camera.focus_direction(), lat, lon);
+  const double km = std::clamp(static_cast<double>(alt) * 6371.0 * 3.2, 40.0, 5200.0);
+  const int level = static_cast<int>(std::ceil(std::log2(km / 111.2)));
+  const double size = std::ldexp(1.0, level);
+  const double step = size / 4.0;
+  const double clat = std::clamp(std::round(lat / step) * step, -80.0, 80.0);
+  const double lon_size = size / std::max(0.2, std::cos(clat * k_rad));
+  const double lstep = lon_size / 4.0;
+  const double clon = std::round(lon / lstep) * lstep;
+  Box box;
+  box.west = clon - lon_size * 0.5;
+  box.east = clon + lon_size * 0.5;
+  box.south = std::max(-85.0, clat - size * 0.5);
+  box.north = std::min(85.0, clat + size * 0.5);
+  if (box.west < -180.0 || box.east > 180.0) {
+    return std::nullopt;  // the shader's longitudes don't wrap
+  }
+  char buf[96];
+  std::snprintf(buf, sizeof(buf), "%d:%.5f:%.5f", level, clat, clon);
+  box.key = buf;
+  return box;
+}
+
+LandPatchStream::~LandPatchStream() {
+  if (job_.valid()) {
+    job_.wait();
+  }
+}
+
+std::optional<render::GlobeGpuLandPatch> LandPatchStream::update(const globe::OrbitCamera& camera,
+                                                                 bool wait) {
+  if (!admin_ || admin_->empty() || !terrain_.loaded()) {
+    return std::nullopt;
+  }
+  std::optional<render::GlobeGpuLandPatch> arrived;
+  const auto collect = [&] {
+    if (job_.valid() &&
+        job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      arrived = job_.get();
+      shown_ = std::move(next_);
+    }
+  };
+  collect();
+  const auto box = box_around(camera);
+  if (!box || box->key == shown_.key) {
+    return arrived;
+  }
+  if (!job_.valid()) {
+    next_ = *box;
+    job_ = std::async(std::launch::async, [this, box = *box] {
+      const auto patch = terrain::make_land_patch(terrain_, *admin_, box.west, box.south, box.east,
+                                                  box.north, 2048);
+      std::vector<render::GlobeGpuColorVertex> vertices;
+      std::vector<std::uint32_t> indices;
+      build_state_lines(patch, vertices, indices);
+      return loader_.load(patch.rgba, patch.size, vertices, indices);
+    });
+  }
+  if (wait) {
+    job_.wait();
+    collect();
+  }
+  return arrived;
+}
+
+void LandPatchStream::apply(render::GlobeGpuConstants& c,
+                            const globe::OrbitCamera& camera) const noexcept {
+  c.land_on = !shown_.key.empty() && globe::map_altitude(camera) <= k_land_patch_altitude;
+  if (c.land_on) {
+    c.land_rect[0] = static_cast<float>(shown_.west);
+    c.land_rect[1] = static_cast<float>(shown_.south);
+    c.land_rect[2] = static_cast<float>(shown_.east);
+    c.land_rect[3] = static_cast<float>(shown_.north);
+  }
 }
 
 void prepare_map_camera(globe::OrbitCamera& camera,

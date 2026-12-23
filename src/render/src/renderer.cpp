@@ -688,15 +688,12 @@ void Renderer::upload_globe_props(std::span<const GlobeGpuPropInstance> props,
 
 void Renderer::clear_globe_props() { globe_gpu_.clear_props(); }
 
-void Renderer::upload_globe_state_lines(std::span<const GlobeGpuColorVertex> vertices,
-                                        std::span<const std::uint32_t> indices) {
+void Renderer::show_globe_land_patch(GlobeGpuLandPatch patch) {
   if (!globe_gpu_.ready()) {
     return;
   }
-  begin_upload_list();
-  globe_gpu_.set_state_lines(device_.Get(), command_list_.Get(), command_queue_.Get(),
-                             vertices, indices);
-  end_upload_list();
+  wait_for_gpu();
+  globe_gpu_.show_land_patch(device_.Get(), std::move(patch));
 }
 
 void Renderer::clear_globe_player_hl() { globe_gpu_.clear_player_hl(); }

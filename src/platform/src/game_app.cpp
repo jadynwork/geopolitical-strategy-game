@@ -30,7 +30,7 @@ GameApp::GameApp(gsg::platform::Window& window_in, gsg::render::Renderer& render
       country_choices(startup->country_choices),
       use_gpu(renderer.try_init_globe_gpu()),
       theater_stream(startup->terrain, &startup->features),
-      land_stream(startup->terrain),
+      land_stream(startup->terrain, renderer.make_land_patch_loader()),
       debt_index(load_stat_index(GSG_DEFAULT_WORLD_DIR, "gov_gross_debt_pct_gdp")),
       gdp_pc_index(load_stat_index(GSG_DEFAULT_WORLD_DIR, "gdp_per_capita_usd")),
       sim(paused_config()),

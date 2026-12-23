@@ -273,7 +273,7 @@ public:
       while (x0 < x1) {
         const int tx = x0 / k_tile;
         const int end = std::min(x1, (tx + 1) * k_tile);
-        float* const near2 = tile(tx, y / k_tile).data() + (y % k_tile) * k_tile;
+        float* const near2 = tile(tx, y / k_tile).near2.data() + (y % k_tile) * k_tile;
         const float first = static_cast<float>(tx * k_tile) + 0.5f - a.x;
         for (int i = x0 - tx * k_tile; i < end - tx * k_tile; ++i) {
           const float dx = first + static_cast<float>(i);
@@ -289,13 +289,11 @@ public:
 
   /// Calls `paint(x, y, distance)` for every pixel within reach.
   template <class Paint> void each(Paint&& paint) const {
-    for (std::size_t at = 0; at < tile_at_.size(); ++at) {
-      if (tile_at_[at] < 0) continue;
-      const auto& near2 = tiles_[static_cast<std::size_t>(tile_at_[at])];
-      const int x0 = static_cast<int>(at) % across_ * k_tile;
-      const int y0 = static_cast<int>(at) / across_ * k_tile;
+    for (const Tile& tile : tiles_) {
+      const int x0 = tile.at % across_ * k_tile;
+      const int y0 = tile.at / across_ * k_tile;
       for (int i = 0; i < k_tile * k_tile; ++i) {
-        const float d2 = near2[static_cast<std::size_t>(i)];
+        const float d2 = tile.near2[static_cast<std::size_t>(i)];
         if (d2 < reach_ * reach_) paint(x0 + i % k_tile, y0 + i / k_tile, std::sqrt(d2));
       }
     }
@@ -303,20 +301,25 @@ public:
 
 private:
   static constexpr int k_tile = 16;
-  using Tile = std::array<float, static_cast<std::size_t>(k_tile) * k_tile>;
+  struct Tile {
+    int at; // across, then down
+    std::array<float, static_cast<std::size_t>(k_tile) * k_tile> near2;
+  };
 
   /// First pixel whose centre is right of (below) `v`, kept on the image.
   [[nodiscard]] static int pixel(float v, int size) {
     return static_cast<int>(std::clamp(std::ceil(v - 0.5f), 0.f, static_cast<float>(size)));
   }
   [[nodiscard]] Tile& tile(int tx, int ty) {
-    auto& at = tile_at_[static_cast<std::size_t>(ty) * static_cast<std::size_t>(across_) +
-                        static_cast<std::size_t>(tx)];
-    if (at < 0) {
-      at = static_cast<std::int32_t>(tiles_.size());
-      tiles_.emplace_back().fill(1e30f);
+    const int at = ty * across_ + tx;
+    auto& index = tile_at_[static_cast<std::size_t>(at)];
+    if (index < 0) {
+      index = static_cast<std::int32_t>(tiles_.size());
+      Tile& fresh = tiles_.emplace_back();
+      fresh.at = at;
+      fresh.near2.fill(1e30f);
     }
-    return tiles_[static_cast<std::size_t>(at)];
+    return tiles_[static_cast<std::size_t>(index)];
   }
 
   int w_, h_, across_;

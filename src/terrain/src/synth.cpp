@@ -1,6 +1,7 @@
 #include "gsg/terrain/synth.hpp"
 
 #include "gsg/terrain/admin.hpp"
+#include "priority.hpp"
 
 #include <algorithm>
 #include <array>
@@ -148,7 +149,8 @@ inline Rgb mix(Rgb a, Rgb b, float t) noexcept {
 }
 inline Rgb scale(Rgb a, float k) noexcept { return {a.r * k, a.g * k, a.b * k}; }
 
-/// Run `fn(row)` for rows [0, n) on all cores.
+/// Run `fn(row)` for rows [0, n) on all cores. The window goes on drawing
+/// meanwhile, so these threads leave it a core whenever it needs one.
 template <typename Fn>
 void parallel_rows(int n, Fn fn) {
   const unsigned hw = std::max(1u, std::min(16u, std::thread::hardware_concurrency()));
@@ -161,6 +163,7 @@ void parallel_rows(int n, Fn fn) {
   std::vector<std::thread> pool;
   for (unsigned t = 0; t < hw; ++t) {
     pool.emplace_back([&, t] {
+      give_way_to_window();
       for (int r = static_cast<int>(t); r < n; r += static_cast<int>(hw)) {
         fn(r);
       }
@@ -1826,7 +1829,9 @@ LandPatch make_land_patch(const TerrainSet& terrain, const AdminSet& admin, doub
           const bool in = (p.lat > south && p.lat < north && p.lon > west && p.lon < east) ||
                           (last->lat > south && last->lat < north && last->lon > west &&
                            last->lon < east);
-          if (in) {
+          // An islet thinned to one point leaves nothing to draw.
+          const bool line = p.lat != last->lat || p.lon != last->lon;
+          if (in && line) {
             out.edges.push_back({*last, p});
           }
         }
