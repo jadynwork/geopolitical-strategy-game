@@ -41,6 +41,7 @@ Jadyn's question: the region view gives the RTS feel, but the squad view one ste
 - Strangers sell equipment at a markup, partners at the list price, allies for less. Rivals sell nothing.
 - Partners also lend out whole companies and send trainers. Trainers stop at Regular; Veteran is earned in battle.
 - Allies also sell licences to build a design yourself.
+- Vehicles you design (D-062) can be sold and licensed too, and other countries sell theirs.
 - A seller you fall out with stops the spare parts, and its equipment wears down.
 - You sell your own equipment too, and arming a country at war angers its enemies.
 

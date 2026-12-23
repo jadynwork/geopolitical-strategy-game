@@ -2,9 +2,9 @@
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/market.hpp"
-#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "test_harness.hpp"
 

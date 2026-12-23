@@ -371,13 +371,12 @@ constexpr RoleText k_roles[] = {
          percent_text(s.defense, standard.defense) + " defense per platoon";
 }
 
-/// What a row says about a vehicle somebody designed; nothing for the
-/// ordinary set, which the card itself describes.
+/// "Hammer 1, +57% strength": what a row says about a vehicle somebody
+/// designed. The ordinary set needs none, the card itself describes it.
 [[nodiscard]] std::string design_text(const gsg::EquipmentSpec& s) {
-  if (s.maker.empty()) return {};
   const auto& standard = gsg::standard_equipment(s.unit);
   return s.name + ", " +
-         percent_text(s.attack + s.defense, standard.attack + standard.defense) + " strength, ";
+         percent_text(s.attack + s.defense, standard.attack + standard.defense) + " strength";
 }
 
 /// A card on the shelf: a unit type's modern sets with every design that
@@ -465,8 +464,10 @@ void tidy(Listing& l, bool once) {
     for (const auto& q : selling ? gsg::gear_buyers(world, me, s->id)
                                  : gsg::gear_sellers(world, me, s->id)) {
       const std::string& other = selling ? q.buyer : q.seller;
-      std::string what = with_terms(q.terms, design_text(*s) + counted(q.sets, "set", "sets") +
-                                                 ", " + days_text(static_cast<double>(q.days)));
+      const std::string days = ", " + days_text(static_cast<double>(q.days));
+      std::string what = s->maker.empty()
+                             ? with_terms(q.terms, counted(q.sets, "set", "sets") + days)
+                             : std::to_string(q.sets) + " x " + design_text(*s) + days;
       Offer o = make_offer(world, other, q.block, selling,
                            q.block == MarketBlock::None ? std::move(what) : "", q.price_musd);
       o.deal = [q, selling, name = in_sentence(*s)](gsg::WorldState& w) -> std::string {
@@ -505,7 +506,7 @@ void tidy(Listing& l, bool once) {
       const std::string& other = selling ? q.buyer : q.seller;
       Offer o = make_offer(world, other, q.block, selling,
                            q.block == MarketBlock::None
-                               ? with_terms(q.terms, design_text(*s) + "licence")
+                               ? s->maker.empty() ? with_terms(q.terms, "licence") : design_text(*s)
                                : "",
                            q.price_musd);
       o.deal = [q, selling, name = in_sentence(*s)](gsg::WorldState& w) -> std::string {
