@@ -39,6 +39,11 @@ struct MapProjector {
   std::function<bool(double lat, double lon, float& x, float& y)> project;
   /// Optional: screen-space outline of a region (for contested ground).
   std::function<std::vector<std::vector<tacmap::Pt>>(const std::string& region)> region_outline;
+  /// Optional: the border two neighbouring regions share, as lines of
+  /// (latitude, longitude). Crises are drawn along it.
+  std::function<std::vector<std::vector<std::pair<double, double>>>(const std::string& a,
+                                                                    const std::string& b)>
+      shared_border;
   /// Optional: a site inside `region` for `key` (a company or engagement id).
   /// Return false to use the region centre.
   std::function<bool(const std::string& region, std::uint32_t key, MapSite& out)> site;

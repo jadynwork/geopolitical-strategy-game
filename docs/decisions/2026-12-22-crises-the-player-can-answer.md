@@ -43,6 +43,12 @@ the risk and one for the cost. The crisis line on the left card is gone. A
 threat against the player stops the clock, opens the page, and shows as a red
 tag on every page until it ends; the tag then says how it ended for 30 days.
 
+On the map, the border between the two countries turns red for as long as the
+crisis lasts, on the globe and in the region view. The player's own crises are
+heavier and carry a name ("Russia threatens you"); others are named only in the
+region view. The line follows who holds each state, so breakaways and conquered
+land are right too. Countries that do not touch have no line.
+
 ## Checked
 
 - With no player action, five years as the USA give the same 37 crises and 6
