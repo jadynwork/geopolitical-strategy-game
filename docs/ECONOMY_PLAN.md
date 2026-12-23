@@ -275,7 +275,8 @@ Known limits, not fixed here:
 - **Cash drain.** Fixed (D-063). A deficit used to come out of cash until the
   treasury was empty, and only then add to debt. It is now borrowed each day
   while cash is under the reserve (`k_starting_cash_share`, 5% of GDP), and a
-  surplus fills the reserve before it repays debt. The debt-stability
+  surplus fills the reserve before it repays debt. The reserve shrinks to zero
+  as debt climbs 5% over its start (`k_reserve_debt_drift`). The debt-stability
   assumption of the calibration holds from the start.
 - **Output gap.** Chad's (TCD) output runs about 3% above potential in its
   second month, and its unemployment falls to zero. The five-year floor

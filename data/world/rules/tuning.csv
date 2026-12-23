@@ -480,6 +480,7 @@ MacroParams.k_level_inflation,-0.3
 MacroParams.k_level_tax,-0.2
 MacroParams.k_default_tax_revenue_share,0.2
 MacroParams.k_starting_cash_share,0.05
+MacroParams.k_reserve_debt_drift,0.05
 MacroParams.k_days_per_year,365
 MacroParams.k_fiscal_response,10
 MacroParams.k_fiscal_step,0.1

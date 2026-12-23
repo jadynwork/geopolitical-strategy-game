@@ -478,6 +478,21 @@ GSG_TEST(a_deficit_is_borrowed_and_leaves_the_cash_reserve_alone) {
   GSG_EXPECT(nearly_equal(c.treasury, rich + c.period.budget_balance, 1e-9 * rich));
 }
 
+GSG_TEST(a_country_whose_debt_runs_away_spends_its_cash_before_borrowing) {
+  auto world = make_world();
+  const double national = calibrate_with_gdp(world, 400.0);
+  auto& c = world.countries()[0];
+  const double drift = 1.0 + 2.0 * gsg::MacroParams::k_reserve_debt_drift;
+  c.debt = c.macro.start_debt_ratio * drift * national;
+  c.treasury = 0.5 * gsg::MacroParams::k_starting_cash_share * national;
+  c.spending_level = 1.0;
+  const double cash = c.treasury;
+  world.apply_economy_day();
+  GSG_EXPECT(c.period.budget_balance < 0.0);
+  GSG_EXPECT(c.period.borrowing == 0.0);
+  GSG_EXPECT(nearly_equal(c.treasury, cash + c.period.budget_balance, 1e-9 * cash));
+}
+
 GSG_TEST(a_surplus_refills_the_cash_reserve_before_it_repays_debt) {
   auto world = make_world();
   const double national = calibrate_with_gdp(world, 400.0);

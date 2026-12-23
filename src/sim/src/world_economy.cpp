@@ -393,8 +393,15 @@ void WorldState::apply_economy_day() noexcept {
     // on orders or aid stays spent until a surplus earns it back.
     double kept_surplus = 0.0;
     if (country.macro.fiscal_calibrated()) {
-      const double reserve = MacroParams::k_starting_cash_share *
-                             detail::national_gdp_of(regions_, country.id);
+      // The reserve shrinks as debt climbs over its start, so a country whose
+      // debt runs away spends its cash instead of paying interest to hold it.
+      const double national = detail::national_gdp_of(regions_, country.id);
+      const double start_ratio = country.macro.start_debt_ratio;
+      double reserve = MacroParams::k_starting_cash_share * national;
+      if (start_ratio > 0.0 && national > 0.0) {
+        const double drift = country.debt / national / start_ratio - 1.0;
+        reserve *= 1.0 - clamp01(drift / MacroParams::k_reserve_debt_drift);
+      }
       const double room = clamp_low_zero(reserve - country.treasury);
       const double cash_used = clamp_low_zero(opening_cash - country.treasury);
       const double refinanced = std::min(cash_used, room);

@@ -526,6 +526,7 @@ std::vector<TuningEntry> build() {
       {"MacroParams.k_level_tax", &MacroParams::k_level_tax},
       {"MacroParams.k_default_tax_revenue_share", &MacroParams::k_default_tax_revenue_share},
       {"MacroParams.k_starting_cash_share", &MacroParams::k_starting_cash_share},
+      {"MacroParams.k_reserve_debt_drift", &MacroParams::k_reserve_debt_drift},
       {"MacroParams.k_days_per_year", &MacroParams::k_days_per_year},
       {"MacroParams.k_fiscal_response", &MacroParams::k_fiscal_response},
       {"MacroParams.k_fiscal_step", &MacroParams::k_fiscal_step},

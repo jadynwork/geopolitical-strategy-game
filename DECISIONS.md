@@ -970,16 +970,16 @@ once spent never came back either.
   and unit upkeep still come out of cash.
 - **Shown to the player.** The Treasury card says "borrowing $X a year" while
   the deficit is borrowed.
-- **Five-year limit.** The debt limit (10% over the start above 100% of GDP) now
-  counts debt net of cash. It was set when debt at the limit had an empty
-  treasury behind it. Only Bahrain needs this: 1.81 of GDP owed and 0.05 held
-  after five years, against a limit of 1.79. It ended at 1.75 with no cash
-  before. Its data gives it tax revenue of 2.8% of GDP, without oil income, so
-  it has almost no spending to cut.
+- **Runaway debt.** The reserve shrinks as debt to GDP climbs over its start and
+  is gone at 5% above it (`k_reserve_debt_drift`), so such a country spends its
+  cash instead of paying interest to hold it. Without this, Bahrain passed the
+  five-year debt limit (10% over its start). Its data gives it tax revenue of
+  2.8% of GDP, without oil income, so it has almost no spending to cut. With it,
+  Bahrain ends at 1.77 of GDP against a limit of 1.79. The limits are unchanged.
 
 Measured with a player who changes nothing: Japan holds $178B for two years and
-its debt goes from 1.99 to 1.93 of GDP. Four island states (the Marshall
-Islands, Nauru, Palau and Tuvalu) still run out, because their starting
+its debt goes from 1.99 to 1.95 of GDP. Four island states (Antigua and
+Barbuda, Nauru, Palau and Tuvalu) still run out, because their starting
 units cost more than they can pay.
 
 This does what D-014 left open. Its gain of 10 is kept: no country needs a
