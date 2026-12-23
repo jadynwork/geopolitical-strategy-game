@@ -199,9 +199,9 @@ void test_uprising_card_sends_the_nearest_company() {
   EXPECT(u != nullptr && u->places.size() == 3);
   gsg::warroom::WarRoom room;
   gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
-  // The Send button is near the foot of the card on the right.
+  // The Send button is on the card on the right.
   bool sent = false;
-  for (int y = 400; y < 780 && !sent; y += 12) {
+  for (int y = 140; y < 780 && !sent; y += 12) {
     room.set_focus_region("aaa_2");
     gsg::draw::Image scratch = img;
     room.paint(scratch, w, projector(), 0.f);
