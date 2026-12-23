@@ -320,7 +320,7 @@ void ai_start_design(WorldState& w, std::string_view country) {
   choice.unit = *unit;
   choice.generation = generation;
   // A country builds for firepower or for armor, the same one every time, and
-  // gives up speed for it: a design that does everything beats nothing.
+  // gives up speed for it: a balanced design hardly beats the ordinary set.
   unsigned lean = 0;
   for (const char ch : country) lean = lean * 31u + static_cast<unsigned char>(ch);
   int& lead = lean % 2 == 0 ? choice.firepower : choice.armor;
