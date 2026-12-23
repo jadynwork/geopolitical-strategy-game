@@ -325,6 +325,7 @@ PoliticsParams.k_crackdown_policing,0.2
 PoliticsParams.k_crackdown_labour,0.15
 PoliticsParams.k_crackdown_unrest,0.03
 PoliticsParams.k_crackdown_cooldown,180
+SeaParams.k_detour_loss,1
 SettlementParams.k_yield_base,0.05
 SettlementParams.k_yield_exhausted,0.25
 SettlementParams.k_yield_capital,0.35

@@ -21,6 +21,7 @@
 #include "gsg/terrain/terrain.hpp"
 #include "gsg/warroom/demo.hpp"
 #include "gsg/data/loader.hpp"
+#include "gsg/data/statistics.hpp"
 #include "gsg/draw/ppm.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/polyline.hpp"
@@ -36,6 +37,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -251,6 +253,11 @@ int main(int argc, char** argv) {
   gsg::Simulation sim{};
   sim.load_world_data(*loaded.world);
   auto& world = sim.world();
+  // Economies, so the sea lanes carry trade.
+  std::string stats_error;
+  const auto stats = gsg::data::load_statistics_file(k_root + "/world/statistics/indicators.csv", stats_error);
+  (void)world.seed_external_sector(stats);
+  (void)world.seed_starting_programs(stats);
   world.forces().set_map(gsg::load_region_map(k_root + "/world/roster/region_geo.csv"));
   world.forces().set_auto_resolve_player(false);
   gsg::seed_starting_forces(world);
@@ -325,6 +332,15 @@ int main(int argc, char** argv) {
   camera.pitch_radians = std::asin(std::clamp(dir.y, -1.f, 1.f)) - 0.02f;
   camera.yaw_radians = std::atan2(dir.x, dir.z);
   camera.distance = 1.22f;
+  // GSG_SAMPLE_VIEW="lat lon distance": look elsewhere, or from further out.
+  if (const char* view = std::getenv("GSG_SAMPLE_VIEW")) {
+    float lat = 0.f;
+    float lon = 0.f;
+    std::istringstream(view) >> lat >> lon >> camera.distance;
+    const auto to = gsg::globe::lat_lon_to_unit(lat, lon);
+    camera.pitch_radians = std::asin(std::clamp(to.y, -1.f, 1.f));
+    camera.yaw_radians = std::atan2(to.x, to.z);
+  }
   camera.z_near = 0.01f;
   const float aspect = static_cast<float>(W) / static_cast<float>(H);
   const auto vp = camera.view_projection_matrix(aspect);
@@ -408,7 +424,9 @@ int main(int argc, char** argv) {
     return gsg::globe::to_lat_lon_pairs(shared.between(a, b, false));
   };
   // Hover a region next to the lead company to show the cursor hint.
-  room.on_pointer_move(W / 2 + 120, H / 2 + 160, "");
+  // With a chosen view the pointer rests on its middle.
+  const bool looking = std::getenv("GSG_SAMPLE_VIEW") != nullptr;
+  room.on_pointer_move(W / 2 + (looking ? 0 : 120), H / 2 + (looking ? 0 : 160), "");
   {
     gsg::draw::Image scratch = image; // first pass records hover targets
     room.paint(scratch, world, proj, 0.3f);

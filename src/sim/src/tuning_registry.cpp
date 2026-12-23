@@ -13,6 +13,7 @@
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/offers.hpp"
 #include "gsg/sim/politics.hpp"
+#include "gsg/sim/sea.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/war_support.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -362,6 +363,7 @@ std::vector<TuningEntry> build() {
       {"PoliticsParams.k_crackdown_labour", &PoliticsParams::k_crackdown_labour},
       {"PoliticsParams.k_crackdown_unrest", &PoliticsParams::k_crackdown_unrest},
       {"PoliticsParams.k_crackdown_cooldown", &PoliticsParams::k_crackdown_cooldown},
+      {"SeaParams.k_detour_loss", &SeaParams::k_detour_loss},
       {"SettlementParams.k_yield_base", &SettlementParams::k_yield_base},
       {"SettlementParams.k_yield_exhausted", &SettlementParams::k_yield_exhausted},
       {"SettlementParams.k_yield_capital", &SettlementParams::k_yield_capital},
