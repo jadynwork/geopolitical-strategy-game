@@ -248,6 +248,18 @@ int run_theater(const std::string& out_path, int W, int H) {
     gsg::draw::Image scratch = image;
     room.paint(scratch, world, mp, 0.3f);
   }
+  if (room.company_open()) {
+    // Pick the modern tanks and leave the pointer on them.
+    for (int y = H / 4; y < H * 3 / 4 && room.pending_equipment() != "modern_tanks"; y += 20) {
+      for (int x = W - 60; x > W * 2 / 3 && room.pending_equipment() != "modern_tanks"; x -= 40) {
+        (void)room.on_click(world, x, y, "");
+        room.on_pointer_move(x, y, "");
+      }
+    }
+    (void)gsg::set_favored(world, room.selected_company(), true);
+    gsg::draw::Image scratch = image;
+    room.paint(scratch, world, mp, 0.3f);
+  }
   room.paint(image, world, mp, 0.3f);
   return gsg::draw::write_ppm(image, out_path) ? 0 : 1;
 }
