@@ -2,6 +2,7 @@
 
 #include "gsg/draw/image.hpp"
 #include "gsg/globe/map_view.hpp"
+#include "gsg/globe/thin_outline.hpp"
 #include "gsg/terrain/synth.hpp"
 #include "gsg/text/raster.hpp"
 #include "gsg/text/utf8.hpp"
@@ -41,6 +42,17 @@ std::vector<render::GlobeGpuTextureMip> texture_mips(const terrain::Texture& tex
 
 DXGI_FORMAT dxgi_format(terrain::TexFormat f) noexcept {
   return static_cast<DXGI_FORMAT>(static_cast<std::uint32_t>(f));
+}
+
+std::vector<globe::LatLonRing> outline_for_globe(
+    std::span<const globe::LatLonRing> outline) {
+  // The lines follow the world's relief, which has a height every 10 km.
+  return globe::thin_outline(outline, 200.f, 10'000.f);
+}
+
+std::vector<globe::LatLonRing> outline_for_highlight(
+    std::span<const globe::LatLonRing> outline) {
+  return globe::thin_outline_to(outline, k_highlight_points);
 }
 
 void build_thick_lines(std::span<const std::array<globe::Vec3, 2>> edges,

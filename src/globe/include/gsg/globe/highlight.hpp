@@ -71,9 +71,12 @@ struct HighlightStyle {
   float outline_radius = k_country_outline_radius;
   float outline_half_width = k_country_outline_half_width;
   float max_edge = k_highlight_max_edge;
-  /// Cap per exterior ring before ear clipping (coast detail is for the
-  /// outline ribbon; the tint only needs the country's shape).
-  int max_fill_vertices = 320;
+  /// Corners the tint of one ring may have. The tint follows the outline to
+  /// about a pixel with the whole country in view, and to two or three where
+  /// that would take more corners than this.
+  int max_fill_vertices = 1'000;
+  /// Build the outline ribbon. The graphics card draws `edges` instead.
+  bool ribbon = true;
 };
 
 [[nodiscard]] inline HighlightStyle country_highlight_style() noexcept {

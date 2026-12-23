@@ -22,7 +22,8 @@ struct RingBounds {
 };
 
 /// Precomputed sphere-space vertices for ADM0 (or any) outlines.
-/// Built once; full imported resolution is kept — no simplification.
+/// Built once, with every point it is given. For lines on the globe that is far
+/// more than a screen can show: thin the outline first (thin_outline.hpp).
 struct BorderGeometry {
   std::vector<std::vector<Vec3>> rings;
   std::vector<RingBounds> ring_bounds;  ///< Parallel to `rings` (AABB cull).
@@ -53,18 +54,10 @@ struct BorderViewKey {
     std::span<const LatLonRing> rings, float radius = 1.f);
 
 /// Drop edges shared by two or more rings and stitch the rest into closed
-/// loops. Shared ADM1 borders disappear; the outer (and hole) outlines remain.
-/// Built once at load — not per frame.
+/// loops. Shared ADM1 borders disappear; the outer (and hole) outlines remain
+/// and run the way the rings did. Built once at load — not per frame.
 [[nodiscard]] std::vector<LatLonRing> dissolve_shared_edges(
     std::span<const LatLonRing> rings);
-
-/// Decimated copy for drag frames: keep every `stride`-th vertex (and endpoints).
-/// Countries stay present; full geometry is used again when idle.
-[[nodiscard]] BorderGeometry build_lod_border_geometry(
-    const BorderGeometry& full, int stride);
-
-/// Default interactive stride (vertices kept ≈ full / stride).
-inline constexpr int k_interactive_border_stride = 48;
 
 /// Projected border strokes. Rebuild when `BorderViewKey` changes.
 struct BorderOverlayCache {
@@ -83,7 +76,7 @@ struct BorderOverlayCache {
 /// Rebuild `cache.overlay` from `geometry` for this camera/size.
 /// Continuous front-run polylines with horizon splits (no stub gaps).
 /// `interactive`: thinner strokes, ring AABB cull, single-thread path,
-/// faster horizon solve. Pass an LOD geometry for drag; full for idle.
+/// faster horizon solve. Pass a geometry with fewer points for drag.
 void project_border_overlay(BorderOverlayCache& cache,
                             const BorderGeometry& geometry,
                             const OrbitCamera& camera, int width, int height,

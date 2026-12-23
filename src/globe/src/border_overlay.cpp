@@ -217,71 +217,6 @@ BorderGeometry build_border_geometry(std::span<const LatLonRing> rings,
   return geo;
 }
 
-BorderGeometry build_lod_border_geometry(const BorderGeometry& full,
-                                         int stride) {
-  BorderGeometry lod;
-  if (stride < 1) {
-    stride = 1;
-  }
-  lod.rings.reserve(full.rings.size());
-  lod.ring_bounds.reserve(full.ring_bounds.size());
-  for (std::size_t ri = 0; ri < full.rings.size(); ++ri) {
-    const auto& src = full.rings[ri];
-    if (src.size() < 2) {
-      continue;
-    }
-    // Large rings use `stride`. Small rings keep ~8 samples so islands stay
-    // visible without paying full vertex cost.
-    int step = stride;
-    if (src.size() < 64) {
-      step = std::max(1, static_cast<int>(src.size()) / 8);
-    }
-    std::vector<Vec3> pts;
-    pts.reserve((src.size() / static_cast<std::size_t>(step)) + 2);
-    for (std::size_t i = 0; i < src.size();
-         i += static_cast<std::size_t>(step)) {
-      pts.push_back(src[i]);
-    }
-    const Vec3& last = src.back();
-    if (pts.empty() || pts.back().x != last.x || pts.back().y != last.y ||
-        pts.back().z != last.z) {
-      pts.push_back(last);
-    }
-    // Closed ring shorter than step: force a mid sample so the stroke remains.
-    if (pts.size() < 2 ||
-        (pts.size() == 2 && pts[0].x == pts[1].x && pts[0].y == pts[1].y &&
-         pts[0].z == pts[1].z)) {
-      pts.clear();
-      pts.push_back(src.front());
-      pts.push_back(src[src.size() / 2]);
-      if (src.back().x != pts.back().x || src.back().y != pts.back().y ||
-          src.back().z != pts.back().z) {
-        pts.push_back(src.back());
-      }
-    }
-    if (pts.size() < 2) {
-      continue;
-    }
-    lod.vertex_count += pts.size();
-    if (ri < full.ring_bounds.size()) {
-      lod.ring_bounds.push_back(full.ring_bounds[ri]);
-    } else {
-      RingBounds b{pts.front(), pts.front()};
-      for (const auto& p : pts) {
-        b.min_p.x = std::min(b.min_p.x, p.x);
-        b.min_p.y = std::min(b.min_p.y, p.y);
-        b.min_p.z = std::min(b.min_p.z, p.z);
-        b.max_p.x = std::max(b.max_p.x, p.x);
-        b.max_p.y = std::max(b.max_p.y, p.y);
-        b.max_p.z = std::max(b.max_p.z, p.z);
-      }
-      lod.ring_bounds.push_back(b);
-    }
-    lod.rings.push_back(std::move(pts));
-  }
-  return lod;
-}
-
 void draw_world_polyline(gsg::draw::Image& image, const OrbitCamera& camera,
                          std::span<const Vec3> points, gsg::draw::Rgba color,
                          float radius) noexcept {
@@ -457,25 +392,33 @@ struct QPointHash {
 std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings) {
   // Flat, sort-based implementation. Large provinces reach ~5M points, where
   // node-based hash maps spent seconds per call in allocation and cache
-  // misses. Same edge rules and walk rules as before: an edge is kept when it
-  // appears exactly once; each walk turns onto the first unused neighbour
-  // that is not the vertex it came from.
+  // misses. An edge is kept when it appears exactly once; each walk turns onto
+  // the first unused neighbour that is not the vertex it came from, and rather
+  // onto one that keeps the direction of the rings, so an outline still runs
+  // around its land the way the rings did.
+  //
+  // A latitude fits in 31 bits, which leaves the lowest bit of a point free.
+  constexpr std::int32_t k_lat_bias = 1 << 30;
   auto pack = [](QPoint p) noexcept {
     return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(p.lon) ^ 0x80000000u)
             << 32) |
-           (static_cast<std::uint32_t>(p.lat) ^ 0x80000000u);
+           (static_cast<std::uint32_t>(p.lat + k_lat_bias) << 1);
   };
   auto unpack = [](std::uint64_t k) noexcept {
     return QPoint{static_cast<std::int32_t>(static_cast<std::uint32_t>(k >> 32) ^ 0x80000000u),
-                  static_cast<std::int32_t>(static_cast<std::uint32_t>(k) ^ 0x80000000u)};
+                  static_cast<std::int32_t>(static_cast<std::uint32_t>(k) >> 1) - k_lat_bias};
   };
   struct Edge {
     std::uint64_t a = 0;
-    std::uint64_t b = 0;
+    std::uint64_t b_and_way = 0;  // the lowest bit is set when the ring ran a to b
+    [[nodiscard]] std::uint64_t b() const noexcept { return b_and_way & ~std::uint64_t{1}; }
+    [[nodiscard]] bool from_a() const noexcept { return (b_and_way & 1) != 0; }
     bool operator<(const Edge& o) const noexcept {
-      return a != o.a ? a < o.a : b < o.b;
+      return a != o.a ? a < o.a : b_and_way < o.b_and_way;
     }
-    bool operator==(const Edge& o) const noexcept { return a == o.a && b == o.b; }
+    [[nodiscard]] bool joins_same(const Edge& o) const noexcept {
+      return a == o.a && b() == o.b();
+    }
   };
 
   std::size_t total_points = 0;
@@ -488,12 +431,9 @@ std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings)
     if (a == b) {
       return;
     }
-    std::uint64_t ka = pack(a);
-    std::uint64_t kb = pack(b);
-    if (kb < ka) {
-      std::swap(ka, kb);
-    }
-    edges.push_back(Edge{ka, kb});
+    const std::uint64_t ka = pack(a);
+    const std::uint64_t kb = pack(b);
+    edges.push_back(ka < kb ? Edge{ka, kb | 1} : Edge{kb, ka});
   };
   for (const auto& ring : rings) {
     if (ring.points.size() < 2) {
@@ -516,7 +456,7 @@ std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings)
   std::size_t kept = 0;
   for (std::size_t i = 0; i < edges.size();) {
     std::size_t j = i + 1;
-    while (j < edges.size() && edges[j] == edges[i]) {
+    while (j < edges.size() && edges[j].joins_same(edges[i])) {
       ++j;
     }
     if (j - i == 1) {
@@ -534,7 +474,7 @@ std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings)
   verts.reserve(kept * 2);
   for (const auto& e : edges) {
     verts.push_back(e.a);
-    verts.push_back(e.b);
+    verts.push_back(e.b());
   }
   std::sort(verts.begin(), verts.end());
   verts.erase(std::unique(verts.begin(), verts.end()), verts.end());
@@ -548,7 +488,7 @@ std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings)
   std::vector<std::uint32_t> eb(kept);
   for (std::size_t i = 0; i < kept; ++i) {
     ea[i] = vid(edges[i].a);
-    eb[i] = vid(edges[i].b);
+    eb[i] = vid(edges[i].b());
     ++offset[ea[i] + 1];
     ++offset[eb[i] + 1];
   }
@@ -556,10 +496,15 @@ std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings)
     offset[v + 1] += offset[v];
   }
   std::vector<std::uint32_t> nbr(offset[nv]);
+  // along[slot]: the ring ran from v to nbr[slot], not the other way.
+  std::vector<std::uint8_t> along(nbr.size());
   {
     std::vector<std::uint32_t> fill(offset.begin(), offset.end() - 1);
     for (std::size_t i = 0; i < kept; ++i) {
+      const bool from_a = edges[i].from_a();
+      along[fill[ea[i]]] = from_a ? 1 : 0;
       nbr[fill[ea[i]]++] = eb[i];
+      along[fill[eb[i]]] = from_a ? 0 : 1;
       nbr[fill[eb[i]]++] = ea[i];
     }
   }
@@ -588,6 +533,7 @@ std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings)
       std::uint32_t cur = start;
       std::uint32_t nxt = nbr[si];
       const std::uint32_t began = start;
+      const std::uint8_t way = along[si];
       while (!is_used(cur, nxt)) {
         used[slot_of(cur, nxt)] = 1;
         used[slot_of(nxt, cur)] = 1;
@@ -596,12 +542,15 @@ std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings)
         std::uint32_t step = cur;
         for (std::uint32_t s = offset[arrived]; s < offset[arrived + 1]; ++s) {
           const std::uint32_t cand = nbr[s];
-          if (cand == cur) {
+          if (cand == cur || used[s]) {
             continue;
           }
-          if (!used[s]) {
+          if (along[s] == way) {
             step = cand;
             break;
+          }
+          if (step == cur) {
+            step = cand;
           }
         }
         cur = arrived;
@@ -615,6 +564,9 @@ std::vector<LatLonRing> dissolve_shared_edges(std::span<const LatLonRing> rings)
       }
       if (loop.points.size() >= 3) {
         loop.points.push_back(loop.points.front());
+        if (way == 0) {
+          std::reverse(loop.points.begin(), loop.points.end());
+        }
         out.push_back(std::move(loop));
       }
     }

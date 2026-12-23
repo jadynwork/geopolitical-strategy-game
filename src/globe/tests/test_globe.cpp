@@ -14,6 +14,7 @@
 #include "gsg/globe/region_shapes.hpp"
 #include "gsg/globe/shade.hpp"
 #include "gsg/globe/solar.hpp"
+#include "gsg/globe/thin_outline.hpp"
 
 #ifdef GSG_BORDERS_MANIFEST
 #include "gsg/borders/borders.hpp"
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <random>
 #include <sstream>
 #include <string>
@@ -829,6 +831,136 @@ bool shell_rejected_by_border_lines(const gsg::globe::HighlightMesh& mesh) {
   return true;
 }
 
+/// From a point to the nearest line of an outline, in metres on the globe.
+float metres_to_outline(gsg::globe::LatLon at,
+                        const std::vector<gsg::globe::LatLonRing>& rings) {
+  auto unit = [](gsg::globe::LatLon p) {
+    return gsg::globe::lat_lon_to_unit(p.latitude_deg, p.longitude_deg);
+  };
+  const auto p = unit(at);
+  float nearest = 2.f;
+  for (const auto& ring : rings) {
+    for (std::size_t i = 1; i < ring.points.size(); ++i) {
+      const auto a = unit(ring.points[i - 1]);
+      const auto along = unit(ring.points[i]) - a;
+      const float t = std::clamp(gsg::globe::dot(p - a, along) /
+                                     std::max(1e-12f, gsg::globe::dot(along, along)),
+                                 0.f, 1.f);
+      nearest = std::min(
+          nearest, gsg::globe::length(p - gsg::globe::normalize(a + along * t)));
+    }
+  }
+  return nearest * 6'371'000.f;
+}
+
+float farthest_from_outline(const std::vector<gsg::globe::LatLonRing>& full,
+                            const std::vector<gsg::globe::LatLonRing>& thinned) {
+  float farthest = 0.f;
+  for (const auto& ring : full) {
+    for (const auto& p : ring.points) {
+      farthest = std::max(farthest, metres_to_outline(p, thinned));
+    }
+  }
+  return farthest;
+}
+
+bool same_point(gsg::globe::LatLon a, gsg::globe::LatLon b) {
+  return a.latitude_deg == b.latitude_deg && a.longitude_deg == b.longitude_deg;
+}
+
+/// An island about 200 km across with bays of every size, and a spit of land
+/// 3 km long that is only one point wide.
+gsg::globe::LatLonRing rough_island() {
+  gsg::globe::LatLonRing ring;
+  constexpr int k_points = 6'000;
+  for (int i = 0; i < k_points; ++i) {
+    const float a = 6.2831853f * static_cast<float>(i) / k_points;
+    const float r = 1.f + 0.05f * std::sin(17.f * a) + 0.01f * std::sin(201.f * a) +
+                    0.001f * std::sin(1'777.f * a);
+    ring.points.push_back({60.f + r * std::sin(a), 10.f + 2.f * r * std::cos(a)});
+    if (i == k_points / 4) {
+      ring.points.push_back({ring.points.back().latitude_deg + 0.03f,
+                             ring.points.back().longitude_deg});
+    }
+  }
+  ring.points.push_back(ring.points.front());
+  return ring;
+}
+
+void test_thin_outline_stays_on_the_border() {
+  using gsg::globe::count_points;
+  const std::vector<gsg::globe::LatLonRing> island{rough_island()};
+  const auto thinned = gsg::globe::thin_outline(island, 200.f, 10'000.f);
+  expect(thinned.size() == 1, "the island is still one ring");
+  if (thinned.size() != 1) {
+    return;
+  }
+  expect(count_points(thinned) * 4 < count_points(island),
+         "a rough coast needs far fewer points");
+  expect(farthest_from_outline(island, thinned) < 230.f,
+         "no bay or spit is left out by more than about 200 m");
+  const auto& points = thinned[0].points;
+  expect(same_point(points.front(), points.back()), "a thinned ring stays closed");
+  std::size_t next = 0;
+  for (const auto& p : island[0].points) {
+    if (next < points.size() && same_point(points[next], p)) {
+      ++next;
+    }
+  }
+  expect(next == points.size(), "the points that stay are not moved");
+
+  // The 49th parallel for 28 degrees. The straight line on a globe runs 100 km
+  // north of it.
+  gsg::globe::LatLonRing parallel;
+  for (int i = 0; i <= 2'800; ++i) {
+    parallel.points.push_back({49.f, -123.f + 0.01f * static_cast<float>(i)});
+  }
+  const std::vector<gsg::globe::LatLonRing> border{parallel};
+  const auto straight = gsg::globe::thin_outline(border, 200.f, 1e9f);
+  expect(count_points(straight) < 100, "a straight border needs few points");
+  expect(farthest_from_outline(border, straight) < 100.f,
+         "a border along a parallel stays on it");
+  float longest = 0.f;
+  const auto short_lines = gsg::globe::thin_outline(border, 200.f, 10'000.f);
+  for (std::size_t i = 1; i < short_lines[0].points.size(); ++i) {
+    const auto& a = short_lines[0].points[i - 1];
+    const auto& b = short_lines[0].points[i];
+    longest = std::max(
+        longest,
+        6'371'000.f *
+            gsg::globe::length(
+                gsg::globe::lat_lon_to_unit(b.latitude_deg, b.longitude_deg) -
+                gsg::globe::lat_lon_to_unit(a.latitude_deg, a.longitude_deg)));
+  }
+  expect(longest > 9'000.f && longest < 10'100.f,
+         "no line is longer than was asked for");
+
+  // To a number of points.
+  const auto some = gsg::globe::thin_outline_to(island, 500);
+  expect(count_points(some) <= 500, "an outline is thinned to the points allowed");
+  expect(count_points(some) > 150, "and not to far fewer");
+  const auto most = gsg::globe::thin_outline_to(island, 1'000'000);
+  expect(farthest_from_outline(island, most) < 6.f,
+         "an outline with room to spare is thinned by 5 m");
+}
+
+void test_thin_outline_drops_islets() {
+  auto islet = square_ring(0.0005f);  // 110 m wide
+  islet.points.push_back(islet.points.front());
+  const std::vector<gsg::globe::LatLonRing> coast{islet, rough_island(), islet};
+  const auto thinned = gsg::globe::thin_outline(coast, 200.f, 10'000.f);
+  expect(thinned.size() == 1 && thinned[0].points.size() > 100,
+         "islets smaller than the tolerance go, the island stays");
+  const auto alone = gsg::globe::thin_outline(
+      std::vector<gsg::globe::LatLonRing>{islet}, 200.f, 10'000.f);
+  expect(alone.size() == 1 && alone[0].points.size() == 4 &&
+             same_point(alone[0].points.front(), alone[0].points.back()),
+         "a place that is all islets keeps one");
+  expect(gsg::globe::thin_outline({}, 200.f, 10'000.f).empty() &&
+             gsg::globe::thin_outline_to({}, 10).empty(),
+         "no outline stays no outline");
+}
+
 void test_shared_border_between_neighbours() {
   // Two squares side by side, the second drawn 3 km off, as separate surveys do.
   auto square = [](float lat, float lon) {
@@ -1075,6 +1207,113 @@ void test_selection_highlight_shell_and_fill() {
          "region mark color differs from the country outline");
   expect(gsg::globe::k_country_fill_tint != gsg::globe::k_country_outline_color,
          "country fill tint differs from the outline");
+
+  auto no_ribbon = gsg::globe::country_highlight_style();
+  no_ribbon.ribbon = false;
+  const auto lines = gsg::globe::build_selection_highlight(rings, no_ribbon);
+  expect(lines.outline.indices.empty(), "the ribbon can be left out");
+  expect(lines.edges.size() == hl.edges.size() && lines.edges.size() == 4 &&
+             lines.fill.indices == hl.fill.indices,
+         "without the ribbon the edges and the tint are the same");
+}
+
+/// The part of the unit sphere inside the outer rings of an outline.
+double land_area(const std::vector<gsg::globe::LatLonRing>& rings) {
+  constexpr double k_rad = 3.14159265358979 / 180.0;
+  double land = 0.0;
+  for (const auto& ring : rings) {
+    double area = 0.0;
+    for (std::size_t i = 0; i < ring.points.size(); ++i) {
+      const auto& a = ring.points[i];
+      const auto& b = ring.points[(i + 1) % ring.points.size()];
+      const double east =
+          std::remainder(static_cast<double>(b.longitude_deg) - a.longitude_deg, 360.0);
+      area -= east * k_rad *
+              (std::sin(a.latitude_deg * k_rad) + std::sin(b.latitude_deg * k_rad)) / 2.0;
+    }
+    land += std::max(0.0, area);  // a hole runs the other way
+  }
+  return land;
+}
+
+double tint_area(const gsg::globe::HighlightMesh& mesh) {
+  double area = 0.0;
+  for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+    const auto a = gsg::globe::normalize(mesh.positions[mesh.indices[i]]);
+    const auto b = gsg::globe::normalize(mesh.positions[mesh.indices[i + 1]]);
+    const auto c = gsg::globe::normalize(mesh.positions[mesh.indices[i + 2]]);
+    area += 0.5 * gsg::globe::length(gsg::globe::cross(b - a, c - a));
+  }
+  return area;
+}
+
+/// How much larger the tint is than the land it is for. 0.1 is a tenth.
+double tint_error(const std::vector<gsg::globe::LatLonRing>& rings) {
+  const auto hl =
+      gsg::globe::build_selection_highlight(rings, gsg::globe::country_highlight_style());
+  return tint_area(hl.fill) / land_area(rings) - 1.0;
+}
+
+void test_tint_fills_the_outline() {
+  // A coast with 60 fjords and a point every kilometre: many more points than
+  // the tint can have, but not many more corners.
+  gsg::globe::LatLonRing fjords;
+  auto go_to = [&](float lat, float lon) {
+    if (fjords.points.empty()) {
+      fjords.points.push_back({lat, lon});
+      return;
+    }
+    const auto from = fjords.points.back();
+    const int steps = std::max(
+        1, static_cast<int>(100.f * std::max(std::fabs(lat - from.latitude_deg),
+                                             std::fabs(lon - from.longitude_deg))));
+    for (int i = 1; i <= steps; ++i) {
+      const float t = static_cast<float>(i) / static_cast<float>(steps);
+      fjords.points.push_back({from.latitude_deg + (lat - from.latitude_deg) * t,
+                               from.longitude_deg + (lon - from.longitude_deg) * t});
+    }
+  };
+  go_to(0.f, 0.f);
+  go_to(0.f, 12.f);
+  for (int i = 59; i >= 0; --i) {
+    const float east = 0.2f * static_cast<float>(i + 1);
+    go_to(6.f, east);
+    go_to(6.f, east - 0.1f);
+    go_to(2.f, east - 0.1f);
+    go_to(2.f, east - 0.2f);
+  }
+  go_to(0.f, 0.f);
+  const std::vector<gsg::globe::LatLonRing> coast{fjords};
+  expect(fjords.points.size() > 40'000, "the coast has many points");
+  expect(std::fabs(tint_error(coast)) < 0.02, "the tint fills a coast full of fjords");
+  const auto hl =
+      gsg::globe::build_selection_highlight(coast, gsg::globe::country_highlight_style());
+  expect(gsg::globe::highlight_mesh_covers_direction(
+             hl.fill, gsg::globe::lat_lon_to_unit(4.f, 6.15f)) &&
+             !gsg::globe::highlight_mesh_covers_direction(
+                 hl.fill, gsg::globe::lat_lon_to_unit(4.f, 6.05f)),
+         "the tint covers the land and not the fjord beside it");
+
+  // An outline that crosses itself on its north side, as the shores of a narrow
+  // bay can when they are thinned.
+  gsg::globe::LatLonRing crossed;
+  crossed.points = {{0.f, 0.f},  {0.f, 10.f},  {10.f, 10.f}, {10.f, 4.f},
+                    {9.8f, 6.f}, {10.2f, 5.f}, {10.f, 0.f},  {0.f, 0.f}};
+  expect(std::fabs(tint_error({crossed})) < 0.02,
+         "an outline that crosses itself is still filled");
+
+  // From the 40th to the 60th parallel. The straight line on a globe between
+  // the two northern corners runs 3 degrees north of the border.
+  gsg::globe::LatLonRing wide;
+  wide.points = {{40.f, -120.f}, {40.f, -60.f}, {60.f, -60.f}, {60.f, -120.f},
+                 {40.f, -120.f}};
+  const auto wide_hl = gsg::globe::build_selection_highlight(
+      std::vector<gsg::globe::LatLonRing>{wide}, gsg::globe::country_highlight_style());
+  expect(gsg::globe::highlight_mesh_covers_direction(
+             wide_hl.fill, gsg::globe::lat_lon_to_unit(59.8f, -90.f)) &&
+             !gsg::globe::highlight_mesh_covers_direction(
+                 wide_hl.fill, gsg::globe::lat_lon_to_unit(60.2f, -90.f)),
+         "the tint keeps to a border along a parallel");
 }
 
 void test_selection_highlight_tracks_real_borders() {
@@ -1181,6 +1420,42 @@ void test_selection_highlight_tracks_real_borders() {
     expect(!region_hl.outline.positions.empty(), "region outline is non-empty");
     expect(shell_rejected_by_border_lines(region_hl.outline),
            "region outline stays off the PSLine path");
+  }
+
+  // The tint of every country covers its land and little else.
+  constexpr double k_unit_area_10000_km2 = 10'000.0 / (6'371.0 * 6'371.0);
+  double worst = 0.0;
+  std::string worst_iso;
+  int filled = 0;
+  for (const auto& country : dataset.countries) {
+    const auto rings =
+        gsg::globe::thin_outline_to(rings_of(country.rings), 250'000);
+    if (land_area(rings) < k_unit_area_10000_km2) {
+      continue;
+    }
+    ++filled;
+    const double error = std::fabs(tint_error(rings));
+    if (error > worst) {
+      worst = error;
+      worst_iso = country.iso;
+    }
+  }
+  std::cout << "  tint of " << filled << " countries: worst " << worst_iso
+            << " off by " << worst * 100.0 << "%\n";
+  expect(filled > 150, "countries over 10,000 km2 are tinted");
+  expect(worst < 0.04, "no country's tint is far larger or smaller than the country");
+
+  // A game region is several regions of the border data joined into one.
+  if (mli) {
+    std::vector<gsg::globe::LatLonRing> parts;
+    for (const auto& r : mli->regions) {
+      auto rings = rings_of(r.rings);
+      std::move(rings.begin(), rings.end(), std::back_inserter(parts));
+    }
+    const auto joined = gsg::globe::dissolve_shared_edges(parts);
+    expect(std::fabs(land_area(joined) / land_area(rings_of(mli->rings)) - 1.0) < 0.02,
+           "Mali's regions join to an outline of Mali");
+    expect(std::fabs(tint_error(joined)) < 0.04, "joined regions are tinted");
   }
 #else
   expect(false, "GSG_BORDERS_MANIFEST is required for real highlight tests");
@@ -1375,72 +1650,83 @@ void test_grab_orbit_tracks_cursor() {
          "grab orbit keeps pitch within limit");
 }
 
-void test_interactive_lod_faster_than_full() {
+void test_thinned_borders_draw_the_same_map_faster() {
 #ifdef GSG_BORDERS_MANIFEST
   const auto dataset = gsg::borders::load_manifest(GSG_BORDERS_MANIFEST);
   std::vector<gsg::globe::LatLonRing> rings;
+  std::vector<gsg::globe::LatLonRing> thinned;
+  bool all_there = true;
   for (const auto& country : dataset.countries) {
+    std::vector<gsg::globe::LatLonRing> outline;
     for (const auto& ring : country.rings) {
       gsg::globe::LatLonRing out;
+      out.points.reserve(ring.points.size());
       for (const auto& p : ring.points) {
         out.points.push_back(gsg::globe::LatLon{static_cast<float>(p.lat),
                                                 static_cast<float>(p.lon)});
       }
-      rings.push_back(std::move(out));
+      outline.push_back(std::move(out));
     }
+    auto lines = gsg::globe::thin_outline(outline, 200.f, 10'000.f);
+    all_there = all_there && !lines.empty();
+    std::move(outline.begin(), outline.end(), std::back_inserter(rings));
+    std::move(lines.begin(), lines.end(), std::back_inserter(thinned));
   }
+  expect(all_there, "every country keeps an outline");
   const auto full = gsg::globe::build_border_geometry(rings, 1.f);
-  const auto lod = gsg::globe::build_lod_border_geometry(
-      full, gsg::globe::k_interactive_border_stride);
-  expect(lod.vertex_count > 0, "LOD geometry has vertices");
-  expect(lod.vertex_count * 4 < full.vertex_count,
-         "LOD keeps far fewer vertices than full ADM0");
-  expect(lod.rings.size() + 100 >= full.rings.size(),
-         "LOD keeps essentially all rings (countries present)");
+  const auto thin = gsg::globe::build_border_geometry(thinned, 1.f);
+  expect(thin.vertex_count * 10 < full.vertex_count,
+         "lines within 200 m need far fewer points");
 
   gsg::globe::OrbitCamera camera;
   camera.distance = 2.8f;
-  constexpr int w = 640;
-  constexpr int h = 360;
-
-  gsg::globe::BorderOverlayCache full_cache;
-  gsg::globe::project_border_overlay(full_cache, full, camera, w, h,
-                                     gsg::draw::Rgba{230, 235, 245, 255}, 1.f, 2,
-                                     /*interactive=*/true);
-  const double full_ms = full_cache.last_project_ms;
-
-  gsg::globe::BorderOverlayCache lod_cache;
-  double lod_sum = 0.0;
-  constexpr int k_runs = 3;
-  for (int i = 0; i < k_runs; ++i) {
-    camera.yaw_radians += 0.08f;
-    gsg::globe::project_border_overlay(lod_cache, lod, camera, w, h,
-                                       gsg::draw::Rgba{230, 235, 245, 255}, 1.f,
-                                       1, /*interactive=*/true);
-    lod_sum += lod_cache.last_project_ms;
-  }
-  const double lod_avg = lod_sum / static_cast<double>(k_runs);
-
-  auto count_opaque = [](const gsg::draw::Image& img) {
-    int n = 0;
-    const auto& b = img.bytes();
-    for (std::size_t i = 3; i < b.size(); i += 4) {
-      if (b[i] != 0) {
-        ++n;
+  constexpr int w = 1280;
+  constexpr int h = 720;
+  auto draw = [&](const gsg::globe::BorderGeometry& lines) {
+    gsg::globe::BorderOverlayCache cache;
+    gsg::globe::project_border_overlay(cache, lines, camera, w, h,
+                                       gsg::draw::Rgba{230, 235, 245, 255}, 1.f, 1,
+                                       /*interactive=*/true);
+    return cache;
+  };
+  const auto full_cache = draw(full);
+  const auto thin_cache = draw(thin);
+  auto near_line = [&](const gsg::draw::Image& image, int x, int y) {
+    for (int dy = -1; dy <= 1; ++dy) {
+      for (int dx = -1; dx <= 1; ++dx) {
+        if (x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h &&
+            image.get(x + dx, y + dy).a != 0) {
+          return true;
+        }
       }
     }
-    return n;
+    return false;
   };
-  expect(count_opaque(lod_cache.overlay) > 100,
-         "interactive LOD still draws visible borders");
-  expect(lod_avg * 3.0 < full_ms,
-         "interactive LOD project is much faster than full-res interactive");
-  std::cout << "  border project ms: full_interactive=" << full_ms
-            << " lod_interactive_avg=" << lod_avg
-            << " lod_verts=" << lod.vertex_count
-            << " full_verts=" << full.vertex_count << '\n';
+  int drawn = 0;
+  int astray = 0;
+  int missing = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (full_cache.overlay.get(x, y).a != 0) {
+        ++drawn;
+        missing += near_line(thin_cache.overlay, x, y) ? 0 : 1;
+      }
+      if (thin_cache.overlay.get(x, y).a != 0) {
+        astray += near_line(full_cache.overlay, x, y) ? 0 : 1;
+      }
+    }
+  }
+  expect(drawn > 1'000, "the borders show");
+  expect(astray == 0, "no thinned line is off the border");
+  expect(missing * 200 < drawn, "only a few islets are left out of the picture");
+  expect(thin_cache.last_project_ms * 3.0 < full_cache.last_project_ms,
+         "thinned borders are drawn much faster");
+  std::cout << "  border project ms: full=" << full_cache.last_project_ms
+            << " thinned=" << thin_cache.last_project_ms
+            << " full_verts=" << full.vertex_count
+            << " thinned_verts=" << thin.vertex_count << '\n';
 #else
-  expect(false, "GSG_BORDERS_MANIFEST is required for LOD timing tests");
+  expect(false, "GSG_BORDERS_MANIFEST is required for thinned border tests");
 #endif
 }
 
@@ -2008,6 +2294,18 @@ void test_night_side_ambient_readable() {
   expect(luma < 240, "night side is still darker than day");
 }
 
+/// Square degrees inside a closed ring: above zero when it runs
+/// counter-clockwise on the map, as outer rings do. Holes run the other way.
+float signed_area(const gsg::globe::LatLonRing& ring) {
+  float twice = 0.f;
+  for (std::size_t i = 1; i < ring.points.size(); ++i) {
+    const auto& a = ring.points[i - 1];
+    const auto& b = ring.points[i];
+    twice += a.longitude_deg * b.latitude_deg - b.longitude_deg * a.latitude_deg;
+  }
+  return twice / 2.f;
+}
+
 void test_dissolve_drops_shared_edge() {
   gsg::globe::LatLonRing a;
   gsg::globe::LatLonRing b;
@@ -2031,6 +2329,8 @@ void test_dissolve_drops_shared_edge() {
     }
   }
   expect(!shared, "shared ADM1 edge is not drawn");
+  expect(signed_area(loops[0]) == 2.f,
+         "the outline runs round its land the way the squares do");
 
   const auto alone = gsg::globe::dissolve_shared_edges(std::vector{a});
   expect(alone.size() == 1 && alone[0].points.size() == 5,
@@ -2080,6 +2380,27 @@ void test_dissolve_grid_and_pinch() {
       std::vector{unit_square(0.f, 0.f), unit_square(1.f, 1.f)});
   expect(closed_segment_count(pinch, closed) == 8 && closed,
          "corner-touching squares keep all 8 edges in closed loops");
+  float pinch_area = 0.f;
+  for (const auto& loop : pinch) {
+    expect(signed_area(loop) > 0.f, "no loop at a pinch runs the wrong way");
+    pinch_area += signed_area(loop);
+  }
+  expect(pinch_area == 2.f, "corner-touching squares keep their area");
+
+  // Eight squares round a gap: a tint tells land from a hole by the way a ring
+  // runs.
+  std::vector<gsg::globe::LatLonRing> around;
+  for (int i = 0; i < 9; ++i) {
+    if (i != 4) {
+      around.push_back(
+          unit_square(static_cast<float>(i / 3), static_cast<float>(i % 3)));
+    }
+  }
+  const auto holed = gsg::globe::dissolve_shared_edges(around);
+  expect(holed.size() == 2 &&
+             std::max(signed_area(holed[0]), signed_area(holed[1])) == 9.f &&
+             std::min(signed_area(holed[0]), signed_area(holed[1])) == -1.f,
+         "the outline runs the way the squares do, and the hole the other way");
 
   // Fully shared input leaves nothing.
   const auto twice = gsg::globe::dissolve_shared_edges(
@@ -2381,14 +2702,17 @@ int main() {
   test_region_outline_leaves_out_islets();
   test_map_zoom_is_altitude_based();
   test_border_overlay_cache_and_draw();
-  test_interactive_lod_faster_than_full();
+  test_thinned_borders_draw_the_same_map_faster();
   test_borders_remain_after_rotation();
   test_selected_country_highlight();
   test_selected_region_highlight();
   test_dissolve_drops_shared_edge();
   test_dissolve_grid_and_pinch();
+  test_thin_outline_stays_on_the_border();
+  test_thin_outline_drops_islets();
   test_shared_border_between_neighbours();
   test_selection_highlight_shell_and_fill();
+  test_tint_fills_the_outline();
   test_selection_highlight_tracks_real_borders();
   test_highlight_shader_stays_off_the_border_clip();
   test_lookup_land_and_ocean_clicks();

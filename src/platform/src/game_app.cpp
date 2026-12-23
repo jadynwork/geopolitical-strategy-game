@@ -57,10 +57,9 @@ GameApp::GameApp(gsg::platform::Window& window_in, gsg::render::Renderer& render
     std::vector<std::uint32_t> indices;
     mesh_to_gpu_sphere(gpu_mesh, verts, indices);
     renderer.upload_globe_sphere(verts, indices);
-    // Full-detail ADM0 on the GPU (no LOD while dragging).
     border_geometry_to_gpu_lines(adm0_geom, verts, indices, k_gpu_border_radius);
     renderer.upload_globe_borders(verts, indices);
-    std::cerr << "GPU globe path enabled (full-detail ADM0 borders)\n";
+    std::cerr << "GPU globe path enabled\n";
     if (startup->terrain.loaded()) {
       const auto& wc = startup->terrain.world_color();
       const auto& wt = startup->terrain.world_terrain();
@@ -229,6 +228,16 @@ void GameApp::clear_highlights() {
   }
 }
 
+// The CPU path strokes the rings; the graphics card draws the mesh's edges.
+void GameApp::build_highlight(const Outline& outline, gsg::globe::HighlightStyle style,
+                              gsg::globe::BorderGeometry& geom,
+                              gsg::globe::SelectionHighlight& mesh) const {
+  style.ribbon = false;
+  mesh = gsg::globe::build_selection_highlight(outline, style);
+  geom = use_gpu ? gsg::globe::BorderGeometry{}
+                 : gsg::globe::build_border_geometry(outline, 1.f);
+}
+
 void GameApp::upload_hl_gpu(bool country, bool region) {
   if (!use_gpu) {
     return;
@@ -298,34 +307,22 @@ void GameApp::select_place_at(int px, int py) {
       bool region_changed = false;
       if (country_changed) {
         highlight_iso = selection->place.iso;
-        const auto rings = adm0_rings_for_iso(dataset, highlight_iso);
-        country_hl_geom =
-            gsg::globe::build_border_geometry(rings, 1.f);
-        country_hl_mesh = gsg::globe::build_selection_highlight(
-            rings, gsg::globe::country_highlight_style());
-        country_hl_cache = {};
         // The player's own country keeps its green layer; the target
         // layer stays empty so no orange covers it.
-        if (selection->place.iso == sim.world().player_country()) {
-          country_hl_geom = {};
-          country_hl_mesh = {};
-        }
+        const bool own = highlight_iso == sim.world().player_country();
+        build_highlight(own ? Outline{} : country_highlight_outline(*startup, highlight_iso),
+                        gsg::globe::country_highlight_style(), country_hl_geom,
+                        country_hl_mesh);
+        country_hl_cache = {};
       }
       if (selection->place.has_region &&
           !selection->place.region_id.empty()) {
         if (country_changed ||
             selection->place.region_id != highlight_region_id) {
           highlight_region_id = selection->place.region_id;
-          const auto outline = grouped.outlines.find(highlight_region_id);
-          if (outline != grouped.outlines.end()) {
-            region_hl_geom = gsg::globe::build_border_geometry(
-                outline->second, 1.f);
-            region_hl_mesh = gsg::globe::build_selection_highlight(
-                outline->second, gsg::globe::region_highlight_style());
-          } else {
-            region_hl_geom = {};
-            region_hl_mesh = {};
-          }
+          build_highlight(region_highlight_outline(*startup, highlight_region_id),
+                          gsg::globe::region_highlight_style(), region_hl_geom,
+                          region_hl_mesh);
           region_hl_cache = {};
           region_changed = true;
         }

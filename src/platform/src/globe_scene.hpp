@@ -46,8 +46,7 @@ void upload_space_backdrop_gpu(gsg::render::Renderer& renderer, std::int32_t yea
 
 void sync_sim_time_from_sim(gsg::ui::SimTimeController& sim_time, const gsg::Simulation& sim);
 void sync_sim_from_sim_time(gsg::Simulation& sim, const gsg::ui::SimTimeController& sim_time);
-void apply_player_country_highlight(const gsg::borders::Dataset& dataset,
-                                    const std::string& player_id,
+void apply_player_country_highlight(const std::vector<gsg::globe::LatLonRing>& outline,
                                     gsg::globe::SelectionHighlight& player_hl_mesh,
                                     bool use_gpu, gsg::render::Renderer& renderer);
 /// Unit direction from the globe centre to the middle of a country's outline.
