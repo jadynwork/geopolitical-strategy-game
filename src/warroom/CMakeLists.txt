@@ -28,7 +28,7 @@ if(NOT TARGET gsg::tacmap)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tacmap" gsg_tacmap_build)
 endif()
 
-add_library(gsg_warroom src/warroom.cpp src/panels.cpp src/uprising.cpp src/demo.cpp)
+add_library(gsg_warroom src/warroom.cpp src/crisis_borders.cpp src/panels.cpp src/uprising.cpp src/demo.cpp)
 add_library(gsg::warroom ALIAS gsg_warroom)
 target_include_directories(gsg_warroom PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(gsg_warroom PUBLIC cxx_std_20)
