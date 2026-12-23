@@ -53,6 +53,82 @@ void test_country_menu(gsg::WorldState& world) {
   (void)world.set_war("USA", "FRA", false);
 }
 
+void test_offers(gsg::WorldState& world) {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  using K = gsg::OfferKind;
+  using R = gsg::OfferReason;
+  // Every kind with every reason reads as short, whole sentences.
+  for (int k = 0; k < static_cast<int>(K::Count); ++k) {
+    for (int r = 0; r < static_cast<int>(R::Count); ++r) {
+      gsg::DiploOffer o;
+      o.id = 9;
+      o.from = "CAN";
+      o.third = "RUS";
+      o.kind = static_cast<K>(k);
+      o.reason = static_cast<R>(r);
+      o.day_ends = world.forces().day() + 1;
+      const auto view = offer_view(world, o);
+      expect(view.who == "Canada" && view.when == "1 day to answer", "the card names the sender");
+      expect(!view.title.empty() && !view.reason.empty() && view.reason.size() <= 60,
+             "an offer says what and why");
+      expect(view.lines.size() >= 2 && view.lines.size() <= gsg::ui::k_decision_lines,
+             "an offer says what it brings");
+    }
+  }
+  gsg::DiploOffer o;
+  o.id = 9;
+  o.from = "CAN";
+  o.kind = K::TradeAgreement;
+  o.day_ends = world.forces().day() + 60;
+  world.offers().open = {o};
+  expect(unseen_offer(world) == 9u, "a new offer is waiting");
+  world.forces().crises().push_back({1, "RUS", "USA", gsg::WarReason::BorderHostility, 0, 60, 1.0});
+  expect(!unseen_offer(world), "a threat to the player comes first");
+  o.kind = K::Peace;
+  world.offers().open = {o};
+  expect(unseen_offer(world) == 9u, "peace does not wait for the threat to pass");
+  world.forces().crises().clear();
+  // Peace over land each side took: the card says what happens to it.
+  const double relation = world.relation_between("USA", "CAN");
+  std::vector<std::string> theirs;
+  for (auto& r : world.regions()) {
+    if (r.country == "CAN" && theirs.size() < 2) theirs.push_back(r.id);
+  }
+  (void)world.set_war("USA", "CAN", true);
+  for (auto& r : world.regions()) {
+    if (r.id == theirs[0] || r.id == theirs[1]) (void)gsg::capture_region(world, r, "USA");
+  }
+  o.terms.ceded = {theirs[0]};
+  world.offers().open = {o};
+  const auto peace = offer_view(world, o);
+  expect(peace.lines[0].text.starts_with("You keep ") &&
+             peace.lines[1].text.starts_with("You give back "),
+         "a peace card says who gets what");
+  expect(show_offer(hud, world, 9) &&
+             answer_offer(hud, world, true) == "You are at peace with Canada" &&
+             !world.at_war("USA", "CAN"),
+         "making peace ends the war");
+  for (auto& r : world.regions()) {
+    if (r.id == theirs[0]) r.country = "CAN";
+  }
+  (void)world.set_relation("USA", "CAN", relation);
+  o.kind = K::TradeAgreement;
+  o.terms = {};
+  world.offers().open = {o};
+  expect(show_offer(hud, world, 9) && hud.decision.open && !unseen_offer(world), "shown once");
+  refresh_offers(hud, world);
+  expect(hud.decision.open, "the card stays while the offer does");
+  expect(answer_offer(hud, world, true) == "Trade agreement signed with Canada" &&
+             world.trade_pact("USA", "CAN") && !hud.decision.open,
+         "accepting signs it and closes the card");
+  world.offers().open = {o};
+  expect(show_offer(hud, world, 9), "shown again");
+  world.offers().open.clear();
+  refresh_offers(hud, world);
+  expect(!hud.decision.open, "the card closes when its offer is gone");
+  (void)world.set_trade_pact("USA", "CAN", false);
+}
+
 void test_peace_card(gsg::WorldState& world) {
   using A = gsg::DiploAction;
   namespace ui = gsg::ui;
@@ -97,6 +173,14 @@ void test_peace_card(gsg::WorldState& world) {
   expect(on(hud.peace.panel) && on(hud.peace_btn), "terms they accept can be offered");
   expect(text(hud.peace.answer).starts_with("France accepts: "), "the card gives their answer");
   expect(on(hud.peace.more_btn), "more regions than rows can be paged");
+  ui::set_offers(hud, {{"France: peace", "60 days"}, {"Cuba: peace", "41 days"},
+                       {"Canada: trade agreement", "30 days"}});
+  ui::layout_play_hud(hud, 1280, 720);
+  const auto peace_box = hud.ui.find(hud.peace.panel)->bounds;
+  const auto offers_box = hud.ui.find(hud.offers.panel)->bounds;
+  expect(offers_box.y + offers_box.height <= 720 && offers_box.x >= peace_box.x + peace_box.width,
+         "offers move beside a long peace card rather than off the window");
+  ui::set_offers(hud, {});
   expect(!on(hud.peace.best_btn), "the card starts on the best deal");
   expect(peace_card_click(hud, world, "FRA", hud.peace.more_btn), "paging is a card click");
   show();
@@ -277,6 +361,7 @@ int main() {
   sim.load_world_data(*loaded.world);
   expect(sim.world().set_player_country("USA"), "player country is set");
   test_country_menu(sim.world());
+  test_offers(sim.world());
   test_politics_line(sim.world());
   (void)sim.world().seed_starting_programs({});
   test_peace_card(sim.world());

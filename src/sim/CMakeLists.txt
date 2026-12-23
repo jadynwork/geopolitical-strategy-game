@@ -35,6 +35,7 @@ add_library(gsg_sim
   src/vehicle_design.cpp
   src/company_quality.cpp
   src/diplomacy.cpp
+  src/offers.cpp
 )
 
 add_library(gsg::sim ALIAS gsg_sim)
