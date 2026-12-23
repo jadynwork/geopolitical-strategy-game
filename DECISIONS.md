@@ -625,6 +625,36 @@ absurd."
   smooth blobs; crates are boarded and drums have rims.
 - `gsg_tactical_model_shot` draws contact sheets of the models for checking.
 
+## D-050: The battle screen in the game's own style (2026-12-22)
+
+Jadyn: "Not bad, but we need the tactical view to reflect the ui changes weve
+made across the game. Its far too jumbled and complicated leading to a
+suboptimal gaming experience."
+
+- **Same language as the war room.** Inter instead of the monospaced face,
+  sentence case, plain words, dark cards with a thin edge, cyan for the
+  player and red for the enemy, one main button. Laid out for 1280 x 720 and
+  grown in quarter steps like the other screens. The panels are drawn from
+  plain view structs in `src/tactical/src/battle_hud.*`.
+- **Three things on screen.** Top: both sides as two bars with the number
+  still standing, a mark where a side breaks and runs, and whose turn it is.
+  Left: the squad as portraits with health, actions left and a badge for
+  specialists. Bottom: the selected soldier and the orders, as on the map.
+  The company strength and strategic feedback panels, the build and frame
+  rate text, the squad list and the detail panel are gone. Auto-resolve and
+  retreat are on the pause card.
+- **A clear field.** No name plates. A small mark over each fighter, health
+  only when hurt, hit chances over the enemies while aiming, and one tip for
+  what a click would do ("Good cover, 7 m, 1 action left"). Shields show only
+  around the spot under the pointer, control points only in the last five
+  turns, when they decide the fight. The made-up background gunfire is gone:
+  every shot on screen is a real one.
+- **Pace.** A banner announces the player's and the enemy's turn. The others'
+  turns play half again as fast, and `Enter` skips through them. The view
+  comes back to the selected soldier when the player's turn starts.
+- **Keys.** Orders have letters as on the map (`M` `F` `P` `W` `G` `H` `R`);
+  `1` to `7` still work.
+
 ## D-054: What sets the game apart, civil war first (2026-12-22)
 
 Jadyn agreed to four ideas for standing out from SuperPower 3, Red Lines and
@@ -640,10 +670,10 @@ Civil war goes first because it builds on what is already here: the five unrest
 stages, rebels as a force (D-019) and the squad battles. The wording is in
 `docs/DESIGN.md`, "What sets it apart".
 
-**Not decided:** what the squad view is for, whether skipping it should cost
-something, and whether the player leads one elite squad or whichever company is
-fighting. Those are listed in `docs/DESIGN.md` as open ideas. Don't build on
-them until Jadyn picks.
+**Not decided:** what the squad view is for, and whether skipping it should
+cost something. Those are listed in `docs/DESIGN.md` as open ideas. Don't build
+on them until Jadyn picks. (Jadyn has since settled that the player builds up
+whole companies, not one elite squad.)
 
 `docs/DESIGN.md` comes from the `audit/claude-infra` branch, without its
 status tables, which described the code on Dec 17.

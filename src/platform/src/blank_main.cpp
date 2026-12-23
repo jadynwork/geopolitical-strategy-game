@@ -51,7 +51,6 @@
 #include "gsg/game/play_pages.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -1538,24 +1537,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::uint64_t battle_counter = 0;
     // Engagement the open battle was started for (0 = sample battle).
     std::uint32_t battle_engagement = 0;
-    auto battle_options = [&] {
-      gsg::tactical::BattleScreenOptions bopt;
-      const auto* pc = sim.world().find_country(sim.world().player_country());
-      std::string label = pc ? (pc->name.empty() ? pc->id : pc->name) : "PLAYER";
-      std::transform(label.begin(), label.end(), label.begin(), [](unsigned char ch) {
-        return static_cast<char>(std::toupper(ch));
-      });
-      if (pc) {
-        label += " [" + pc->id + "]";
-      }
-      bopt.player_label = label;
-      bopt.build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
-      if (pc) {
-        bopt.army_strength = pc->army_strength;
-        bopt.strength_per_soldier = gsg::ForcesParams::k_strength_per_soldier;
-      }
-      return bopt;
-    };
     // Fix log item 23: the battle view draws on DX12 when its pipeline
     // builds (real sun shadows, same look as the CPU renderer). The CPU
     // renderer stays as the fallback; GSG_BATTLE_CPU=1 forces it.
@@ -1808,11 +1789,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         // B starts a sample engagement (debug entry until the companies
         // layer raises real ones).
         if (keys.had_input && keys.pressed.find('B') != std::string::npos) {
-          const auto bopt = battle_options();
           ++battle_counter;
           auto setup = gsg::tactical::make_sample_setup(
               static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
-          battle = std::make_unique<gsg::tactical::BattleScreen>(setup, bopt);
+          battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
           enable_battle_gpu(*battle);
           battle_engagement = 0;
           continue;
@@ -1840,7 +1820,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 sim.world(), region, rmap ? rmap->find(region) : nullptr,
                 static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
             sim_time.pause();
-            battle = std::make_unique<gsg::tactical::BattleScreen>(setup, battle_options());
+            battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
             enable_battle_gpu(*battle);
             battle_engagement = 0;
             continue;
@@ -1970,8 +1950,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             const auto input = gsg::engagement_input(sim.world(), *e);
             const auto setup =
                 to_battle_setup(input, rmap ? rmap->find(input.region) : nullptr);
-            battle = std::make_unique<gsg::tactical::BattleScreen>(
-                setup, battle_options());
+            battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
             enable_battle_gpu(*battle);
             battle_engagement = *manual;
             last_tick = clock::now();
