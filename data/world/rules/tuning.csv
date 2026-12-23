@@ -132,10 +132,12 @@ CivilWarParams.k_cause_met_relief,0.006
 CivilWarParams.k_unrest_ceiling,0.95
 CivilWarParams.k_retaken_unrest,0.35
 CivilWarParams.k_local_fighters,85
+CivilWarParams.k_organised_fighters,135
 CivilWarParams.k_fighters_population,3000000
 CivilWarParams.k_rally_per_day,1.5
 CivilWarParams.k_militia_quality,0.45
-CivilWarParams.k_organised_quality,0.7
+CivilWarParams.k_organised_quality,0.9
+CivilWarParams.k_organised_trucks,2
 CivilWarParams.k_vehicles_per_strength,1.0
 ForcesParams.k_usd_per_capita_neutral,14356.30323
 ForcesParams.k_disband_strength,0.15

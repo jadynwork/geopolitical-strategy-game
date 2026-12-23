@@ -776,7 +776,9 @@ that a single won battle ended, and the reason people rose was not kept.
 - **Rebels.** Soldiers who changed sides plus locals, whose number follows
   unrest and population. They come for a company they outnumber. From the civil
   war stage they also attack every 8 days, are better organised and bring gun
-  trucks. A place nobody defends just falls.
+  trucks. A place nobody defends just falls. An uprising left alone for 30 days
+  digs in: a Regular company then loses about four attacks in ten, a Veteran one
+  in seven. Experience counts for more in every battle to make that gap.
 - **End.** Retaking the last place ends the revolt. A region can only secede
   when the rebels hold all of it.
 - **Who rises first.** The same national policy lands harder on regions that are
