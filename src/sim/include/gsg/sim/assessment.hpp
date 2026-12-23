@@ -45,6 +45,9 @@ struct AssessmentParams {
   /// partner (reason: trade), so the warmth it builds is not undone by the
   /// AI's next monthly reassessment.
   static inline double k_trade_pact = 0.2;
+  /// World standing (reputation.hpp) counts this much: a country that breaks
+  /// its word is trusted less by everyone.
+  static inline double k_reputation = 0.6;
   /// Offsets smaller than this leave the stance at zero, so a world nobody
   /// pushes keeps its relations exactly as before.
   static inline double k_stance_deadband = 0.02;
@@ -87,9 +90,11 @@ enum class StanceReason : std::uint8_t {
   Trust,        ///< the other's institutions earned it
   Threat,       ///< the other's military worries it
   RisingPower,  ///< a fast-rising neighbour with a growing army
+  Reputation,   ///< broken promises, caught spies (reputation.hpp)
 };
 
-/// "trade", "security", "trust", "threat", "rising power" (empty for None).
+/// "trade", "security", "trust", "threat", "rising power", "reputation"
+/// (empty for None).
 [[nodiscard]] std::string_view stance_reason_name(StanceReason reason) noexcept;
 
 /// National gravity from the stocks (0 when unseeded).
@@ -139,6 +144,8 @@ struct WarReadiness {
   double own{0.0};
   double defence{0.0};
   double ratio_needed{0.0};
+  /// Nuclear shield over the target, already counted above (nuclear.hpp).
+  double nuclear{0.0};
   bool deterred{true};
 };
 [[nodiscard]] WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,

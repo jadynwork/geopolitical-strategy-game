@@ -72,6 +72,20 @@ bool same_sites() {
   return true;
 }
 
+bool same_council() {
+  const auto now = gsg::un_members();
+  const auto was = gsg::default_un_members();
+  return std::equal(now.begin(), now.end(), was.begin(), was.end());
+}
+
+bool same_arsenals() {
+  const auto now = gsg::starting_arsenals();
+  const auto was = gsg::default_starting_arsenals();
+  return std::equal(now.begin(), now.end(), was.begin(), was.end(), [](const auto& a, const auto& b) {
+    return a.country == b.country && a.warheads == b.warheads;
+  });
+}
+
 } // namespace
 
 GSG_TEST(rules_shipped_files_hold_the_compiled_values) {
@@ -89,6 +103,8 @@ GSG_TEST(rules_shipped_files_hold_the_compiled_values) {
     GSG_EXPECT(same_units());
     GSG_EXPECT(same_laws());
     GSG_EXPECT(same_sites());
+    GSG_EXPECT(same_arsenals());
+    GSG_EXPECT(same_council());
   }
 }
 
@@ -97,6 +113,10 @@ GSG_TEST(rules_csv_round_trips) {
   GSG_EXPECT(gsg::load_unit_specs_csv(gsg::unit_specs_csv()).ok);
   GSG_EXPECT(gsg::load_laws_csv(gsg::laws_csv()).ok);
   GSG_EXPECT(gsg::load_sites_csv(gsg::sites_csv()).ok);
+  GSG_EXPECT(gsg::load_arsenals_csv(gsg::arsenals_csv()).ok);
+  GSG_EXPECT(gsg::load_council_csv(gsg::council_csv()).ok);
+  GSG_EXPECT(same_council());
+  GSG_EXPECT(same_arsenals());
   GSG_EXPECT(same_units());
   GSG_EXPECT(same_laws()); // effect text with a comma survives
   GSG_EXPECT(same_sites());
@@ -130,6 +150,12 @@ GSG_TEST(rules_bad_files_are_refused_and_change_nothing) {
   // A bad number.
   r = gsg::load_sites_csv("resource,cost_musd,revenue_musd_year\noil,lots,600\n");
   GSG_EXPECT(!r.ok);
+  GSG_EXPECT(!gsg::load_arsenals_csv("country,warheads\nUSA,-3\n").ok);
+  GSG_EXPECT(!gsg::load_arsenals_csv("country,warheads\nUSA,3\nUSA,4\n").ok);
+  GSG_EXPECT(same_arsenals());
+  GSG_EXPECT(!gsg::load_council_csv("country,group,seat\nUSA,atlantis,\n").ok);
+  GSG_EXPECT(!gsg::load_council_csv("country,group,seat\nUSA,western,1999\n").ok);
+  GSG_EXPECT(same_council());
   // An unknown lever, a wrong header, a band out of order.
   std::string laws = gsg::laws_csv();
   const auto at = laws.find(",energy,0.4,1,");

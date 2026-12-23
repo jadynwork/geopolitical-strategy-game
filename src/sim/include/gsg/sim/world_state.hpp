@@ -2,6 +2,7 @@
 
 #include "gsg/data/statistics.hpp"
 #include "gsg/data/types.hpp"
+#include "gsg/sim/espionage.hpp"
 #include "gsg/sim/external.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/industry.hpp"
@@ -10,8 +11,11 @@
 #include "gsg/sim/politics.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/market.hpp"
+#include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/offers.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/rng.hpp"
+#include "gsg/sim/world_bodies.hpp"
 
 #include <array>
 #include <cstddef>
@@ -1664,11 +1668,27 @@ public:
   /// Contracts signed on the market (market.hpp).
   [[nodiscard]] const MarketState& market() const noexcept { return market_; }
   [[nodiscard]] MarketState& market() noexcept { return market_; }
+  /// Spy networks and services (espionage.hpp).
+  [[nodiscard]] const EspionageState& espionage() const noexcept { return espionage_; }
+  [[nodiscard]] EspionageState& espionage() noexcept { return espionage_; }
+  /// Nuclear arsenals, programs and warnings (nuclear.hpp).
+  [[nodiscard]] const NuclearState& nuclear() const noexcept { return nuclear_; }
+  [[nodiscard]] NuclearState& nuclear() noexcept { return nuclear_; }
+  /// The UN Security Council and IMF loans (world_bodies.hpp).
+  [[nodiscard]] const WorldBodiesState& bodies() const noexcept { return bodies_; }
+  [[nodiscard]] WorldBodiesState& bodies() noexcept { return bodies_; }
+  /// What the world holds against each country (reputation.hpp).
+  [[nodiscard]] const ReputationState& reputation() const noexcept { return reputation_; }
+  [[nodiscard]] ReputationState& reputation() noexcept { return reputation_; }
 
   void clear() noexcept {
     forces_.clear();
     offers_ = {};
     market_ = {};
+    espionage_ = {};
+    nuclear_ = {};
+    bodies_ = {};
+    reputation_ = {};
     countries_.clear();
     regions_.clear();
     relations_.clear();
@@ -1767,7 +1787,8 @@ public:
            a.wars_ == b.wars_ && a.trade_pacts_ == b.trade_pacts_ &&
            a.player_country_id_ == b.player_country_id_ &&
            a.forces_ == b.forces_ && a.offers_ == b.offers_ &&
-           a.market_ == b.market_;
+           a.market_ == b.market_ && a.espionage_ == b.espionage_ &&
+           a.reputation_ == b.reputation_ && a.nuclear_ == b.nuclear_ && a.bodies_ == b.bodies_;
   }
 
 private:
@@ -1801,6 +1822,10 @@ private:
   ForcesState forces_;
   OffersState offers_;
   MarketState market_;
+  EspionageState espionage_;
+  NuclearState nuclear_;
+  WorldBodiesState bodies_;
+  ReputationState reputation_;
 };
 
 } // namespace gsg

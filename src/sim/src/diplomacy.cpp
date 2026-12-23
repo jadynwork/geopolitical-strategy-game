@@ -2,6 +2,7 @@
 
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/settlement.hpp"
 
 #include <algorithm>
@@ -590,6 +591,7 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
     case DiploAction::CancelTradePact:
       res.done = world.set_trade_pact(actor, target, false);
       bump_relation(world, actor, target, -EP::k_pact_cancel_penalty);
+      if (res.done) record_deed(world, actor, Deed::BrokeTradeDeal, target);
       res.message = "Trade agreement with " + them + " cancelled";
       break;
     case DiploAction::SendAid: {
@@ -621,6 +623,7 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
     case DiploAction::LeaveAlliance:
       (void)world.set_stance(actor, target, 0.0);
       res.done = world.set_alliance(actor, target, false);
+      if (res.done) record_deed(world, actor, Deed::BrokeAlliance, target);
       res.message = "Left the alliance with " + them;
       break;
     case DiploAction::ImposeSanctions:
@@ -631,10 +634,14 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
       res.done = world.set_sanction(actor, target, false);
       res.message = "Sanctions on " + them + " lifted";
       break;
-    case DiploAction::DeclareWar:
+    case DiploAction::DeclareWar: {
+      // Judged before the war cuts the ties that make it a betrayal.
+      const Deed deed = judge_war(world, actor, target);
       res.done = declare_war(world, actor, target);
+      if (res.done && deed != Deed::Count) record_deed(world, actor, deed, target);
       res.message = "War declared on " + them;
       break;
+    }
     case DiploAction::MakePeace:
       res.done = accepts(offer_peace(world, actor, target, best_terms(world, actor, target)));
       res.message = "Peace made with " + them;

@@ -38,6 +38,10 @@ add_library(gsg_sim
   src/diplomacy.cpp
   src/arms_market.cpp
   src/market.cpp
+  src/espionage.cpp
+  src/nuclear.cpp
+  src/reputation.cpp
+  src/world_bodies.cpp
   src/offers.cpp
 )
 

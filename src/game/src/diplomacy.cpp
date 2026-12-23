@@ -8,7 +8,9 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/report.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/text/utf8.hpp"
 #include "gsg/ui/cause_list.hpp"
@@ -94,6 +96,31 @@ void show_actions(gsg::ui::PlayHud& hud, bool foreign, bool wartime, bool sancti
   show(hud.aid_btn, foreign);
 }
 
+/// What the world thinks of the player's word, and the last thing that hurt it.
+[[nodiscard]] gsg::ui::MeterView reputation_view(const gsg::WorldState& world,
+                                                 const std::string& me) {
+  const auto* record = gsg::standing_record(world, me);
+  const double standing = record ? record->standing : 0.0;
+  gsg::ui::MeterView view;
+  view.level = standing;
+  view.value = standing <= -0.5    ? "Pariah"
+               : standing <= -0.25 ? "Distrusted"
+               : standing <= -0.05 ? "Damaged"
+               : standing >= 0.25  ? "Respected"
+                                   : "Clean";
+  view.tone = standing <= -0.25   ? TextStyle::Bad
+              : standing <= -0.05 ? TextStyle::Warning
+              : standing >= 0.25  ? TextStyle::Good
+                                  : TextStyle::Body;
+  if (record) {
+    view.note = std::string(gsg::deed_text(record->deed));
+    view.trend = standing < 0.0 ? gsg::ui::Trend::UpGood : gsg::ui::Trend::DownBad;
+  } else {
+    view.note = "You keep your word";
+  }
+  return view;
+}
+
 /// With no other country picked: who the player fights, stands with and should
 /// watch.
 void show_overview(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
@@ -121,6 +148,7 @@ void show_overview(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     lines.emplace_back("Sanctions on " + name_list(sanctions), TextStyle::Body);
   }
   gsg::ui::set_diplo_lines(hud, lines);
+  gsg::ui::set_meter(hud, hud.diplo_reputation, reputation_view(world, me));
   (void)hud.ui.set_label_text(hud.diplo_status,
                               "Click a country on the map to deal with it");
 }
@@ -184,6 +212,21 @@ void show_target(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   }
   if (world.sanctioning(me, target.id)) {
     lines.emplace_back("You have sanctions on them", TextStyle::Warning);
+  }
+  if (gsg::nuclear_power(world, target.id)) {
+    const double risk = gsg::strike_risk(world, target.id);
+    lines.emplace_back(risk > 0.0 ? format_percent(risk) +
+                                        " risk a month that they use nuclear weapons"
+                                  : "They have nuclear weapons",
+                       risk > 0.0 ? TextStyle::Bad : TextStyle::Warning);
+  }
+  if (!wartime) {
+    if (const auto deed = gsg::judge_war(world, me, target.id); deed != gsg::Deed::Count) {
+      lines.emplace_back(deed == gsg::Deed::AttackedPartner
+                             ? "Attacking a partner would ruin your reputation"
+                             : "Attacking without cause would hurt your reputation",
+                         TextStyle::Muted);
+    }
   }
   // AI governments legislate too; show what the target has in force.
   std::string laws;
@@ -388,6 +431,7 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                foreign && world.allied(me, target->id));
   gsg::ui::set_content_visible(hud, hud.diplo_swatch, foreign);
   gsg::ui::set_meter_visible(hud, hud.diplo_stance, foreign);
+  gsg::ui::set_meter_visible(hud, hud.diplo_reputation, !foreign && !me.empty());
   if (!foreign) {
     for (const auto& meter : hud.diplo_exhaustion) {
       gsg::ui::set_meter_visible(hud, meter, false);
@@ -424,7 +468,8 @@ namespace {
     case A::ProposeTradePact:
       return "Earns " + money(world.trade_pact_yearly_income(me.id, target)) + " a year";
     case A::CancelTradePact:
-      return "Loses " + money(world.trade_pact_yearly_income(me.id, target)) + " a year";
+      return "Loses " + money(world.trade_pact_yearly_income(me.id, target)) +
+             " a year, hurts your reputation";
     case A::SendAid: {
       const double aid =
           std::min(std::max(0.0, me.treasury),
@@ -433,10 +478,13 @@ namespace {
       return "Costs " + money(aid) + ", wins goodwill";
     }
     case A::ProposeAlliance: return "They will accept";
-    case A::LeaveAlliance: return "Ends the alliance";
+    case A::LeaveAlliance: return "Ends the alliance, hurts your reputation";
     case A::ImposeSanctions: return "Trade stops, relations sour";
     case A::LiftSanctions: return "Trade can start again";
-    case A::DeclareWar: return "Ends trade and any alliance";
+    case A::DeclareWar:
+      return gsg::judge_war(world, me.id, target) == gsg::Deed::Count
+                 ? "Ends trade and any alliance"
+                 : "Ends trade, hurts your reputation";
     case A::MakePeace: {
       const auto terms = gsg::best_terms(world, me.id, target);
       const auto occupied = gsg::occupied_between(world, me.id, target);

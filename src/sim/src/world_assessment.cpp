@@ -3,6 +3,8 @@
 
 #include "gsg/sim/crisis.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/nuclear.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
 
@@ -22,6 +24,7 @@ std::string_view stance_reason_name(StanceReason reason) noexcept {
   case StanceReason::Trust: return "trust";
   case StanceReason::Threat: return "threat";
   case StanceReason::RisingPower: return "rising power";
+  case StanceReason::Reputation: return "reputation";
   }
   return "";
 }
@@ -134,7 +137,9 @@ PairAssessment assess_pair(const WorldState& world, const CountryState& from,
   const double threat_term = AssessmentParams::k_threat * a.threat;
   const double pact_term =
       world.trade_pact(from.id, toward.id) ? AssessmentParams::k_trade_pact : 0.0;
-  const double stance = std::clamp(dep_term + sec_term + trust_term + pact_term - threat_term,
+  const double name_term = AssessmentParams::k_reputation * standing_of(world, toward.id);
+  const double stance = std::clamp(dep_term + sec_term + trust_term + pact_term + name_term -
+                                       threat_term,
                                    -AssessmentParams::k_stance_max,
                                    AssessmentParams::k_stance_max);
   if (std::fabs(stance) < AssessmentParams::k_stance_deadband) {
@@ -152,6 +157,7 @@ PairAssessment assess_pair(const WorldState& world, const CountryState& from,
   consider(dep_term + pact_term, StanceReason::Trade);
   consider(sec_term, StanceReason::Security);
   consider(trust_term, StanceReason::Trust);
+  consider(name_term, StanceReason::Reputation);
   consider(-threat_term, a.rising ? StanceReason::RisingPower : StanceReason::Threat);
   return a;
 }
@@ -245,6 +251,12 @@ WarReadiness war_readiness(const WorldState& world, const CountryState& aggresso
   if (ratchet_tier(target, Ratchet::IndispensableSupplier) > 0 &&
       !world.sanctioning(aggressor.id, target.id) && !world.sanctioning(target.id, aggressor.id)) {
     r.ratio_needed = std::max(r.ratio_needed, AssessmentParams::k_supplier_ratio);
+  }
+  // Nuclear weapons behind the target, its own or an ally's (D-052).
+  r.nuclear = nuclear_shield(world, target.id, aggressor.id).strength;
+  if (r.nuclear > 0.0) {
+    r.ratio_needed *= 1.0 + NuclearParams::k_shield_ratio * r.nuclear;
+    r.defence = std::max(r.defence, NuclearParams::k_shield_floor * r.nuclear * r.own);
   }
   r.deterred = !(r.own > 0.0 && r.own >= r.ratio_needed * r.defence);
   return r;

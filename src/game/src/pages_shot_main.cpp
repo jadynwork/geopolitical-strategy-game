@@ -133,6 +133,19 @@ int main(int argc, char** argv) {
     shop.aisle = MarketAisle::Troops;
     (void)click_market(sim.world(), shop, {W::Row, 0});
   }
+  // A spy network a year into its work, so the Intelligence topic has one.
+  if (selection && gsg::start_network(sim.world(), country, selection->place.iso).done) {
+    sim.world().espionage().networks.back().reach = 0.5;
+  }
+  // And a weapons program found out, so the UN has a case to hear.
+  if (selection) {
+    gsg::NuclearEvent found;
+    found.day = sim.world().forces().day();
+    found.kind = gsg::NuclearEventKind::Exposed;
+    found.country = selection->place.iso;
+    sim.world().nuclear().events.push_back(found);
+    gsg::record_deed(sim.world(), selection->place.iso, gsg::Deed::SecretWeapons, {});
+  }
   if (argc > 8 && selection) {
     auto& world = sim.world();
     const std::string enemy = argv[6];
@@ -150,19 +163,44 @@ int main(int argc, char** argv) {
     for (int d = 0; d < 120; ++d) gsg::apply_forces_day(world);
   }
   fs::create_directories(out_dir);
-  const std::pair<gsg::ui::PlayTab, const char*> pages[] = {
+  using gsg::ui::DiploTopic;
+  struct Page {
+    gsg::ui::PlayTab tab;
+    const char* name;
+    DiploTopic topic = DiploTopic::Relations;
+    bool picked = true;  ///< with the picked country, or without one
+  };
+  const Page pages[] = {
       {gsg::ui::PlayTab::Policy, "policy"},
       {gsg::ui::PlayTab::Military, "military"},
       {gsg::ui::PlayTab::Trade, "market"},
       {gsg::ui::PlayTab::Diplomacy, "diplomacy"},
+      {gsg::ui::PlayTab::Diplomacy, "diplomacy_own", DiploTopic::Relations, false},
+      {gsg::ui::PlayTab::Diplomacy, "intelligence", DiploTopic::Intelligence},
+      {gsg::ui::PlayTab::Diplomacy, "intelligence_own", DiploTopic::Intelligence, false},
+      {gsg::ui::PlayTab::Diplomacy, "nuclear", DiploTopic::Nuclear},
+      {gsg::ui::PlayTab::Diplomacy, "nuclear_own", DiploTopic::Nuclear, false},
+      {gsg::ui::PlayTab::Diplomacy, "bodies", DiploTopic::Bodies},
+      {gsg::ui::PlayTab::Diplomacy, "bodies_own", DiploTopic::Bodies, false},
+      {gsg::ui::PlayTab::Diplomacy, "bodies_vote", DiploTopic::Bodies},
       {gsg::ui::PlayTab::Globe, "overview"},
   };
+  const auto picked_country = selection;
   int failed = 0;
   CrisisFocus crisis_focus;
   bool offer_drawn = false;
   MarketFocus market_focus;
   market_focus.partner = selection ? selection->place.iso : "";
-  for (const auto& [tab, name] : pages) {
+  IntelFocus intel_focus;
+  NuclearFocus nuclear_focus;
+  BodiesFocus bodies_focus;
+  for (const auto& [tab, name, topic, picked] : pages) {
+    selection = picked ? picked_country : std::nullopt;
+    if (selection && std::string_view(name) == "bodies_vote") {
+      (void)gsg::propose_resolution(sim.world(), country, selection->place.iso,
+                                    gsg::ResolutionKind::Condemn);
+    }
+    gsg::ui::set_diplo_topic(hud, topic);
     gsg::ui::set_play_tab(hud, tab);
     refresh_top_bar(hud, sim.world(), sim_time);
     refresh_country_card(hud, sim.world(), sim_time, selection, roster, debt_index, gdp_pc_index);
@@ -170,6 +208,9 @@ int main(int argc, char** argv) {
     refresh_milestone_notice(hud, sim.world());
     refresh_policy_rows(hud, sim.world());
     refresh_diplomacy(hud, sim.world(), selection);
+    refresh_intel(hud, sim.world(), selection, intel_focus);
+    refresh_nuclear(hud, sim.world(), selection, nuclear_focus);
+    refresh_bodies(hud, sim.world(), selection, bodies_focus);
     refresh_offers(hud, sim.world());
     refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
     refresh_info_cards(hud, sim.world());

@@ -2,6 +2,7 @@
 
 #include "gsg/game/policy.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/nuclear.hpp"
 
 #include <algorithm>
 #include <array>
@@ -71,13 +72,14 @@ constexpr std::uint64_t k_news_days = 30;
   return v;
 }
 
-[[nodiscard]] gsg::ui::MeterView defence_view(const gsg::CrisisOutlook& o) {
+[[nodiscard]] gsg::ui::MeterView defence_view(const gsg::CrisisOutlook& o, bool nuclear) {
   gsg::ui::MeterView v;
   v.level = std::clamp(o.defence, 0.0, 1.0);
   // Never "100%" while it falls short.
   v.value = format_percent(o.deterred ? 1.0 : std::min(o.defence, 0.99));
   v.tone = o.deterred ? TextStyle::Good : TextStyle::Body;
-  v.note = o.deterred       ? "Strong enough to scare them off"
+  v.note = o.deterred       ? (nuclear ? "Nuclear weapons hold them back"
+                                       : "Strong enough to scare them off")
            : !o.can_fight   ? "Their army is not ready to attack"
                             : "At 100% they back down";
   return v;
@@ -171,7 +173,8 @@ void refresh_crisis_card(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   view.risk = risk_view(outlook);
   view.defence_label =
       c->target == me->id ? "Your defence" : name_of(world, c->target) + (name_of(world, c->target).ends_with('s') ? "' defence" : "'s defence");
-  view.defence = defence_view(outlook);
+  view.defence = defence_view(
+      outlook, gsg::nuclear_shield(world, c->target, c->aggressor).strength > 0.0);
   for (const auto& o : gsg::crisis_options(world, me->id, *c)) {
     const bool face = o.move == CrisisMove::StandFirm || o.move == CrisisMove::CallBluff ||
                       o.move == CrisisMove::Guarantee;

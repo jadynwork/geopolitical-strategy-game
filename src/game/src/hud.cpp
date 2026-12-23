@@ -415,6 +415,15 @@ void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& worl
   if (refresh_crisis_notice(hud, world)) {
     return;
   }
+  if (refresh_nuclear_notice(hud, world)) {
+    return;
+  }
+  if (refresh_bodies_notice(hud, world)) {
+    return;
+  }
+  if (refresh_intel_notice(hud, world)) {
+    return;
+  }
   // Hired troops that went home, or did not make it.
   constexpr std::uint64_t k_contract_days = 14;
   const auto today = world.forces().day();

@@ -678,6 +678,40 @@ suboptimal gaming experience."
 - **Keys.** Orders have letters as on the map (`M` `F` `P` `W` `G` `H` `R`);
   `1` to `7` still work.
 
+## D-051: Spy networks and reputation (2026-12-22)
+
+*Decided for Jadyn while away.* Countries build spy networks that take about a
+year to grow, warn of a crisis before it opens, and can steal technology, leak
+war plans, sabotage or stir up unrest, each with its odds shown first. Getting
+caught, breaking an agreement or attacking without cause costs reputation, one
+number that every AI country reads and that takes years to recover. AI
+countries spy only on the player for now. Full note:
+`docs/decisions/2026-12-22-spy-networks-and-reputation.md`. Reopen when AI
+countries should spy on each other, or once playtests can set the odds.
+
+## D-052: Nuclear weapons deter, and cost everything to use (2026-12-22)
+
+*Decided for Jadyn while away.* The nine arsenals of 2026 are in the game, from
+published estimates. They shield their owners and, less, their allies when an AI
+country weighs a war. Any country with the industry can build its own over years,
+in secret, at the risk of being found out. Using them is answered in kind and
+ends every alliance. An AI country goes first only when the player is
+overrunning it, and the risk is shown. Full note:
+`docs/decisions/2026-12-22-nuclear-deterrence.md`. Reopen when alliances are in
+the starting data, or when AI countries should use them on each other.
+
+## D-053: The Security Council votes and the IMF lends (2026-12-22)
+
+*Decided for Jadyn while away.* The council starts with its real members, five
+of them with a veto, and seats rotate every January. A country can only be
+brought up for something it did. Nine votes condemn it, put it under sanctions,
+or allow a war on it without the reputation cost. The screen shows how each
+member would vote and why it fails, and the player can lobby, run for a seat, or
+veto. A country that runs out of money can borrow from the IMF on two years of
+budget terms. AI countries bring resolutions only against the player for now.
+Full note: `docs/decisions/2026-12-22-world-bodies.md`. Reopen when AI countries
+should accuse each other, or once playtests can set the numbers.
+
 ## D-054: What sets the game apart, civil war first (2026-12-22)
 
 Jadyn agreed to four ideas for standing out from SuperPower 3, Red Lines and

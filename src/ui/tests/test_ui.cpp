@@ -822,6 +822,146 @@ void test_crisis_card() {
   expect(widget_of(hud, hud.notice_panel)->fill_r < red, "good news is not red");
 }
 
+gsg::ui::TopicCardView sample_topic() {
+  using gsg::text::Icon;
+  using gsg::ui::TextStyle;
+  gsg::ui::TopicCardView v;
+  v.country = true;
+  v.title = "Democratic Republic of the Congo";
+  const gsg::ui::MeterView level{"46%", 0.46, -1.0, 0.6, TextStyle::Body, gsg::ui::Trend::UpGood,
+                                 "Their guard keeps you below 44%", TextStyle::Muted};
+  v.meters = {{"Your reach", level, false}, {"Their guard", level, false}};
+  v.lines = {{Icon::AlertTriangle, "They are preparing a crisis: about 120 days", TextStyle::Bad},
+             {Icon::Users, "They have spies in your country", TextStyle::Warning},
+             {Icon::Target, "Your agents stole technology from Democratic Republic of the Congo",
+              TextStyle::Good}};
+  for (const char* name :
+       {"Steal technology", "Leak their war plans", "Sabotage industry", "Stir up unrest"}) {
+    v.actions.push_back({name, "Works 49%, traced 38%", TextStyle::Warning,
+                         "0.5 political capital, $3.2B", true, false});
+  }
+  v.actions.push_back({"Pull out", "It fades over a year", TextStyle::Body, "Saves $1.6B a year",
+                       true, false});
+  v.reply = "Your agents in Democratic Republic of the Congo are at work";
+  return v;
+}
+
+void test_topic_card() {
+  using gsg::ui::DiploTopic;
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  fill_sample_labels(hud);
+  const auto& card = hud.topic_card;
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  expect(shown_widget(hud, hud.diplo_panel) && !shown_widget(hud, card.panel),
+         "the page opens on relations");
+  expect(widget_of(hud, hud.topic_buttons[0])->selected, "and the strip says so");
+  expect(gsg::ui::topic_for_button(hud, hud.topic_buttons[1]) == DiploTopic::Intelligence &&
+             !gsg::ui::topic_for_button(hud, hud.war_btn),
+         "each button of the strip opens its topic");
+
+  gsg::ui::set_diplo_topic(hud, DiploTopic::Intelligence);
+  gsg::ui::set_topic_card(hud, sample_topic());
+  gsg::ui::set_crisis_card(hud, sample_crisis());
+  gsg::ui::set_offers(hud, {{"Kiribati: trade agreement", "50 days"}});
+  for (const auto& [w, h] : {std::pair{1280, 720}, std::pair{1920, 1080}}) {
+    gsg::ui::layout_play_hud(hud, w, h);
+    const auto* panel = widget_of(hud, card.panel);
+    const auto* offers = widget_of(hud, hud.offers.panel);
+    expect(shown_widget(hud, card.panel) && !shown_widget(hud, hud.diplo_panel) &&
+               !shown_widget(hud, hud.war_btn),
+           "one topic at a time");
+    expect(offers && offers->bounds.y + offers->bounds.height <= hud.ui.to_layout(h) - 12,
+           "the topic card and the offers under it fit the window");
+    expect_clear(panel, widget_of(hud, hud.crisis.panel), "topic card is clear of the crisis");
+    expect_clear(panel, offers, "topic card is clear of the offers");
+    for (const auto id : hud.topic_buttons) {
+      const auto* b = widget_of(hud, id);
+      expect_clear(panel, b, "topic card is clear of the strip");
+      expect(b && gsg::text::measure(b->text).width + 40 <= b->bounds.width,
+             "topic names fit their buttons");
+    }
+    std::vector<gsg::ui::WidgetId> parts = {card.title, card.meters[0].bar, card.meters[1].bar,
+                                            card.reply};
+    for (std::size_t i = 0; i < 3; ++i) parts.push_back(card.lines[i].text);
+    for (std::size_t i = 0; i < 5; ++i) {
+      const auto& a = card.actions[i];
+      parts.insert(parts.end(), {a.button, a.effect, a.cost});
+      expect(!widget_of(hud, a.cost)->text.ends_with("..."), "what an action costs is never cut");
+    }
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+      expect_inside(panel, widget_of(hud, parts[i]), "topic content stays inside its card");
+      for (std::size_t j = 0; j < i; ++j) {
+        expect_clear(widget_of(hud, parts[j]), widget_of(hud, parts[i]),
+                     "topic content does not overlap");
+      }
+    }
+  }
+  expect(!shown_widget(hud, card.actions[5].button) && !shown_widget(hud, card.meters[2].bar),
+         "unused parts stay hidden");
+  expect(gsg::ui::topic_action_for_button(hud, card.actions[3].button) == 3u,
+         "a button knows its action");
+  layout_at_720(hud, gsg::ui::PlayTab::Trade);
+  expect(!shown_widget(hud, card.panel) && !shown_widget(hud, hud.topic_buttons[0]),
+         "topics stay on their page");
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  gsg::ui::set_diplo_topic(hud, DiploTopic::Relations);
+  expect(shown_widget(hud, hud.war_btn) && !shown_widget(hud, card.actions[0].button),
+         "and back");
+}
+
+/// The fullest council card: the seats, four meters, two lines, three actions.
+gsg::ui::TopicCardView sample_council() {
+  using gsg::ui::TextStyle;
+  gsg::ui::TopicCardView v = sample_topic();
+  const gsg::ui::MeterView votes{"11, needs 9", 0.73, -1.0, 0.6, TextStyle::Body,
+                                 gsg::ui::Trend::None, "United Kingdom vetoes it", TextStyle::Bad};
+  v.seats_head = "How they would vote to condemn them";
+  for (std::size_t i = 0; i < gsg::ui::k_council_seats; ++i) {
+    v.seats.push_back({"MMM", i % 3 == 0   ? TextStyle::Good
+                              : i % 3 == 1 ? TextStyle::Bad
+                                           : TextStyle::Body});
+  }
+  v.meters = {{"Case against them", votes, false},
+              {"Condemn them", votes, false},
+              {"Sanctions", votes, false},
+              {"A mandate for war", votes, false}};
+  v.lines.resize(2);
+  v.actions.resize(3);
+  return v;
+}
+
+void test_council_seats() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  fill_sample_labels(hud);
+  const auto& card = hud.topic_card;
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  gsg::ui::set_diplo_topic(hud, gsg::ui::DiploTopic::Bodies);
+  gsg::ui::set_topic_card(hud, sample_council());
+  gsg::ui::set_crisis_card(hud, sample_crisis());
+  gsg::ui::set_offers(hud, {{"Kiribati: trade agreement", "50 days"}});
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* offers = widget_of(hud, hud.offers.panel);
+  expect(offers->bounds.y + offers->bounds.height <= hud.ui.to_layout(720) - 12,
+         "the council card and the offers under it fit the window");
+  for (std::size_t i = 0; i < card.seats.size(); ++i) {
+    const auto* tile = widget_of(hud, card.seats[i].tile);
+    expect(shown_widget(hud, card.seats[i].tile) && shown_widget(hud, card.seats[i].text),
+           "every seat shows");
+    expect_inside(widget_of(hud, card.panel), tile, "a seat stays inside the card");
+    expect_inside(tile, widget_of(hud, card.seats[i].text), "its country fits the tile");
+    expect_clear(tile, widget_of(hud, card.meters[0].label), "seats are clear of the meters");
+    expect_clear(tile, widget_of(hud, card.seats_head), "and of the line above them");
+    for (std::size_t j = 0; j < i; ++j) {
+      expect_clear(widget_of(hud, card.seats[j].tile), tile, "seats do not overlap");
+    }
+  }
+  expect(widget_of(hud, card.seats[0].tile)->bounds.y < widget_of(hud, card.seats[5].tile)->bounds.y,
+         "the permanent seats have their own row");
+  gsg::ui::set_topic_card(hud, sample_topic());
+  expect(!shown_widget(hud, card.seats[0].tile) && !shown_widget(hud, card.seats_head),
+         "other topics have no seats");
+}
+
 void test_country_menu() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   layout_at_720(hud, gsg::ui::PlayTab::Globe);
@@ -1130,6 +1270,8 @@ void test_play_hud_layout() {
   test_offers_card();
   test_decision_card();
   test_crisis_card();
+  test_topic_card();
+  test_council_seats();
   test_country_menu();
   test_company_list();
   test_military_and_trade_pages();

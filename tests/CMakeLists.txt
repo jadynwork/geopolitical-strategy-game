@@ -44,6 +44,9 @@ add_executable(gsg_tests
   test_market.cpp
   test_offers.cpp
   test_crisis.cpp
+  test_espionage.cpp
+  test_nuclear.cpp
+  test_world_bodies.cpp
   test_forces.cpp
   test_civil_war.cpp
   test_companies.cpp

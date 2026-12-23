@@ -12,6 +12,8 @@
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/laws.hpp"
+#include "gsg/sim/nuclear.hpp"
+#include "gsg/sim/world_bodies.hpp"
 
 #include <array>
 #include <span>
@@ -48,8 +50,12 @@ RulesLoadResult load_unit_specs_csv(std::string_view text);
 RulesLoadResult load_equipment_csv(std::string_view text);
 RulesLoadResult load_laws_csv(std::string_view text);
 RulesLoadResult load_sites_csv(std::string_view text);
+/// Starting arsenals (nuclear.hpp). They apply to games started afterwards.
+RulesLoadResult load_arsenals_csv(std::string_view text);
+/// UN membership and council seats (world_bodies.hpp).
+RulesLoadResult load_council_csv(std::string_view text);
 
-/// Loads units.csv, equipment.csv, laws.csv, sites.csv and tuning.csv (tuning.hpp) from `dir`. A missing file keeps
+/// Loads units.csv, equipment.csv, laws.csv, sites.csv, arsenals.csv, council.csv and tuning.csv (tuning.hpp) from `dir`. A missing file keeps
 /// that table as it is; a bad one is reported and left unchanged.
 RulesLoadResult load_rules(const std::string& dir);
 
@@ -61,6 +67,8 @@ void reset_rules() noexcept;
 [[nodiscard]] std::string equipment_csv();
 [[nodiscard]] std::string laws_csv();
 [[nodiscard]] std::string sites_csv();
+[[nodiscard]] std::string arsenals_csv();
+[[nodiscard]] std::string council_csv();
 
 /// "unit", "lever" and resource names used in the files.
 [[nodiscard]] std::string_view unit_kind_id(UnitKind kind) noexcept;
