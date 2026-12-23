@@ -2,6 +2,7 @@
 #include "gsg/sim/goods.hpp"
 
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/sea.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
 
@@ -270,14 +271,18 @@ void WorldState::apply_private_trade_day() noexcept {
       &CountryState::last_materials_imported};
   // Buyers order from every seller open to them, by what each has spare and
   // how friendly it is. A seller with too many orders fills the same share of
-  // each, and what is still missing goes round again.
+  // each, and what is still missing goes round again. A route made longer by a
+  // closed strait carries only part of what the buyer needs (D-064): others
+  // may fill the gap, a lone seller cannot.
   constexpr int k_rounds = 3;
 
+  const SeaControl sea = sea_control(*this);
   std::vector<double> need(n);
   std::vector<double> spare(n);
   std::vector<double> orders(n);
   std::vector<double> want(n);  // one buyer's order from each seller
   std::vector<std::vector<double>> order_book;
+  std::vector<double> room;  // what each route can still carry, buyer x seller
   std::vector<std::size_t> buyers;
   for (std::size_t g = 0; g < k_goods_count; ++g) {
     const auto stock = k_stock[g];
@@ -293,6 +298,14 @@ void WorldState::apply_private_trade_day() noexcept {
     }
     if (buyers.empty()) {
       continue;
+    }
+    if (sea.any_closed) {
+      room.resize(buyers.size() * n);
+      for (std::size_t b = 0; b < buyers.size(); ++b) {
+        for (std::size_t s = 0; s < n; ++s) {
+          room[b * n + s] = need[buyers[b]] * (1.0 - sea.loss(buyers[b], s));
+        }
+      }
     }
     for (int round = 0; round < k_rounds; ++round) {
       std::fill(orders.begin(), orders.end(), 0.0);
@@ -311,6 +324,9 @@ void WorldState::apply_private_trade_day() noexcept {
           const std::size_t pair = pair_index(buyer, s, n);
           const double relation = pair < relations_.size() ? relations_[pair] : 0.0;
           want[s] = spare[s] * std::max(0.0, 1.0 + GoodsParams::k_private_relation * relation);
+          if (sea.any_closed) {
+            want[s] *= room[b * n + s] > 0.0 ? 1.0 - sea.loss(buyer, s) : 0.0;
+          }
           open += want[s];
         }
         if (!(open > 0.0)) {
@@ -318,6 +334,9 @@ void WorldState::apply_private_trade_day() noexcept {
         }
         for (std::size_t s = 0; s < n; ++s) {
           want[s] *= need[buyer] / open;
+          if (sea.any_closed) {
+            want[s] = std::min(want[s], room[b * n + s]);
+          }
           orders[s] += want[s];
         }
         order_book[b] = want;
@@ -346,6 +365,9 @@ void WorldState::apply_private_trade_day() noexcept {
           whole[buyer].*stock += quantity;
           whole[s].*stock = clamp_low_zero(whole[s].*stock - quantity);
           need[buyer] = clamp_low_zero(need[buyer] - quantity);
+          if (sea.any_closed) {
+            room[b * n + s] = clamp_low_zero(room[b * n + s] - quantity);
+          }
           settle_goods_payment(countries_[buyer], countries_[s], quantity * price);
           countries_[buyer].*k_imported[g] += quantity;
           countries_[s].*k_exported[g] += quantity;
