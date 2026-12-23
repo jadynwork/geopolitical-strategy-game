@@ -241,7 +241,7 @@ struct InertiaState {
   /// The program sliders at calibration (saved from v54), in StartSlider
   /// order: the demand flows are measured against them.
   std::array<double, 7> start_sliders{};
-  /// The real army the game starts from (D-050; optional save keys): soldiers as
+  /// The real army the game starts from (D-058; optional save keys): soldiers as
   /// a share of the people, below 0 when unknown, and the military budget that
   /// paid for it. The army a budget supports scales from these.
   double army_start{-1.0};

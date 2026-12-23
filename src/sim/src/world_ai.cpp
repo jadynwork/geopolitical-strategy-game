@@ -273,7 +273,7 @@ void WorldState::apply_ai_governments() noexcept {
     pull_slider(country.spending_level, spend_target, EconomyParams::k_ai_spend_min,
                 EconomyParams::k_ai_spend_max);
 
-    // The peacetime budget is the country's own (D-050): the one it started
+    // The peacetime budget is the country's own (D-058): the one it started
     // with, or the default in worlds without sourced figures.
     const double peacetime = country.inertia.seeded && country.inertia.army_start >= 0.0
                                  ? country.inertia.army_start_budget

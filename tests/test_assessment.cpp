@@ -175,7 +175,7 @@ GSG_TEST(assessment_key_supplier_is_costly_to_attack_until_trade_is_cut) {
   GSG_EXPECT(!gsg::war_readiness(w, at(w, "aaa"), at(w, "bbb")).deterred);
 }
 
-// D-056: military reach guards allies and trade routes.
+// D-057: military reach guards allies and trade routes.
 GSG_TEST(assessment_forward_basing_guards_allies_and_trade_routes) {
   auto w = make_world();
   at(w, "aaa").army_strength = 100.0;

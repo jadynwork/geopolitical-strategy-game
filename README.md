@@ -112,8 +112,9 @@ On the map:
 | `X` | Quit |
 
 In battle: wheel to zoom, drag to pan, `Q` / `E` to rotate, `Tab` for the
-next squad, `1`–`8` for actions, `C` to centre on the squad, `Enter` to end
-the turn, `Esc` for the menu.
+next soldier, `C` to centre on the squad, `Enter` to end the turn or skip
+through the enemy's, `Esc` to pause. Orders: `M` move, `F` shoot, `P` pin
+down, `W` watch, `G` grenade, `H` heal, `R` reload.
 
 ## Build and run
 

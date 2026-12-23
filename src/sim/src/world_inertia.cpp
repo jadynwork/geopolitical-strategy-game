@@ -291,7 +291,7 @@ void WorldState::apply_inertia_day() noexcept {
     const RegionReading& here = readings[ci];
     e.site_share = here.site_share;
     // Soldiers beyond the starting army are workers the economy goes without.
-    // Saves from before D-050 start from the army they hold.
+    // Saves from before D-058 start from the army they hold.
     if (n.army_start < 0.0) {
       set_army_start(country, here.population);
     }

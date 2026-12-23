@@ -327,7 +327,7 @@ inline void write_sector_output(RegionState& region, const CountryState* owner) 
 
 /// The army strength that army costs are tuned for. The budget lines assume k_army_supported_per_region points per region at a full
 /// budget; a real army counts as that many times its share of the starting one,
-/// so the starting army costs what the starting budget pays for (D-050).
+/// so the starting army costs what the starting budget pays for (D-058).
 [[nodiscard]] inline double tuned_army(const CountryState& c, double owned_d,
                                        double population) noexcept {
   const double army = clamp_low_zero(c.army_strength);
@@ -359,7 +359,7 @@ inline void adjust_army(CountryState& country, double military, double owned_d,
   const double start = starting_army(country, population);
   if (start > 0.0) {
     // A budget held still keeps the real army it started with; twice the
-    // budget supports twice the army. Players and AIs alike (D-050).
+    // budget supports twice the army. Players and AIs alike (D-058).
     const double budget =
         std::max(InertiaParams::k_army_budget_min, country.inertia.army_start_budget);
     const double target = std::min(cap, start * clamp01(military) / budget);

@@ -122,7 +122,7 @@ namespace gsg {
 ///   Roster `military_gdp_share` maps onto M: 0.02 of GDP is the default 0.25.
 ///   Roster `active_personnel` maps onto army_strength at 10,000 people per point.
 ///   Missing either field keeps the placeholder (M 0.25, army 10).
-///   Once a new game is seeded (D-050), the army moves toward its starting size
+///   Once a new game is seeded (D-058), the army moves toward its starting size
 ///   times M over its starting M, at k_army_build_rate of that size a day, for
 ///   the player and AIs alike. The rules below are for placeholder worlds and
 ///   breakaway countries.
@@ -1299,7 +1299,7 @@ class WorldState;
 /// a credible deterrent.
 [[nodiscard]] bool projects_power(const CountryState& country) noexcept;
 /// Who keeps a country's trade routes open: itself, or the first ally that
-/// projects power; nullptr when nobody does (D-056).
+/// projects power; nullptr when nobody does (D-057).
 [[nodiscard]] const CountryState* route_guardian(const WorldState& world,
                                                  const CountryState& country) noexcept;
 /// Share of newly blocked trade a country re-routes at once (stage 6a, raised

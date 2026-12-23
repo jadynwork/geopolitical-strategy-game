@@ -15,16 +15,16 @@ bool arid_terrain(Terrain t) noexcept {
 const char* action_error_text(ActionError error) noexcept {
   switch (error) {
     case ActionError::None: return "";
-    case ActionError::NotYourTurn: return "Not this unit's turn";
-    case ActionError::NoAp: return "No action points left";
-    case ActionError::NoAmmo: return "Out of ammo - reload";
+    case ActionError::NotYourTurn: return "Wait for your turn";
+    case ActionError::NoAp: return "No actions left this turn";
+    case ActionError::NoAmmo: return "Out of ammo, reload first";
     case ActionError::OutOfRange: return "Out of range";
-    case ActionError::NoLineOfSight: return "No line of sight";
-    case ActionError::InvalidTarget: return "Invalid target";
+    case ActionError::NoLineOfSight: return "Can't see them from here";
+    case ActionError::InvalidTarget: return "Can't do that there";
     case ActionError::Unreachable: return "Can't get there this turn";
     case ActionError::NoGrenades: return "No grenades left";
     case ActionError::NoMedkits: return "No medkits left";
-    case ActionError::FullAmmo: return "Magazine is full";
+    case ActionError::FullAmmo: return "Already loaded";
     case ActionError::BattleOver: return "The battle is over";
   }
   return "";
@@ -1265,7 +1265,7 @@ void Battle::end_turn() {
       break;
     }
   }
-  if (turn_ > 20 && !setup_.patrol) {
+  if (turn_ > k_last_turn && !setup_.patrol) {
     const float t = territory_secured01();
     const bool attacker_holds = t >= 0.67f;
     const bool defender_holds = t <= 0.34f;
@@ -1277,6 +1277,12 @@ void Battle::end_turn() {
   start_side_turn();
 }
 
+float Battle::break_share(bool friendly_team) const {
+  const ForceDesc& side =
+      friendly_team == setup_.player_is_attacker ? setup_.attacker : setup_.defender;
+  return 0.5f + 0.4f * std::clamp(side.morale01, 0.f, 1.f);
+}
+
 void Battle::check_morale() {
   int lost_friendly = 0;
   int lost_enemy = 0;
@@ -1285,14 +1291,9 @@ void Battle::check_morale() {
       (friendly(u.side) ? lost_friendly : lost_enemy) += 1;
     }
   }
-  const ForceDesc& mine = setup_.player_is_attacker ? setup_.attacker
-                                                    : setup_.defender;
-  const ForceDesc& theirs = setup_.player_is_attacker ? setup_.defender
-                                                      : setup_.attacker;
-  auto breaks = [](int lost, int start, float morale) {
-    const float threshold = 0.5f + 0.4f * std::clamp(morale, 0.f, 1.f);
+  auto breaks = [this](int lost, int start, bool friendly_team) {
     return start > 0 && static_cast<float>(lost) >=
-                            threshold * static_cast<float>(start);
+                            break_share(friendly_team) * static_cast<float>(start);
   };
   auto rout = [&](bool friendly_team) {
     for (auto& u : units_) {
@@ -1307,11 +1308,11 @@ void Battle::check_morale() {
                             : "The enemy breaks and retreats";
     events_.push_back(ev);
   };
-  if (!routed_enemy_ && breaks(lost_enemy, start_enemy_, theirs.morale01)) {
+  if (!routed_enemy_ && breaks(lost_enemy, start_enemy_, false)) {
     routed_enemy_ = true;
     rout(false);
   } else if (!routed_friendly_ &&
-             breaks(lost_friendly, start_friendly_, mine.morale01)) {
+             breaks(lost_friendly, start_friendly_, true)) {
     routed_friendly_ = true;
     rout(true);
   }
