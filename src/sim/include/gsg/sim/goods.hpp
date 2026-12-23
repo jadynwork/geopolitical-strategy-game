@@ -1,6 +1,6 @@
 #pragma once
 
-// Shortages and surpluses (DECISIONS.md D-058). In a new game each country
+// Shortages and surpluses (DECISIONS.md D-059). In a new game each country
 // makes its own share of the Food, Energy and Materials it uses, from the
 // farmland and deposits of its regions (data/world/roster/region_geo.csv):
 //
@@ -32,6 +32,7 @@
 namespace gsg {
 
 class WorldState;
+struct RegionState;
 
 /// Order of the three goods wherever they are indexed.
 inline constexpr std::size_t k_goods_count = 3;  // food, energy, materials
@@ -77,5 +78,12 @@ struct GoodsPosition {
 /// `good`: 0 food, 1 energy, 2 materials. Rebelling regions are left out.
 [[nodiscard]] GoodsPosition goods_position(const WorldState& world, std::string_view country,
                                            std::size_t good) noexcept;
+
+/// The stock one region is expected to hold when armies check whether their
+/// country is short: a day of its own use, or the flat default of a world
+/// without seeded output. A country of small regions is not short for being
+/// small.
+[[nodiscard]] double army_reference_stock(const RegionState& region,
+                                          double RegionState::*stock) noexcept;
 
 } // namespace gsg

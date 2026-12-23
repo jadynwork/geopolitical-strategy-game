@@ -1,4 +1,4 @@
-// Shortages and surpluses of food, energy and materials (goods.hpp, D-058).
+// Shortages and surpluses of food, energy and materials (goods.hpp, D-059).
 #include "gsg/sim/goods.hpp"
 
 #include "gsg/sim/forces.hpp"
@@ -389,6 +389,19 @@ GoodsPosition goods_position(const WorldState& world, std::string_view country,
     out.output += region_output(region, *owner, world.forces())[good];
   }
   return out;
+}
+
+double army_reference_stock(const RegionState& region, double RegionState::*stock) noexcept {
+  if (!region.goods_yield_set) {
+    return EconomyParams::k_default_resource_stock;
+  }
+  const PerGood use = region_use(region);
+  for (std::size_t g = 0; g < k_goods_count; ++g) {
+    if (stock == k_stock[g]) {
+      return use[g];
+    }
+  }
+  return EconomyParams::k_default_resource_stock;
 }
 
 } // namespace gsg

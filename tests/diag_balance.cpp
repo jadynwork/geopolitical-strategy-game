@@ -56,7 +56,7 @@ double mean_unemp(const gsg::WorldState& w, const std::string& id) {
   return n ? s / n : 0;
 }
 
-/// Who is short and who can sell (goods.hpp, D-058), for each good: countries
+/// Who is short and who can sell (goods.hpp, D-059), for each good: countries
 /// under a day of stock, with room for a government purchase, and with stock
 /// a government may sell; then the makers and what the world makes and uses.
 void print_goods(const gsg::WorldState& w, std::size_t n0) {

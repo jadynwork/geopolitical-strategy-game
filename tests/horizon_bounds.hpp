@@ -29,7 +29,7 @@ inline constexpr const char* kCrisisExemptions[] = {"VEN"};
   return false;
 }
 
-// Seeds the external sector, program sliders (D-017) and goods output (D-058)
+// Seeds the external sector, program sliders (D-017) and goods output (D-059)
 // the way a new game does. Returns {countries with an external sector,
 // countries seeded with starting programs, regions with known land}.
 struct SeedCounts {

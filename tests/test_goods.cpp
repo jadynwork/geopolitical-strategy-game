@@ -1,4 +1,4 @@
-// Shortages and surpluses of food, energy and materials (goods.hpp, D-058).
+// Shortages and surpluses of food, energy and materials (goods.hpp, D-059).
 #include "gsg/data/loader.hpp"
 #include "gsg/data/statistics.hpp"
 #include "gsg/sim/diplomacy.hpp"
@@ -6,6 +6,7 @@
 #include "gsg/sim/goods.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "gsg/sim/supply.hpp"
 #include "horizon_bounds.hpp"
 #include "test_harness.hpp"
 
@@ -173,6 +174,19 @@ GSG_TEST(goods_blockade_empties_the_stores) {
   run(w, 400);
   GSG_EXPECT(w.regions()[3].energy == 0.0);
   GSG_EXPECT(w.countries()[2].last_energy_imported == 0.0);
+}
+
+GSG_TEST(goods_armies_of_small_importers_are_fed_until_the_food_stops) {
+  auto w = small_world();
+  // Small enough that a day of food is far under the old flat 100 a region.
+  w.regions()[3].population = 20'000.0;
+  w.regions()[3].food = 0.0;
+  run(w, 5);
+  GSG_EXPECT(near(gsg::army_goods_cover(w, "bare", &gsg::RegionState::food), 1.0));
+  GSG_EXPECT(w.set_sanction("oil", "bare", true));
+  GSG_EXPECT(w.set_sanction("farm", "bare", true));
+  run(w, 5);
+  GSG_EXPECT(gsg::army_goods_cover(w, "bare", &gsg::RegionState::food) < 0.01);
 }
 
 GSG_TEST(goods_unseeded_world_keeps_even_output) {

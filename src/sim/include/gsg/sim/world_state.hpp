@@ -1522,7 +1522,7 @@ public:
   /// spending / GDP. Returns the number of countries seeded.
   std::size_t seed_starting_programs(const std::vector<data::StatRow>& rows);
   /// What each region makes of food, energy and materials, from its farmland
-  /// and deposits (goods.hpp, D-058). Call once for a new game, after
+  /// and deposits (goods.hpp, D-059). Call once for a new game, after
   /// from_world_data. Regions missing from the map make only the base share.
   /// Returns the number of regions found on the map.
   std::size_t seed_goods_output(const RegionMap& map);

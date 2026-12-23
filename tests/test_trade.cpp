@@ -574,7 +574,7 @@ GSG_TEST(imports_relieve_a_domestic_food_shortage) {
   gsg::deserialize_simulation(loaded, text);
   GSG_EXPECT(nearly_equal(loaded.world().regions()[0].gdp, blocked.regions()[0].gdp));
   // The next day's inflation, tax and politics read the raised price, so a
-  // save keeps it (D-058).
+  // save keeps it (D-059).
   GSG_EXPECT(nearly_equal(loaded.world().countries()[0].domestic_food_price,
                           blocked.countries()[0].domestic_food_price));
 }

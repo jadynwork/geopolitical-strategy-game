@@ -882,7 +882,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "capital_region") << '=' << c.capital_region << '\n';
     out << key_for("country", i, "treasury") << '=' << c.treasury << '\n';
     out << key_for("country", i, "debt") << '=' << c.debt << '\n';
-    // D-058: tomorrow's inflation, tax and faction support read a price above
+    // D-059: tomorrow's inflation, tax and faction support read a price above
     // normal. Optional: absent while nothing is short.
     if (c.domestic_food_price > 1.0 || c.domestic_energy_price > 1.0 ||
         c.domestic_materials_price > 1.0) {
@@ -1127,7 +1127,7 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "unemployment_offset") << '=' << r.unemployment_offset << '\n';
     out << key_for("region", i, "chronic_unrest") << '=' << r.chronic_unrest << '\n';
     out << key_for("region", i, "war_damage") << '=' << r.war_damage << '\n';
-    // D-058: optional, absent in worlds that were never seeded.
+    // D-059: optional, absent in worlds that were never seeded.
     if (r.goods_yield_set) {
       out << key_for("region", i, "goods_yield") << '=' << r.goods_yield[0] << ','
           << r.goods_yield[1] << ',' << r.goods_yield[2] << '\n';

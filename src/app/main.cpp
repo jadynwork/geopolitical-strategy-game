@@ -520,7 +520,7 @@ int main(int argc, char** argv) {
     }
     // Program levels start neutral even without the pack (D-017).
     (void)sim.world().seed_starting_programs(rows);
-    // Farmland and deposits decide who is short of what (D-058). A save
+    // Farmland and deposits decide who is short of what (D-059). A save
     // already holds its own output.
     std::shared_ptr<const gsg::RegionMap> region_map;
     const fs::path geo = roster_dir / "region_geo.csv";
