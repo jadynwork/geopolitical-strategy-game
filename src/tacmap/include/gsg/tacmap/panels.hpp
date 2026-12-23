@@ -29,6 +29,16 @@ inline constexpr Rgba k_tone_good{130, 220, 170, 255};
 inline constexpr Rgba k_tone_warn{240, 190, 100, 255};
 inline constexpr Rgba k_tone_bad{240, 120, 110, 255};
 
+// ------------------------------------------------------------------- rank
+
+/// How good a company is: a word and up to three chevrons. Level 0 is
+/// untrained, 3 the best; below 0 there is no rank to show.
+struct Rank {
+  int level = -1;
+  std::string name;            // "Veteran"
+};
+[[nodiscard]] Rgba rank_color(int level) noexcept;
+
 // ------------------------------------------------------------ battle card
 
 struct BattleSide {
@@ -36,6 +46,7 @@ struct BattleSide {
   std::string name;            // "1st Infantry"
   int men = 0;
   int vehicles = 0;
+  Rank rank;
 };
 
 struct BattlePanelView {
@@ -100,12 +111,20 @@ struct StatTile {
   Rgba color = k_tone_plain;
 };
 
+struct PanelTab {
+  int id = 0;
+  std::string label;
+  bool active = false;
+};
+
 struct BuildPanelView {
   std::string title;           // "Raise a company"
   std::string subtitle;        // "Gao"
   std::string money;           // treasury, at the title's right
+  /// Choice of one above the rows ("Cheap | Standard | Modern").
+  std::vector<PanelTab> tabs;
   std::vector<BuildRow> rows;
-  float row_h = 50.f;          // 43 is the least that fits two lines
+  float row_h = 50.f;          // at least 43 with notes, 37 with bars only
   std::string hint;            // when no row is under the pointer
   std::vector<StatTile> tiles;
   std::string action;          // main button; empty = none
@@ -121,6 +140,63 @@ struct BuildPanelView {
 std::vector<ButtonHit> paint_build_panel(draw::Image& image, RectF area,
                                          const BuildPanelView& view, float scale = 1.f);
 
+// ----------------------------------------------------------- company card
+
+/// One set of equipment on offer.
+struct GearChip {
+  int id = 0;
+  std::string name;            // "Modern tanks"
+  std::string status;          // "$71M each", "3 in store", "In use"
+  Rgba status_color = k_tone_plain;
+  float attack01 = 0.f;
+  float defense01 = 0.f;
+  bool in_use = false;
+  bool chosen = false;         // picked, not paid for yet
+  bool enabled = true;
+  std::string hint;            // shown while the chip is under the pointer
+};
+
+/// A unit type of the company and its choices, cheapest first.
+struct GearRow {
+  Glyph glyph = Glyph::Infantry;
+  std::string name;            // "Tanks"
+  std::string count;           // "4 platoons"
+  std::vector<GearChip> chips;
+};
+
+struct CompanyPanelView {
+  Glyph glyph = Glyph::Infantry;
+  std::string title;           // "1st Armored"
+  std::string subtitle;        // "6 battles, 4 won"
+  std::string money;           // treasury, at the title's right
+  Rank rank;
+  float progress01 = 0.f;      // way to the next rank
+  std::string rank_note;       // "Win battles to reach Veteran"
+  bool favored = false;
+  int favor_id = 0;
+  std::string favor_label;     // "Favor"
+  std::string favor_hint;
+  std::string refill_label;    // "Refill, $4M"
+  int refill_id = 0;
+  bool refill_enabled = false;
+  std::string refill_hint;
+  std::vector<GearRow> rows;
+  bool compact = false;        // no attack and defence bars on the chips
+  bool headless = false;       // the unit type as an icon beside its chips
+  std::string hint;            // when nothing is under the pointer
+  std::vector<StatTile> tiles;
+  std::string action;          // main button; empty = none
+  int action_id = 0;
+  bool action_enabled = true;
+  std::string action_note;     // one line under the button
+  Rgba action_note_color{170, 186, 196, 255};
+  int hovered = 0;
+};
+
+[[nodiscard]] float company_panel_height(const CompanyPanelView& view);
+std::vector<ButtonHit> paint_company_panel(draw::Image& image, RectF area,
+                                           const CompanyPanelView& view, float scale = 1.f);
+
 // --------------------------------------------------------------- unit bar
 
 struct UnitSummary {
@@ -130,6 +206,8 @@ struct UnitSummary {
   std::string strength;        // "102 men, 12 vehicles"
   std::string warning;         // "Out of supply"; empty = none
   float strength01 = 1.f;
+  Rank rank;
+  bool favored = false;
 };
 
 struct CommandButton {

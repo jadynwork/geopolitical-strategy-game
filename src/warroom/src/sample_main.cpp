@@ -27,6 +27,8 @@
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/text/raster.hpp"
+#include "gsg/sim/company_quality.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
@@ -82,6 +84,29 @@ struct Imagery {
     return {p[0], p[1], p[2], 255};
   }
 };
+
+/// GSG_SAMPLE_CARD=company: the selected company with a record, some losses
+/// and a rich country behind it.
+void stage_company_card(gsg::WorldState& world, gsg::warroom::WarRoom& room) {
+  auto* co = world.forces().find_company(room.selected_company());
+  auto* owner = co ? world.find_country(co->owner) : nullptr;
+  if (!owner) return;
+  owner->treasury = 2000.0 * gsg::money_per_musd(world, co->owner);
+  owner->inertia.industrial_depth = 0.6;
+  owner->inertia.mass = 0.5;
+  owner->inertia.seeded = true;
+  co->units = {2, 0, 4, 0, 1, 0};
+  co->troops = co->full_troops() - 24;
+  co->vehicles = co->full_vehicles();
+  co->experience = 0.62;
+  co->battles = 6;
+  co->wins = 4;
+  co->honours = {co->region};
+  co->engagement = 0;
+  co->path.clear();
+  (void)gsg::set_favored(world, co->id, true);
+  (void)room.on_key(world, 'K');
+}
 
 int run_theater(const std::string& out_path, int W, int H) {
   gsg::terrain::TerrainSet terrain;
@@ -212,6 +237,8 @@ int run_theater(const std::string& out_path, int W, int H) {
     if (std::string(card) == "raise") {
       (void)room.on_key(world, 'C');
       room.set_basket({3, 1, 1, 0, 0, 0});
+    } else if (std::string(card) == "company") {
+      stage_company_card(world, room);
     } else {
       (void)room.on_key(world, 'G');
     }

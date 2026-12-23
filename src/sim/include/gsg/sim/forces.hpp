@@ -345,6 +345,9 @@ struct EngagementReport {
   EngagementOutcome outcome;
   bool region_captured{false};
   std::uint64_t day{0};
+  /// The company reached its next tier in this battle (D-055).
+  bool attacker_promoted{false};
+  bool defender_promoted{false};
   /// Materials stock each side spent replacing lost vehicles (item 18).
   double attacker_materials_used{0.0};
   double defender_materials_used{0.0};
