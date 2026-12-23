@@ -1,6 +1,6 @@
 #pragma once
 
-// Vehicle designs (D-061): a country's own equipment, drawn up by the player
+// Vehicle designs (D-062): a country's own equipment, drawn up by the player
 // or an AI. A design starts from a generation's ordinary vehicle and shares
 // points between firepower, armor and speed. Research opens the newer
 // generations and adds points; the newest one exists only as designs.

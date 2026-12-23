@@ -222,7 +222,7 @@ struct ArsenalEntry {
 using Arsenals = std::map<std::string, std::map<std::string, ArsenalEntry, std::less<>>, std::less<>>;
 using Licences = std::map<std::string, std::set<std::string, std::less<>>, std::less<>>;
 
-/// A vehicle a country designed (D-061). What it is stands in its id: see
+/// A vehicle a country designed (D-062). What it is stands in its id: see
 /// vehicle_design.hpp.
 struct VehicleDesign {
   std::string id;
@@ -806,7 +806,7 @@ public:
   [[nodiscard]] const std::vector<FallenCompany>& fallen() const noexcept { return fallen_; }
   [[nodiscard]] std::vector<FallenCompany>& fallen() noexcept { return fallen_; }
   static constexpr std::size_t k_fallen_keep = 128;
-  /// Vehicle designs of every country, oldest first (D-061; optional save
+  /// Vehicle designs of every country, oldest first (D-062; optional save
   /// keys).
   [[nodiscard]] const std::vector<VehicleDesign>& designs() const noexcept { return designs_; }
   [[nodiscard]] std::vector<VehicleDesign>& designs() noexcept { return designs_; }

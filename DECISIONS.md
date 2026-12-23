@@ -810,7 +810,7 @@ five-year bounds hold unchanged. Placeholder worlds without sourced troops, and
 breakaway countries, keep the old rule.
 Screens show armies in soldiers ("1.4M"), no longer in points of 10,000.
 
-## D-061: Vehicles the player designs (2026-12-22)
+## D-062: Vehicles the player designs (2026-12-22)
 
 **What Jadyn decided (Dec 22).** Various vehicles at different price points, or
 the kind of research and design SuperPower has. D-055 is the first half, this is
