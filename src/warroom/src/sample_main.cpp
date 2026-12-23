@@ -555,8 +555,9 @@ int main(int argc, char** argv) {
     return it == outlines.end() ? std::vector<std::vector<gsg::tacmap::Pt>>{} : it->second;
   };
   gsg::globe::SharedBorders shared(rings);
+  const gsg::globe::GroundView view(camera, W, H);
   proj.shared_border = [&](const std::string& a, const std::string& b) {
-    return gsg::globe::to_lat_lon_pairs(shared.between(a, b, false));
+    return shared.in_view(a, b, view);
   };
   // Hover a region next to the lead company to show the cursor hint.
   // With a chosen view the pointer rests on its middle.

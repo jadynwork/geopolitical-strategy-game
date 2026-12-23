@@ -47,9 +47,7 @@ std::vector<StateOverlay> GameApp::state_overlays() {
       continue;
     }
     if (const auto* g = rmap->find(r.id)) {
-      const auto outline = grouped.outlines.find(r.id);
-      out.push_back({g->lat, g->lon, g->area_km2, r.war_damage, need_rest,
-                     outline == grouped.outlines.end() ? nullptr : &outline->second});
+      out.push_back({r.id, g->lat, g->lon, g->area_km2, r.war_damage, need_rest});
     }
   }
   return out;
@@ -98,8 +96,6 @@ void GameApp::refresh_space_backdrop(const gsg::globe::OrbitCamera& cam, bool ca
 // view-projection plus a front-face test on the unit globe.
 gsg::warroom::MapProjector GameApp::make_projector() {
   gsg::warroom::MapProjector proj;
-  const int w = framebuffer.width();
-  const int h = framebuffer.height();
   // Markers sit on the displaced terrain, as the map draws it.
   gsg::globe::SurfaceHeightFn height_fn;
   if (startup->terrain.loaded()) {
@@ -108,50 +104,24 @@ gsg::warroom::MapProjector GameApp::make_projector() {
       return terrain->displacement_units(lat, lon, exaggeration);
     };
   }
-  const auto cam = camera;
-  proj.project = [cam, w, h, height_fn](double lat, double lon, float& x,
-                                        float& y) {
-    return gsg::globe::project_lat_lon(cam, w, h, lat, lon, x, y,
-                                       height_fn);
+  const gsg::globe::GroundView view(camera, framebuffer.width(), framebuffer.height(),
+                                    std::move(height_fn));
+  proj.project = [view](double lat, double lon, float& x, float& y) {
+    return view.project_lat_lon(lat, lon, x, y);
   };
-  proj.region_outline = [cam, w, h, height_fn, &grouped = grouped](
-                            const std::string& region) {
+  proj.region_outline = [view, &region_shapes = region_shapes](const std::string& region) {
     std::vector<std::vector<gsg::tacmap::Pt>> rings;
-    const auto it = grouped.outlines.find(region);
-    if (it == grouped.outlines.end()) {
-      return rings;
-    }
-    for (const auto& ring : it->second) {
-      const std::size_t n = ring.points.size();
-      if (n < 3) {
-        continue;
-      }
-      // At most ~240 points per ring: enough for a highlight.
-      const std::size_t step = std::max<std::size_t>(1, n / 240);
-      std::vector<gsg::tacmap::Pt> pts;
-      bool ok = true;
-      for (std::size_t i = 0; i < n && ok; i += step) {
-        // Off-screen points still count (a big state runs past the
-        // edges); only points past the horizon drop the ring.
-        float px = std::numeric_limits<float>::quiet_NaN();
-        float py = px;
-        (void)gsg::globe::project_lat_lon(
-            cam, w, h, ring.points[i].latitude_deg,
-            ring.points[i].longitude_deg, px, py, height_fn);
-        ok = std::isfinite(px) && std::isfinite(py) &&
-             std::fabs(px) < 4.f * static_cast<float>(w) &&
-             std::fabs(py) < 4.f * static_cast<float>(h);
-        pts.push_back({px, py});
-      }
-      if (ok && pts.size() >= 3) {
-        rings.push_back(std::move(pts));
+    for (const auto& ring : region_shapes.outline(region, view)) {
+      auto& points = rings.emplace_back();
+      for (const auto& p : ring) {
+        points.push_back({p[0], p[1]});
       }
     }
     return rings;
   };
-  const bool coarse = gsg::globe::map_altitude(cam) > gsg::globe::k_coarse_border_altitude;
-  proj.shared_border = [&shared_borders = shared_borders, coarse](const std::string& a, const std::string& b) {
-    return gsg::globe::to_lat_lon_pairs(shared_borders.between(a, b, coarse));
+  proj.shared_border = [view, &shared_borders = shared_borders](const std::string& a,
+                                                                const std::string& b) {
+    return shared_borders.in_view(a, b, view);
   };
   // Region view: companies stand on their state or province (the sim
   // region) at every zoom; moves and fights go state to state.
@@ -164,12 +134,14 @@ gsg::warroom::MapProjector GameApp::make_projector() {
     const std::string focus_region = region_of_latlon(focus_lat, focus_lon);
     const double cell =
         std::max(0.02, static_cast<double>(gsg::globe::map_altitude(camera)) * 57.2958 * 0.5);
-    proj.anchor = [cam, w, h, height_fn, focus_region, focus_lat, focus_lon, cell](
+    proj.anchor = [view, focus_region, focus_lat, focus_lon, cell](
                       const std::string& region, double& lat, double& lon) {
+      const float w = static_cast<float>(view.width());
+      const float h = static_cast<float>(view.height());
       float x = 0.f;
       float y = 0.f;
-      if (gsg::globe::project_lat_lon(cam, w, h, lat, lon, x, y, height_fn) &&
-          x > 0.1f * w && x < 0.9f * w && y > 0.15f * h && y < 0.9f * h) {
+      if (view.project_lat_lon(lat, lon, x, y) && x > 0.1f * w && x < 0.9f * w &&
+          y > 0.15f * h && y < 0.9f * h) {
         return false;
       }
       if (region.empty() || region != focus_region) {
@@ -267,7 +239,7 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
     if (region_view.active()) {
       refresh_state_labels();
       gsg::app::draw_state_overlays(
-          framebuffer, camera, state_overlays(), constants.sector_alpha,
+          framebuffer, camera, state_overlays(), region_shapes, constants.sector_alpha,
           [&terrain = startup->terrain](double lat, double lon, float ex) {
             return terrain.loaded() ? terrain.displacement_units(lat, lon, ex) : 0.f;
           });

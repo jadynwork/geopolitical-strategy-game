@@ -43,7 +43,8 @@ GameApp::GameApp(gsg::platform::Window& window_in, gsg::render::Renderer& render
       hud(gsg::ui::build_play_hud(window.width(), window.height())),
       framebuffer(window.width(), window.height()),
       space_backdrop(window.width(), window.height()),
-      shared_borders(grouped.outlines) {
+      shared_borders(grouped.outlines),
+      region_shapes(grouped.outlines) {
   reset_default_camera(camera);
   theater_stream.set_admin(&startup->admin);
   land_stream.set_admin(&startup->admin);

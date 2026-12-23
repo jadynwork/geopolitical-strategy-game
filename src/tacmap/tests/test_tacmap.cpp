@@ -5,9 +5,12 @@
 #include "gsg/tacmap/panels.hpp"
 
 #include <algorithm>
-
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <random>
+#include <utility>
+#include <vector>
 
 namespace {
 int g_failed = 0;
@@ -48,6 +51,112 @@ void test_alpha_over_transparent_keeps_colour() {
   const auto p = img.get(5, 5);
   EXPECT(p.r == 200 && p.g == 100 && p.b == 50);
   EXPECT(p.a > 120 && p.a < 136);
+}
+
+/// How much of each pixel the contours cover, trying every edge on every
+/// sub-row.
+std::vector<float> plain_coverage(const std::vector<Polygon>& contours, int w, int h) {
+  std::vector<float> out(static_cast<std::size_t>(w * h), 0.f);
+  std::vector<std::pair<float, int>> cross;
+  for (int s = 0; s < h * 4; ++s) {
+    const float y = (static_cast<float>(s) + 0.5f) / 4.f;
+    cross.clear();
+    for (const auto& c : contours) {
+      for (std::size_t i = 0; i < c.size(); ++i) {
+        const Pt a = c[i];
+        const Pt b = c[(i + 1) % c.size()];
+        if ((a.y <= y) == (b.y <= y)) continue;
+        cross.push_back({a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y), a.y < b.y ? 1 : -1});
+      }
+    }
+    std::sort(cross.begin(), cross.end());
+    int wind = 0;
+    for (std::size_t i = 0; i + 1 < cross.size(); ++i) {
+      wind += cross[i].second;
+      if (wind == 0) continue;
+      for (int x = 0; x < w; ++x) {
+        const float from = std::max(cross[i].first, static_cast<float>(x));
+        const float to = std::min(cross[i + 1].first, static_cast<float>(x + 1));
+        if (to > from) out[static_cast<std::size_t>(s / 4 * w + x)] += (to - from) / 4.f;
+      }
+    }
+  }
+  return out;
+}
+
+void test_fill_matches_a_plain_scan() {
+  constexpr int w = 150;
+  constexpr int h = 110;
+  std::mt19937 random(11);
+  const auto between = [&](float lo, float hi) {
+    return std::uniform_real_distribution<float>(lo, hi)(random);
+  };
+  const auto blob = [&](Pt c, float r, int n) {
+    Polygon p;
+    for (int i = 0; i < n; ++i) {
+      const float a = 6.2831853f * static_cast<float>(i) / static_cast<float>(n);
+      const float reach = r * between(0.4f, 1.f);
+      p.push_back({c.x + reach * std::cos(a), c.y + reach * std::sin(a)});
+    }
+    return p;
+  };
+  int worst = 0;
+  for (int k = 0; k < 120; ++k) {
+    std::vector<Polygon> contours;
+    if (k % 3 == 0) {
+      // One ragged outline, often running far off the image, with a hole.
+      const Pt c{between(-40.f, 190.f), between(-40.f, 150.f)};
+      contours.push_back(blob(c, between(20.f, 400.f), 300));
+      contours.push_back(blob(c, between(5.f, 60.f), 40));
+      std::reverse(contours.back().begin(), contours.back().end());
+    } else if (k % 3 == 1) {
+      // Many small ones over one another, some of them out of the image.
+      for (int i = 0; i < 80; ++i) {
+        contours.push_back(blob({between(-60.f, 210.f), between(-60.f, 170.f)}, between(0.5f, 14.f), 9));
+      }
+    } else {
+      // Lines all over the place.
+      Polygon p;
+      for (int i = 0; i < 25; ++i) p.push_back({between(-300.f, 450.f), between(-300.f, 400.f)});
+      contours.push_back(p);
+    }
+    gsg::draw::Image img(w, h, {0, 0, 0, 255});
+    Canvas(img).fill(contours, {255, 255, 255, 255});
+    const auto covered = plain_coverage(contours, w, h);
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const float v = std::min(1.f, covered[static_cast<std::size_t>(y * w + x)]);
+        worst = std::max(worst, std::abs(static_cast<int>(img.get(x, y).r) -
+                                         static_cast<int>(std::lround(v * 255.f))));
+      }
+    }
+  }
+  EXPECT(worst <= 1);
+}
+
+void test_glow_fades_away_from_the_line() {
+  gsg::draw::Image img(160, 60, {0, 0, 0, 255});
+  Canvas cv(img);
+  // Points on the way and the same point twice do not make it brighter.
+  cv.glow_stroke({{20, 30}, {60, 30}, {60, 30}, {90, 30}, {140, 30}}, 3.f, {255, 255, 255, 255}, 8.f);
+  const int middle = img.get(75, 30).r;
+  EXPECT(middle > 100 && middle < 130);
+  for (int x = 30; x < 130; ++x) EXPECT(img.get(x, 30).r == middle);
+  for (int y = 30; y < 50; ++y) {
+    EXPECT(img.get(75, y + 1).r <= img.get(75, y).r);
+    EXPECT(img.get(75, y).r == img.get(75, 59 - y).r);
+  }
+  EXPECT(img.get(75, 37).r > 0 && img.get(75, 41).r == 0);
+  EXPECT(img.get(12, 30).r > 0 && img.get(9, 30).r == 0); // round ends
+  // The far side of a closed line glows too, and lines off the image do not
+  // wrap around.
+  gsg::draw::Image open(100, 100, {0, 0, 0, 0});
+  gsg::draw::Image closed(100, 100, {0, 0, 0, 0});
+  const std::vector<Pt> corner{{20, 20}, {80, 20}, {80, 80}, {-500, 80}};
+  Canvas(open).glow_stroke(corner, 2.f, {200, 80, 80, 255}, 6.f);
+  Canvas(closed).glow_stroke(corner, 2.f, {200, 80, 80, 255}, 6.f, true);
+  EXPECT(open.get(50, 20).a > 0 && open.get(10, 80).a > 0 && open.get(50, 50).a == 0);
+  EXPECT(open.get(3, 22).a == 0 && closed.get(3, 22).a > 0);
 }
 
 void test_dashed_line_has_gaps() {
@@ -178,6 +287,8 @@ void test_unit_bar_fits_720p() {
 int main() {
   test_fill_is_antialiased_and_clipped();
   test_alpha_over_transparent_keeps_colour();
+  test_fill_matches_a_plain_scan();
+  test_glow_fades_away_from_the_line();
   test_dashed_line_has_gaps();
   test_overlay_draws_and_returns_hits();
   test_needs_rest_marks_the_badge();

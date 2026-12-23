@@ -36,19 +36,20 @@ void text_at(draw::Image& image, int x, int y, std::string_view s, draw::Rgba co
 }  // namespace
 
 void draw_state_overlays(draw::Image& image, const globe::OrbitCamera& camera,
-                         const std::vector<StateOverlay>& states, float sector_alpha,
-                         const globe::SurfaceHeightFn& height) {
+                         const std::vector<StateOverlay>& states, globe::RegionShapes& shapes,
+                         float sector_alpha, const globe::SurfaceHeightFn& height) {
   const float fade = 1.f - 0.75f * std::clamp(sector_alpha, 0.f, 1.f);
   if (states.empty() || image.width() <= 0 || image.height() <= 0) {
     return;
   }
+  const globe::GroundView view(camera, image.width(), image.height(), height);
   for (const auto& s : states) {
-    if (s.war_damage < k_overlay_min_damage || s.outline == nullptr) {
+    if (s.war_damage < k_overlay_min_damage) {
       continue;
     }
     const double damage = std::clamp(s.war_damage, 0.0, 1.0);
     const auto a = static_cast<std::uint8_t>(255.0 * fade * (0.12 + 0.38 * damage));
-    globe::shade_rings(image, camera, *s.outline, draw::Rgba{204, 74, 36, a}, height);
+    shapes.shade(image, s.id, view, draw::Rgba{204, 74, 36, a});
   }
 
   // Plates, biggest states first; the title strip at the top stays clear.
@@ -68,8 +69,7 @@ void draw_state_overlays(draw::Image& image, const globe::OrbitCamera& camera,
     float x = 0.f;
     float y = 0.f;
     if (px_size < 90.0 ||
-        !globe::project_lat_lon(camera, image.width(), image.height(), s->lat, s->lon, x, y,
-                                height)) {
+        !view.project_lat_lon(s->lat, s->lon, x, y)) {
       continue;
     }
     const bool damaged = s->war_damage >= k_overlay_min_damage;

@@ -4,12 +4,14 @@
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/controls.hpp"
+#include "gsg/globe/ground_view.hpp"
 #include "gsg/globe/highlight.hpp"
 #include "gsg/globe/math.hpp"
 #include "gsg/globe/map_view.hpp"
 #include "gsg/globe/mesh.hpp"
 #include "gsg/globe/pick.hpp"
 #include "gsg/globe/polyline.hpp"
+#include "gsg/globe/region_shapes.hpp"
 #include "gsg/globe/shade.hpp"
 #include "gsg/globe/solar.hpp"
 
@@ -21,6 +23,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -856,10 +859,59 @@ void test_shared_border_between_neighbours() {
          "countries that do not touch share nothing");
   expect(gsg::globe::shared_border(west, {}).empty(), "no outline, no border");
 
+  // Wherever the outline starts, a border is one line with the same points,
+  // even among thousands of islets that are nowhere near it.
+  std::vector<gsg::globe::LatLonRing> coast;
+  for (int i = 0; i < 3000; ++i) {
+    const float lat = 12.f + 0.01f * static_cast<float>(i % 60);
+    const float lon = 18.f + 0.01f * static_cast<float>(i / 60);
+    coast.push_back({{{lat, lon}, {lat, lon + 0.004f}, {lat + 0.004f, lon}}});
+  }
+  gsg::globe::LatLonRing detailed;
+  const auto& corners = west[0].points;
+  for (std::size_t c = 0; c < corners.size(); ++c) {
+    const auto& p = corners[c];
+    const auto& q = corners[(c + 1) % corners.size()];
+    for (int i = 0; i < 100; ++i) {
+      const float t = static_cast<float>(i) / 100.f;
+      detailed.points.push_back({p.latitude_deg + (q.latitude_deg - p.latitude_deg) * t,
+                                 p.longitude_deg + (q.longitude_deg - p.longitude_deg) * t});
+    }
+  }
+  coast.push_back(detailed);
+  const auto whole = gsg::globe::shared_border(coast, east);
+  bool same = whole.size() == 1 && whole[0].points.size() > 90;
+  for (std::size_t start = 1; start < detailed.points.size() && same; start += 7) {
+    auto turned = detailed;
+    std::rotate(turned.points.begin(), turned.points.begin() + static_cast<std::ptrdiff_t>(start),
+                turned.points.end());
+    coast.back() = turned;
+    const auto again = gsg::globe::shared_border(coast, east);
+    same = again.size() == 1 && again[0].points.size() == whole[0].points.size() &&
+           again[0].points.front().latitude_deg == whole[0].points.front().latitude_deg;
+  }
+  expect(same, "the border does not depend on where the outline starts");
+
   const gsg::globe::SharedBorders::Outlines outlines{{"w", west}, {"e", east}};
   gsg::globe::SharedBorders borders(outlines);
-  expect(borders.between("w", "e", false).size() == 1, "looked up by region");
-  expect(borders.between("w", "nowhere", false).empty(), "an unknown region has no border");
+  const auto look_at = [](double lat, double lon, float altitude) {
+    gsg::globe::OrbitCamera cam;
+    const auto d = gsg::globe::lat_lon_to_unit(lat, lon);
+    cam.pitch_radians = std::asin(d.y);
+    cam.yaw_radians = std::atan2(d.x, d.z);
+    cam.distance = 1.f + altitude;
+    gsg::globe::update_map_camera(cam);
+    return gsg::globe::GroundView(cam, 800, 600);
+  };
+  const auto high = borders.in_view("w", "e", look_at(10.5, 21.0, 1.f));
+  const auto low = borders.in_view("w", "e", look_at(10.5, 21.0, 0.04f));
+  expect(high.size() == 1 && low.size() == 1 && high[0].size() < low[0].size(),
+         "looked up by region, with more detail from lower down");
+  expect(borders.in_view("w", "e", look_at(10.5, 60.0, 0.04f)).empty() &&
+             borders.in_view("w", "e", look_at(-10.5, -159.0, 1.f)).empty(),
+         "nothing to draw when it is out of view");
+  expect(borders.in_view("w", "nowhere", look_at(10.5, 21.0, 1.f)).empty(),
+         "an unknown region has no border");
 }
 
 void test_selection_highlight_shell_and_fill() {
@@ -2107,7 +2159,7 @@ void test_map_view_tilted_camera() {
          "globe view stays untilted");
 }
 
-void test_shade_rings_fills_ground() {
+void test_region_shade_fills_ground() {
   using namespace gsg::globe;
   OrbitCamera cam;
   const Vec3 d = lat_lon_to_unit(49.0, 33.0);
@@ -2131,11 +2183,6 @@ void test_shade_rings_fills_ground() {
     return static_cast<int>(
         img.bytes()[(static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)) * 4 + 3]);
   };
-  gsg::draw::Image img(w, h, {0, 0, 0, 0});
-  shade_rings(img, cam, {square(1.f), square(0.4f)}, tint);
-  expect(alpha_at(img, 49.7, 33.7) == 90, "inside the ring is tinted");
-  expect(alpha_at(img, 49.0, 33.0) == 0, "a hole stays open");
-  expect(alpha_at(img, 50.5, 33.0) == 0, "outside the ring is untouched");
   // A corner on a sparse stretch survives next to a very detailed one.
   LatLonRing uneven;
   for (int i = 0; i <= 20000; ++i) {
@@ -2143,18 +2190,123 @@ void test_shade_rings_fills_ground() {
   }
   uneven.points.push_back({50.f, 34.f});
   uneven.points.push_back({50.f, 32.f});
+  const RegionShapes::Outlines outlines{{"hollow", {square(1.f), square(0.4f)}},
+                                        {"uneven", {uneven}},
+                                        {"huge", {square(12.f)}}};
+  RegionShapes shapes(outlines);
+  const GroundView view(cam, w, h);
+  gsg::draw::Image img(w, h, {0, 0, 0, 0});
+  shapes.shade(img, "hollow", view, tint);
+  expect(alpha_at(img, 49.7, 33.7) == 90, "inside the ring is tinted");
+  expect(alpha_at(img, 49.0, 33.0) == 0, "a hole stays open");
+  expect(alpha_at(img, 50.5, 33.0) == 0, "outside the ring is untouched");
   gsg::draw::Image corner(w, h, {0, 0, 0, 0});
-  shade_rings(corner, cam, {uneven}, tint);
+  shapes.shade(corner, "uneven", view, tint);
   expect(alpha_at(corner, 49.8, 33.8) == 90, "far corner of an uneven ring is tinted");
   expect(alpha_at(corner, 49.8, 32.2) == 90, "near corner of an uneven ring is tinted");
   // A ring that runs off every side of the screen still fills all of it.
   gsg::draw::Image full(w, h, {0, 0, 0, 0});
-  shade_rings(full, cam, {square(12.f)}, tint);
+  shapes.shade(full, "huge", view, tint);
   int filled = 0;
   for (int i = 0; i < w * h; ++i) {
     filled += full.bytes()[static_cast<std::size_t>(i) * 4 + 3] == 90 ? 1 : 0;
   }
   expect(filled == w * h, "an area larger than the screen fills the screen");
+}
+
+void test_ground_view_keeps_what_shows() {
+  using namespace gsg::globe;
+  std::mt19937 random(5);
+  const auto between = [&](double lo, double hi) {
+    return std::uniform_real_distribution<double>(lo, hi)(random);
+  };
+  // Hills up to 8 km, drawn higher the closer the camera is.
+  const auto hills = [](double lat, double lon, float ex) {
+    return 0.00125f * ex * static_cast<float>(0.5 + 0.5 * std::sin(lat * 40.0) * std::cos(lon * 30.0));
+  };
+  constexpr int w = 960;
+  constexpr int h = 540;
+  int shown = 0;
+  int kept = 0;
+  int left_out = 0;
+  bool same_place = true;
+  for (int i = 0; i < 400; ++i) {
+    OrbitCamera cam;
+    const double lat = between(-80.0, 80.0);
+    const double lon = between(-180.0, 180.0);
+    const Vec3 d = lat_lon_to_unit(lat, lon);
+    cam.pitch_radians = std::asin(d.y);
+    cam.yaw_radians = std::atan2(d.x, d.z);
+    cam.distance = 1.f + static_cast<float>(std::exp(between(std::log(0.0013), std::log(4.0))));
+    cam.heading_radians = static_cast<float>(between(-3.0, 3.0));
+    update_map_camera(cam, hills(lat, lon, 3.f));
+    const GroundView view(cam, w, h, hills);
+    const double spread = std::min(90.0, 120.0 * map_altitude(cam));
+    for (int k = 0; k < 50; ++k) {
+      // A patch of ground: its middle, and one place in it.
+      const double at_lat = std::clamp(lat + between(-spread, spread), -89.0, 89.0);
+      const double at_lon = lon + between(-spread, spread);
+      const double reach = between(0.0, spread * 0.5);
+      const double angle = between(0.0, 6.28);
+      const double in_lat = std::clamp(at_lat + reach * std::sin(angle), -89.0, 89.0);
+      const double in_lon = at_lon + reach * std::cos(angle);
+      const Vec3 middle = lat_lon_to_unit(at_lat, at_lon);
+      const float radius = length(lat_lon_to_unit(in_lat, in_lon) - middle) + 1e-6f;
+      const bool may = view.may_show(middle, radius);
+      left_out += may ? 0 : 1;
+      float x = 0.f;
+      float y = 0.f;
+      if (view.project_lat_lon(in_lat, in_lon, x, y)) {
+        ++shown;
+        kept += may ? 1 : 0;
+        float x2 = 0.f;
+        float y2 = 0.f;
+        same_place = same_place && project_lat_lon(cam, w, h, in_lat, in_lon, x2, y2, hills) &&
+                     x == x2 && y == y2;
+      }
+    }
+  }
+  expect(shown > 1000 && kept == shown, "ground on screen is never left out");
+  expect(left_out > 5000, "ground far out of view is");
+  expect(same_place, "a ground view agrees with project_lat_lon");
+}
+
+void test_region_outline_leaves_out_islets() {
+  using namespace gsg::globe;
+  const auto square = [](float lat, float lon, float half) {
+    return LatLonRing{{{lat - half, lon - half}, {lat - half, lon + half}, {lat + half, lon + half},
+                       {lat + half, lon - half}}};
+  };
+  const auto view_from = [](double lat, double lon, float altitude) {
+    OrbitCamera cam;
+    const Vec3 d = lat_lon_to_unit(lat, lon);
+    cam.pitch_radians = std::asin(d.y);
+    cam.yaw_radians = std::atan2(d.x, d.z);
+    cam.distance = 1.f + altitude;
+    update_map_camera(cam);
+    return GroundView(cam, 1280, 720);
+  };
+  RegionShapes::Outlines outlines;
+  auto& mainland = outlines["mainland"];
+  auto& atolls = outlines["atolls"];
+  for (int i = 0; i < 4000; ++i) {
+    const float lat = 40.f + 0.05f * static_cast<float>(i % 100);
+    const float lon = 14.f + 0.05f * static_cast<float>(i / 100);
+    mainland.push_back(square(lat, lon, 0.01f));
+    atolls.push_back(square(lat - 60.f, lon, 0.01f));
+  }
+  mainland.push_back(square(42.f, 10.f, 3.f));
+  RegionShapes shapes(outlines);
+  const auto from_afar = shapes.outline("mainland", view_from(42.0, 10.0, 1.8f));
+  expect(from_afar.size() == 1 && from_afar[0].size() == 4, "islets too small to see are left out");
+  const auto close = shapes.outline("mainland", view_from(42.0, 15.0, 0.02f));
+  expect(close.size() > 20 && close.size() <= 64, "close up they show");
+  const auto only_islets = shapes.outline("atolls", view_from(-18.0, 15.0, 1.8f));
+  expect(!only_islets.empty() && only_islets.size() <= 64 && only_islets[0].size() >= 3,
+         "a region of nothing but islets still shows");
+  expect(shapes.outline("mainland", view_from(-42.0, -170.0, 1.8f)).empty(),
+         "nothing shows from the other side of the globe");
+  expect(shapes.outline("nowhere", view_from(42.0, 10.0, 1.8f)).empty(), "an unknown region has none");
 }
 
 void test_map_zoom_is_altitude_based() {
@@ -2224,7 +2376,9 @@ int main() {
   test_controls_zoom_clamp();
   test_grab_orbit_tracks_cursor();
   test_map_view_tilted_camera();
-  test_shade_rings_fills_ground();
+  test_region_shade_fills_ground();
+  test_ground_view_keeps_what_shows();
+  test_region_outline_leaves_out_islets();
   test_map_zoom_is_altitude_based();
   test_border_overlay_cache_and_draw();
   test_interactive_lod_faster_than_full();

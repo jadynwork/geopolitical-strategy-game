@@ -23,9 +23,11 @@
 #include "gsg/draw/image.hpp"
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
+#include "gsg/globe/ground_view.hpp"
 #include "gsg/globe/highlight.hpp"
 #include "gsg/globe/map_view.hpp"
 #include "gsg/globe/mesh.hpp"
+#include "gsg/globe/region_shapes.hpp"
 #include "gsg/globe/shared_border.hpp"
 #include "gsg/globe/solar.hpp"
 #include "gsg/render/globe_gpu.hpp"
@@ -38,7 +40,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <limits>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -494,7 +495,8 @@ int main(int argc, char** argv) {
     std::string war_region;
     gsg::warroom::DemoScene demo;
 
-    // State outlines by sim region, for sample damage and crisis borders.
+    // State outlines by sim region, for sample damage, crisis borders and
+    // contested states.
     gsg::globe::SharedBorders::Outlines outlines;
     for (const auto& country : border_data.countries) {
       for (const auto& r : country.regions) {
@@ -504,6 +506,7 @@ int main(int argc, char** argv) {
       }
     }
     gsg::globe::SharedBorders shared_borders(outlines);
+    gsg::globe::RegionShapes region_shapes(outlines);
 
     std::string uploaded;
     for (const View& view : k_views) {
@@ -639,11 +642,10 @@ int main(int argc, char** argv) {
         for (const auto& s : state_labels) {
           if (std::abs(s.lat - view.lat) > 5.0 || std::abs(s.lon - view.lon) > 8.0) continue;
           const double damage = std::clamp((s.lon - 31.0) / 9.0, 0.0, 0.9);
-          const auto it = outlines.find(s.id);
-          marks.push_back({s.lat, s.lon, s.area_km2, damage, marks.size() % 4 == 0 ? 2 : 0,
-                           it == outlines.end() ? nullptr : &it->second});
+          marks.push_back(
+              {s.id, s.lat, s.lon, s.area_km2, damage, marks.size() % 4 == 0 ? 2 : 0});
         }
-        gsg::app::draw_state_overlays(hud, camera, marks, c.sector_alpha);
+        gsg::app::draw_state_overlays(hud, camera, marks, region_shapes, c.sector_alpha);
       }
       if (region.active()) {
         gsg::app::draw_state_labels(hud, camera, terrain, state_labels, {}, c.sector_alpha);
@@ -654,6 +656,10 @@ int main(int argc, char** argv) {
         }
       }
       region.draw_overlay(hud);
+      const gsg::globe::GroundView ground(camera, k_width, k_height,
+                                          [&terrain](double la, double lo, float ex) {
+                                            return terrain.displacement_units(la, lo, ex);
+                                          });
       if (view.crisis && loaded_world.ok()) {
         gsg::Simulation calm;
         calm.load_world_data(*loaded_world.world);
@@ -664,16 +670,12 @@ int main(int argc, char** argv) {
                                            gsg::ForcesParams::k_crisis_days, 1.0});
         gsg::warroom::MapProjector mp;
         mp.project = [&](double la, double lo, float& x, float& y) {
-          return gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y,
-                                             [&terrain](double a, double b, float ex) {
-                                               return terrain.displacement_units(a, b, ex);
-                                             });
+          return ground.project_lat_lon(la, lo, x, y);
         };
         mp.detail = gsg::globe::map_detail(camera);
         mp.region_view = region.active();
-        const bool coarse = gsg::globe::map_altitude(camera) > gsg::globe::k_coarse_border_altitude;
-        mp.shared_border = [&, coarse](const std::string& a, const std::string& b) {
-          return gsg::globe::to_lat_lon_pairs(shared_borders.between(a, b, coarse));
+        mp.shared_border = [&](const std::string& a, const std::string& b) {
+          return shared_borders.in_view(a, b, ground);
         };
         gsg::warroom::WarRoom room;
         room.paint_map(hud, world, mp, 0.3f);
@@ -682,12 +684,9 @@ int main(int argc, char** argv) {
         stage(view.lat, view.lon, sim, war_region, demo);
       }
       if (view.companies && sim && demo.ok) {
-        const gsg::globe::SurfaceHeightFn height_fn = [&terrain](double la, double lo, float ex) {
-          return terrain.displacement_units(la, lo, ex);
-        };
         gsg::warroom::MapProjector mp;
         mp.project = [&](double la, double lo, float& x, float& y) {
-          return gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y, height_fn);
+          return ground.project_lat_lon(la, lo, x, y);
         };
         mp.detail = gsg::globe::map_detail(camera);
         // Companies stand on their states, as in the game's region view.
@@ -695,29 +694,9 @@ int main(int argc, char** argv) {
         // Contested state outline (a front), from the border data.
         mp.region_outline = [&](const std::string& id) {
           std::vector<std::vector<gsg::tacmap::Pt>> rings;
-          for (const auto& country : war_dataset.countries) {
-            for (const auto& r : country.regions) {
-              const auto it = to_sim.find(r.id);
-              if ((it == to_sim.end() ? r.id : it->second) != id) continue;
-              for (const auto& ring : r.rings) {
-                const std::size_t n = ring.points.size();
-                const std::size_t step = std::max<std::size_t>(1, n / 240);
-                std::vector<gsg::tacmap::Pt> pts;
-                bool ok = n >= 3;
-                for (std::size_t i = 0; i < n && ok; i += step) {
-                  // Off-screen points still count (a big state runs past
-                  // the edges); only points past the horizon drop the ring.
-                  float x = std::numeric_limits<float>::quiet_NaN();
-                  float y = x;
-                  (void)gsg::globe::project_lat_lon(camera, k_width, k_height, ring.points[i].lat,
-                                                    ring.points[i].lon, x, y, height_fn);
-                  ok = std::isfinite(x) && std::isfinite(y) && std::fabs(x) < 4.f * k_width &&
-                       std::fabs(y) < 4.f * k_height;
-                  pts.push_back({x, y});
-                }
-                if (ok && pts.size() >= 3) rings.push_back(std::move(pts));
-              }
-            }
+          for (const auto& ring : region_shapes.outline(id, ground)) {
+            auto& points = rings.emplace_back();
+            for (const auto& p : ring) points.push_back({p[0], p[1]});
           }
           return rings;
         };
@@ -732,9 +711,8 @@ int main(int argc, char** argv) {
           mp.anchor = [&, flat, flon, fregion, cell](const std::string& id, double& la, double& lo) {
             float x = 0.f;
             float y = 0.f;
-            if (gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y, height_fn) &&
-                x > 0.1f * k_width && x < 0.9f * k_width && y > 0.15f * k_height &&
-                y < 0.9f * k_height) {
+            if (ground.project_lat_lon(la, lo, x, y) && x > 0.1f * k_width &&
+                x < 0.9f * k_width && y > 0.15f * k_height && y < 0.9f * k_height) {
               return false;
             }
             if (id.empty() || id != fregion) return false;
