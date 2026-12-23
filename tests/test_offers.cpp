@@ -193,7 +193,7 @@ GSG_TEST(offers_peace_survives_a_save) {
   gsg::Simulation loaded;
   gsg::deserialize_simulation(loaded, gsg::serialize_simulation(sim));
   GSG_EXPECT(loaded.world().offers() == sim.world().offers());
-  GSG_EXPECT(loaded.world().offers().sent.front().peace);
+  GSG_EXPECT(loaded.world().offers().sent.front().kind == OfferKind::Peace);
 }
 
 GSG_TEST(offers_need_a_reason) {
@@ -341,6 +341,48 @@ GSG_TEST(offers_goods_when_one_side_runs_short) {
   GSG_EXPECT(gsg::best_offer(world, offer));
   GSG_EXPECT(offer.from == "ccc" && offer.kind == OfferKind::SellGoods &&
              offer.reason == OfferReason::PlayerShortage);
+}
+
+GSG_TEST(offers_for_goods_come_from_buyers_that_matter) {
+  auto world = make_world();
+  world.regions()[0].food = k_daily_use * 200.0;
+  world.regions()[1].food = 0.0;
+  world.regions()[2].food = k_daily_use * 10.0;
+  // bbb is hungrier, but all it needs is a rounding error to the player.
+  world.regions()[1].population *= 0.001;
+  DiploOffer offer;
+  GSG_EXPECT(gsg::best_offer(world, offer) && offer.from == "ccc");
+  world.regions()[2].food = k_daily_use * 90.0;
+  GSG_EXPECT(!gsg::best_offer(world, offer));
+}
+
+GSG_TEST(offers_for_goods_leave_a_longer_gap) {
+  auto world = make_world();
+  world.regions()[0].food = k_daily_use * 200.0;
+  world.regions()[1].food = world.regions()[2].food = 0.0;
+  run_offers(world, 30, 30);
+  GSG_EXPECT(world.offers().open.size() == 1);
+  GSG_EXPECT(world.offers().open.front().kind == OfferKind::BuyGoods);
+  run_offers(world, 31, 149);
+  GSG_EXPECT(world.offers().open.empty());
+  run_offers(world, 150, 150);
+  GSG_EXPECT(world.offers().open.size() == 1);
+}
+
+GSG_TEST(offers_of_each_sort_take_turns) {
+  // Shortages last for years: they must leave room for alliances and trade.
+  auto world = make_world();
+  world.regions()[0].food = k_daily_use * 200.0;
+  world.regions()[2].food = 0.0;
+  (void)world.set_relation("aaa", "bbb", 0.6);
+  DiploOffer offer;
+  GSG_EXPECT(gsg::best_offer(world, offer) && offer.kind == OfferKind::Alliance);
+  world.offers().sent.push_back({"zzz", 0, OfferKind::Alliance});
+  GSG_EXPECT(gsg::best_offer(world, offer) && offer.kind == OfferKind::BuyGoods);
+  world.offers().sent.push_back({"yyy", 0, OfferKind::BuyGoods});
+  GSG_EXPECT(gsg::best_offer(world, offer) && offer.kind == OfferKind::TradeAgreement);
+  world.offers().sent.push_back({"xxx", 60, OfferKind::TradeAgreement});
+  GSG_EXPECT(gsg::best_offer(world, offer) && offer.kind == OfferKind::Alliance);
 }
 
 GSG_TEST(offers_come_one_at_a_time_and_lapse) {
