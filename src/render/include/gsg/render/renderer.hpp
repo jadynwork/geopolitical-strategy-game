@@ -9,6 +9,7 @@
 
 #include "gsg/render/battle_gpu.hpp"
 #include "gsg/render/globe_gpu.hpp"
+#include "gsg/render/land_patch_loader.hpp"
 
 #include <Windows.h>
 #include <d3d12.h>
@@ -110,8 +111,13 @@ public:
   void upload_globe_props(std::span<const GlobeGpuPropInstance> props,
                           std::uint32_t building_count);
   void clear_globe_props();
-  void upload_globe_state_lines(std::span<const GlobeGpuColorVertex> vertices,
-                                std::span<const std::uint32_t> indices);
+
+  /// Loads the ground around the camera from another thread; the window then
+  /// swaps it in with show_globe_land_patch.
+  [[nodiscard]] LandPatchLoader make_land_patch_loader() const {
+    return LandPatchLoader(device_.Get());
+  }
+  void show_globe_land_patch(GlobeGpuLandPatch patch);
 
   /// Upload a full-frame space backdrop (legacy screen-space underlay).
   /// Prefer upload_space_backdrop_* world meshes so the camera can orbit.

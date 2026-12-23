@@ -219,16 +219,10 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
     auto constants = make_globe_constants(camera, map_aspect);
     gsg::app::apply_map_constants(constants, camera, &startup->terrain,
                                   theater);
-    // Coastlines from the borders under the camera (built in the
-    // background; the frame keeps redrawing until it is in).
-    if (const auto* lp = land_stream.update(camera)) {
-      const auto mips = gsg::app::land_patch_mips(*lp);
-      renderer.upload_globe_texture(gsg::render::GlobeTextureSlot::LandPatch,
-                                    DXGI_FORMAT_R8G8B8A8_UNORM, lp->size, lp->size, mips);
-      std::vector<gsg::render::GlobeGpuColorVertex> state_verts;
-      std::vector<std::uint32_t> state_indices;
-      gsg::app::build_state_lines(*lp, state_verts, state_indices);
-      renderer.upload_globe_state_lines(state_verts, state_indices);
+    // Coastlines and state lines from the borders under the camera (built in
+    // the background; the frame keeps redrawing until they are in).
+    if (auto patch = land_stream.update(camera)) {
+      renderer.show_globe_land_patch(std::move(*patch));
     }
     land_stream.apply(constants, camera);
     // State and province lines in the region view, at every zoom.

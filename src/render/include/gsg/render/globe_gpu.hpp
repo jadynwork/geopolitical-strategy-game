@@ -122,6 +122,18 @@ struct GlobeGpuPropInstance {
   float pad1 = 0.f;
 };
 
+/// The ground around the camera on the graphics card: a picture of it (see
+/// GlobeTextureSlot::LandPatch) and its state lines as ribbons. Filled by
+/// LandPatchLoader.
+struct GlobeGpuLandPatch {
+  Microsoft::WRL::ComPtr<ID3D12Resource> picture;
+  Microsoft::WRL::ComPtr<ID3D12Resource> vertices;
+  Microsoft::WRL::ComPtr<ID3D12Resource> indices;
+  D3D12_VERTEX_BUFFER_VIEW vertex_view{};
+  D3D12_INDEX_BUFFER_VIEW index_view{};
+  UINT index_count = 0;
+};
+
 /// DirectX 12 shaded sphere + line-list borders + world-space solar backdrop.
 /// Border line vertices store the other segment endpoint in NORMAL; PSLine
 /// rejects far-side source segments and back-hemisphere chord samples using
@@ -271,13 +283,10 @@ public:
                        std::span<const GlobeGpuColorVertex> vertices,
                        std::span<const std::uint32_t> indices);
   void clear_admin_lines();
-  /// State / province lines of the region view around the camera (same
-  /// ribbon format); drawn while `GlobeGpuConstants::state_lines_alpha` > 0.
-  void set_state_lines(ID3D12Device* device,
-                       ID3D12GraphicsCommandList* upload_list,
-                       ID3D12CommandQueue* queue,
-                       std::span<const GlobeGpuColorVertex> vertices,
-                       std::span<const std::uint32_t> indices);
+  /// Shows another patch of ground, whose state / province lines are drawn
+  /// while `GlobeGpuConstants::state_lines_alpha` > 0. The graphics card must
+  /// be done with every frame that shows the last one.
+  void show_land_patch(ID3D12Device* device, GlobeGpuLandPatch patch);
 
   /// Buildings then trees for the active theater (`building_count` of them
   /// are buildings). Drawn while the theater is on and the camera is close.
@@ -356,7 +365,7 @@ private:
   ComPtr<ID3D12PipelineState> pso_prop_shadow_;
   GpuMesh sector_lines_;
   GpuMesh admin_lines_;
-  GpuMesh state_lines_;
+  GlobeGpuLandPatch land_patch_;
   int depth_w_ = 0;
   int depth_h_ = 0;
 

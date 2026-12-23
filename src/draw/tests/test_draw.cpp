@@ -5,9 +5,12 @@
 #include "gsg/ui/play_hud.hpp"
 #include "gsg/ui/ui.hpp"
 
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -61,6 +64,62 @@ void test_fill_rect_bounds_and_clip() {
   // Conceptual: only in-bounds indices exist; size stays 4x4.
   expect(edge.width() == 4 && edge.height() == 4, "image size unchanged");
   (void)outside_changed;
+}
+
+/// Whether `image` shows `larger` from (pad, pad) on.
+bool is_part_of(const gsg::draw::Image& image, const gsg::draw::Image& larger, int pad) {
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      if (image.get(x, y) != larger.get(x + pad, y + pad)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/// Shapes and text that hang over an edge of the image, or miss it, look just
+/// as on a larger image that holds all of them.
+void test_what_hangs_over_the_edge() {
+  constexpr int w = 13;
+  constexpr int h = 9;
+  constexpr int pad = 20;
+  const gsg::draw::Rgba back{10, 20, 30, 40};
+  const gsg::draw::Rgba ink{200, 101, 50, 128};
+  // Every strength, from none to full.
+  constexpr int cover_w = 16;
+  constexpr int cover_h = 16;
+  std::vector<std::uint8_t> cover;
+  for (int i = 0; i < cover_w * cover_h; ++i) {
+    cover.push_back(static_cast<std::uint8_t>(i * 7));
+  }
+  bool rects = true;
+  bool texts = true;
+  for (int y = -17; y <= h + 1; ++y) {
+    for (int x = -17; x <= w + 1; ++x) {
+      gsg::draw::Image image(w, h, back);
+      gsg::draw::Image larger(w + 2 * pad, h + 2 * pad, back);
+      image.fill_rect(x, y, 7, 5, ink);
+      larger.fill_rect(x + pad, y + pad, 7, 5, ink);
+      rects = rects && is_part_of(image, larger, pad);
+      image.blit_coverage(x, y, cover_w, cover_h, cover.data(), ink);
+      larger.blit_coverage(x + pad, y + pad, cover_w, cover_h, cover.data(), ink);
+      texts = texts && is_part_of(image, larger, pad);
+    }
+  }
+  expect(rects, "a rect over the edge is cut off there");
+  expect(texts, "text over the edge is cut off there");
+
+  gsg::draw::Image image(w, h, back);
+  image.fill_rect(4, 4, 0, 3, ink);
+  image.fill_rect(4, 4, 3, -1, ink);
+  image.fill_rect(w, 0, 5, 5, ink);
+  image.fill_rect(0, -5, 5, 5, ink);
+  expect(is_part_of(image, gsg::draw::Image(w, h, back), 0), "rects without a pixel draw nothing");
+  image.blit_coverage(0, 0, 3, 1, std::array<std::uint8_t, 3>{0, 255, 51}.data(), ink);
+  expect(image.get(0, 0) == back, "no coverage leaves the pixel as it is");
+  expect(image.get(1, 0) == gsg::draw::Rgba{200, 101, 50, 255}, "full coverage sets the colour");
+  expect(image.get(2, 0) == gsg::draw::Rgba{48, 36, 34, 255}, "a fifth of it mixes in a fifth");
 }
 
 void test_text_drawing_changes_pixels() {
@@ -278,6 +337,7 @@ void test_ppm_roundtrip() {
 int main() {
   test_clear_color();
   test_fill_rect_bounds_and_clip();
+  test_what_hangs_over_the_edge();
   test_text_drawing_changes_pixels();
   test_controls_legend_scene_paints();
   test_button_states_differ();

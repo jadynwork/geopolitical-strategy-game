@@ -234,6 +234,32 @@ void test_admin_fit() {
 }
 
 
+// The ground around the camera in the region view: land, sea and the outlines
+// as lines.
+void test_land_patch() {
+  using namespace gsg::terrain;
+  // A square province in a box of 10 degrees and 100 pixels, and off its coast
+  // an islet smaller than one of them.
+  AdminSet admin;
+  admin.add("Square", "AAA", {{{2, 2}, {2, 6}, {6, 6}, {6, 2}}});
+  admin.add("Islet", "AAA", {{{8.01, 8.01}, {8.01, 8.04}, {8.04, 8.04}}});
+  admin.finish();
+  const auto patch = make_land_patch(TerrainSet{}, admin, 0, 0, 10, 10, 100);
+  const auto land = [&patch](double lat, double lon) {
+    const auto row = static_cast<std::size_t>((10 - lat) * 10);
+    const auto col = static_cast<std::size_t>(lon * 10);
+    return patch.rgba[(row * 100 + col) * 4] > 128;
+  };
+  expect(land(4, 4) && land(2.2, 5.8), "land patch: the province is land");
+  expect(!land(1, 4) && !land(4, 7) && !land(9, 1), "land patch: the rest is sea");
+  bool lines = true;
+  for (const auto& [from, to] : patch.edges) {
+    lines = lines && (from.lat != to.lat || from.lon != to.lon);
+  }
+  expect(patch.edges.size() == 4 && lines,
+         "land patch: a line for every side of the province, none for the islet");
+}
+
 // Map props (fix log item 21): houses only inside towns, crowns on dark
 // green spots, nothing on smooth desert or water.
 void test_props() {
@@ -325,6 +351,7 @@ int main() {
   test_props();
   test_cells();
   test_admin_fit();
+  test_land_patch();
   test_synth();
   test_parse_and_bc4();
   test_elevation_code();

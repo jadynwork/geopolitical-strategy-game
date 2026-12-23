@@ -1158,3 +1158,23 @@ island. The data gives it, and Sanafir next to it, to both Egypt and Saudi Arabi
 the same outline. Both now go to Egypt, where Tiran went to Saudi Arabia before.
 
 Reopen if something needs the borders to better than a metre.
+
+## D-069: Ground is loaded off the window's thread (2026-12-23)
+
+In the region view the coasts and state lines around the camera come as a patch of
+ground, and zooming out goes through several of them. A patch was made in the
+background, but the window's thread then turned its outlines into up to 180,000 lines,
+copied up to 45 MB and waited for the graphics card four times. The close-up pictures
+of the ground were made on every core, so the window also had to wait for a core. On a
+player's PC single frames of the zoom-out took 150 to 200 ms. These are the likely
+causes, but they could only be measured on a test machine without a graphics card.
+
+- **A patch arrives whole.** `LandPatchLoader` runs in the background too, with a queue
+  of its own on the graphics card, and returns when everything is there. The window
+  only swaps the finished patch in. New ground should take the same way.
+- **The window goes first.** Threads that make ground call `give_way_to_window`, which
+  lowers their priority on Windows.
+
+Close-up pictures are still sent on the window's thread, about 50 MB when one is ready.
+
+Reopen if single frames of the zoom-out still take more than 50 ms on a player's PC.
