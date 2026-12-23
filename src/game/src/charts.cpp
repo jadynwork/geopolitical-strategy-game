@@ -147,8 +147,14 @@ struct Report {
         r.money = true;
         r.scale = year;
         r.value = format_money(treasury_musd(world, c, c.treasury));
-        r.note = format_money_change(treasury_musd(world, c, c.period.budget_balance * year)) +
-                 " a year";
+        // A borrowed deficit leaves the cash where it is, so name the borrowing.
+        r.note = c.period.borrowing > 0.0
+                     ? "borrowing " +
+                           format_money(treasury_musd(world, c, c.period.borrowing * year)) +
+                           " a year"
+                     : format_money_change(
+                           treasury_musd(world, c, c.period.budget_balance * year)) +
+                           " a year";
         r.tone = c.treasury < 0.0 ? TextStyle::Bad : TextStyle::Heading;
         break;
       case gsg::CauseTopic::Gdp:
@@ -283,6 +289,8 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
     money.push(player->treasury);
   }
   money.push(player->treasury);
+  // A treasury held steady by borrowing should look steady.
+  graphs[k_graph_treasury].min_span = std::max(0.01, 0.10 * std::fabs(player->treasury));
   graphs[k_graph_army].history.push(player->army_strength);
   // A change of a percent or two should look small, whatever the army's size.
   graphs[k_graph_army].min_span = std::max(0.01, 0.25 * player->army_strength);
@@ -546,7 +554,7 @@ void refresh_cause_panels(CausePanels& causes, gsg::ui::Ui& ui,
         const bool none = i == 0 && card.topic;
         (void)ui.set_label_text(row.name, !none                                  ? ""
                                           : *card.topic == gsg::CauseTopic::Trade
-                                              ? "Right-click a country on the map to trade"
+                                              ? "Trade agreements pay in here"
                                               : "Nothing is moving it");
         (void)ui.set_label_style(row.name, none ? TextStyle::Muted : TextStyle::Body);
         (void)ui.set_label_text(row.amount, "");

@@ -114,6 +114,100 @@ constexpr int k_min_supported_version = 2;
   }
 }
 
+/// Civil wars (D-056). Optional keys: nothing is written while there are none,
+/// and saves without them load with none.
+void write_uprisings(std::ostream& out, const ForcesState& f) {
+  if (f.uprisings().empty() && f.uprising_events().empty()) {
+    return;
+  }
+  out << "uprising_count=" << f.uprisings().size() << '\n';
+  for (std::size_t i = 0; i < f.uprisings().size(); ++i) {
+    const auto& u = f.uprisings()[i];
+    out << key_for("uprising", i, "region") << '=' << u.region << '\n';
+    out << key_for("uprising", i, "country") << '=' << u.country << '\n';
+    out << key_for("uprising", i, "days") << '=' << u.day_started << ',' << u.regroup_until << ','
+        << u.next_attack << '\n';
+    out << key_for("uprising", i, "first_strength") << '=' << u.first_strength << '\n';
+    out << key_for("uprising", i, "fallen") << '=' << u.fallen << '\n';
+    // name|lat|lon|rebels, places separated by ';'.
+    out << key_for("uprising", i, "places") << '=';
+    for (std::size_t k = 0; k < u.places.size(); ++k) {
+      const auto& p = u.places[k];
+      out << (k ? ";" : "") << p.name << '|' << p.lat << '|' << p.lon << '|' << (p.rebels ? 1 : 0);
+    }
+    out << '\n';
+  }
+  out << "uprising_event_count=" << f.uprising_events().size() << '\n';
+  for (std::size_t i = 0; i < f.uprising_events().size(); ++i) {
+    const auto& e = f.uprising_events()[i];
+    out << key_for("uprising_event", i, "what") << '=' << e.day << ',' << static_cast<int>(e.kind)
+        << ',' << static_cast<int>(e.cause) << '\n';
+    out << key_for("uprising_event", i, "country") << '=' << e.country << '\n';
+    out << key_for("uprising_event", i, "region") << '=' << e.region << '\n';
+    out << key_for("uprising_event", i, "place") << '=' << e.place << '\n';
+  }
+}
+
+void read_uprisings(const std::unordered_map<std::string, std::string>& map, ForcesState& f) {
+  const auto count = map.find("uprising_count");
+  if (count == map.end()) {
+    return;
+  }
+  const auto n = parse_u64(count->second, "uprising_count");
+  for (std::size_t i = 0; i < n; ++i) {
+    Uprising u;
+    u.region = require_key(map, key_for("uprising", i, "region"));
+    u.country = require_key(map, key_for("uprising", i, "country"));
+    const auto days = split_list(require_key(map, key_for("uprising", i, "days")), ',');
+    if (days.size() != 3) {
+      throw SaveError("uprising days size mismatch");
+    }
+    u.day_started = parse_u64(days[0], "uprising days");
+    u.regroup_until = parse_u64(days[1], "uprising days");
+    u.next_attack = parse_u64(days[2], "uprising days");
+    u.first_strength =
+        parse_f64(require_key(map, key_for("uprising", i, "first_strength")), "uprising strength");
+    if (u.first_strength < 0.0) {
+      throw SaveError("uprising strength out of range");
+    }
+    u.fallen = parse_f64(require_key(map, key_for("uprising", i, "fallen")), "uprising fallen");
+    if (!(u.fallen >= 0.0)) {
+      throw SaveError("uprising fallen out of range");
+    }
+    for (const auto& entry : split_list(require_key(map, key_for("uprising", i, "places")), ';')) {
+      const auto parts = split_list(entry, '|');
+      if (parts.size() != 4) {
+        throw SaveError("uprising place malformed");
+      }
+      u.places.push_back({parts[0], parse_f64(parts[1], "uprising place"),
+                          parse_f64(parts[2], "uprising place"),
+                          parse_u64(parts[3], "uprising place") != 0});
+    }
+    f.uprisings().push_back(std::move(u));
+  }
+  const auto n_events = parse_u64(require_key(map, "uprising_event_count"), "uprising_event_count");
+  for (std::size_t i = 0; i < n_events; ++i) {
+    const auto what = split_list(require_key(map, key_for("uprising_event", i, "what")), ',');
+    if (what.size() != 3) {
+      throw SaveError("uprising event size mismatch");
+    }
+    UprisingEvent e;
+    e.day = parse_u64(what[0], "uprising event");
+    const auto kind = parse_u64(what[1], "uprising event");
+    const auto cause = parse_u64(what[2], "uprising event");
+    if (kind > static_cast<std::uint64_t>(UprisingEventKind::Seceded) ||
+        cause > k_unrest_cause_count) {
+      throw SaveError("uprising event out of range");
+    }
+    e.kind = static_cast<UprisingEventKind>(kind);
+    e.cause = static_cast<std::uint8_t>(cause);
+    e.country = require_key(map, key_for("uprising_event", i, "country"));
+    e.region = require_key(map, key_for("uprising_event", i, "region"));
+    e.place = require_key(map, key_for("uprising_event", i, "place"));
+    f.uprising_events().push_back(std::move(e));
+  }
+}
+
 /// D-055: depots of equipment, licences and the fallen companies (optional
 /// keys, so older saves load with none).
 void write_equipment(std::ostream& out, const ForcesState& f) {
@@ -256,6 +350,9 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("engagement", i, "day") << '=' << e.day_started << '\n';
     out << key_for("engagement", i, "awaiting") << '=' << (e.awaiting_player ? 1 : 0) << '\n';
     out << key_for("engagement", i, "rebels") << '=' << (e.rebels ? 1 : 0) << '\n';
+    if (!e.place.empty()) {
+      out << key_for("engagement", i, "place") << '=' << e.place << '\n';
+    }
   }
   std::vector<std::string> site_keys;
   for (const auto& [k, v] : f.sites()) {
@@ -352,6 +449,7 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     }
     out << '\n';
   }
+  write_uprisings(out, f);
   std::vector<std::string> name_keys;
   for (const auto& [k, v] : f.name_counters()) {
     name_keys.push_back(k);
@@ -389,9 +487,7 @@ void write_offers(std::ostream& out, const OffersState& s) {
   for (std::size_t i = 0; i < s.sent.size(); ++i) {
     out << key_for("offer_sent", i, "country") << '=' << s.sent[i].country << '\n';
     out << key_for("offer_sent", i, "day") << '=' << s.sent[i].day << '\n';
-    if (s.sent[i].peace) {
-      out << key_for("offer_sent", i, "peace") << "=1\n";
-    }
+    out << key_for("offer_sent", i, "kind") << '=' << static_cast<int>(s.sent[i].kind) << '\n';
   }
 }
 
@@ -429,9 +525,424 @@ void read_offers(const std::unordered_map<std::string, std::string>& map, Offers
   }
   const auto n_sent = u64("offer_sent_count");
   for (std::size_t i = 0; i < n_sent; ++i) {
+    const auto kind = key_for("offer_sent", i, "kind");
     s.sent.push_back({require_key(map, key_for("offer_sent", i, "country")),
                       u64(key_for("offer_sent", i, "day")),
-                      map.contains(key_for("offer_sent", i, "peace"))});
+                      map.contains(kind) ? code(kind, OfferKind::Count)
+                      // Saves from before kinds were kept only marked peace.
+                      : map.contains(key_for("offer_sent", i, "peace")) ? OfferKind::Peace
+                                                                        : OfferKind::Alliance});
+  }
+}
+
+/// Market contracts (market.hpp). Optional keys inside v54.
+void write_market(std::ostream& out, const MarketState& s) {
+  out << "market_hired_count=" << s.hired.size() << '\n';
+  for (std::size_t i = 0; i < s.hired.size(); ++i) {
+    const auto& h = s.hired[i];
+    out << key_for("market_hired", i, "company") << '=' << h.company << '\n';
+    out << key_for("market_hired", i, "name") << '=' << h.name << '\n';
+    out << key_for("market_hired", i, "hirer") << '=' << h.hirer << '\n';
+    out << key_for("market_hired", i, "home") << '=' << h.home << '\n';
+    out << key_for("market_hired", i, "home_region") << '=' << h.home_region << '\n';
+    out << key_for("market_hired", i, "day_ends") << '=' << h.day_ends << '\n';
+  }
+  out << "market_order_count=" << s.orders.size() << '\n';
+  for (std::size_t i = 0; i < s.orders.size(); ++i) {
+    const auto& o = s.orders[i];
+    out << key_for("market_order", i, "seller") << '=' << o.seller << '\n';
+    out << key_for("market_order", i, "buyer") << '=' << o.buyer << '\n';
+    out << key_for("market_order", i, "item") << '=' << o.item << '\n';
+    out << key_for("market_order", i, "sets") << '=' << o.sets << '\n';
+    out << key_for("market_order", i, "price") << '=' << o.price_musd << '\n';
+    out << key_for("market_order", i, "day_arrives") << '=' << o.day_arrives << '\n';
+  }
+  std::size_t n = 0;
+  for (const auto& [buyer, sources] : s.sources) {
+    for (const auto& g : sources) {
+      out << key_for("market_source", n, "buyer") << '=' << buyer << '\n';
+      out << key_for("market_source", n, "seller") << '=' << g.seller << '\n';
+      out << key_for("market_source", n, "item") << '=' << g.item << '\n';
+      out << key_for("market_source", n, "sets") << '=' << g.sets << '\n';
+      out << key_for("market_source", n, "cut") << '=' << (g.cut ? 1 : 0) << '\n';
+      out << key_for("market_source", n, "day_cut") << '=' << g.day_cut << '\n';
+      ++n;
+    }
+  }
+  out << "market_source_count=" << n << '\n';
+}
+
+void read_market(const std::unordered_map<std::string, std::string>& map, MarketState& s) {
+  if (!map.contains("market_hired_count")) {
+    return;
+  }
+  const auto u64 = [&](const std::string& key) {
+    return parse_u64(require_key(map, key), key.c_str());
+  };
+  const auto n = u64("market_hired_count");
+  for (std::size_t i = 0; i < n; ++i) {
+    HiredCompany h;
+    h.company = static_cast<std::uint32_t>(u64(key_for("market_hired", i, "company")));
+    h.name = require_key(map, key_for("market_hired", i, "name"));
+    h.hirer = require_key(map, key_for("market_hired", i, "hirer"));
+    h.home = require_key(map, key_for("market_hired", i, "home"));
+    h.home_region = require_key(map, key_for("market_hired", i, "home_region"));
+    h.day_ends = u64(key_for("market_hired", i, "day_ends"));
+    s.hired.push_back(std::move(h));
+  }
+  if (!map.contains("market_order_count")) {
+    return;
+  }
+  const auto text = [&](const char* list, std::size_t i, const char* field) -> const std::string& {
+    return require_key(map, key_for(list, i, field));
+  };
+  for (std::size_t i = 0, orders = u64("market_order_count"); i < orders; ++i) {
+    GearOrder o;
+    o.seller = text("market_order", i, "seller");
+    o.buyer = text("market_order", i, "buyer");
+    o.item = text("market_order", i, "item");
+    o.sets = static_cast<int>(u64(key_for("market_order", i, "sets")));
+    o.price_musd = parse_f64(text("market_order", i, "price"), "market order price");
+    o.day_arrives = u64(key_for("market_order", i, "day_arrives"));
+    s.orders.push_back(std::move(o));
+  }
+  for (std::size_t i = 0, sources = u64("market_source_count"); i < sources; ++i) {
+    GearSource g;
+    g.seller = text("market_source", i, "seller");
+    g.item = text("market_source", i, "item");
+    g.sets = static_cast<int>(u64(key_for("market_source", i, "sets")));
+    g.cut = u64(key_for("market_source", i, "cut")) != 0;
+    g.day_cut = u64(key_for("market_source", i, "day_cut"));
+    s.sources[text("market_source", i, "buyer")].push_back(std::move(g));
+  }
+}
+
+/// Spies and world standing (espionage.hpp, reputation.hpp). Optional keys
+/// inside v54: older saves simply have none.
+/// The Security Council and IMF loans (D-053).
+void write_bodies(std::ostream& out, const WorldBodiesState& s) {
+  const auto put = [&](const char* list, std::size_t i, const char* key, const auto& value) {
+    out << key_for(list, i, key) << '=' << value << '\n';
+  };
+  const auto flag = [](bool b) { return b ? 1 : 0; };
+  const auto names = [&](const std::string& list, const std::vector<std::string>& ids) {
+    out << list << "_count=" << ids.size() << '\n';
+    for (std::size_t i = 0; i < ids.size(); ++i) put(list.c_str(), i, "id", ids[i]);
+  };
+  out << "council_last_case=" << s.last_case << '\n';
+  out << "council_seat_count=" << s.seats.size() << '\n';
+  for (std::size_t i = 0; i < s.seats.size(); ++i) {
+    put("council_seat", i, "country", s.seats[i].country);
+    put("council_seat", i, "permanent", flag(s.seats[i].permanent));
+    put("council_seat", i, "from", s.seats[i].from);
+    put("council_seat", i, "until", s.seats[i].until);
+  }
+  out << "council_floor_count=" << s.floor.size() << '\n';
+  for (std::size_t i = 0; i < s.floor.size(); ++i) {
+    const auto& r = s.floor[i];
+    put("council_floor", i, "kind", static_cast<int>(r.kind));
+    put("council_floor", i, "proposer", r.proposer);
+    put("council_floor", i, "target", r.target);
+    put("council_floor", i, "day_vote", r.day_vote);
+    put("council_floor", i, "player", static_cast<int>(r.player));
+    std::vector<std::string> yes;
+    std::vector<std::string> no;
+    for (const auto& l : r.lobbied) (l.yes ? yes : no).push_back(l.country);
+    names("council_lobbied_yes", yes);
+    names("council_lobbied_no", no);
+  }
+  out << "council_order_count=" << s.orders.size() << '\n';
+  for (std::size_t i = 0; i < s.orders.size(); ++i) {
+    const auto& o = s.orders[i];
+    put("council_order", i, "kind", static_cast<int>(o.kind));
+    put("council_order", i, "target", o.target);
+    put("council_order", i, "day", o.day);
+    put("council_order", i, "until", o.until);
+    put("council_order", i, "defied", flag(o.defied));
+    names("council_order_by_" + std::to_string(i), o.by);
+  }
+  out << "council_event_count=" << s.events.size() << '\n';
+  for (std::size_t i = 0; i < s.events.size(); ++i) {
+    const auto& e = s.events[i];
+    put("council_event", i, "day", e.day);
+    put("council_event", i, "outcome", static_cast<int>(e.outcome));
+    put("council_event", i, "kind", static_cast<int>(e.kind));
+    put("council_event", i, "target", e.target);
+    put("council_event", i, "country", e.country);
+    put("council_event", i, "yes", e.yes);
+  }
+  out << "imf_loan_count=" << s.loans.size() << '\n';
+  for (std::size_t i = 0; i < s.loans.size(); ++i) {
+    put("imf_loan", i, "country", s.loans[i].country);
+    put("imf_loan", i, "day", s.loans[i].day);
+    put("imf_loan", i, "until", s.loans[i].until);
+    put("imf_loan", i, "broken", flag(s.loans[i].broken));
+  }
+  names("council_campaign", s.campaigns);
+}
+
+/// A save from before the council gets the seats of the first year. The next
+/// election replaces those whose term is over.
+void read_bodies(const std::unordered_map<std::string, std::string>& map, WorldState& world) {
+  auto& s = world.bodies();
+  s = {};
+  if (!map.contains("council_seat_count")) {
+    seed_council(world);
+    return;
+  }
+  const auto text = [&](const std::string& key) { return require_key(map, key); };
+  const auto u64 = [&](const std::string& key) {
+    return parse_u64(require_key(map, key), key.c_str());
+  };
+  const auto code = [&](const std::string& key, auto count) {
+    const auto v = u64(key);
+    if (v >= static_cast<std::uint64_t>(count)) throw SaveError(key + " out of range");
+    return static_cast<decltype(count)>(v);
+  };
+  const auto number = [&](const std::string& key) {
+    const auto v = u64(key);
+    if (v > 100000) throw SaveError(key + " out of range");
+    return static_cast<int>(v);
+  };
+  const auto names = [&](const std::string& list) {
+    std::vector<std::string> ids;
+    const auto count = u64(list + "_count");
+    for (std::size_t i = 0; i < count; ++i) ids.push_back(text(key_for(list.c_str(), i, "id")));
+    return ids;
+  };
+  s.last_case = u64("council_last_case");
+  const auto seats = u64("council_seat_count");
+  for (std::size_t i = 0; i < seats; ++i) {
+    s.seats.push_back({text(key_for("council_seat", i, "country")),
+                       u64(key_for("council_seat", i, "permanent")) != 0,
+                       number(key_for("council_seat", i, "from")),
+                       number(key_for("council_seat", i, "until"))});
+  }
+  const auto floor = u64("council_floor_count");
+  if (floor > 1) throw SaveError("council_floor_count out of range");
+  for (std::size_t i = 0; i < floor; ++i) {
+    Resolution r;
+    r.kind = code(key_for("council_floor", i, "kind"), ResolutionKind::Count);
+    r.proposer = text(key_for("council_floor", i, "proposer"));
+    r.target = text(key_for("council_floor", i, "target"));
+    r.day_vote = u64(key_for("council_floor", i, "day_vote"));
+    r.player = code(key_for("council_floor", i, "player"), Vote::Count);
+    for (auto& id : names("council_lobbied_yes")) r.lobbied.push_back({std::move(id), true});
+    for (auto& id : names("council_lobbied_no")) r.lobbied.push_back({std::move(id), false});
+    s.floor.push_back(std::move(r));
+  }
+  const auto orders = u64("council_order_count");
+  for (std::size_t i = 0; i < orders; ++i) {
+    CouncilOrder o;
+    o.kind = code(key_for("council_order", i, "kind"), ResolutionKind::Count);
+    o.target = text(key_for("council_order", i, "target"));
+    o.day = u64(key_for("council_order", i, "day"));
+    o.until = u64(key_for("council_order", i, "until"));
+    o.defied = u64(key_for("council_order", i, "defied")) != 0;
+    o.by = names("council_order_by_" + std::to_string(i));
+    s.orders.push_back(std::move(o));
+  }
+  const auto events = u64("council_event_count");
+  for (std::size_t i = 0; i < events; ++i) {
+    s.events.push_back({u64(key_for("council_event", i, "day")),
+                        code(key_for("council_event", i, "outcome"), CouncilOutcome::Count),
+                        code(key_for("council_event", i, "kind"), ResolutionKind::Count),
+                        text(key_for("council_event", i, "target")),
+                        text(key_for("council_event", i, "country")),
+                        number(key_for("council_event", i, "yes"))});
+  }
+  const auto loans = u64("imf_loan_count");
+  for (std::size_t i = 0; i < loans; ++i) {
+    s.loans.push_back({text(key_for("imf_loan", i, "country")), u64(key_for("imf_loan", i, "day")),
+                       u64(key_for("imf_loan", i, "until")),
+                       u64(key_for("imf_loan", i, "broken")) != 0});
+  }
+  s.campaigns = names("council_campaign");
+}
+
+/// Nuclear weapons (D-052).
+void write_nuclear(std::ostream& out, const NuclearState& s) {
+  out << "nuclear_count=" << s.arsenals.size() << '\n';
+  for (std::size_t i = 0; i < s.arsenals.size(); ++i) {
+    const auto& a = s.arsenals[i];
+    out << key_for("nuclear", i, "country") << '=' << a.country << '\n';
+    out << key_for("nuclear", i, "warheads") << '=' << a.warheads << '\n';
+    out << key_for("nuclear", i, "posture") << '=' << static_cast<int>(a.posture) << '\n';
+    out << key_for("nuclear", i, "program") << '=' << a.program << '\n';
+    out << key_for("nuclear", i, "pursuing") << '=' << (a.pursuing ? 1 : 0) << '\n';
+    out << key_for("nuclear", i, "exposed") << '=' << (a.exposed ? 1 : 0) << '\n';
+  }
+  out << "nuclear_warning_count=" << s.warnings.size() << '\n';
+  for (std::size_t i = 0; i < s.warnings.size(); ++i) {
+    out << key_for("nuclear_warning", i, "from") << '=' << s.warnings[i].from << '\n';
+    out << key_for("nuclear_warning", i, "to") << '=' << s.warnings[i].to << '\n';
+    out << key_for("nuclear_warning", i, "until") << '=' << s.warnings[i].until << '\n';
+  }
+  out << "nuclear_event_count=" << s.events.size() << '\n';
+  for (std::size_t i = 0; i < s.events.size(); ++i) {
+    const auto& e = s.events[i];
+    out << key_for("nuclear_event", i, "day") << '=' << e.day << '\n';
+    out << key_for("nuclear_event", i, "kind") << '=' << static_cast<int>(e.kind) << '\n';
+    out << key_for("nuclear_event", i, "country") << '=' << e.country << '\n';
+    out << key_for("nuclear_event", i, "target") << '=' << e.target << '\n';
+    out << key_for("nuclear_event", i, "region") << '=' << e.region << '\n';
+  }
+}
+
+/// A save from before nuclear weapons gets today's arsenals.
+void read_nuclear(const std::unordered_map<std::string, std::string>& map, WorldState& world) {
+  auto& s = world.nuclear();
+  s = {};
+  if (!map.contains("nuclear_count")) {
+    seed_arsenals(world);
+    return;
+  }
+  const auto text = [&](const std::string& key) { return require_key(map, key); };
+  const auto u64 = [&](const std::string& key) {
+    return parse_u64(require_key(map, key), key.c_str());
+  };
+  const auto positive = [&](const std::string& key, double high) {
+    const double v = parse_f64(require_key(map, key), key.c_str());
+    if (!(v >= 0.0 && v <= high)) throw SaveError(key + " out of range");
+    return v;
+  };
+  const auto code = [&](const std::string& key, auto count) {
+    const auto v = u64(key);
+    if (v >= static_cast<std::uint64_t>(count)) throw SaveError(key + " out of range");
+    return static_cast<decltype(count)>(v);
+  };
+  const auto arsenals = u64("nuclear_count");
+  for (std::size_t i = 0; i < arsenals; ++i) {
+    Arsenal a;
+    a.country = text(key_for("nuclear", i, "country"));
+    a.warheads = positive(key_for("nuclear", i, "warheads"), 1.0e6);
+    a.posture = code(key_for("nuclear", i, "posture"), NuclearPosture::Count);
+    a.program = positive(key_for("nuclear", i, "program"), 1.0);
+    a.pursuing = u64(key_for("nuclear", i, "pursuing")) != 0;
+    a.exposed = u64(key_for("nuclear", i, "exposed")) != 0;
+    s.arsenals.push_back(std::move(a));
+  }
+  const auto warnings = u64("nuclear_warning_count");
+  for (std::size_t i = 0; i < warnings; ++i) {
+    s.warnings.push_back({text(key_for("nuclear_warning", i, "from")),
+                          text(key_for("nuclear_warning", i, "to")),
+                          u64(key_for("nuclear_warning", i, "until"))});
+  }
+  const auto events = u64("nuclear_event_count");
+  for (std::size_t i = 0; i < events; ++i) {
+    s.events.push_back({u64(key_for("nuclear_event", i, "day")),
+                        code(key_for("nuclear_event", i, "kind"), NuclearEventKind::Count),
+                        text(key_for("nuclear_event", i, "country")),
+                        text(key_for("nuclear_event", i, "target")),
+                        text(key_for("nuclear_event", i, "region"))});
+  }
+}
+
+void write_espionage(std::ostream& out, const EspionageState& s, const ReputationState& rep) {
+  out << "spy_network_count=" << s.networks.size() << '\n';
+  for (std::size_t i = 0; i < s.networks.size(); ++i) {
+    const auto& n = s.networks[i];
+    out << key_for("spy_network", i, "owner") << '=' << n.owner << '\n';
+    out << key_for("spy_network", i, "target") << '=' << n.target << '\n';
+    out << key_for("spy_network", i, "reach") << '=' << n.reach << '\n';
+    out << key_for("spy_network", i, "active") << '=' << (n.active ? 1 : 0) << '\n';
+    out << key_for("spy_network", i, "op") << '=' << static_cast<int>(n.op) << '\n';
+    out << key_for("spy_network", i, "op_ends") << '=' << n.op_ends << '\n';
+    out << key_for("spy_network", i, "rest_until") << '=' << n.rest_until << '\n';
+  }
+  out << "spy_service_count=" << s.services.size() << '\n';
+  for (std::size_t i = 0; i < s.services.size(); ++i) {
+    out << key_for("spy_service", i, "country") << '=' << s.services[i].country << '\n';
+    out << key_for("spy_service", i, "skill") << '=' << s.services[i].skill << '\n';
+    out << key_for("spy_service", i, "master") << '=' << (s.services[i].master ? 1 : 0) << '\n';
+  }
+  out << "spy_report_count=" << s.reports.size() << '\n';
+  for (std::size_t i = 0; i < s.reports.size(); ++i) {
+    const auto& r = s.reports[i];
+    out << key_for("spy_report", i, "day") << '=' << r.day << '\n';
+    out << key_for("spy_report", i, "owner") << '=' << r.owner << '\n';
+    out << key_for("spy_report", i, "target") << '=' << r.target << '\n';
+    out << key_for("spy_report", i, "event") << '=' << static_cast<int>(r.event) << '\n';
+    out << key_for("spy_report", i, "op") << '=' << static_cast<int>(r.op) << '\n';
+    out << key_for("spy_report", i, "traced") << '=' << (r.traced ? 1 : 0) << '\n';
+    out << key_for("spy_report", i, "region") << '=' << r.region << '\n';
+  }
+  out << "standing_count=" << rep.records.size() << '\n';
+  for (std::size_t i = 0; i < rep.records.size(); ++i) {
+    const auto& r = rep.records[i];
+    out << key_for("standing", i, "country") << '=' << r.country << '\n';
+    out << key_for("standing", i, "value") << '=' << r.standing << '\n';
+    out << key_for("standing", i, "deed") << '=' << static_cast<int>(r.deed) << '\n';
+    out << key_for("standing", i, "toward") << '=' << r.toward << '\n';
+    out << key_for("standing", i, "day") << '=' << r.day << '\n';
+  }
+}
+
+void read_espionage(const std::unordered_map<std::string, std::string>& map, EspionageState& s,
+                    ReputationState& rep) {
+  s = {};
+  rep = {};
+  const auto text = [&](const std::string& key) { return require_key(map, key); };
+  const auto u64 = [&](const std::string& key) {
+    return parse_u64(require_key(map, key), key.c_str());
+  };
+  const auto code = [&](const std::string& key, auto count) {
+    const auto v = u64(key);
+    if (v >= static_cast<std::uint64_t>(count)) {
+      throw SaveError(key + " out of range");
+    }
+    return static_cast<decltype(count)>(v);
+  };
+  const auto within = [&](const std::string& key, double low) {
+    const double v = parse_f64(require_key(map, key), key.c_str());
+    if (v < low || v > 1.0) {
+      throw SaveError(key + " out of range");
+    }
+    return v;
+  };
+  if (map.contains("spy_network_count")) {
+    const auto networks = u64("spy_network_count");
+    for (std::size_t i = 0; i < networks; ++i) {
+      SpyNetwork n;
+      n.owner = text(key_for("spy_network", i, "owner"));
+      n.target = text(key_for("spy_network", i, "target"));
+      n.reach = within(key_for("spy_network", i, "reach"), 0.0);
+      n.active = u64(key_for("spy_network", i, "active")) != 0;
+      n.op = code(key_for("spy_network", i, "op"), SpyOp::Count);
+      n.op_ends = u64(key_for("spy_network", i, "op_ends"));
+      n.rest_until = u64(key_for("spy_network", i, "rest_until"));
+      s.networks.push_back(std::move(n));
+    }
+    const auto services = u64("spy_service_count");
+    for (std::size_t i = 0; i < services; ++i) {
+      s.services.push_back({text(key_for("spy_service", i, "country")),
+                            within(key_for("spy_service", i, "skill"), 0.0),
+                            u64(key_for("spy_service", i, "master")) != 0});
+    }
+    const auto reports = u64("spy_report_count");
+    for (std::size_t i = 0; i < reports; ++i) {
+      SpyReport r;
+      r.day = u64(key_for("spy_report", i, "day"));
+      r.owner = text(key_for("spy_report", i, "owner"));
+      r.target = text(key_for("spy_report", i, "target"));
+      r.event = code(key_for("spy_report", i, "event"), SpyEvent::Count);
+      r.op = code(key_for("spy_report", i, "op"), SpyOp::Count);
+      r.traced = u64(key_for("spy_report", i, "traced")) != 0;
+      r.region = text(key_for("spy_report", i, "region"));
+      s.reports.push_back(std::move(r));
+    }
+  }
+  if (map.contains("standing_count")) {
+    const auto n = u64("standing_count");
+    for (std::size_t i = 0; i < n; ++i) {
+      StandingRecord r;
+      r.country = text(key_for("standing", i, "country"));
+      r.standing = within(key_for("standing", i, "value"), -1.0);
+      r.deed = code(key_for("standing", i, "deed"), Deed::Count);
+      r.toward = text(key_for("standing", i, "toward"));
+      r.day = u64(key_for("standing", i, "day"));
+      rep.records.push_back(std::move(r));
+    }
   }
 }
 
@@ -541,6 +1052,9 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     // v48: engagements against a region's rebels. v47 saves have none.
     if (const auto rb = map.find(key_for("engagement", i, "rebels")); rb != map.end()) {
       e.rebels = parse_u64(rb->second, "engagement rebels") != 0;
+    }
+    if (const auto pl = map.find(key_for("engagement", i, "place")); pl != map.end()) {
+      e.place = pl->second;
     }
     f.engagements().push_back(std::move(e));
   }
@@ -662,6 +1176,7 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     std::sort(depots.begin(), depots.end());
     depots.erase(std::unique(depots.begin(), depots.end()), depots.end());
   }
+  read_uprisings(map, f);
   if (const auto oc = map.find("occupation_count"); oc != map.end()) {
     const auto n_occ = static_cast<std::size_t>(parse_u64(oc->second, "occupation_count"));
     for (std::size_t i = 0; i < n_occ; ++i) {
@@ -882,6 +1397,18 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
         throw SaveError("government trust_hit out of range");
       }
     }
+    const auto prices_key = key_for("country", i, "domestic_prices");
+    if (map.find(prices_key) != map.end()) {
+      const auto prices = doubles(prices_key, 3);
+      for (const double price : prices) {
+        if (!(price >= 0.0)) {
+          throw SaveError("country domestic_prices out of range");
+        }
+      }
+      c.domestic_food_price = prices[0];
+      c.domestic_energy_price = prices[1];
+      c.domestic_materials_price = prices[2];
+    }
     // Fix log item 20: saves without politics keep Hybrid and even support,
     // unseeded, so they play on as before.
     c.politics = PoliticsState{};
@@ -925,6 +1452,27 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
     if (r.war_damage < 0.0 || r.war_damage > 1.0) {
       throw SaveError("region war_damage out of range");
     }
+    if (const auto it = map.find(key_for("region", i, "grievances")); it != map.end()) {
+      // A save from before a cause was added holds fewer; the rest are 0.
+      const auto parts = split_list(it->second, ',');
+      if (parts.size() > r.grievances.size()) {
+        throw SaveError("region grievances size mismatch");
+      }
+      for (std::size_t k = 0; k < parts.size(); ++k) {
+        r.grievances[k] = parse_f64(parts[k], "region grievances");
+      }
+    }
+    const auto goods_key = key_for("region", i, "goods_yield");
+    if (map.find(goods_key) != map.end()) {
+      const auto yields = doubles(goods_key, r.goods_yield.size());
+      for (std::size_t g = 0; g < yields.size(); ++g) {
+        if (!(yields[g] >= 0.0)) {
+          throw SaveError("region goods_yield out of range");
+        }
+        r.goods_yield[g] = yields[g];
+      }
+      r.goods_yield_set = true;
+    }
   }
 }
 
@@ -961,6 +1509,13 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "capital_region") << '=' << c.capital_region << '\n';
     out << key_for("country", i, "treasury") << '=' << c.treasury << '\n';
     out << key_for("country", i, "debt") << '=' << c.debt << '\n';
+    // D-059: tomorrow's inflation, tax and faction support read a price above
+    // normal. Optional: absent while nothing is short.
+    if (c.domestic_food_price > 1.0 || c.domestic_energy_price > 1.0 ||
+        c.domestic_materials_price > 1.0) {
+      out << key_for("country", i, "domestic_prices") << '=' << c.domestic_food_price << ','
+          << c.domestic_energy_price << ',' << c.domestic_materials_price << '\n';
+    }
     out << key_for("country", i, "debt_repayment") << '=' << c.debt_repayment << '\n';
     out << key_for("country", i, "spending_level") << '=' << c.spending_level << '\n';
     out << key_for("country", i, "tax_rate") << '=' << c.tax_rate << '\n';
@@ -1199,10 +1754,27 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("region", i, "unemployment_offset") << '=' << r.unemployment_offset << '\n';
     out << key_for("region", i, "chronic_unrest") << '=' << r.chronic_unrest << '\n';
     out << key_for("region", i, "war_damage") << '=' << r.war_damage << '\n';
+    // Why it may revolt (D-056), only for regions with something on the books.
+    if (r.grievances != UnrestCauses{}) {
+      out << key_for("region", i, "grievances") << '=';
+      for (std::size_t k = 0; k < r.grievances.size(); ++k) {
+        out << (k ? "," : "") << r.grievances[k];
+      }
+      out << '\n';
+    }
+    // D-059: optional, absent in worlds that were never seeded.
+    if (r.goods_yield_set) {
+      out << key_for("region", i, "goods_yield") << '=' << r.goods_yield[0] << ','
+          << r.goods_yield[1] << ',' << r.goods_yield[2] << '\n';
+    }
   }
   write_inertia(out, world);
   write_forces(out, world.forces());
   write_offers(out, world.offers());
+  write_market(out, world.market());
+  write_espionage(out, world.espionage(), world.reputation());
+  write_nuclear(out, world.nuclear());
+  write_bodies(out, world.bodies());
   return out.str();
 }
 
@@ -1891,6 +2463,10 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
   }
   // else: v2–v46 have no companies, engagements or resource sites
   read_offers(map, world.offers());
+  read_market(map, world.market());
+  read_espionage(map, world.espionage(), world.reputation());
+  read_nuclear(map, world);
+  read_bodies(map, world);
   // Runtime parts (region map, resolver) stay with the live game.
   world.forces().adopt_runtime(sim.world().forces());
 

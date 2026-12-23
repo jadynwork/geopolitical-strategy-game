@@ -1,5 +1,7 @@
 #include "common.hpp"
 
+#include "gsg/ui/ui.hpp"
+
 #include <algorithm>
 #include <array>
 #include <optional>
@@ -346,8 +348,10 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
                     ? "Supply depot built in " + region_name(world, where) + " for " +
                           money_text(per > 0.0 ? r.cost_money / per : 0.0) + "."
                     : std::string(forces_error_text(r.error));
+    } else if (id == k_send_relief) {
+      send_relief(world);
     } else if (id == k_fight) {
-      if (const auto* e = player_engagement(world)) {
+      if (const auto* e = player_engagement(world, selected_)) {
         if (manual_available_) {
           manual_request_ = e->id;
         } else {
@@ -356,7 +360,7 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
         }
       }
     } else if (id == k_auto) {
-      if (const auto* e = player_engagement(world)) {
+      if (const auto* e = player_engagement(world, selected_)) {
         (void)auto_resolve_pending(world, e->id);
         status_ = "Engagement auto-resolved.";
       }
@@ -464,7 +468,11 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     supply_depots_ = f.depots().size();
   }
   const SupplyMap& player_supply = supply_;
-  paint_crisis_borders(image, world, proj); // under the companies
+  // Under the companies. The lanes belong to the globe, not a state's view.
+  refresh_sea_lanes(sea_lanes_, world);
+  const bool show_lanes = !proj.region_view && !proj.site;
+  if (show_lanes) paint_sea_lanes(image, world, proj, sea_lanes_);
+  paint_crisis_borders(image, world, proj);
 
   std::unordered_map<std::string_view, const RegionState*> regions;
   regions.reserve(world.regions().size() * 2);
@@ -876,15 +884,25 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
 
   // Contacts: pending player engagements and fresh battle reports.
   std::unordered_map<std::uint32_t, Pt> contact_at;
-  auto add_contact = [&](const std::string& region, std::uint32_t engagement) {
+  const bool towns_named = scene.flags || proj.detail >= 0.6f;
+  std::vector<Pt> stands;
+  for (const auto& c : scene.companies) stands.push_back(c.ground);
+  const auto towns = uprising_towns(world, proj, stands, towns_named);
+  auto add_contact = [&](const std::string& region, std::uint32_t engagement, const std::string& place) {
     MapSite s;
     Pt q;
-    if (!site_of(region, engagement_key(region, engagement), s) || !proj.project(s.lat, s.lon, q.x, q.y)) {
-      return;
-    }
+    if (!site_of(region, engagement_key(region, engagement), s)) return;
+    // A civil war battle stands at its town.
+    const auto town = std::find_if(towns.begin(), towns.end(), [&](const TownOnMap& t) {
+      return !place.empty() && t.region == region && t.place == place;
+    });
+    // One that is over shows as the town's new colour instead.
+    if (town != towns.end() && !town->marker.fighting) return;
+    if (!proj.project(s.lat, s.lon, q.x, q.y)) return;
     tacmap::ContactMarker k;
     // Region view: the reticle sits up-left of the place name.
-    k.at = scene.flags ? Pt{q.x - 78.f, q.y - 52.f} : Pt{q.x - 70.f, q.y - 6.f};
+    k.at = town != towns.end() ? town->marker.at
+           : scene.flags ? Pt{q.x - 78.f, q.y - 52.f} : Pt{q.x - 70.f, q.y - 6.f};
     contact_at[engagement] = k.at;
     engagement_sites_[engagement] = s;
     scene.contacts.push_back(std::move(k));
@@ -899,12 +917,12 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   };
   for (const auto& e : f.engagements()) {
     if (e.attacker_country != player && e.defender_country != player) continue;
-    add_contact(e.region, e.id);
+    add_contact(e.region, e.id, e.place);
   }
   for (const auto& r : f.recent_reports()) {
     if (r.attacker_country != player && r.defender_country != player) continue;
     if (f.day() > r.day + 2) continue;
-    add_contact(r.region, r.id);
+    add_contact(r.region, r.id, r.place);
   }
   // Sector moves: dashed routes, an attack ending at the contact's reticle.
   for (const auto& r : sector_routes) {
@@ -964,7 +982,32 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     }
   }
 
+  // Regions in revolt: red ground, and who holds each town.
+  if (proj.region_outline) {
+    for (const auto& u : f.uprisings()) {
+      if (u.country != player) continue;
+      tacmap::RegionHighlight h;
+      h.rings = proj.region_outline(u.region);
+      h.side = Side::Enemy;
+      if (!h.rings.empty()) scene.regions.push_back(std::move(h));
+    }
+  }
   marker_hits_ = tacmap::paint_overlay(image, scene);
+  if (!towns.empty() && (scene.flags || proj.detail >= 0.35f)) {
+    std::vector<tacmap::TownMarker> marks;
+    for (const auto& t : towns) marks.push_back(t.marker);
+    std::vector<tacmap::RectF> avoid;
+    for (const auto& h : marker_hits_) avoid.push_back(h.rect);
+    for (const auto& p : stands) avoid.push_back({p.x - 34.f, p.y - 50.f, 68.f, 66.f});
+    tacmap::paint_towns(image, marks, towns_named, avoid,
+                        static_cast<float>(gsg::ui::scale_for_window(image.width(), image.height())));
+  }
+  if (show_lanes) {
+    // Above the companies; the pointer counts unless a badge or panel has it.
+    bool covered = hovered_id_ != 0 || hovered_marker != 0;
+    for (const auto& r : last_panels) covered = covered || in_rect(r, pointer_x_, pointer_y_);
+    paint_strait_notes(image, world, proj, sea_lanes_, covered ? -1000 : pointer_x_, pointer_y_);
+  }
 }
 
 } // namespace gsg::warroom

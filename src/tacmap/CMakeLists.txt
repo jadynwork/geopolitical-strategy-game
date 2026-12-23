@@ -24,6 +24,7 @@ add_library(gsg_tacmap
   src/icons.cpp
   src/overlay.cpp
   src/panels.cpp
+  src/uprising.cpp
 )
 add_library(gsg::tacmap ALIAS gsg_tacmap)
 

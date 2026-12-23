@@ -207,17 +207,22 @@ struct Pair {
     const double days = ai_short ? ai_days[g] : player_days[g];
     const double score =
         OP::k_goods_score + OP::k_goods_urgency * (1.0 - days / OP::k_short_days);
-    if (best && best->score >= score) continue;
     const auto good = static_cast<DealGood>(g);
     const auto& seller = ai_short ? p.player.id : p.ai.id;
     const auto& buyer = ai_short ? p.ai.id : p.player.id;
     if (!resource_deal_open(world, seller, buyer, good)) continue;
+    // Against a month of the player's own use, so no exchange rate comes in.
+    const double month = daily_use_of(world, p.player.id, good) * DiplomacyParams::k_deal_max_days;
+    const double size =
+        month > 0.0 ? plan_resource_deal(world, seller, buyer, good).quantity / month : 0.0;
+    if (size < OP::k_goods_min_size) continue;
     Candidate c;
-    c.score = score;
+    c.score = score + p.relation + OP::k_goods_size * std::min(1.0, size) +
+              (p.neighbour ? OP::k_goods_neighbour : 0.0);
     c.offer.kind = ai_short ? OfferKind::BuyGoods : OfferKind::SellGoods;
     c.offer.reason = ai_short ? OfferReason::Shortage : OfferReason::PlayerShortage;
     c.offer.good = good;
-    best = std::move(c);
+    if (!best || c.score > best->score) best = std::move(c);
   }
   return best;
 }
@@ -225,8 +230,18 @@ struct Pair {
 [[nodiscard]] bool on_cooldown(const OffersState& state, const std::string& country,
                                std::uint64_t day) {
   return std::any_of(state.sent.begin(), state.sent.end(), [&](const OfferRecord& r) {
-    return !r.peace && r.country == country && day < r.day + OP::k_cooldown_days;
+    return r.kind != OfferKind::Peace && r.country == country && day < r.day + OP::k_cooldown_days;
   });
+}
+
+/// Alliances, agreements and goods take turns (best_offer).
+constexpr std::size_t k_sorts = 3;
+[[nodiscard]] constexpr std::size_t sort_of(OfferKind kind) noexcept {
+  switch (kind) {
+    case OfferKind::Alliance: return 0;
+    case OfferKind::TradeAgreement: return 1;
+    default: return 2;
+  }
 }
 
 [[nodiscard]] OfferReason reason_of(PeaceAnswer answer) noexcept {
@@ -246,10 +261,10 @@ void send(OffersState& state, DiploOffer offer) {
   const bool peace = offer.kind == OfferKind::Peace;
   offer.id = state.next_id++;
   std::erase_if(state.sent, [&](const OfferRecord& r) {
-    return (r.country == offer.from && r.peace == peace) ||
+    return (r.country == offer.from && (r.kind == OfferKind::Peace) == peace) ||
            offer.day >= r.day + OP::k_cooldown_days;
   });
-  state.sent.push_back({offer.from, offer.day, peace});
+  state.sent.push_back({offer.from, offer.day, offer.kind});
   const auto at = peace ? std::find_if(state.open.begin(), state.open.end(),
                                        [](const DiploOffer& o) {
                                          return o.kind != OfferKind::Peace;
@@ -264,7 +279,7 @@ void offer_peace_day(WorldState& world, std::uint64_t day) {
   for (const auto& c : world.countries()) {
     if (!world.at_war(world.player_country(), c.id) ||
         std::any_of(state.sent.begin(), state.sent.end(), [&](const OfferRecord& r) {
-          return r.peace && r.country == c.id && day < r.day + OP::k_peace_cooldown_days;
+          return r.kind == OfferKind::Peace && r.country == c.id && day < r.day + OP::k_peace_cooldown_days;
         })) {
       continue;
     }
@@ -295,7 +310,7 @@ bool best_offer(const WorldState& world, DiploOffer& out) {
   std::unordered_map<std::string_view, double> gdp;
   for (const auto& r : world.regions()) gdp[r.country] += r.gdp;
 
-  std::optional<Candidate> best;
+  std::array<std::optional<Candidate>, k_sorts> best;
   for (std::size_t i = 0; i < countries.size(); ++i) {
     const CountryState& ai = countries[i];
     if (i == me || days[i][0] < 0.0 || on_cooldown(world.offers(), ai.id, day) ||
@@ -311,14 +326,34 @@ bool best_offer(const WorldState& world, DiploOffer& out) {
                     gdp[ai.id]};
     for (auto& c : {alliance_offer(world, pair), trade_offer(world, pair),
                     goods_offer(world, pair, days[me], days[i])}) {
-      if (c && (!best || c->score > best->score)) {
-        best = c;
-        best->offer.from = ai.id;
+      if (!c) continue;
+      auto& leader = best[sort_of(c->offer.kind)];
+      if (!leader || c->score > leader->score) {
+        leader = c;
+        leader->offer.from = ai.id;
       }
     }
   }
-  if (!best) return false;
-  out = std::move(best->offer);
+  // Day after the last offer of each sort, 0 when there was none this year.
+  std::array<std::uint64_t, k_sorts> heard{};
+  for (const auto& r : world.offers().sent) {
+    if (r.kind == OfferKind::Peace) continue;
+    auto& last = heard[sort_of(r.kind)];
+    last = std::max(last, r.day + 1);
+  }
+  auto& goods = heard[sort_of(OfferKind::BuyGoods)];
+  if (goods > 0 && day + 1 < goods + OP::k_goods_gap_days) {
+    best[sort_of(OfferKind::BuyGoods)].reset();
+  }
+  std::optional<std::size_t> pick;
+  for (std::size_t s = 0; s < k_sorts; ++s) {
+    if (best[s] && (!pick || heard[s] < heard[*pick] ||
+                    (heard[s] == heard[*pick] && best[s]->score > best[*pick]->score))) {
+      pick = s;
+    }
+  }
+  if (!pick) return false;
+  out = std::move(best[*pick]->offer);
   out.day = day;
   out.day_ends = day + OP::k_open_days;
   return true;
@@ -402,7 +437,7 @@ void apply_offers_day(WorldState& world) noexcept {
     if (day < OP::k_first_day || day % OP::k_weigh_days != 0 ||
         state.open.size() >= OP::k_max_open ||
         std::any_of(state.sent.begin(), state.sent.end(), [&](const OfferRecord& r) {
-          return !r.peace && day < r.day + OP::k_gap_days;
+          return r.kind != OfferKind::Peace && day < r.day + OP::k_gap_days;
         })) {
       return;
     }

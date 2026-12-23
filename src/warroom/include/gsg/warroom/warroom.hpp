@@ -7,6 +7,7 @@
 // the cursor, and a projection from latitude/longitude to the screen.
 
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/sea.hpp"
 #include "gsg/sim/supply.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "gsg/tacmap/overlay.hpp"
@@ -64,6 +65,21 @@ struct MapProjector {
   /// even without sectors: companies get full flag badges at their state
   /// and contested states are drawn as a front.
   bool region_view = false;
+};
+
+/// The player's sea lanes. Who holds the straits is read every frame; the
+/// lanes are worked out again on a new day or when a strait closes or opens.
+struct SeaLaneView {
+  SeaControl control;
+  std::size_t me = 0; // the player's index, or the number of countries
+  const void* map = nullptr;
+  int day = -1;
+  std::uint16_t closed = 0;
+  std::string player;
+  std::vector<double> lanes;    // share of the player's market on each lane
+  std::vector<double> straits;  // and through each strait
+  /// Each lane as a line fine enough to follow the globe.
+  std::vector<std::vector<std::pair<double, double>>> lines;
 };
 
 enum class Command : std::uint8_t {
@@ -169,6 +185,11 @@ private:
   void paint_company(draw::Image& image, const WorldState& world, const Company& co);
   void run_company_button(WorldState& world, int id);
   void paint_reports(draw::Image& image, const WorldState& world);
+  // Civil war (uprising.cpp): the revolt in the region the player picked, or
+  // where the selected company stands; its card; and its Send button.
+  [[nodiscard]] const Uprising* shown_uprising(const WorldState& world) const;
+  void paint_uprising(draw::Image& image, const WorldState& world, const Uprising& u);
+  void send_relief(WorldState& world);
   // Region view: move the selected company to the sector under (x, y) when
   // it lies in the company's own region. False when not a sector move.
   bool sector_move(WorldState& world, int x, int y, const std::string& region);
@@ -211,6 +232,7 @@ private:
   SupplyMap supply_;
   std::uint64_t supply_day_{~std::uint64_t{0}};
   std::size_t supply_depots_{0};
+  SeaLaneView sea_lanes_;
   int hovered_id_ = 0;
   bool panels_ready_ = false;
   tacmap::RectF engagement_rect_{};

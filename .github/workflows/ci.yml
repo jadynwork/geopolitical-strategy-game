@@ -25,7 +25,7 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DGSG_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 4
 
       - name: Test
         run: ctest --test-dir build --output-on-failure -C Release -LE proof
@@ -36,7 +36,7 @@ jobs:
       - name: Standalone data library
         run: |
           cmake -S src/data -B build/data-standalone -DCMAKE_CXX_COMPILER=g++
-          cmake --build build/data-standalone --parallel
+          cmake --build build/data-standalone --parallel 4
           ctest --test-dir build/data-standalone --output-on-failure
 
   linux-proof:
@@ -53,7 +53,7 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DGSG_BUILD_TESTS=ON
 
       - name: Build the headless runner
-        run: cmake --build build --config Release --parallel --target gsg_headless
+        run: cmake --build build --config Release --parallel 4 --target gsg_headless
 
       - name: Inertia proof scenario
         run: ctest --test-dir build --output-on-failure -C Release -R "^proof_${{ matrix.scenario }}$"
@@ -76,7 +76,7 @@ jobs:
           for lib in ${{ matrix.group }}; do
             echo "::group::src/$lib"
             cmake -S src/$lib -B build/$lib -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
-            cmake --build build/$lib --parallel
+            cmake --build build/$lib --parallel 4
             ctest --test-dir build/$lib --output-on-failure
             echo "::endgroup::"
           done

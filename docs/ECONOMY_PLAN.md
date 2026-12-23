@@ -272,13 +272,12 @@ country that starts 0.3 points under its band edge is always near the edge.
 
 Known limits, not fixed here:
 
-- **Cash drain.** Calibration sets primary spending near balance, but interest
-  is paid from cash. Dominica's treasury falls by its interest bill (about 5%
-  of GDP a year) until it is empty. Only then does borrowing add to debt, so
-  the debt ratio moves late and in steps. A financing rule that borrows each
-  settlement to cover a deficit would make the calibration's debt-stability
-  assumption hold from the start. That changes cash flow for every country, so
-  it is a separate change.
+- **Cash drain.** Fixed (D-063). A deficit used to come out of cash until the
+  treasury was empty, and only then add to debt. It is now borrowed each day
+  while cash is under the reserve (`k_starting_cash_share`, 5% of GDP), and a
+  surplus fills the reserve before it repays debt. The reserve shrinks to zero
+  as debt climbs 5% over its start (`k_reserve_debt_drift`). The debt-stability
+  assumption of the calibration holds from the start.
 - **Output gap.** Chad's (TCD) output runs about 3% above potential in its
   second month, and its unemployment falls to zero. The five-year floor
   allows it (the lower of the start and 2%, less 2 points, clamped at zero). The
@@ -362,8 +361,8 @@ Left open:
   UN Comtrade), which the statistics pack does not have yet.
 - **The two older trade systems.** The relation-gated resource trade (physical
   food, energy, materials stocks, priced in treasury units) and the sector
-  goods trade (placeholder `k_net_export_rate`) still run. On the roster both
-  are near zero at default sliders. Stage 6 (sectors and supply chains) should
+  goods trade (placeholder `k_net_export_rate`) still run. Since D-059 new
+  games have real importers and exporters, so the resource trade is busy. Stage 6 (sectors and supply chains) should
   replace them; resource deals should then be priced with each side's real
   exchange rate. Balance D-007 (trade payments in budget units) is still to be
   checked then.

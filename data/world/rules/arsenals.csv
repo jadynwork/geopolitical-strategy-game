@@ -1,0 +1,14 @@
+# Starting nuclear arsenals (D-052): military stockpile in 2026, retired
+# warheads left out. Estimates: Federation of American Scientists (Kristensen,
+# Korda, Johns, Knight-Boyle and Norris), Status of World Nuclear Forces 2026,
+# as published by Our World in Data (CC BY 4.0), retrieved 2026-12-22.
+country,warheads
+RUS,4400
+USA,3700
+CHN,620
+FRA,290
+GBR,225
+IND,190
+PAK,170
+ISR,90
+PRK,60

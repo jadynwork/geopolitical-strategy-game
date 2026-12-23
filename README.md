@@ -20,7 +20,7 @@ rasterizer are written in this repo.
 - **The globe.** A DirectX 12 globe with real colour and elevation, country
   borders and first-level region borders (`R`), and a sun and planets behind
   it. Drag to rotate, wheel to zoom, click a country or region to inspect it.
-- **Run your country.** Pages for Globe, Policy, Military, Diplomacy and Trade.
+- **Run your country.** Pages for the map, Policy, Military, Diplomacy and the Market.
   The overview shows sourced figures with their source tag, graphs over time
   (population, budget, approval, treasury), a "why did this change" cash-flow
   panel, and the daily causes of unrest. Policy sliders cover every spending,
@@ -35,7 +35,9 @@ rasterizer are written in this repo.
 - **Unrest and rebellion.** Unrest moves through five stages: grumbling,
   protests, strikes and riots, insurgency and civil war. Harsh tax rises and
   spending cuts lead to protests and then revolt. Rebels take their share of
-  the army and can be fought, and a region can secede.
+  the army, locals join them, and the region is fought over town by town, on
+  the map and in squad battles. Fixing what drove people to it drains their
+  support. If they take every town the region can secede.
 - **Diplomacy.** Stances, relations, alliances, sanctions, aid, war and peace.
   Countries with a reason come to you with offers of their own: an alliance, a
   trade agreement, goods one of you is short of, or peace.
@@ -43,6 +45,10 @@ rasterizer are written in this repo.
   with what it will do or why it is closed right now.
 - **Peace settlements.** Captured land is occupied until a peace settles it:
   pick region by region what changes hands, and the rest goes back.
+- **A market.** Buy and sell food, energy and materials, weapons and vehicles,
+  licences to build a design, trainers, and whole companies for hire. Who deals
+  with you and at what price depends on your relations, and a seller you fall
+  out with stops sending spare parts. AI countries trade on the same rules.
 - **Trade between countries.** Trade agreements pay both treasuries and warm
   relations every day; one-off government deals sell or buy food, energy and
   materials and add goodwill. Money that crosses a border keeps its dollar value.
@@ -80,7 +86,7 @@ The plan has nine phases. Each one ends with something you can run.
 | 1 | World data and the globe: 195 countries, their regions, sourced statistics, the 3D globe | Done |
 | 2 | First playable slice: pick a country, panels and graphs, levers, unrest to secession, save and reload | Done |
 | 3 | Deeper country: debt, rates, supply chains, laws, cause-chain views | Partly built. Laws exist as a mechanism but are not in play yet. Labour and wages (economy stage 4) and R&D capital (stage 7) are planned |
-| 4 | The world acts: trade, diplomacy, sanctions, alliances, AI countries | Partly built. AI countries set budgets; AI goals and espionage are not started |
+| 4 | The world acts: trade, diplomacy, sanctions, alliances, AI countries | Partly built. AI countries set budgets, make offers, start crises, spy on the player, weigh nuclear weapons and vote in the UN Security Council |
 | 5 | War, strategic layer: forces, procurement, marching, capture, auto-resolve | Partly built |
 | 6 | Tactical land battles wired to the strategic map | Partly built |
 | 7 | Tactical air and naval | Not started |

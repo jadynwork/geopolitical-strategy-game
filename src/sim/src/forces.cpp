@@ -3,6 +3,8 @@
 #include "forces_detail.hpp"
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/equipment.hpp"
+#include "gsg/sim/goods.hpp"
+#include "gsg/sim/market.hpp"
 #include "gsg/sim/rules.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/supply.hpp"
@@ -11,9 +13,11 @@
 #include "gsg/sim/world_state.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/crisis.hpp"
+#include "gsg/sim/sea.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -198,18 +202,6 @@ constexpr double k_earth_km = 6371.0;
   const double troops =
       ForcesParams::k_garrison_troops * (0.3 + 0.7 * clamp01(c->readiness)) * scale;
   return static_cast<int>(std::lround(troops));
-}
-
-/// Rebel fighters a rebelling region puts in the field: the garrison scale
-/// from the rebels' own strength (2 points = one full garrison), at a
-/// militia's middling readiness. 0 when the region has no rebel force.
-[[nodiscard]] int rebel_troops(const RegionState& region) noexcept {
-  if (!region.rebelling || !(region.rebel_strength > 0.0)) {
-    return 0;
-  }
-  double scale = region.rebel_strength / 2.0;
-  scale = scale < 0.25 ? 0.25 : (scale > 2.0 ? 2.0 : scale);
-  return static_cast<int>(std::lround(ForcesParams::k_garrison_troops * 0.65 * scale));
 }
 
 ForceSide side_from_company(const WorldState& w, const Company& c) {
@@ -524,8 +516,12 @@ void remove_dead_companies(WorldState& w) {
   if (gone.empty()) return;
   cs.erase(std::remove_if(cs.begin(), cs.end(), dead), cs.end());
   for (const auto& c : gone) {
-    f.fallen().push_back({f.day(), c.owner, c.name, c.region, c.experience, c.battles, c.wins});
-    settle_arsenal(w, c.owner);
+    // A hired company is its own country's loss, and far from its people.
+    const auto* hired = w.market().find(c.id);
+    const std::string home = hired ? hired->home : c.owner;
+    f.fallen().push_back({f.day(), home, c.name, c.region, c.experience, c.battles, c.wins});
+    settle_arsenal(w, home);
+    if (hired) continue;
     const auto tier = company_tier(c);
     if (tier < CompanyTier::Veteran) continue;
     const bool elite = tier == CompanyTier::Elite;
@@ -781,7 +777,38 @@ std::shared_ptr<RegionMap> load_region_map(const std::string& path) {
   }
   std::ostringstream buf;
   buf << in.rdbuf();
-  return parse_region_map(buf.str());
+  auto map = parse_region_map(buf.str());
+  // Its towns, from the file next to it (absent in small test worlds).
+  const auto slash = path.find_last_of("/\\");
+  const std::string dir = slash == std::string::npos ? std::string{} : path.substr(0, slash + 1);
+  if (std::ifstream towns(dir + "region_towns.csv", std::ios::binary); towns) {
+    std::ostringstream text;
+    text << towns.rdbuf();
+    add_region_towns(*map, text.str());
+  }
+  // Its sea lanes, likewise.
+  if (std::ifstream lanes(dir + "sea_lanes.csv", std::ios::binary); lanes) {
+    std::ostringstream text;
+    text << lanes.rdbuf();
+    map->sea = parse_sea_map(text.str(), *map);
+  }
+  return map;
+}
+
+void add_region_towns(RegionMap& map, std::string_view text) {
+  bool header = true;
+  for (const auto raw : split(text, '\n')) {
+    const auto line = trim(raw);
+    if (line.empty() || line.front() == '#') continue;
+    if (std::exchange(header, false) && line.substr(0, 9) == "region_id") continue;
+    const auto cols = split(line, ',');
+    if (cols.size() != 4) {
+      throw std::runtime_error("region_towns: expected 4 columns");
+    }
+    const auto i = map.index(trim(cols[0]));
+    if (i == k_no_region) continue;
+    map.regions[i].towns.push_back({std::string(trim(cols[1])), to_double(cols[2]), to_double(cols[3])});
+  }
 }
 
 double region_output_scale(const RegionGeo& geo) noexcept {
@@ -890,6 +917,8 @@ void ForcesState::clear() noexcept {
   crisis_outcomes_.clear();
   war_goals_.clear();
   depots_.clear();
+  uprisings_.clear();
+  uprising_events_.clear();
   arsenals_.clear();
   licences_.clear();
   fallen_.clear();
@@ -948,6 +977,7 @@ ForcesError check_own_region(const WorldState& w, std::string_view country, std:
 ForcesError check_refit(const WorldState& w, const Company* c) {
   if (!c) return ForcesError::UnknownCompany;
   if (c->engagement != 0) return ForcesError::InCombat;
+  if (w.market().find(c->id)) return ForcesError::NotOwner;  // hired: not ours to change
   return check_own_region(w, c->owner, c->region);
 }
 
@@ -1280,15 +1310,14 @@ double company_speed_km_day(const WorldState& world, const Company& c) noexcept 
   double energy = 1.0;
   if (armour) {
     double stock = 0.0;
-    int owned = 0;
+    double reference = 0.0;
     for (const auto& reg : world.regions()) {
       if (reg.country == c.owner) {
         stock += reg.energy;
-        ++owned;
+        reference += army_reference_stock(reg, &RegionState::energy);
       }
     }
-    const double coverage =
-        owned > 0 ? clamp01(stock / (owned * EconomyParams::k_default_resource_stock)) : 1.0;
+    const double coverage = reference > 0.0 ? clamp01(stock / reference) : 1.0;
     energy = ForcesParams::k_armour_energy_floor +
              (1.0 - ForcesParams::k_armour_energy_floor) * coverage;
   }
@@ -1375,21 +1404,35 @@ EngagementInput engagement_input(const WorldState& world, const Engagement& e) {
     if (const auto* g = map->find(e.region)) in.terrain = g->terrain;
   }
   in.seed = e.seed;
+  if (!e.place.empty()) {
+    // Civil war: the fight is in the streets of a town.
+    in.place = e.place;
+    in.terrain = Terrain::Urban;
+  }
   const auto& f = world.forces();
-  if (const auto* a = f.find_company(e.attacker)) in.attacker = side_from_company(world, *a);
-  if (e.defender != 0) {
-    if (const auto* d = f.find_company(e.defender)) in.defender = side_from_company(world, *d);
-  } else if (e.rebels) {
+  const auto rebel_side = [&] {
     ForceSide g;
     const auto* r = region_by_id(world, e.region);
     g.name = (r ? r->name : e.region) + " rebels";
     g.troops = e.garrison_troops;
-    g.vehicles = 0;
+    // The soldiers who changed sides brought vehicles and training with them.
+    // An Uprising (named place) is the only kind that organises.
+    g.vehicles = r && !e.place.empty() ? rebel_vehicles(*r) : 0;
     g.defense = e.garrison_troops / 25.0;
     g.attack = e.garrison_troops / 35.0;
-    g.quality01 = 0.35;
+    g.quality01 = r && !e.place.empty() ? rebel_quality(*r) : CivilWarParams::k_militia_quality;
     g.morale01 = 0.75;
-    in.defender = g;
+    return g;
+  };
+  if (const auto* a = f.find_company(e.attacker)) {
+    in.attacker = side_from_company(world, *a);
+  } else if (e.rebels) {
+    in.attacker = rebel_side();
+  }
+  if (e.defender != 0) {
+    if (const auto* d = f.find_company(e.defender)) in.defender = side_from_company(world, *d);
+  } else if (e.rebels) {
+    in.defender = rebel_side();
   } else {
     ForceSide g;
     g.country = e.defender_country;
@@ -1425,6 +1468,8 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
   rep.defender_country = e.defender_country;
   rep.outcome = out;
   rep.day = f.day();
+  rep.rebels = e.rebels;
+  rep.place = e.place;
 
   Company* atk = f.find_company(e.attacker);
   Company* def = e.defender ? f.find_company(e.defender) : nullptr;
@@ -1438,6 +1483,9 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     if (out.attacker_squad_known) atk->lead_squad = out.attacker_squad;
     rep.attacker_promoted = record_battle(*atk, e.region, out.winner == EngagementWinner::Attacker,
                                           gain(out.attacker_experience_gain));
+  } else if (e.rebels) {
+    const auto* r = region_by_id(world, e.region);
+    rep.attacker_name = (r ? r->name : e.region) + " rebels";
   }
   if (def) {
     rep.defender_name = def->name;
@@ -1529,14 +1577,28 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
   // leave the rebel force; securing ground calms the region, losing to the
   // rebels emboldens them. The region never changes hands here.
   if (e.rebels) {
+    // The rebels may be on either side (civil_war.hpp).
+    const bool rebels_attacked = e.attacker == 0;
+    const Company* own = rebels_attacked ? def : atk;
+    const bool decided = out.winner != EngagementWinner::Inconclusive;
+    const bool owner_won = decided && attacker_won != rebels_attacked;
+    const int rebels_killed = rebels_attacked ? out.attacker_killed : out.defender_killed;
+    // Holding a town the rebels threw themselves at secures all of it that
+    // they did not take.
+    const double secured = rebels_attacked ? 1.0 - clamp01(out.territory_secured01)
+                                           : clamp01(out.territory_secured01);
+    if (decided && !e.place.empty()) {
+      settle_place(world, e.region, e.place, owner_won && own && own->troops > 0);
+    }
+    begin_regroup(f, e.region, rebels_attacked ? out.attacker_killed + out.attacker_wounded
+                                              : out.defender_killed + out.defender_wounded);
     for (auto& r : world.regions()) {
       if (r.id != e.region) continue;
-      r.rebel_strength = std::max(0.0, r.rebel_strength - out.defender_killed *
+      r.rebel_strength = std::max(0.0, r.rebel_strength - rebels_killed *
                                                               ForcesParams::k_strength_per_soldier);
-      if (attacker_won && atk && atk->troops > 0) {
-        r.unrest = clamp01(r.unrest - ForcesParams::k_secure_unrest_relief *
-                                          clamp01(out.territory_secured01));
-      } else if (out.winner == EngagementWinner::Defender) {
+      if (owner_won && own && own->troops > 0) {
+        r.unrest = clamp01(r.unrest - ForcesParams::k_secure_unrest_relief * secured);
+      } else if (decided && !owner_won) {
         r.unrest = clamp01(r.unrest + ForcesParams::k_rebel_win_unrest);
       }
       // P2d (D-019 reopened): the destruction of the fight turns people
@@ -1705,7 +1767,7 @@ namespace {
 
 void start_engagement(WorldState& world, Company& atk, std::uint32_t defender_id,
                       const std::string& defender_country, int garrison,
-                      bool rebels = false) {
+                      bool rebels = false, std::string place = {}) {
   auto& f = world.forces();
   Engagement e;
   e.id = f.next_engagement_id();
@@ -1717,6 +1779,7 @@ void start_engagement(WorldState& world, Company& atk, std::uint32_t defender_id
   e.defender_country = defender_country;
   e.garrison_troops = garrison;
   e.rebels = rebels;
+  e.place = std::move(place);
   e.seed = mix64(f.day() * 0x100000001B3ULL ^ hash_text(atk.region) ^ e.id);
   e.day_started = f.day();
   atk.engagement = e.id;
@@ -1730,6 +1793,29 @@ void start_engagement(WorldState& world, Company& atk, std::uint32_t defender_id
   e.awaiting_player = !f.auto_resolve_player() && !player.empty() &&
                       (atk.owner == player || defender_country == player);
   f.engagements().push_back(e);
+}
+
+/// The rebels of a region assault the place its owner's company holds.
+void start_rebel_attack(WorldState& world, Company& def, int fighters, std::string place) {
+  auto& f = world.forces();
+  Engagement e;
+  e.id = f.next_engagement_id();
+  f.set_counters(f.next_company_id(), e.id + 1, f.day());
+  e.region = def.region;
+  e.attacker = 0;
+  e.defender = def.id;
+  e.defender_country = def.owner;
+  e.garrison_troops = fighters;
+  e.rebels = true;
+  e.place = std::move(place);
+  e.seed = mix64(f.day() * 0x100000001B3ULL ^ hash_text(def.region) ^ e.id);
+  e.day_started = f.day();
+  def.engagement = e.id;
+  def.path.clear();
+  stop_site_move(def);
+  const auto& player = world.player_country();
+  e.awaiting_player = !f.auto_resolve_player() && !player.empty() && def.owner == player;
+  f.engagements().push_back(std::move(e));
 }
 
 void march(WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx) {
@@ -1785,7 +1871,7 @@ void march(WorldState& world, const std::unordered_map<std::string_view, std::si
       // Entering enemy ground, the owner's own rebel ground, or meeting
       // enemies stops the march.
       if (world.at_war(c.owner, owner)) break;
-      if (owner == c.owner && rebel_troops(world.regions()[it->second]) > 0) break;
+      if (owner == c.owner && rebel_troops(f, world.regions()[it->second]) > 0) break;
       bool hostile = false;
       for (const auto& o : f.companies()) {
         if (o.region == c.region && o.id != c.id && world.at_war(c.owner, o.owner)) {
@@ -1827,17 +1913,20 @@ void detect_contact(WorldState& world,
       }
       continue;
     }
-    if (region.country == a.owner && rebel_troops(region) > 0) {
+    if (region.country == a.owner && rebel_troops(f, region) > 0) {
       // The owner's company is on rebel ground: it fights the rebels, one
       // engagement at a time per region.
-      bool busy = false;
-      for (const auto& e : f.engagements()) {
-        if (e.region == a.region && e.defender == 0) {
-          busy = true;
-          break;
-        }
+      const bool busy = std::any_of(
+          f.engagements().begin(), f.engagements().end(),
+          [&](const Engagement& e) { return e.rebels && e.region == a.region; });
+      if (busy) continue;
+      auto plan = plan_rebel_contact(world, region, a);
+      if (plan.kind == RebelContact::RebelsAttack) {
+        start_rebel_attack(world, a, rebel_troops(f, region), std::move(plan.place));
+      } else if (plan.kind == RebelContact::OwnerAttacks) {
+        start_engagement(world, a, 0, std::string{}, rebel_troops(f, region), true,
+                         std::move(plan.place));
       }
-      if (!busy) start_engagement(world, a, 0, std::string{}, rebel_troops(region), true);
       continue;
     }
     if (region.country != a.owner && world.at_war(a.owner, region.country)) {
@@ -2078,15 +2167,16 @@ std::optional<WarDeclaration> ai_war_decision(
 }
 
 /// D-055: an AI country lives by the same rules. It refills battered
-/// companies, favors its best one, and in peace gives that one the modern
-/// sets its industry can build, one unit type at a time.
+/// companies, favors its best one, and gives that one modern sets, one unit
+/// type at a time: what its industry can build in peace, what it bought
+/// abroad at any time.
 void ai_tend_companies(WorldState& world, const std::string& country, bool at_war) {
   auto& f = world.forces();
   std::uint32_t best = 0;
   double best_experience = -1.0;
   std::vector<std::uint32_t> own;
   for (const auto& c : f.companies()) {
-    if (c.owner != country) continue;
+    if (c.owner != country || world.market().find(c.id)) continue;
     own.push_back(c.id);
     if (c.experience > best_experience) {
       best_experience = c.experience;
@@ -2101,23 +2191,24 @@ void ai_tend_companies(WorldState& world, const std::string& country, bool at_wa
       (void)refill_company(world, id);
     }
   }
-  if (at_war) return;
   const auto* owner = world.find_country(country);
   const double per_musd = money_per_musd(world, country);
-  double top_cost = 0.0;
+  double top_cost = -1.0;  // sets it has bought cost nothing to issue
   UnitKind top = UnitKind::Rifle;
   for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
     const auto kind = static_cast<UnitKind>(k);
     const auto& next = equipment_of(kind, k_generation_modern);
     if (next.generation != k_generation_modern) continue;
     const auto q = refit_quote(world, best, kind, next.id);
+    // At war it only hands out sets it already has.
+    if (at_war && q.from_stock < q.sets) continue;
     if (q.error == ForcesError::None && q.cost_musd > top_cost &&
         owner->treasury > q.cost_musd * per_musd * CompanyParams::k_ai_gear_reserve) {
       top_cost = q.cost_musd;
       top = kind;
     }
   }
-  if (top_cost > 0.0) {
+  if (top_cost >= 0.0) {
     (void)refit_company(world, best, top, equipment_of(top, k_generation_modern).id);
   }
 }
@@ -2223,6 +2314,8 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         (void)develop_site(world, c2.id, best_region, best_kind);
       }
     }
+    // A threat against it, or against an ally it can protect (crisis.hpp).
+    ai_answer_crises(world, country.id);
     // War: an AI with a reason may declare, rarely (fix log item 8).
     if (!at_war_any && map) {
       if (const auto d = ai_war_decision(world, idx, country, ci)) {
@@ -2244,7 +2337,7 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
       int strongest = 0;
       for (const auto& r : world.regions()) {
         if (r.country != country.id) continue;
-        const int troops = rebel_troops(r);
+        const int troops = rebel_troops(f, r);
         if (troops > strongest) {
           strongest = troops;
           target = r.id;
@@ -2454,7 +2547,7 @@ void apply_forces_day(WorldState& world) noexcept {
     struct Goods {
       double food{0.0};
       double energy{0.0};
-      int regions{0};
+      double food_reference{0.0};
       double food_need{0.0};
       double fuel_need{0.0};
     };
@@ -2465,12 +2558,11 @@ void apply_forces_day(WorldState& world) noexcept {
       if (it == goods.end()) continue;
       it->second.food += std::max(0.0, r.food);
       it->second.energy += std::max(0.0, r.energy);
-      ++it->second.regions;
+      it->second.food_reference += army_reference_stock(r, &RegionState::food);
     }
     const auto fed = [&](const Goods& g) {
-      if (g.regions == 0) return 1.0;
-      return clamp01(g.food / (ForcesParams::k_army_short_coverage *
-                               EconomyParams::k_default_resource_stock * g.regions));
+      if (!(g.food_reference > 0.0)) return 1.0;
+      return clamp01(g.food / (ForcesParams::k_army_short_coverage * g.food_reference));
     };
 
     // D-055: each country trains only so much a day, shared among its

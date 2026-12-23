@@ -1,5 +1,6 @@
 #include "gsg/game/diplomacy.hpp"
 
+#include "gsg/game/market.hpp"
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
@@ -7,7 +8,9 @@
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/report.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/text/utf8.hpp"
 #include "gsg/ui/cause_list.hpp"
@@ -93,6 +96,31 @@ void show_actions(gsg::ui::PlayHud& hud, bool foreign, bool wartime, bool sancti
   show(hud.aid_btn, foreign);
 }
 
+/// What the world thinks of the player's word, and the last thing that hurt it.
+[[nodiscard]] gsg::ui::MeterView reputation_view(const gsg::WorldState& world,
+                                                 const std::string& me) {
+  const auto* record = gsg::standing_record(world, me);
+  const double standing = record ? record->standing : 0.0;
+  gsg::ui::MeterView view;
+  view.level = standing;
+  view.value = standing <= -0.5    ? "Pariah"
+               : standing <= -0.25 ? "Distrusted"
+               : standing <= -0.05 ? "Damaged"
+               : standing >= 0.25  ? "Respected"
+                                   : "Clean";
+  view.tone = standing <= -0.25   ? TextStyle::Bad
+              : standing <= -0.05 ? TextStyle::Warning
+              : standing >= 0.25  ? TextStyle::Good
+                                  : TextStyle::Body;
+  if (record) {
+    view.note = std::string(gsg::deed_text(record->deed));
+    view.trend = standing < 0.0 ? gsg::ui::Trend::UpGood : gsg::ui::Trend::DownBad;
+  } else {
+    view.note = "You keep your word";
+  }
+  return view;
+}
+
 /// With no other country picked: who the player fights, stands with and should
 /// watch.
 void show_overview(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
@@ -120,6 +148,7 @@ void show_overview(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     lines.emplace_back("Sanctions on " + name_list(sanctions), TextStyle::Body);
   }
   gsg::ui::set_diplo_lines(hud, lines);
+  gsg::ui::set_meter(hud, hud.diplo_reputation, reputation_view(world, me));
   (void)hud.ui.set_label_text(hud.diplo_status,
                               "Click a country on the map to deal with it");
 }
@@ -183,6 +212,21 @@ void show_target(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   }
   if (world.sanctioning(me, target.id)) {
     lines.emplace_back("You have sanctions on them", TextStyle::Warning);
+  }
+  if (gsg::nuclear_power(world, target.id)) {
+    const double risk = gsg::strike_risk(world, target.id);
+    lines.emplace_back(risk > 0.0 ? format_percent(risk) +
+                                        " risk a month that they use nuclear weapons"
+                                  : "They have nuclear weapons",
+                       risk > 0.0 ? TextStyle::Bad : TextStyle::Warning);
+  }
+  if (!wartime) {
+    if (const auto deed = gsg::judge_war(world, me, target.id); deed != gsg::Deed::Count) {
+      lines.emplace_back(deed == gsg::Deed::AttackedPartner
+                             ? "Attacking a partner would ruin your reputation"
+                             : "Attacking without cause would hurt your reputation",
+                         TextStyle::Muted);
+    }
   }
   // AI governments legislate too; show what the target has in force.
   std::string laws;
@@ -387,6 +431,7 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                foreign && world.allied(me, target->id));
   gsg::ui::set_content_visible(hud, hud.diplo_swatch, foreign);
   gsg::ui::set_meter_visible(hud, hud.diplo_stance, foreign);
+  gsg::ui::set_meter_visible(hud, hud.diplo_reputation, !foreign && !me.empty());
   if (!foreign) {
     for (const auto& meter : hud.diplo_exhaustion) {
       gsg::ui::set_meter_visible(hud, meter, false);
@@ -405,25 +450,9 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
 
 namespace {
 
-/// The good a resource deal moves, and whether the player sells it.
-struct Deal {
-  gsg::DealGood good;
-  bool sell;
-  const char* name;
-};
-
-[[nodiscard]] std::optional<Deal> deal_of(gsg::DiploAction action) {
-  using A = gsg::DiploAction;
-  using G = gsg::DealGood;
-  switch (action) {
-    case A::SellFood: return Deal{G::Food, true, "food"};
-    case A::SellEnergy: return Deal{G::Energy, true, "energy"};
-    case A::SellMaterials: return Deal{G::Materials, true, "materials"};
-    case A::BuyFood: return Deal{G::Food, false, "food"};
-    case A::BuyEnergy: return Deal{G::Energy, false, "energy"};
-    case A::BuyMaterials: return Deal{G::Materials, false, "materials"};
-    default: return std::nullopt;
-  }
+/// Selling or buying goods, which the Market page handles.
+[[nodiscard]] bool moves_goods(gsg::DiploAction action) noexcept {
+  return action >= gsg::DiploAction::SellFood && action <= gsg::DiploAction::BuyMaterials;
 }
 
 /// What an open action does, in a few words.
@@ -432,11 +461,6 @@ struct Deal {
   using A = gsg::DiploAction;
   const bool allied = world.allied(me.id, target);
   const auto money = [&](double units) { return format_money(treasury_musd(world, me, units)); };
-  if (const auto deal = deal_of(option.action)) {
-    const auto plan = deal->sell ? gsg::plan_resource_deal(world, me.id, target, deal->good)
-                                 : gsg::plan_resource_deal(world, target, me.id, deal->good);
-    return deal->sell ? "Earns " + money(plan.proceeds) : "Costs " + money(plan.price);
-  }
   switch (option.action) {
     case A::ImproveRelations: return "They slowly warm to you";
     case A::StopImproving: return allied ? "Ends the alliance" : "Back to neutral";
@@ -444,7 +468,8 @@ struct Deal {
     case A::ProposeTradePact:
       return "Earns " + money(world.trade_pact_yearly_income(me.id, target)) + " a year";
     case A::CancelTradePact:
-      return "Loses " + money(world.trade_pact_yearly_income(me.id, target)) + " a year";
+      return "Loses " + money(world.trade_pact_yearly_income(me.id, target)) +
+             " a year, hurts your reputation";
     case A::SendAid: {
       const double aid =
           std::min(std::max(0.0, me.treasury),
@@ -453,10 +478,13 @@ struct Deal {
       return "Costs " + money(aid) + ", wins goodwill";
     }
     case A::ProposeAlliance: return "They will accept";
-    case A::LeaveAlliance: return "Ends the alliance";
+    case A::LeaveAlliance: return "Ends the alliance, hurts your reputation";
     case A::ImposeSanctions: return "Trade stops, relations sour";
     case A::LiftSanctions: return "Trade can start again";
-    case A::DeclareWar: return "Ends trade and any alliance";
+    case A::DeclareWar:
+      return gsg::judge_war(world, me.id, target) == gsg::Deed::Count
+                 ? "Ends trade and any alliance"
+                 : "Ends trade, hurts your reputation";
     case A::MakePeace: {
       const auto terms = gsg::best_terms(world, me.id, target);
       const auto occupied = gsg::occupied_between(world, me.id, target);
@@ -500,6 +528,18 @@ std::vector<gsg::ui::CountryMenuEntry> country_menu_entries(const gsg::WorldStat
   }
   const bool wartime = world.at_war(me->id, target);
   for (const auto& option : gsg::diplomacy_options(world, me->id, target)) {
+    // Buying and selling happens on the Market page, one line for all of it.
+    if (moves_goods(option.action)) {
+      if (option.action == gsg::DiploAction::SellFood && world.can_trade(me->id, target)) {
+        gsg::ui::CountryMenuEntry market;
+        market.label = "Open the market";
+        market.enabled = true;
+        market.action = k_open_market_action;
+        market.detail = "Buy from them or sell to them";
+        out.push_back(std::move(market));
+      }
+      continue;
+    }
     // Goodwill and harsh words mean nothing to a country you are fighting.
     if (wartime && (option.action == gsg::DiploAction::SendAid ||
                     option.action == gsg::DiploAction::Denounce ||
@@ -550,10 +590,6 @@ std::string country_action_text(const gsg::WorldState& world, const std::string&
     return result.message;
   }
   const std::string them = name_of(world, target);
-  if (const auto deal = deal_of(action)) {
-    return std::string(deal->sell ? "Sold " : "Bought ") + deal->name +
-           (deal->sell ? " to " : " from ") + them;
-  }
   return action == gsg::DiploAction::SendAid ? "Aid sent to " + them : result.message;
 }
 

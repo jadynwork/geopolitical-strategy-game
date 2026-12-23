@@ -186,7 +186,7 @@ std::optional<WidgetId> Ui::hit_test(int x, int y) const noexcept {
   y = to_layout(y);
   const Widget* best = nullptr;
   for (const auto& w : widgets_) {
-    if (!w.visible || !w.bounds.contains(x, y)) {
+    if (!w.visible || w.click_through || !w.bounds.contains(x, y)) {
       continue;
     }
     if (!best) {
