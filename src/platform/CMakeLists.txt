@@ -84,6 +84,13 @@ endif()
 # Windows executable: CPU shaded globe presented via DX12 texture copy.
 add_executable(gsg_blank WIN32
   src/blank_main.cpp
+  src/game_app.cpp
+  src/menu_screens.cpp
+  src/play_screen.cpp
+  src/play_draw.cpp
+  src/battle_layer.cpp
+  src/globe_scene.cpp
+  src/startup.cpp
   src/map_render.cpp
   src/region_view.cpp
   src/state_overlays.cpp

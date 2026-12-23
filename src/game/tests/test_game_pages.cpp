@@ -1,9 +1,13 @@
 // Page contents that need a live world: the country menu, the start screens and
 // the politics line.
 #include "gsg/data/loader.hpp"
+#include "gsg/game/market.hpp"
 #include "gsg/game/menus.hpp"
 #include "gsg/game/play_pages.hpp"
+#include "gsg/sim/market.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/simulation.hpp"
+#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/text/raster.hpp"
 
 #include <algorithm>
@@ -51,6 +55,125 @@ void test_country_menu(gsg::WorldState& world) {
   expect(!entry(menu, A::SendAid) && !entry(menu, A::SellFood) && !entry(menu, A::ProposeAlliance),
          "closed and pointless actions are left out");
   (void)world.set_war("USA", "FRA", false);
+}
+
+void test_market(gsg::WorldState world) {
+  using Click = gsg::ui::MarketClick;
+  using W = Click::What;
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  const auto& page = hud.market;
+  const auto text = [&](gsg::ui::WidgetId id) { return hud.ui.find(id)->text; };
+  const auto hidden = [&](gsg::ui::WidgetId id) {
+    return std::find(hud.content_hidden.begin(), hud.content_hidden.end(), id) !=
+           hud.content_hidden.end();
+  };
+  gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Trade);
+  MarketFocus focus;
+  focus.aisle = MarketAisle::Troops;
+
+  // The country menu leads here with that country first.
+  const auto menu = country_menu_entries(world, "CAN");
+  expect(std::any_of(menu.begin(), menu.end(),
+                     [](const auto& e) { return e.action == k_open_market_action; }),
+         "the country menu opens the market");
+  expect(world.set_trade_pact("USA", "CAN", true), "a trade agreement is signed");
+  focus.partner = "CAN";
+  refresh_market(hud, world, focus);
+  expect(text(page.rows[0].who) == "Canada" && !hidden(page.rows[0].button),
+         "a partner's company is for hire");
+
+  const double before = world.find_country("USA")->treasury;
+  expect(!click_market(world, focus, {W::Row, 0}).empty(), "hiring says what happened");
+  expect(world.market().hired.size() == 1 && world.find_country("USA")->treasury < before,
+         "the company is hired and paid for");
+  refresh_market(hud, world, focus);
+  expect(!hidden(page.deals[0].text) && text(page.deals[0].text).ends_with("from Canada"),
+         "the contract is listed");
+  expect(!click_market(world, focus, {W::Deal, 0}).empty() && world.market().hired.empty(),
+         "a hired company can be sent home");
+
+  // Without the agreement the row says what is missing.
+  (void)world.set_trade_pact("USA", "CAN", false);
+  const double stance = world.stance_toward("CAN", "USA");
+  (void)world.set_stance("CAN", "USA", 0.0);
+  (void)world.set_stance("USA", "CAN", 0.0);
+  refresh_market(hud, world, focus);
+  expect(hidden(page.rows[0].button) && text(page.rows[0].reason) == "Needs a trade agreement",
+         "a closed row says what would open it");
+  expect(click_market(world, focus, {W::Row, 0}).empty() && world.market().hired.empty(),
+         "a closed row does nothing");
+  (void)world.set_stance("CAN", "USA", stance);
+
+  // Goods: one click moves them and the money.
+  focus = {};
+  (void)click_market(world, focus, {W::Aisle, static_cast<std::size_t>(MarketAisle::Goods)});
+  expect(focus.aisle == MarketAisle::Goods, "an aisle is opened");
+  refresh_market(hud, world, focus);
+  if (!hidden(page.rows[0].button)) {
+    const double money = world.find_country("USA")->treasury;
+    expect(click_market(world, focus, {W::Row, 0}).starts_with("Bought food from "),
+           "buying says what was bought");
+    expect(world.find_country("USA")->treasury < money, "and it is paid for");
+  } else {
+    expect(false, "somebody sells food");
+  }
+  expect(click_market(world, focus, {W::More, 0}).empty(), "More only turns the page");
+
+  // Equipment: bought at a markup from the start, and listed until it comes.
+  auto& industry = world.find_country("CHN")->inertia;
+  industry.seeded = true;
+  industry.industrial_depth = industry.mass = 0.7;
+  focus = {};
+  expect(focus.aisle == MarketAisle::Gear, "the page opens on weapons and vehicles");
+  refresh_market(hud, world, focus);
+  expect(!hidden(page.items[5].button) && !hidden(page.rows[0].button), "modern sets are for sale");
+  expect(click_market(world, focus, {W::Row, 0}).starts_with("Ordered 3 sets of modern"),
+         "ordering says what was ordered");
+  expect(world.market().orders.size() == 1, "the order is on its way");
+  refresh_market(hud, world, focus);
+  expect(text(page.deals[0].text).starts_with("3 x Modern"), "and is listed under what is agreed");
+  world.market().orders.clear();
+
+  // A vehicle somebody designed is a row on the card of its type.
+  const auto design =
+      gsg::design_spec("CHN", {gsg::UnitKind::Tank, gsg::k_generation_modern, 5, 3, 2}, 1);
+  world.forces().designs().push_back({design.id, "CHN", 1.0, false});
+  focus.item = 2;
+  refresh_market(hud, world, focus);
+  expect(text(page.items[2].name) == "Modern tanks" &&
+             text(page.rows[0].what).starts_with("3 x " + design.name + ", +"),
+         "the best design heads the list");
+  expect(click_market(world, focus, {W::Row, 0}).starts_with("Ordered 3 sets of " + design.name),
+         "and can be ordered");
+  world.market().orders.clear();
+
+  // Technology: closed to strangers, with the reason.
+  (void)click_market(world, focus, {W::Aisle, static_cast<std::size_t>(MarketAisle::Tech)});
+  refresh_market(hud, world, focus);
+  expect(hidden(page.rows[0].button) && text(page.rows[0].reason) == "Needs an alliance",
+         "licences are for allies");
+
+  // Every aisle, buying and selling, says something for each card.
+  for (std::size_t aisle = 0; aisle < gsg::ui::k_market_aisles; ++aisle) {
+    for (const auto side : {W::Buy, W::Sell}) {
+      (void)click_market(world, focus, {W::Aisle, aisle});
+      (void)click_market(world, focus, {side, 0});
+      refresh_market(hud, world, focus);
+      for (const auto& item : page.items) {
+        expect(hidden(item.button) || (!text(item.have).empty() && !text(item.from).empty()),
+               "a card says what you have and who deals");
+      }
+      expect(!hidden(page.rows[0].who) || !text(page.none).empty(), "an empty counter says why");
+    }
+  }
+
+  using B = gsg::MarketBlock;
+  for (int b = static_cast<int>(B::War); b <= static_cast<int>(B::TooMany); ++b) {
+    for (const bool selling : {false, true}) {
+      const auto why = market_block_text(static_cast<B>(b), selling);
+      expect(!why.empty() && why.size() <= 32, "each reason is short");
+    }
+  }
 }
 
 void test_offers(gsg::WorldState& world) {
@@ -344,6 +467,222 @@ void test_start_screens() {
          "the last page only goes back");
 }
 
+/// The Intelligence topic, from building a network to hearing how an operation
+/// went.
+void test_intel_card() {
+  namespace ui = gsg::ui;
+  const std::string data = GSG_DATA_ROOT_DIR;
+  const auto loaded = gsg::data::load_world(data + "/world/roster/countries.gsd",
+                                            data + "/world/roster/regions.gsd");
+  gsg::Simulation sim{};
+  sim.load_world_data(*loaded.world);
+  auto& world = sim.world();
+  (void)world.seed_starting_programs({});
+  expect(world.set_player_country("BEL"), "player country is set");
+  auto& f = world.forces();
+  f.set_counters(1, 1, 400);
+  world.find_country("BEL")->treasury = 1.0e9;
+  world.find_country("BEL")->government.political_capital = 3.0;
+  auto hud = ui::build_play_hud(1280, 720);
+  std::optional<PlaceSelection> none;
+  PlaceSelection picked;
+  picked.place.found = true;
+  picked.place.iso = "NLD";
+  const std::optional<PlaceSelection> dutch = picked;
+  const auto& card = hud.topic_card;
+  const auto text = [&](ui::WidgetId id) { return hud.ui.find(id)->text; };
+  IntelFocus focus;
+
+  expect(!click_intel(hud, world, focus, card.actions[0].button), "nothing to click yet");
+  expect(click_intel(hud, world, focus, hud.topic_buttons[1]) &&
+             hud.topic == ui::DiploTopic::Intelligence,
+         "the strip opens the topic");
+  refresh_intel(hud, world, none, focus);
+  expect(text(card.title) == "Intelligence" && focus.orders.empty(), "the service, no orders");
+  refresh_intel(hud, world, dutch, focus);
+  expect(text(card.title) == "Netherlands" && focus.orders.size() == 1, "one thing to do");
+  expect(click_intel(hud, world, focus, card.actions[0].button) &&
+             gsg::find_network(world, "BEL", "NLD"),
+         "the button builds a network");
+  refresh_intel(hud, world, dutch, focus);
+  expect(text(card.reply) == focus.reply && !focus.reply.empty(), "the card answers");
+  expect(focus.orders.size() == 5 && !hud.ui.find(card.actions[2].button)->visible,
+         "operations wait for reach");
+
+  // Early warning, then an operation and its news.
+  world.espionage().networks[0].reach = 0.6;
+  f.grievances().push_back({"NLD", "BEL", gsg::WarReason::BorderHostility, 0.5});
+  refresh_intel(hud, world, dutch, focus);
+  expect(text(card.lines[0].text) == "They are preparing a crisis: about 60 days",
+         "a network warns before the crisis");
+  expect(!refresh_intel_notice(hud, world), "no news yet");
+  ui::set_play_tab(hud, ui::PlayTab::Diplomacy);
+  expect(hud.ui.find(card.actions[2].button)->visible, "sabotage is open");
+  expect(click_intel(hud, world, focus, card.actions[2].button) &&
+             world.espionage().networks[0].op == gsg::SpyOp::Sabotage,
+         "the third button sabotages");
+  refresh_intel(hud, world, dutch, focus);
+  expect(focus.orders.size() == 1, "busy agents take no more orders");
+  f.set_counters(1, 1, 460);
+  gsg::apply_espionage_day(world);
+  expect(!world.espionage().reports.empty() && refresh_intel_notice(hud, world),
+         "the tag says how it went");
+  refresh_intel(hud, world, none, focus);
+  expect(text(card.meters[2].label) == "Netherlands", "the overview lists the network");
+}
+
+/// The Nuclear topic: a program, a warning, and the two clicks a strike takes.
+void test_nuclear_card() {
+  namespace ui = gsg::ui;
+  const std::string data = GSG_DATA_ROOT_DIR;
+  const auto loaded = gsg::data::load_world(data + "/world/roster/countries.gsd",
+                                            data + "/world/roster/regions.gsd");
+  gsg::Simulation sim{};
+  sim.load_world_data(*loaded.world);
+  auto& world = sim.world();
+  (void)world.seed_starting_programs({});
+  expect(world.set_player_country("DEU"), "player country is set");
+  world.forces().set_counters(1, 1, 400);
+  auto* me = world.find_country("DEU");
+  me->treasury = 1.0e9;
+  me->government.political_capital = 9.0;
+  me->inertia.industrial_depth = 0.6;
+  auto hud = ui::build_play_hud(1280, 720);
+  std::optional<PlaceSelection> none;
+  PlaceSelection picked;
+  picked.place.found = true;
+  picked.place.iso = "FRA";
+  const std::optional<PlaceSelection> french = picked;
+  const auto& card = hud.topic_card;
+  const auto text = [&](ui::WidgetId id) { return hud.ui.find(id)->text; };
+  using Order = NuclearFocus::Order;
+  NuclearFocus focus;
+  ui::set_diplo_topic(hud, ui::DiploTopic::Nuclear);
+  refresh_nuclear(hud, world, none, focus);
+  expect(text(card.meters[1].label) == "Russia" && text(card.meters[1].value) == "4,400",
+         "the largest arsenal leads the list");
+  expect(focus.orders == std::vector<Order>{Order::Start}, "a program can start");
+  expect(click_nuclear(hud, world, focus, card.actions[0].button) &&
+             gsg::find_arsenal(world, "DEU"),
+         "the button starts it");
+  refresh_nuclear(hud, world, none, focus);
+  expect(text(card.meters[1].label) == "Your program" && !focus.reply.empty(), "it has a meter");
+  expect(!refresh_nuclear_notice(hud, world), "and stays secret");
+
+  for (auto& a : world.nuclear().arsenals) {
+    if (a.country == "DEU") a = {"DEU", 50.0, gsg::NuclearPosture::Hold, 0.0, false, true};
+  }
+  refresh_nuclear(hud, world, french, focus);
+  expect(text(card.title) == "France" && focus.orders == std::vector<Order>{Order::Warn},
+         "no strike in peace");
+  expect(world.set_war("DEU", "FRA", true), "war starts");
+  refresh_nuclear(hud, world, french, focus);
+  expect(focus.orders.size() == 2 && text(card.actions[1].effect) == "They will answer in kind",
+         "it says who answers");
+  expect(click_nuclear(hud, world, focus, card.actions[1].button) &&
+             world.nuclear().events.empty(),
+         "one click launches nothing");
+  refresh_nuclear(hud, world, french, focus);
+  expect(text(card.actions[1].button) == "Confirm the strike", "it asks again");
+  refresh_nuclear(hud, world, none, focus);
+  refresh_nuclear(hud, world, french, focus);
+  expect(text(card.actions[1].button) == "Launch a nuclear strike", "looking away calls it off");
+  (void)click_nuclear(hud, world, focus, card.actions[1].button);
+  refresh_nuclear(hud, world, french, focus);
+  (void)click_nuclear(hud, world, focus, card.actions[1].button);
+  expect(world.nuclear().events.size() == 2 && refresh_nuclear_notice(hud, world),
+         "the second click launches, and the world hears");
+}
+
+/// The UN, IMF topic: a case, a vote the player lobbies, sanctions, a loan.
+void test_bodies_card() {
+  namespace ui = gsg::ui;
+  const std::string data = GSG_DATA_ROOT_DIR;
+  const auto loaded = gsg::data::load_world(data + "/world/roster/countries.gsd",
+                                            data + "/world/roster/regions.gsd");
+  gsg::Simulation sim{};
+  sim.load_world_data(*loaded.world);
+  auto& world = sim.world();
+  (void)world.seed_starting_programs({});
+  expect(world.set_player_country("DEU"), "player country is set");
+  auto* me = world.find_country("DEU");
+  me->treasury = 1.0e9;
+  me->government.political_capital = 9.0;
+  auto hud = ui::build_play_hud(1280, 720);
+  const std::optional<PlaceSelection> none;
+  PlaceSelection picked;
+  picked.place.found = true;
+  picked.place.iso = "IRN";
+  const std::optional<PlaceSelection> iran = picked;
+  const auto& card = hud.topic_card;
+  const auto text = [&](ui::WidgetId id) { return hud.ui.find(id)->text; };
+  using Order = BodiesFocus::Order;
+  BodiesFocus focus;
+  ui::set_diplo_topic(hud, ui::DiploTopic::Bodies);
+  refresh_bodies(hud, world, none, focus);
+  expect(text(card.title) == "UN Security Council" && text(card.seats[4].text) == "USA",
+         "the overview shows the council");
+  expect(text(card.meters[0].value) == "None" && focus.orders == (std::vector<Order>{Order::Run, Order::Loan}),
+         "a clean country can run for a seat");
+  expect(!refresh_bodies_notice(hud, world), "nothing to tell yet");
+  refresh_bodies(hud, world, iran, focus);
+  expect(focus.orders.empty() && text(card.meters[0].note) == "They have done nothing wrong",
+         "no case, nothing to ask for");
+
+  gsg::NuclearEvent strike;
+  strike.kind = gsg::NuclearEventKind::Struck;
+  strike.country = "IRN";
+  strike.target = "ISR";
+  world.nuclear().events.push_back(strike);
+  refresh_bodies(hud, world, iran, focus);
+  expect(focus.orders == (std::vector<Order>{Order::Condemn, Order::Sanction, Order::Authorise}) &&
+             text(card.meters[2].note) == "Passes",
+         "with one it says how each vote would go");
+  expect(click_bodies(hud, world, focus, card.actions[1].button) && world.bodies().floor.size() == 1,
+         "the button brings it to the council");
+  refresh_bodies(hud, world, none, focus);
+  expect(text(card.title) == "Sanctions on Iran" && text(card.meters[0].label) == "Votes for",
+         "the overview turns to the vote");
+  world.forces().set_counters(1, 1, gsg::WorldBodiesParams::k_floor_days);
+  gsg::apply_world_bodies_day(world);
+  expect(refresh_bodies_notice(hud, world), "the player is told to join");
+  refresh_bodies(hud, world, iran, focus);
+  expect(!focus.orders.empty() && focus.orders.back() == Order::Join, "and can on the card");
+  expect(click_bodies(hud, world, focus, card.actions[focus.orders.size() - 1].button) &&
+             world.sanctioning("DEU", "IRN"),
+         "the button joins them");
+
+  me->treasury = 0.0;
+  refresh_bodies(hud, world, none, focus);
+  expect(focus.orders.back() == Order::Loan &&
+             click_bodies(hud, world, focus, card.actions[focus.orders.size() - 1].button) &&
+             me->treasury > 0.0,
+         "a country in need gets its loan");
+  me->spending_level = 0.9;
+  refresh_bodies(hud, world, none, focus);
+  expect(text(card.meters[1].label) == "IMF loan" &&
+             text(card.meters[1].note) == "Taxes 50% or more, spending 45% or less",
+         "the terms show when they are not met");
+}
+
+/// Reputation on the overview, and the price of an unprovoked war.
+void test_reputation(gsg::WorldState& world) {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  const std::optional<PlaceSelection> none;
+  refresh_diplomacy(hud, world, none);
+  const auto value = [&] { return hud.ui.find(hud.diplo_reputation.value)->text; };
+  expect(value() == "Clean", "a new game starts with a clean name");
+  gsg::record_deed(world, "USA", gsg::Deed::AttackedPartner, "CAN");
+  refresh_diplomacy(hud, world, none);
+  expect(value() == "Distrusted" &&
+             hud.ui.find(hud.diplo_reputation.note)->text == "Attacked a partner",
+         "it says what was done");
+  world.reputation().records.clear();
+  const auto menu = country_menu_entries(world, "DEU");
+  expect(entry(menu, gsg::DiploAction::DeclareWar)->detail == "Ends trade, hurts your reputation",
+         "the menu warns first");
+}
+
 }  // namespace
 
 int main() {
@@ -351,6 +690,9 @@ int main() {
   (void)gsg::text::load_font_file((data + "/fonts/Inter-Variable.ttf").c_str());
   test_start_screens();
   test_crisis_card();
+  test_intel_card();
+  test_nuclear_card();
+  test_bodies_card();
   const auto loaded = gsg::data::load_world(data + "/world/roster/countries.gsd",
                                             data + "/world/roster/regions.gsd");
   if (!loaded.ok() || !loaded.world) {
@@ -361,6 +703,9 @@ int main() {
   sim.load_world_data(*loaded.world);
   expect(sim.world().set_player_country("USA"), "player country is set");
   test_country_menu(sim.world());
+  test_reputation(sim.world());
+  gsg::seed_starting_forces(sim.world());
+  test_market(sim.world());
   test_offers(sim.world());
   test_politics_line(sim.world());
   (void)sim.world().seed_starting_programs({});

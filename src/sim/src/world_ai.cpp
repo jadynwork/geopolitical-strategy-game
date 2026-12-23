@@ -105,6 +105,7 @@ GovernmentPersonality country_personality(const CountryState& country) noexcept 
 }
 
 void WorldState::apply_ai_governments() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   const auto neighbours = land_neighbours(*this);
   for (std::size_t ci = 0; ci < countries_.size(); ++ci) {
     auto& country = countries_[ci];
@@ -123,10 +124,7 @@ void WorldState::apply_ai_governments() noexcept {
     int growth_samples = 0;
     double drop_sum = 0.0;
     int owned = 0;
-    for (const auto& region : regions_) {
-      if (region.country != country.id) {
-        continue;
-      }
+    for (const auto& region : owned_regions.of(country)) {
       ++owned;
       unemployment_sum += clamp01(region.unemployment);
       const double population = region.population > 0.0 ? region.population : 0.0;
@@ -158,7 +156,7 @@ void WorldState::apply_ai_governments() noexcept {
     } else if (owned > 0 && drop_sum > 0.0) {
       growth = -(drop_sum / owned_d);
     }
-    const double national_gdp = national_gdp_of(regions_, country.id);
+    const double national_gdp = national_gdp_of(owned_regions.of(country), country.id);
     if (national_gdp > 0.0) {
       growth += country.period.gdp_trend / national_gdp;
     }
@@ -250,13 +248,7 @@ void WorldState::apply_ai_governments() noexcept {
       }
     }
 
-    bool fighting = false;
-    for (const auto& other : countries_) {
-      if (other.id != country.id && at_war(country.id, other.id)) {
-        fighting = true;
-        break;
-      }
-    }
+    const bool fighting = at_war_at(ci);
 
     const double job_need = larger_of(unemployment_pressure, weak_growth);
     const double care_need = larger_of(unemployment_pressure, disapproval);

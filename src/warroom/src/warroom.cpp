@@ -1,5 +1,7 @@
 #include "common.hpp"
 
+#include "gsg/ui/ui.hpp"
+
 #include <algorithm>
 #include <array>
 #include <optional>
@@ -138,23 +140,133 @@ void WarRoom::run_command(WorldState& world, Command c) {
       status_ = "Select one of your companies first.";
       return;
     }
-    reinforce_mode_ = true;
-    raise_open_ = true;
-    resources_open_ = false;
+    toggle_card(Command::Reinforce);
     basket_ = UnitCounts{};
     basket_[static_cast<std::size_t>(UnitKind::Rifle)] = 1;
     return;
   case Command::Raise:
-    reinforce_mode_ = false;
-    raise_open_ = !raise_open_;
-    if (raise_open_) resources_open_ = false;
-    return;
   case Command::Resources:
-    resources_open_ = !resources_open_;
-    if (resources_open_) raise_open_ = false;
+  case Command::Design:
+    toggle_card(c);
+    return;
+  case Command::Company:
+    if (!own) {
+      status_ = "Select one of your companies first.";
+      return;
+    }
+    toggle_card(c);
     return;
   case Command::Count:
     return;
+  }
+}
+
+void WarRoom::toggle_card(Command c) {
+  const bool raise = c == Command::Raise && !(raise_open_ && !reinforce_mode_);
+  const bool reinforce = c == Command::Reinforce;
+  const bool resources = c == Command::Resources && !resources_open_;
+  const bool company = c == Command::Company && !company_open_;
+  const bool design = c == Command::Design && !design_open_;
+  raise_open_ = raise || reinforce;
+  reinforce_mode_ = reinforce;
+  resources_open_ = resources;
+  company_open_ = company;
+  design_open_ = design;
+}
+
+GearChoice WarRoom::raise_gear(const WorldState& world) const {
+  if (raise_generation_ < k_generation_next) return gear_of_generation(raise_generation_);
+  // The newest design of each vehicle, and standard gear for the rest.
+  GearChoice gear{};
+  for (const auto& d : world.forces().designs()) {
+    const auto* s = d.owner == world.player_country() && design_ready(world, d.id) ? find_equipment(d.id) : nullptr;
+    if (s) gear[static_cast<std::size_t>(s->unit)] = d.id;
+  }
+  return gear;
+}
+
+void WarRoom::run_design_button(WorldState& world, int id) {
+  const std::string player = world.player_country();
+  if (id >= k_design_chip) {
+    const auto list = designs_of(world, player, design_.unit);
+    const auto at = static_cast<std::size_t>(id - k_design_chip);
+    if (at < list.size()) design_id_ = design_id_ == list[at]->id ? std::string{} : list[at]->id;
+    return;
+  }
+  if (id == k_design_action && !design_id_.empty()) {
+    const auto* s = find_equipment(design_id_);
+    if (s && retire_design(world, design_id_)) status_ = s->name + " is no longer built. Those in service stay.";
+    design_id_.clear();
+    return;
+  }
+  design_id_.clear();
+  if (id == k_design_action) {
+    const auto r = start_design(world, player, design_);
+    const auto* d = current_design(world, player);
+    const auto* s = r.error == ForcesError::None && d ? find_equipment(d->id) : nullptr;
+    status_ = s ? "Your engineers start on the " + s->name + "." : std::string(forces_error_text(r.error));
+  } else if (id >= k_design_trait) {
+    std::array<int*, 3> traits{&design_.firepower, &design_.armor, &design_.speed};
+    const int slot = id - k_design_trait;
+    const auto at = static_cast<std::size_t>(slot / 2);
+    if (at >= traits.size()) return;
+    const bool plus = slot % 2 == 1;
+    if (plus && (*traits[at] >= k_design_trait_max ||
+                 design_.points() >= design_points(world, player, design_.generation))) {
+      return;
+    }
+    *traits[at] = std::max(1, *traits[at] + (plus ? 1 : -1));
+  } else if (id >= k_design_generation) {
+    design_.generation = id - k_design_generation;
+    // A generation with fewer points takes them off the strongest trait.
+    const int most = std::max(3, design_points(world, player, design_.generation));
+    while (design_.points() > most) {
+      int& top = design_.firepower >= std::max(design_.armor, design_.speed) ? design_.firepower
+                 : design_.armor >= design_.speed                            ? design_.armor
+                                                                             : design_.speed;
+      --top;
+    }
+  } else {
+    design_.unit = static_cast<UnitKind>(id - k_design_kind);
+  }
+}
+
+void WarRoom::run_company_button(WorldState& world, int id) {
+  const auto* co = world.forces().find_company(selected_);
+  if (!co || co->owner != world.player_country()) return;
+  const std::string name = co->name;
+  const double per = money_per_musd(world, co->owner);
+  auto spent = [&](const PurchaseResult& r) { return money_text(per > 0.0 ? r.cost_money / per : 0.0); };
+  if (id == k_favor) {
+    const bool on = !co->favored;
+    (void)set_favored(world, selected_, on);
+    status_ = on ? name + " now gets your best recruits and training." : name + " gets an even share again.";
+  } else if (id == k_refill) {
+    const auto r = refill_company(world, selected_);
+    status_ = r.error == ForcesError::None ? "Recruits join " + name + " for " + spent(r) + "."
+                                           : std::string(forces_error_text(r.error));
+  } else if (id == k_refit_action) {
+    if (refit_for_ != selected_) return;
+    const auto* spec = find_equipment(refit_id_);
+    const auto r = refit_company(world, selected_, refit_kind_, refit_id_, true);
+    status_ = r.error == ForcesError::None && spec ? name + " trains with its new gear: " + spec->name + "."
+                                                   : std::string(forces_error_text(r.error));
+    refit_for_ = 0;
+  } else {
+    const int slot = id - k_gear_base;
+    const auto kind = static_cast<UnitKind>(slot / k_gear_stride);
+    const auto choices = gear_choices(world, *co, kind);
+    const auto at = static_cast<std::size_t>(slot % k_gear_stride);
+    if (at >= choices.size()) return;
+    // Picking what it already has drops the pending choice.
+    const auto error = refit_quote(world, selected_, kind, choices[at]->id, true).error;
+    if (error != ForcesError::None && error != ForcesError::NotEnoughMoney) {
+      refit_for_ = 0;
+      return;
+    }
+    refit_for_ = selected_;
+    refit_kind_ = kind;
+    refit_id_ = choices[at]->id;
   }
 }
 
@@ -167,9 +279,13 @@ bool WarRoom::on_key(WorldState& world, char key) {
   case 'W': case 'w': run_command(world, Command::Waypoint); return true;
   case 'C': case 'c': run_command(world, Command::Raise); return true;
   case 'G': case 'g': run_command(world, Command::Resources); return true;
+  case 'K': case 'k': run_command(world, Command::Company); return true;
+  case 'N': case 'n': run_command(world, Command::Design); return true;
   case 27:
-    if (armed_ || raise_open_ || resources_open_ || selected_ != 0) {
+    if (armed_ || raise_open_ || resources_open_ || design_open_ || selected_ != 0) {
       armed_.reset();
+      company_open_ = false;
+      design_open_ = false;
       raise_open_ = false;
       resources_open_ = false;
       selected_ = 0;
@@ -258,7 +374,8 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
         if (r.error == ForcesError::None) raise_open_ = false;
       } else {
         const auto where = buy_region(world);
-        const auto r = purchase_company(world, world.player_country(), where, basket_);
+        const auto r = purchase_company(world, world.player_country(), where, basket_, {},
+                                        raise_gear(world));
         if (r.error == ForcesError::None) {
           selected_ = r.company;
           const auto* co = world.forces().find_company(r.company);
@@ -270,6 +387,12 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
           status_ = std::string(forces_error_text(r.error));
         }
       }
+    } else if (id > k_generation_tab && id <= k_generation_tab + k_generation_next) {
+      raise_generation_ = id - k_generation_tab;
+    } else if (id >= k_design_kind) {
+      run_design_button(world, id);
+    } else if (id == k_favor || id == k_refill || id == k_refit_action || id >= k_gear_base) {
+      run_company_button(world, id);
     } else if (id == k_close_raise) {
       raise_open_ = false;
     } else if (id == k_close_res) {
@@ -291,8 +414,10 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
                     ? "Supply depot built in " + region_name(world, where) + " for " +
                           money_text(per > 0.0 ? r.cost_money / per : 0.0) + "."
                     : std::string(forces_error_text(r.error));
+    } else if (id == k_send_relief) {
+      send_relief(world);
     } else if (id == k_fight) {
-      if (const auto* e = player_engagement(world)) {
+      if (const auto* e = player_engagement(world, selected_)) {
         if (manual_available_) {
           manual_request_ = e->id;
         } else {
@@ -301,7 +426,7 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
         }
       }
     } else if (id == k_auto) {
-      if (const auto* e = player_engagement(world)) {
+      if (const auto* e = player_engagement(world, selected_)) {
         (void)auto_resolve_pending(world, e->id);
         status_ = "Engagement auto-resolved.";
       }
@@ -339,9 +464,8 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     res.consumed = true;
     if (it->id < 0) {
       // HQ badge: open the raise card.
-      raise_open_ = true;
-      resources_open_ = false;
-      reinforce_mode_ = false;
+      raise_open_ = false;
+      toggle_card(Command::Raise);
       return res;
     }
     selected_ = static_cast<std::uint32_t>(it->id);
@@ -408,6 +532,11 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     supply_depots_ = f.depots().size();
   }
   const SupplyMap& player_supply = supply_;
+  // Under the companies. The lanes belong to the globe, not a state's view.
+  refresh_sea_lanes(sea_lanes_, world);
+  const bool show_lanes = !proj.region_view && !proj.site;
+  if (show_lanes) paint_sea_lanes(image, world, proj, sea_lanes_);
+  paint_crisis_borders(image, world, proj);
 
   std::unordered_map<std::string_view, const RegionState*> regions;
   regions.reserve(world.regions().size() * 2);
@@ -819,15 +948,25 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
 
   // Contacts: pending player engagements and fresh battle reports.
   std::unordered_map<std::uint32_t, Pt> contact_at;
-  auto add_contact = [&](const std::string& region, std::uint32_t engagement) {
+  const bool towns_named = scene.flags || proj.detail >= 0.6f;
+  std::vector<Pt> stands;
+  for (const auto& c : scene.companies) stands.push_back(c.ground);
+  const auto towns = uprising_towns(world, proj, stands, towns_named);
+  auto add_contact = [&](const std::string& region, std::uint32_t engagement, const std::string& place) {
     MapSite s;
     Pt q;
-    if (!site_of(region, engagement_key(region, engagement), s) || !proj.project(s.lat, s.lon, q.x, q.y)) {
-      return;
-    }
+    if (!site_of(region, engagement_key(region, engagement), s)) return;
+    // A civil war battle stands at its town.
+    const auto town = std::find_if(towns.begin(), towns.end(), [&](const TownOnMap& t) {
+      return !place.empty() && t.region == region && t.place == place;
+    });
+    // One that is over shows as the town's new colour instead.
+    if (town != towns.end() && !town->marker.fighting) return;
+    if (!proj.project(s.lat, s.lon, q.x, q.y)) return;
     tacmap::ContactMarker k;
     // Region view: the reticle sits up-left of the place name.
-    k.at = scene.flags ? Pt{q.x - 78.f, q.y - 52.f} : Pt{q.x - 70.f, q.y - 6.f};
+    k.at = town != towns.end() ? town->marker.at
+           : scene.flags ? Pt{q.x - 78.f, q.y - 52.f} : Pt{q.x - 70.f, q.y - 6.f};
     contact_at[engagement] = k.at;
     engagement_sites_[engagement] = s;
     scene.contacts.push_back(std::move(k));
@@ -842,12 +981,12 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   };
   for (const auto& e : f.engagements()) {
     if (e.attacker_country != player && e.defender_country != player) continue;
-    add_contact(e.region, e.id);
+    add_contact(e.region, e.id, e.place);
   }
   for (const auto& r : f.recent_reports()) {
     if (r.attacker_country != player && r.defender_country != player) continue;
     if (f.day() > r.day + 2) continue;
-    add_contact(r.region, r.id);
+    add_contact(r.region, r.id, r.place);
   }
   // Sector moves: dashed routes, an attack ending at the contact's reticle.
   for (const auto& r : sector_routes) {
@@ -907,7 +1046,32 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     }
   }
 
+  // Regions in revolt: red ground, and who holds each town.
+  if (proj.region_outline) {
+    for (const auto& u : f.uprisings()) {
+      if (u.country != player) continue;
+      tacmap::RegionHighlight h;
+      h.rings = proj.region_outline(u.region);
+      h.side = Side::Enemy;
+      if (!h.rings.empty()) scene.regions.push_back(std::move(h));
+    }
+  }
   marker_hits_ = tacmap::paint_overlay(image, scene);
+  if (!towns.empty() && (scene.flags || proj.detail >= 0.35f)) {
+    std::vector<tacmap::TownMarker> marks;
+    for (const auto& t : towns) marks.push_back(t.marker);
+    std::vector<tacmap::RectF> avoid;
+    for (const auto& h : marker_hits_) avoid.push_back(h.rect);
+    for (const auto& p : stands) avoid.push_back({p.x - 34.f, p.y - 50.f, 68.f, 66.f});
+    tacmap::paint_towns(image, marks, towns_named, avoid,
+                        static_cast<float>(gsg::ui::scale_for_window(image.width(), image.height())));
+  }
+  if (show_lanes) {
+    // Above the companies; the pointer counts unless a badge or panel has it.
+    bool covered = hovered_id_ != 0 || hovered_marker != 0;
+    for (const auto& r : last_panels) covered = covered || in_rect(r, pointer_x_, pointer_y_);
+    paint_strait_notes(image, world, proj, sea_lanes_, covered ? -1000 : pointer_x_, pointer_y_);
+  }
 }
 
 } // namespace gsg::warroom

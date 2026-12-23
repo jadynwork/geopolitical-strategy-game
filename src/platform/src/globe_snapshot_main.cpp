@@ -26,6 +26,7 @@
 #include "gsg/globe/highlight.hpp"
 #include "gsg/globe/map_view.hpp"
 #include "gsg/globe/mesh.hpp"
+#include "gsg/globe/shared_border.hpp"
 #include "gsg/globe/solar.hpp"
 #include "gsg/render/globe_gpu.hpp"
 #include "gsg/terrain/synth.hpp"
@@ -63,6 +64,7 @@ struct View {
   bool region = false;  ///< Open the region view (states and provinces)
   bool companies = false;  // stage the war room over this view
   bool damage = false;     // sample war damage and tired companies (overlay check)
+  bool crisis = false;     // Russia threatens Finland (the player)
 };
 
 // Globe views, then the region view across biomes.
@@ -81,6 +83,9 @@ constexpr View k_views[] = {
     {"08c_region_texas_companies", 31.5, -98.5, 0.07f, true, true},
     {"09c_region_ukraine_companies", 49.0, 33.0, 0.12f, true, true},
     {"29_region_ukraine_war_damage", 49.0, 33.0, 0.12f, true, false, true},
+    // A crisis border, on the globe and in the region view.
+    {"33_globe_crisis_border", 60.0, 27.0, 0.45f, false, false, false, true},
+    {"34_region_crisis_border", 62.5, 29.5, 0.12f, true, false, false, true},
     // Small islands and coasts at mid zoom, outside any theater.
     {"30_coast_greek_islands", 37.2, 25.2, 0.05f, true},
     {"31_coast_caribbean", 18.3, -64.8, 0.03f, true},
@@ -232,7 +237,7 @@ gsg::globe::LatLonRing ring_to_latlon(const gsg::borders::Ring& ring) {
 void border_lines(const gsg::globe::BorderGeometry& geom,
                   std::vector<gsg::render::GlobeGpuVertex>& verts,
                   std::vector<std::uint32_t>& indices) {
-  // Same construction as the game window (blank_main.cpp).
+  // Same construction as the game window (globe_scene.cpp).
   constexpr float k_max_chord = 0.02f;
   for (const auto& ring : geom.rings) {
     for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
@@ -489,6 +494,17 @@ int main(int argc, char** argv) {
     std::string war_region;
     gsg::warroom::DemoScene demo;
 
+    // State outlines by sim region, for sample damage and crisis borders.
+    gsg::globe::SharedBorders::Outlines outlines;
+    for (const auto& country : border_data.countries) {
+      for (const auto& r : country.regions) {
+        const auto it = to_sim.find(r.id);
+        auto& dest = outlines[it == to_sim.end() ? r.id : it->second];
+        for (const auto& ring : r.rings) dest.push_back(ring_to_latlon(ring));
+      }
+    }
+    gsg::globe::SharedBorders shared_borders(outlines);
+
     std::string uploaded;
     for (const View& view : k_views) {
       gsg::globe::OrbitCamera camera;
@@ -619,14 +635,6 @@ int main(int argc, char** argv) {
       readback->Unmap(0, nullptr);
       if (view.damage) {
         // Made-up damage on every state in sight, worse toward the east.
-        std::unordered_map<std::string, std::vector<gsg::globe::LatLonRing>> outlines;
-        for (const auto& country : border_data.countries) {
-          for (const auto& r : country.regions) {
-            const auto it = to_sim.find(r.id);
-            auto& dest = outlines[it == to_sim.end() ? r.id : it->second];
-            for (const auto& ring : r.rings) dest.push_back(ring_to_latlon(ring));
-          }
-        }
         std::vector<gsg::app::StateOverlay> marks;
         for (const auto& s : state_labels) {
           if (std::abs(s.lat - view.lat) > 5.0 || std::abs(s.lon - view.lon) > 8.0) continue;
@@ -646,6 +654,30 @@ int main(int argc, char** argv) {
         }
       }
       region.draw_overlay(hud);
+      if (view.crisis && loaded_world.ok()) {
+        gsg::Simulation calm;
+        calm.load_world_data(*loaded_world.world);
+        auto& world = calm.world();
+        world.forces().set_map(region_map);
+        world.set_player_country("FIN");
+        world.forces().crises().push_back({1, "RUS", "FIN", gsg::WarReason::BorderHostility, 0,
+                                           gsg::ForcesParams::k_crisis_days, 1.0});
+        gsg::warroom::MapProjector mp;
+        mp.project = [&](double la, double lo, float& x, float& y) {
+          return gsg::globe::project_lat_lon(camera, k_width, k_height, la, lo, x, y,
+                                             [&terrain](double a, double b, float ex) {
+                                               return terrain.displacement_units(a, b, ex);
+                                             });
+        };
+        mp.detail = gsg::globe::map_detail(camera);
+        mp.region_view = region.active();
+        const bool coarse = gsg::globe::map_altitude(camera) > gsg::globe::k_coarse_border_altitude;
+        mp.shared_border = [&, coarse](const std::string& a, const std::string& b) {
+          return gsg::globe::to_lat_lon_pairs(shared_borders.between(a, b, coarse));
+        };
+        gsg::warroom::WarRoom room;
+        room.paint_map(hud, world, mp, 0.3f);
+      }
       if (view.companies) {
         stage(view.lat, view.lon, sim, war_region, demo);
       }

@@ -3,6 +3,7 @@
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
@@ -42,7 +43,8 @@ gsg::tactical::ForceDesc to_force_desc(const gsg::ForceSide& side) {
   f.display_name = side.name;
   f.troops = std::max(1, side.troops);
   f.vehicles = std::max(0, side.vehicles);
-  f.quality01 = static_cast<float>(std::clamp(side.quality01, 0.0, 1.0));
+  // Training times equipment: better gear aims and protects better (D-055).
+  f.quality01 = static_cast<float>(std::clamp(side.quality01 * side.gear_quality, 0.0, 1.0));
   f.morale01 = static_cast<float>(std::clamp(side.morale01, 0.0, 1.0));
   // The company's named lead squad, wounds and experience carried over from
   // its last battle (fix log item 7).
@@ -75,6 +77,12 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
   s.region_id = in.region;
   // The title names the state or province the fight is in.
   s.sector_name = in.region_name.empty() ? in.region : in.region_name;
+  // In a civil war it is fought in one of its towns.
+  // "Kumo, Gombe", but "Gombe rail yards" says the region already.
+  if (!in.place.empty()) {
+    const bool named = !in.region_name.empty() && in.place.rfind(in.region_name, 0) == 0;
+    s.sector_name = named ? in.place : in.place + ", " + s.sector_name;
+  }
   switch (in.terrain) {
   case gsg::Terrain::Urban: s.terrain = gsg::tactical::Terrain::Urban; break;
   case gsg::Terrain::Desert: s.terrain = gsg::tactical::Terrain::Desert; break;
@@ -88,6 +96,10 @@ gsg::tactical::EngagementSetup to_battle_setup(const gsg::EngagementInput& in,
         s.terrain, geo->lat,
         geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Minerals)],
         geo->deposits[static_cast<std::size_t>(gsg::ResourceKind::Timber)]);
+  }
+  // Rail yards are warehouses and sidings whatever the climate.
+  if (in.place.find("rail yards") != std::string::npos) {
+    s.terrain = gsg::tactical::Terrain::Industrial;
   }
   s.seed = in.seed != 0 ? in.seed : 1;
   s.attacker = to_force_desc(in.attacker);
@@ -147,7 +159,8 @@ gsg::tactical::EngagementSetup patrol_setup(const gsg::WorldState& world,
     s.attacker.display_name = best->name;
     s.attacker.troops = std::max(1, best->troops);
     s.attacker.vehicles = std::max(0, best->vehicles);
-    s.attacker.quality01 = static_cast<float>(std::clamp(best->experience, 0.0, 1.0));
+    s.attacker.quality01 = static_cast<float>(
+        std::clamp(best->experience * gsg::company_gear_quality(world, *best), 0.0, 1.0));
     s.attacker.morale01 = static_cast<float>(std::clamp(best->morale, 0.0, 1.0));
   }
   s.defender.troops = 0;

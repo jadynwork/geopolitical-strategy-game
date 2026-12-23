@@ -3,7 +3,7 @@ Tabler Icons (subset used by this project)
 
 The file data/fonts/tabler-icons-subset.ttf is a subset of the Tabler Icons
 font (tabler-icons.ttf, version 3.59.0, from the @tabler/icons-webfont npm
-package), reduced with fonttools pyftsubset to the 15 glyphs listed in
+package), reduced with fonttools pyftsubset to the 27 glyphs listed in
 src/text/include/gsg/text/icons.hpp. Glyph shapes and names are unchanged.
 
 Upstream: https://github.com/tabler/tabler-icons

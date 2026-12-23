@@ -7,7 +7,9 @@
 // the cursor, and a projection from latitude/longitude to the screen.
 
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/sea.hpp"
 #include "gsg/sim/supply.hpp"
+#include "gsg/sim/vehicle_design.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "gsg/tacmap/overlay.hpp"
 #include "gsg/tacmap/panels.hpp"
@@ -39,6 +41,11 @@ struct MapProjector {
   std::function<bool(double lat, double lon, float& x, float& y)> project;
   /// Optional: screen-space outline of a region (for contested ground).
   std::function<std::vector<std::vector<tacmap::Pt>>(const std::string& region)> region_outline;
+  /// Optional: the border two neighbouring regions share, as lines of
+  /// (latitude, longitude). Crises are drawn along it.
+  std::function<std::vector<std::vector<std::pair<double, double>>>(const std::string& a,
+                                                                    const std::string& b)>
+      shared_border;
   /// Optional: a site inside `region` for `key` (a company or engagement id).
   /// Return false to use the region centre.
   std::function<bool(const std::string& region, std::uint32_t key, MapSite& out)> site;
@@ -61,6 +68,21 @@ struct MapProjector {
   bool region_view = false;
 };
 
+/// The player's sea lanes. Who holds the straits is read every frame; the
+/// lanes are worked out again on a new day or when a strait closes or opens.
+struct SeaLaneView {
+  SeaControl control;
+  std::size_t me = 0; // the player's index, or the number of countries
+  const void* map = nullptr;
+  int day = -1;
+  std::uint16_t closed = 0;
+  std::string player;
+  std::vector<double> lanes;    // share of the player's market on each lane
+  std::vector<double> straits;  // and through each strait
+  /// Each lane as a line fine enough to follow the globe.
+  std::vector<std::vector<std::pair<double, double>>> lines;
+};
+
 enum class Command : std::uint8_t {
   Move = 0,
   Defend,
@@ -69,6 +91,8 @@ enum class Command : std::uint8_t {
   Waypoint,
   Raise,
   Resources,
+  Company,
+  Design,
   Count
 };
 
@@ -96,7 +120,7 @@ public:
   /// (pass the click's pixel).
   ClickResult on_right_click(WorldState& world, const std::string& region, int x = -1, int y = -1);
   /// Keys: M move, F defend, T retreat, E reinforce, W waypoint, C raise
-  /// company, G resources, Escape (27) cancels. Returns true if used.
+  /// company, G resources, K company card, N vehicle designer, Escape (27) cancels. Returns true if used.
   bool on_key(WorldState& world, char key);
 
   /// Draws the map overlay and panels for the player's country.
@@ -134,9 +158,20 @@ public:
 
   /// Card visibility (the buy and resource panels).
   [[nodiscard]] bool raise_open() const noexcept { return raise_open_; }
+  /// Price point the raise card buys at: a generation (equipment.hpp).
+  [[nodiscard]] int raise_generation() const noexcept { return raise_generation_; }
   /// Units in the raise card's basket (previews and tests).
   void set_basket(const UnitCounts& units) noexcept { basket_ = units; }
   [[nodiscard]] bool resources_open() const noexcept { return resources_open_; }
+  [[nodiscard]] bool company_open() const noexcept { return company_open_; }
+  [[nodiscard]] bool design_open() const noexcept { return design_open_; }
+  /// What the designer card shows (previews and tests).
+  [[nodiscard]] const DesignChoice& design_choice() const noexcept { return design_; }
+  void set_design_choice(const DesignChoice& choice) { design_ = choice; }
+  /// Equipment picked on the company card but not paid for ("" = none).
+  [[nodiscard]] std::string pending_equipment() const {
+    return refit_for_ != 0 && refit_for_ == selected_ ? refit_id_ : std::string{};
+  }
 
   /// Fraction of the screen the right-hand engagement card uses (so the
   /// caller can keep other HUD panels out of it). 0 when hidden.
@@ -153,7 +188,19 @@ private:
   void paint_commands(draw::Image& image, const WorldState& world);
   void paint_raise(draw::Image& image, const WorldState& world);
   void paint_resources(draw::Image& image, const WorldState& world);
+  void paint_company(draw::Image& image, const WorldState& world, const Company& co);
+  void run_company_button(WorldState& world, int id);
+  void paint_design(draw::Image& image, const WorldState& world);
+  void run_design_button(WorldState& world, int id);
+  /// Closes every card but the one for `c`, and flips that one.
+  void toggle_card(Command c);
+  [[nodiscard]] GearChoice raise_gear(const WorldState& world) const;
   void paint_reports(draw::Image& image, const WorldState& world);
+  // Civil war (uprising.cpp): the revolt in the region the player picked, or
+  // where the selected company stands; its card; and its Send button.
+  [[nodiscard]] const Uprising* shown_uprising(const WorldState& world) const;
+  void paint_uprising(draw::Image& image, const WorldState& world, const Uprising& u);
+  void send_relief(WorldState& world);
   // Region view: move the selected company to the sector under (x, y) when
   // it lies in the company's own region. False when not a sector move.
   bool sector_move(WorldState& world, int x, int y, const std::string& region);
@@ -167,6 +214,17 @@ private:
   bool raise_open_ = false;
   bool resources_open_ = false;
   bool reinforce_mode_ = false;
+  bool company_open_ = false;
+  /// Generation the raise card buys (equipment.hpp).
+  int raise_generation_ = 2;
+  bool design_open_ = false;
+  DesignChoice design_{};
+  /// A design picked from the list on the designer card ("" = a new one).
+  std::string design_id_;
+  /// Equipment picked on the company card and not paid for yet.
+  std::uint32_t refit_for_ = 0;
+  UnitKind refit_kind_{UnitKind::Rifle};
+  std::string refit_id_;
   UnitCounts basket_{};
   bool manual_available_ = false;
   std::optional<std::uint32_t> manual_request_;
@@ -189,6 +247,7 @@ private:
   SupplyMap supply_;
   std::uint64_t supply_day_{~std::uint64_t{0}};
   std::size_t supply_depots_{0};
+  SeaLaneView sea_lanes_;
   int hovered_id_ = 0;
   bool panels_ready_ = false;
   tacmap::RectF engagement_rect_{};

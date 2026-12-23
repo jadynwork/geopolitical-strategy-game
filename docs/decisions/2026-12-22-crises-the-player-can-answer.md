@@ -43,6 +43,12 @@ the risk and one for the cost. The crisis line on the left card is gone. A
 threat against the player stops the clock, opens the page, and shows as a red
 tag on every page until it ends; the tag then says how it ended for 30 days.
 
+On the map, the border between the two countries turns red for as long as the
+crisis lasts, on the globe and in the region view. The player's own crises are
+heavier and carry a name ("Russia threatens you"); others are named only in the
+region view. The line follows who holds each state, so breakaways and conquered
+land are right too. Countries that do not touch have no line.
+
 ## Checked
 
 - With no player action, five years as the USA give the same 37 crises and 6
@@ -50,9 +56,20 @@ tag on every page until it ends; the tag then says how it ended for 30 days.
 - Belgium, Slovenia and Greece were each threatened within 250 days and played
   through every answer; the USA mediated and defended Malawi against Tanzania.
 
+## AI countries answer too (D-061)
+
+A threatened AI country answers once per crisis, on its monthly turn, with the
+same moves at the same price. It takes the one that lowers the chance of war
+most, weighed by its government: austerity governments talk, growth ones talk
+or pay, populists and militarists mobilise, and a militarist may call the
+bluff. It leaves a threat alone below a 5% chance of war. An ally, the player's
+included, promises to fight only when that alone stops the attack.
+
+Over four years (seeds 1 and 2) AI countries declared 12 and 11 wars, down from
+20 and 20. They answered 58 and 60 times: 26 and 28 by talks, 17 and 18 by
+paying, 15 and 14 by mobilising. The crisis card says what was done.
+
 ## Left out
 
-AI countries do not use these answers themselves: that would change how often
-AI countries fight and needs its own tuning. The numbers are placeholders in
-`data/world/rules/tuning.csv` (`CrisisParams`). Reopen when AI countries should
-answer crises, or when the player can start one.
+The player cannot start a crisis. The numbers are placeholders in
+`data/world/rules/tuning.csv` (`CrisisParams`).

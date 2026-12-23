@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "gsg/draw/image.hpp"
+#include "gsg/globe/shared_border.hpp"
 #include "gsg/globe/border_overlay.hpp"
 #include "gsg/globe/camera.hpp"
 #include "gsg/globe/controls.hpp"
@@ -825,6 +826,42 @@ bool shell_rejected_by_border_lines(const gsg::globe::HighlightMesh& mesh) {
   return true;
 }
 
+void test_shared_border_between_neighbours() {
+  // Two squares side by side, the second drawn 3 km off, as separate surveys do.
+  auto square = [](float lat, float lon) {
+    gsg::globe::LatLonRing r;
+    r.points = {{lat, lon}, {lat, lon + 1.f}, {lat + 1.f, lon + 1.f}, {lat + 1.f, lon}};
+    return r;
+  };
+  const std::vector west{square(10.f, 20.f)};
+  const std::vector east{square(10.f, 21.03f)};
+  const auto line = gsg::globe::shared_border(west, east);
+  expect(line.size() == 1, "one shared stretch");
+  if (line.size() == 1) {
+    float lo = 90.f;
+    float hi = -90.f;
+    bool on_edge = true;
+    for (const auto& p : line[0].points) {
+      lo = std::min(lo, p.latitude_deg);
+      hi = std::max(hi, p.latitude_deg);
+      on_edge = on_edge && p.longitude_deg > 20.8f;
+    }
+    expect(lo < 10.05f && hi > 10.95f && on_edge, "it runs the length of the common side");
+    const auto coarse = gsg::globe::shared_border(west, east, 0.3f);
+    expect(coarse.size() == 1 && coarse[0].points.size() < line[0].points.size() &&
+               coarse[0].points.size() >= 2,
+           "spacing thins the line out");
+  }
+  expect(gsg::globe::shared_border(west, std::vector{square(10.f, 25.f)}).empty(),
+         "countries that do not touch share nothing");
+  expect(gsg::globe::shared_border(west, {}).empty(), "no outline, no border");
+
+  const gsg::globe::SharedBorders::Outlines outlines{{"w", west}, {"e", east}};
+  gsg::globe::SharedBorders borders(outlines);
+  expect(borders.between("w", "e", false).size() == 1, "looked up by region");
+  expect(borders.between("w", "nowhere", false).empty(), "an unknown region has no border");
+}
+
 void test_selection_highlight_shell_and_fill() {
   // The build-1.0 miss: highlight lines were pushed to r=1.003/1.004 so they
   // would sit off the unit sphere, then PSLine started clipping anything past
@@ -1135,10 +1172,14 @@ void test_highlight_shader_stays_off_the_border_clip() {
   expect(false, "GSG_GLOBE_GPU_SRC is required");
 #endif
 
-#ifdef GSG_BLANK_MAIN_SRC
-  std::ifstream blank(GSG_BLANK_MAIN_SRC);
+#if defined(GSG_GAME_APP_SRC) && defined(GSG_GLOBE_SCENE_SRC)
+  // The game window's selection and globe drawing (split by screen, fix log
+  // item 27).
   std::stringstream blank_buf;
-  blank_buf << blank.rdbuf();
+  for (const char* path : {GSG_GAME_APP_SRC, GSG_GLOBE_SCENE_SRC}) {
+    std::ifstream file(path);
+    blank_buf << file.rdbuf();
+  }
   const std::string main_src = blank_buf.str();
   expect(main_src.find("build_selection_highlight") != std::string::npos,
          "window builds a selection mesh on click");
@@ -1151,7 +1192,7 @@ void test_highlight_shader_stays_off_the_border_clip() {
   expect(main_src.find("paint_highlight_mesh") != std::string::npos,
          "CPU fallback paints the selection fill");
 #else
-  expect(false, "GSG_BLANK_MAIN_SRC is required");
+  expect(false, "GSG_GAME_APP_SRC and GSG_GLOBE_SCENE_SRC are required");
 #endif
 }
 
@@ -2192,6 +2233,7 @@ int main() {
   test_selected_region_highlight();
   test_dissolve_drops_shared_edge();
   test_dissolve_grid_and_pinch();
+  test_shared_border_between_neighbours();
   test_selection_highlight_shell_and_fill();
   test_selection_highlight_tracks_real_borders();
   test_highlight_shader_stays_off_the_border_clip();

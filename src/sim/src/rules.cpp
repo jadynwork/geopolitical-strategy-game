@@ -26,6 +26,39 @@ constexpr std::array<UnitSpec, k_unit_kind_count> k_default_specs{{
     {"Anti-tank team", "AT", 10, 0, 4.0, 1.5, 1.2, 1.5, 60.0, 10},
 }};
 
+/// What the standard sets are called (their figures are the unit specs').
+constexpr std::array<std::string_view, k_unit_kind_count> k_standard_names{
+    "Service rifles", "Infantry carriers", "Battle tanks", "Scout cars", "Field guns", "Missile teams"};
+
+struct EquipmentRow {
+  std::string_view id;
+  UnitKind unit;
+  std::string_view name;
+  int generation;
+  double cost_musd;
+  double upkeep_musd_year;
+  double attack;
+  double defense;
+  double speed_km_day;
+  int build_days;
+};
+
+// PLACEHOLDER values (D-055). Shipped as data/world/rules/equipment.csv.
+constexpr std::array<EquipmentRow, 12> k_default_equipment{{
+    {"surplus_rifles", UnitKind::Rifle, "Surplus rifles", 1, 4.0, 2.0, 0.7, 0.9, 60.0, 7},
+    {"modern_infantry", UnitKind::Rifle, "Modern infantry", 3, 14.0, 4.5, 1.5, 1.7, 60.0, 21},
+    {"armed_pickups", UnitKind::Mechanized, "Armed pickups", 1, 9.0, 3.0, 1.3, 0.9, 110.0, 10},
+    {"modern_ifv", UnitKind::Mechanized, "Modern IFVs", 3, 75.0, 13.0, 3.2, 2.9, 90.0, 45},
+    {"old_tanks", UnitKind::Tank, "Old tanks", 1, 18.0, 6.0, 2.2, 1.5, 60.0, 25},
+    {"modern_tanks", UnitKind::Tank, "Modern tanks", 3, 95.0, 16.0, 5.0, 3.7, 75.0, 60},
+    {"scout_bikes", UnitKind::Recon, "Scout bikes", 1, 4.0, 2.0, 0.5, 0.4, 130.0, 7},
+    {"drone_scouts", UnitKind::Recon, "Drone scouts", 3, 22.0, 5.0, 1.3, 0.9, 120.0, 21},
+    {"mortar_trucks", UnitKind::Artillery, "Mortar trucks", 1, 12.0, 4.0, 1.8, 0.6, 80.0, 15},
+    {"guided_rockets", UnitKind::Artillery, "Guided rockets", 3, 80.0, 13.0, 4.5, 1.1, 80.0, 50},
+    {"rocket_launchers", UnitKind::AntiTank, "Rocket launchers", 1, 2.0, 1.0, 0.8, 1.0, 60.0, 5},
+    {"smart_missiles", UnitKind::AntiTank, "Smart missiles", 3, 12.0, 3.0, 1.8, 2.2, 60.0, 15},
+}};
+
 // PLACEHOLDER values. Shipped as data/world/rules/sites.csv.
 constexpr std::array<SiteEconomy, k_resource_kind_count> k_default_sites{{
     {800.0, 600.0}, // oil
@@ -67,10 +100,40 @@ constexpr std::array<std::string_view, 8> k_lever_ids{
     "none", "tax_rate", "military", "anti_corruption", "healthcare", "energy", "materials",
     "debt_repayment"};
 
+std::vector<EquipmentSpec> default_equipment() {
+  std::vector<EquipmentSpec> out;
+  for (const auto& e : k_default_equipment) {
+    out.push_back({std::string(e.id), e.unit, std::string(e.name), e.generation, e.cost_musd,
+                   e.upkeep_musd_year, e.attack, e.defense, e.speed_km_day, e.build_days, {}});
+  }
+  return out;
+}
+
+/// The unit specs as standard sets, then `rows`, by unit type and generation.
+std::vector<EquipmentSpec> catalogue_of(const std::array<UnitSpec, k_unit_kind_count>& units,
+                                        const std::vector<EquipmentSpec>& rows) {
+  std::vector<EquipmentSpec> out;
+  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+    const auto& u = units[k];
+    out.push_back({std::string(k_unit_ids[k]), static_cast<UnitKind>(k),
+                   std::string(k_standard_names[k]), k_generation_standard, u.cost_musd,
+                   u.upkeep_musd_year, u.attack, u.defense, u.speed_km_day, u.build_days, {}});
+  }
+  out.insert(out.end(), rows.begin(), rows.end());
+  std::stable_sort(out.begin(), out.end(), [](const EquipmentSpec& a, const EquipmentSpec& b) {
+    return a.unit != b.unit ? a.unit < b.unit : a.generation < b.generation;
+  });
+  return out;
+}
+
 struct Store {
   std::array<UnitSpec, k_unit_kind_count> units{k_default_specs};
   std::array<SiteEconomy, k_resource_kind_count> sites{k_default_sites};
   std::vector<LawDef> laws{k_default_laws.begin(), k_default_laws.end()};
+  std::vector<EquipmentSpec> equipment_rows{default_equipment()};
+  std::vector<EquipmentSpec> equipment{catalogue_of(units, equipment_rows)};
+  std::vector<StartingArsenal> arsenals{default_starting_arsenals()};
+  std::vector<UnMember> un{default_un_members()};
   /// Text the loaded tables point into; kept for the life of the program so
   /// a view taken before a reload stays valid.
   std::deque<std::string> text;
@@ -155,7 +218,13 @@ int index_in(const std::array<std::string_view, N>& ids, std::string_view id) {
 constexpr std::string_view k_units_header =
     "unit,name,short_name,troops,vehicles,cost_musd,upkeep_musd_year,attack,defense,"
     "speed_km_day,build_days";
+constexpr std::string_view k_equipment_header =
+    "id,unit,name,generation,cost_musd,upkeep_musd_year,attack,defense,speed_km_day,build_days";
+/// Longest equipment name the loadout card has room for.
+constexpr std::size_t k_equipment_name_max = 18;
 constexpr std::string_view k_sites_header = "resource,cost_musd,revenue_musd_year";
+constexpr std::string_view k_arsenals_header = "country,warheads";
+constexpr std::string_view k_council_header = "country,group,seat";
 constexpr std::string_view k_laws_header =
     "id,name,engine,political_capital_cost,lever_1,min_1,max_1,lever_2,min_2,max_2,"
     "gain_multiplier,lag_multiplier,approval_daily_delta,effect";
@@ -176,6 +245,8 @@ std::span<const SiteEconomy, k_resource_kind_count> default_site_economy() noexc
 }
 
 std::span<const UnitSpec, k_unit_kind_count> unit_specs() noexcept { return store().units; }
+
+std::span<const EquipmentSpec> equipment_catalogue() noexcept { return store().equipment; }
 
 const SiteEconomy& site_economy(ResourceKind kind) noexcept {
   const auto i = static_cast<std::size_t>(kind);
@@ -231,6 +302,47 @@ RulesLoadResult load_unit_specs_csv(std::string_view text) {
     u.short_name = keep(u.short_name);
   }
   store().units = units;
+  store().equipment = catalogue_of(units, store().equipment_rows);
+  return {};
+}
+
+RulesLoadResult load_equipment_csv(std::string_view text) {
+  constexpr std::string_view file = "equipment.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::string err;
+  if (!rows_of(text, k_equipment_header, rows, err)) return fail(file, 0, err);
+  std::vector<EquipmentSpec> out;
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const auto& c = rows[r];
+    if (c.size() != 10) return fail(file, r + 1, "needs 10 columns");
+    EquipmentSpec e;
+    e.id = c[0];
+    // Saves keep ids in ';' lists.
+    if (e.id.empty() || e.id.find_first_of(";=|") != std::string::npos) return fail(file, r + 1, "bad id");
+    if (index_in(k_unit_ids, e.id) >= 0 ||
+        std::any_of(out.begin(), out.end(), [&](const EquipmentSpec& o) { return o.id == e.id; })) {
+      return fail(file, r + 1, "id already used: " + e.id);
+    }
+    const int k = index_in(k_unit_ids, c[1]);
+    if (k < 0) return fail(file, r + 1, "unknown unit " + c[1]);
+    e.unit = static_cast<UnitKind>(k);
+    e.name = c[2];
+    if (e.name.empty() || e.name.size() > k_equipment_name_max) {
+      return fail(file, r + 1, "name must have 1 to 18 characters");
+    }
+    if (!whole(c[3], e.generation) || !number(c[4], e.cost_musd) || !number(c[5], e.upkeep_musd_year) ||
+        !number(c[6], e.attack) || !number(c[7], e.defense) || !number(c[8], e.speed_km_day) ||
+        !whole(c[9], e.build_days)) {
+      return fail(file, r + 1, "bad number");
+    }
+    if (e.generation < 1 || e.cost_musd <= 0.0 || e.upkeep_musd_year < 0.0 || e.attack < 0.0 ||
+        e.defense < 0.0 || e.speed_km_day <= 0.0 || e.build_days < 0) {
+      return fail(file, r + 1, "value out of range");
+    }
+    out.push_back(std::move(e));
+  }
+  store().equipment_rows = std::move(out);
+  store().equipment = catalogue_of(store().units, store().equipment_rows);
   return {};
 }
 
@@ -319,6 +431,61 @@ RulesLoadResult load_laws_csv(std::string_view text) {
   return {};
 }
 
+std::span<const StartingArsenal> starting_arsenals() noexcept { return store().arsenals; }
+
+RulesLoadResult load_arsenals_csv(std::string_view text) {
+  constexpr std::string_view file = "arsenals.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::string err;
+  if (!rows_of(text, k_arsenals_header, rows, err)) return fail(file, 0, err);
+  std::vector<StartingArsenal> arsenals;
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const auto& c = rows[r];
+    if (c.size() != 2 || c[0].empty()) return fail(file, r + 1, "needs a country and a number");
+    StartingArsenal a{c[0], 0.0};
+    if (!number(c[1], a.warheads)) return fail(file, r + 1, "bad number");
+    if (a.warheads < 1.0 || a.warheads > 1.0e5) return fail(file, r + 1, "value out of range");
+    for (const auto& other : arsenals) {
+      if (other.country == a.country) return fail(file, r + 1, "country listed twice");
+    }
+    arsenals.push_back(std::move(a));
+  }
+  store().arsenals = std::move(arsenals);
+  return {};
+}
+
+std::span<const UnMember> un_members() noexcept { return store().un; }
+
+RulesLoadResult load_council_csv(std::string_view text) {
+  constexpr std::string_view file = "council.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::string err;
+  if (!rows_of(text, k_council_header, rows, err)) return fail(file, 0, err);
+  std::vector<UnMember> members;
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const auto& c = rows[r];
+    if (c.size() != 3 || c[0].empty()) return fail(file, r + 1, "needs 3 columns");
+    UnMember m;
+    m.country = c[0];
+    m.group = UnGroup::Count;
+    for (std::size_t g = 0; g < static_cast<std::size_t>(UnGroup::Count); ++g) {
+      if (un_group_id(static_cast<UnGroup>(g)) == c[1]) m.group = static_cast<UnGroup>(g);
+    }
+    if (m.group == UnGroup::Count) return fail(file, r + 1, "unknown group " + c[1]);
+    m.permanent = c[2] == "permanent";
+    if (!m.permanent && !c[2].empty() &&
+        (!whole(c[2], m.until) || m.until < 2026 || m.until > 2100)) {
+      return fail(file, r + 1, "seat should be empty, permanent or a year");
+    }
+    for (const auto& other : members) {
+      if (other.country == m.country) return fail(file, r + 1, "country listed twice");
+    }
+    members.push_back(std::move(m));
+  }
+  store().un = std::move(members);
+  return {};
+}
+
 RulesLoadResult load_rules(const std::string& dir) {
   const auto read = [&](const char* name, std::string& out) {
     std::ifstream in(dir + "/" + name, std::ios::binary);
@@ -334,8 +501,11 @@ RulesLoadResult load_rules(const std::string& dir) {
   };
   std::string text;
   if (read("units.csv", text)) note(load_unit_specs_csv(text));
+  if (read("equipment.csv", text)) note(load_equipment_csv(text));
   if (read("laws.csv", text)) note(load_laws_csv(text));
   if (read("sites.csv", text)) note(load_sites_csv(text));
+  if (read("arsenals.csv", text)) note(load_arsenals_csv(text));
+  if (read("council.csv", text)) note(load_council_csv(text));
   if (read("tuning.csv", text)) note(load_tuning_csv(text));
   return first;
 }
@@ -344,7 +514,11 @@ void reset_rules() noexcept {
   auto& s = store();
   s.units = k_default_specs;
   s.sites = k_default_sites;
+  s.arsenals = default_starting_arsenals();
+  s.un = default_un_members();
   s.laws.assign(k_default_laws.begin(), k_default_laws.end());
+  s.equipment_rows = default_equipment();
+  s.equipment = catalogue_of(s.units, s.equipment_rows);
   reset_tuning();
 }
 
@@ -362,12 +536,45 @@ std::string unit_specs_csv() {
   return out;
 }
 
+std::string equipment_csv() {
+  std::string out =
+      "# Equipment (D-055): the cheap and modern choices for each unit type. The\n"
+      "# standard ones are the figures in units.csv. One set equips one platoon:\n"
+      "# cost and upkeep in $M, attack and defense at full strength. generation: 1\n"
+      "# basic, 2 standard, 3 modern (limited by industry). Names up to 18 letters.\n";
+  out += std::string(k_equipment_header) + "\n";
+  for (const auto& e : store().equipment_rows) {
+    out += e.id + "," + std::string(unit_kind_id(e.unit)) + "," + e.name + "," +
+           std::to_string(e.generation) + "," + num(e.cost_musd) + "," + num(e.upkeep_musd_year) + "," +
+           num(e.attack) + "," + num(e.defense) + "," + num(e.speed_km_day) + "," +
+           std::to_string(e.build_days) + "\n";
+  }
+  return out;
+}
+
 std::string sites_csv() {
   std::string out = "# Resource site economics at level 1, $M (fix log item 28).\n";
   out += std::string(k_sites_header) + "\n";
   for (std::size_t k = 0; k < k_resource_kind_count; ++k) {
     const auto& s = store().sites[k];
     out += std::string(k_resource_ids[k]) + "," + num(s.cost_musd) + "," + num(s.revenue_musd_year) + "\n";
+  }
+  return out;
+}
+
+std::string arsenals_csv() {
+  std::string out = "# Starting nuclear arsenals (D-052).\n";
+  out += std::string(k_arsenals_header) + "\n";
+  for (const auto& a : store().arsenals) out += a.country + "," + num(a.warheads) + "\n";
+  return out;
+}
+
+std::string council_csv() {
+  std::string out = "# UN membership: regional group, and the council seat at the start (D-053).\n";
+  out += std::string(k_council_header) + "\n";
+  for (const auto& m : store().un) {
+    out += m.country + "," + std::string(un_group_id(m.group)) + "," +
+           (m.permanent ? "permanent" : m.until > 0 ? std::to_string(m.until) : "") + "\n";
   }
   return out;
 }

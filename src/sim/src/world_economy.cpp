@@ -15,6 +15,7 @@ namespace gsg {
 using namespace detail;
 
 void WorldState::apply_economy_day() noexcept {
+  const OwnedRegions owned_regions(countries_, regions_);
   for (auto& country : countries_) {
     country.period = {};
     double base = 0.0;
@@ -22,10 +23,7 @@ void WorldState::apply_economy_day() noexcept {
     double unemployment_sum = 0.0;
     double population = 0.0;
     std::size_t owned = 0;
-    for (const auto& region : regions_) {
-      if (region.country != country.id) {
-        continue;
-      }
+    for (const auto& region : owned_regions.of(country)) {
       ++owned;
       population += clamp_low_zero(region.population);
       // Rebelling regions contribute no GDP to the country that day.
@@ -343,6 +341,7 @@ void WorldState::apply_economy_day() noexcept {
     country.period.materials = materials_cost;
     country.period.army_upkeep = army_upkeep;
 
+    const double opening_cash = country.treasury;
     const double available = country.treasury + income;
     if (costs <= available) {
       country.treasury = available - costs;
@@ -386,8 +385,34 @@ void WorldState::apply_economy_day() noexcept {
       }
     }
 
-    // A primary surplus pays debt before the player slider spends the cash buffer.
-    const double operating = income - costs - country.period.interest_paid;
+    // Calibrated countries hold a cash reserve (D-063): while cash is below it,
+    // the day's deficit is borrowed instead of taken from cash, and a surplus
+    // stays in cash. Only the budget is refinanced, so money the player spends
+    // on orders or aid stays spent until a surplus earns it back.
+    double kept_surplus = 0.0;
+    if (country.macro.fiscal_calibrated()) {
+      // The reserve shrinks as debt climbs over its start, so a country whose
+      // debt runs away spends its cash instead of paying interest to hold it.
+      const double national = national_gdp_of(owned_regions.of(country), country.id);
+      const double start_ratio = country.macro.start_debt_ratio;
+      double reserve = MacroParams::k_starting_cash_share * national;
+      if (start_ratio > 0.0 && national > 0.0) {
+        const double drift = country.debt / national / start_ratio - 1.0;
+        reserve *= 1.0 - clamp01(drift / MacroParams::k_reserve_debt_drift);
+      }
+      const double room = clamp_low_zero(reserve - country.treasury);
+      const double cash_used = clamp_low_zero(opening_cash - country.treasury);
+      const double refinanced = std::min(cash_used, room);
+      country.period.borrowing += refinanced;
+      country.debt = clamp_low_zero(country.debt + refinanced);
+      country.treasury += refinanced;
+      kept_surplus = clamp_low_zero(reserve - opening_cash);
+    }
+
+    // The rest of a surplus pays debt before the player slider spends the cash
+    // buffer.
+    const double operating =
+        income - costs - country.period.interest_paid - kept_surplus;
     if (operating > 0.0 && country.debt > 0.0 && country.treasury > 0.0) {
       double surplus_pay = operating;
       if (surplus_pay > country.debt) {
@@ -486,10 +511,7 @@ void WorldState::apply_economy_day() noexcept {
     if (military_relief > EconomyParams::k_military_unrest_cap) {
       military_relief = EconomyParams::k_military_unrest_cap;
     }
-    for (auto& region : regions_) {
-      if (region.country != country.id) {
-        continue;
-      }
+    for (auto& region : owned_regions.of(country)) {
       const double policy_before = region.unrest;
       region.unrest = clamp01(region.unrest + tax_pressure - spend_relief -
                               stability_reduction - police_unrest_reduction -
@@ -524,6 +546,10 @@ void WorldState::apply_economy_day() noexcept {
       region.healthcare = clamp01(region.healthcare + health_gain);
       region.crime = clamp01(region.crime - police_reduction);
       region.unemployment = clamp01(region.unemployment - welfare_reduction);
+      // Seeded output counts the programs itself (goods.hpp).
+      if (region.goods_yield_set) {
+        continue;
+      }
       const double food_gain = resource_spend_gain(
           region.population, region.production, infra_for_output, research_for_output,
           agriculture, EconomyParams::k_food_consumption_per_population,

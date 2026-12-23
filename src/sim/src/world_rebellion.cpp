@@ -177,6 +177,7 @@ void WorldState::secede_region_at(std::size_t region_index) {
   append_country_preserving_relations(std::move(brk));
 
   region.country = countries_.back().id;
+  note_secession(*this, region.id, parent_id);
   region.rebelling = false;
   region.rebelling_days = 0;
   region.high_unrest_days = 0;
@@ -324,6 +325,7 @@ void WorldState::apply_rebellion_day() noexcept {
   for (std::size_t i = 0; i < regions_.size(); ++i) {
     stages[i] = unrest_stage(regions_[i]);
   }
+  const OwnedRegions owned_regions(countries_, regions_);
 
   // Rebellion effects scale with the share of the owner's population that is
   // rebelling, not with how many regions the map happens to split it into.
@@ -342,11 +344,8 @@ void WorldState::apply_rebellion_day() noexcept {
     std::size_t protesting = 0;
     std::size_t rioting = 0;
     std::size_t civil_war = 0;
-    for (std::size_t i = 0; i < regions_.size(); ++i) {
+    for (const std::size_t i : owned_regions.indices(country)) {
       const auto& region = regions_[i];
-      if (region.country != country.id) {
-        continue;
-      }
       ++owned;
       const double people = clamp_low_zero(region.population);
       population += people;
@@ -390,11 +389,8 @@ void WorldState::apply_rebellion_day() noexcept {
     // the other sources' share (deterministic; no cross-country effect).
     // Rebels spread; rioters and civil war add their own smaller/extra push.
     if (rebelling > 0 || rioting > 0) {
-      for (std::size_t i = 0; i < regions_.size(); ++i) {
+      for (const std::size_t i : owned_regions.indices(country)) {
         auto& region = regions_[i];
-        if (region.country != country.id) {
-          continue;
-        }
         const double own = population > 0.0
                                ? clamp_low_zero(region.population) / population
                                : 1.0 / static_cast<double>(owned);
@@ -423,8 +419,8 @@ void WorldState::apply_rebellion_day() noexcept {
 
     // Strikes and riots stop part of the region's output each day.
     if (rioting > 0) {
-      for (std::size_t i = 0; i < regions_.size(); ++i) {
-        if (regions_[i].country == country.id && stages[i] == UnrestStage::StrikesRiots) {
+      for (const std::size_t i : owned_regions.indices(country)) {
+        if (stages[i] == UnrestStage::StrikesRiots) {
           regions_[i].gdp =
               clamp_low_zero(regions_[i].gdp * (1.0 - EconomyParams::k_riot_gdp_loss_rate));
         }
@@ -453,7 +449,9 @@ void WorldState::apply_rebellion_day() noexcept {
   for (std::size_t i = 0; i < regions_.size(); ++i) {
     if (regions_[i].rebelling &&
         regions_[i].rebelling_days >=
-            EconomyParams::k_secession_rebelling_days_required) {
+            EconomyParams::k_secession_rebelling_days_required &&
+        // Not while the government still holds a town there (D-056).
+        rebels_hold_region(forces_, regions_[i].id)) {
       seceding.push_back(i);
     }
   }
@@ -527,7 +525,9 @@ void WorldState::apply_rebellion_day() noexcept {
         continue;
       }
       // Occupied land that throws its occupier out goes home (D-046).
+      const std::string occupier = regions_[idx].country;
       if (restore_region(*this, regions_[idx])) {
+        note_secession(*this, regions_[idx].id, occupier);
         continue;
       }
       if (breakaway_id.empty()) {
@@ -580,6 +580,7 @@ void WorldState::join_breakaway_at(std::size_t region_index,
   breakaway->army_strength += move_army + clamp_low_zero(region.rebel_strength);
   region.rebel_strength = 0.0;
 
+  note_secession(*this, region.id, region.country);
   region.country = breakaway_id;
   region.rebelling = false;
   region.rebelling_days = 0;

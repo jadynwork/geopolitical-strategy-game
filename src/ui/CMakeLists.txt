@@ -34,6 +34,7 @@ add_library(gsg_ui
   src/ui.cpp
   src/sim_time.cpp
   src/controls_legend.cpp
+  src/market_page.cpp
   src/play_hud.cpp
   src/sample_history.cpp
   src/line_graph.cpp

@@ -5,9 +5,11 @@
 #include "gsg/sim/rules.hpp"
 #include "test_harness.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -28,6 +30,16 @@ bool same_units() {
     }
   }
   return true;
+}
+
+bool same_equipment(const std::vector<gsg::EquipmentSpec>& before) {
+  const auto now = gsg::equipment_catalogue();
+  return std::equal(now.begin(), now.end(), before.begin(), before.end());
+}
+
+std::vector<gsg::EquipmentSpec> equipment_now() {
+  const auto now = gsg::equipment_catalogue();
+  return {now.begin(), now.end()};
 }
 
 bool same_laws() {
@@ -60,20 +72,39 @@ bool same_sites() {
   return true;
 }
 
+bool same_council() {
+  const auto now = gsg::un_members();
+  const auto was = gsg::default_un_members();
+  return std::equal(now.begin(), now.end(), was.begin(), was.end());
+}
+
+bool same_arsenals() {
+  const auto now = gsg::starting_arsenals();
+  const auto was = gsg::default_starting_arsenals();
+  return std::equal(now.begin(), now.end(), was.begin(), was.end(), [](const auto& a, const auto& b) {
+    return a.country == b.country && a.warheads == b.warheads;
+  });
+}
+
 } // namespace
 
 GSG_TEST(rules_shipped_files_hold_the_compiled_values) {
   RulesReset reset;
+  const auto equipment = equipment_now();
   if (const char* env = std::getenv("GSG_DATA_ROOT")) {
     const auto dir = (std::filesystem::path(env) / "world" / "rules").string();
     const auto r = gsg::load_rules(dir);
     GSG_EXPECT(r.ok);
+    GSG_EXPECT(std::filesystem::exists(dir + "/equipment.csv"));
+    GSG_EXPECT(same_equipment(equipment));
     // The files really were read: they would have failed on a bad path only
     // silently, so check one exists.
     GSG_EXPECT(std::filesystem::exists(dir + "/units.csv"));
     GSG_EXPECT(same_units());
     GSG_EXPECT(same_laws());
     GSG_EXPECT(same_sites());
+    GSG_EXPECT(same_arsenals());
+    GSG_EXPECT(same_council());
   }
 }
 
@@ -82,6 +113,10 @@ GSG_TEST(rules_csv_round_trips) {
   GSG_EXPECT(gsg::load_unit_specs_csv(gsg::unit_specs_csv()).ok);
   GSG_EXPECT(gsg::load_laws_csv(gsg::laws_csv()).ok);
   GSG_EXPECT(gsg::load_sites_csv(gsg::sites_csv()).ok);
+  GSG_EXPECT(gsg::load_arsenals_csv(gsg::arsenals_csv()).ok);
+  GSG_EXPECT(gsg::load_council_csv(gsg::council_csv()).ok);
+  GSG_EXPECT(same_council());
+  GSG_EXPECT(same_arsenals());
   GSG_EXPECT(same_units());
   GSG_EXPECT(same_laws()); // effect text with a comma survives
   GSG_EXPECT(same_sites());
@@ -115,6 +150,12 @@ GSG_TEST(rules_bad_files_are_refused_and_change_nothing) {
   // A bad number.
   r = gsg::load_sites_csv("resource,cost_musd,revenue_musd_year\noil,lots,600\n");
   GSG_EXPECT(!r.ok);
+  GSG_EXPECT(!gsg::load_arsenals_csv("country,warheads\nUSA,-3\n").ok);
+  GSG_EXPECT(!gsg::load_arsenals_csv("country,warheads\nUSA,3\nUSA,4\n").ok);
+  GSG_EXPECT(same_arsenals());
+  GSG_EXPECT(!gsg::load_council_csv("country,group,seat\nUSA,atlantis,\n").ok);
+  GSG_EXPECT(!gsg::load_council_csv("country,group,seat\nUSA,western,1999\n").ok);
+  GSG_EXPECT(same_council());
   // An unknown lever, a wrong header, a band out of order.
   std::string laws = gsg::laws_csv();
   const auto at = laws.find(",energy,0.4,1,");
@@ -126,6 +167,33 @@ GSG_TEST(rules_bad_files_are_refused_and_change_nothing) {
   GSG_EXPECT(same_sites());
   // A missing directory keeps the defaults without an error.
   GSG_EXPECT(gsg::load_rules("/nonexistent/rules").ok);
+}
+
+GSG_TEST(rules_equipment_loads_and_bad_rows_are_refused) {
+  RulesReset reset;
+  const auto before = equipment_now();
+  GSG_EXPECT(gsg::load_equipment_csv(gsg::equipment_csv()).ok);
+  GSG_EXPECT(same_equipment(before));
+  const std::string head =
+      "id,unit,name,generation,cost_musd,upkeep_musd_year,attack,defense,speed_km_day,build_days\n";
+  // Each unit type keeps its standard set even when the file lists nothing for it.
+  GSG_EXPECT(gsg::load_equipment_csv(head + "hovertank,tank,Hover tanks,3,200,20,6,4,120,90\n").ok);
+  GSG_EXPECT(gsg::equipment_catalogue().size() == gsg::k_unit_kind_count + 1);
+  GSG_EXPECT(gsg::equipment_of(gsg::UnitKind::Tank, 3).id == "hovertank");
+  GSG_EXPECT(gsg::equipment_of(gsg::UnitKind::Rifle, 3).id == "rifle");
+  gsg::reset_rules();
+  for (const char* bad : {"x,submarine,X,3,1,1,1,1,1,1\n", "tank,tank,X,3,1,1,1,1,1,1\n",
+                          "x,tank,X,3,0,1,1,1,1,1\n", "x,tank,A name far too long,3,1,1,1,1,1,1\n",
+                          "a;b,tank,X,3,1,1,1,1,1,1\n", "x,tank,X,3,1,1,1,1,1\n",
+                          "x,tank,X,3,1,1,1,1,1,1\nx,tank,Y,3,1,1,1,1,1,1\n"}) {
+    GSG_EXPECT(!gsg::load_equipment_csv(head + bad).ok);
+  }
+  GSG_EXPECT(same_equipment(before));
+  // The standard sets follow the unit specs.
+  auto units = gsg::unit_specs_csv();
+  units.replace(units.find("Rifle,30,0,6,"), 13, "Rifle,30,0,9,");
+  GSG_EXPECT(gsg::load_unit_specs_csv(units).ok);
+  GSG_EXPECT(gsg::standard_equipment(gsg::UnitKind::Rifle).cost_musd == 9.0);
 }
 
 // ---------------------------------------------------------------- tuning

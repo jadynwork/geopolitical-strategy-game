@@ -29,18 +29,21 @@ inline constexpr const char* kCrisisExemptions[] = {"VEN"};
   return false;
 }
 
-// Seeds the external sector and program sliders the way a new game does
-// (D-017). Returns {countries with an external sector, countries seeded with
-// starting programs}.
+// Seeds the external sector, program sliders (D-017) and goods output (D-059)
+// the way a new game does. Returns {countries with an external sector,
+// countries seeded with starting programs, regions with known land}.
 struct SeedCounts {
   std::size_t external = 0;
   std::size_t programs = 0;
+  std::size_t goods = 0;
 };
 [[nodiscard]] inline SeedCounts seed_new_game(WorldState& world,
-                                              const std::vector<data::StatRow>& rows) {
+                                              const std::vector<data::StatRow>& rows,
+                                              const RegionMap& map) {
   SeedCounts counts;
   counts.external = world.seed_external_sector(rows);
   counts.programs = world.seed_starting_programs(rows);
+  counts.goods = world.seed_goods_output(map);
   return counts;
 }
 
@@ -87,8 +90,8 @@ struct Start {
   if (!(debt_ratio >= 0.0 && debt_ratio <= d_high)) {
     why.emplace_back("debt");
   }
-  // Budgets are in GDP units (economy stage 3): a deficit is borrowed once
-  // the cash buffer is spent, so an empty treasury is not a collapse.
+  // Budgets are in GDP units (economy stage 3) and a deficit is borrowed, so
+  // an empty treasury is not a collapse.
   // Solvency is the debt/GDP bound above.
   const double cash_ratio = gdp > 0.0 ? treasury / gdp : 0.0;
   if (!(treasury >= 0.0 && cash_ratio <= 10.0)) {

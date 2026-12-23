@@ -1,6 +1,7 @@
 // Effort pipelines and national stocks (docs/INERTIA_ARCHITECTURE.md, phase
 // P2a). The maths is in inertia.hpp; this file applies it to every seeded
 // country once a day, and seeds new games from the statistics pack.
+#include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/world_state.hpp"
@@ -254,7 +255,13 @@ void WorldState::apply_inertia_day() noexcept {
       continue;
     }
     auto& v = veterans[co.owner];
-    v.first += clamp01(co.experience) * co.troops;
+    // D-055: drill isn't war. Peacetime training makes Regulars, but only
+    // companies that have fought teach the army anything new.
+    double lived = clamp01(co.experience);
+    if (co.battles == 0 && company_tier(co) < CompanyTier::Veteran) {
+      lived = std::min(lived, InertiaParams::k_default_doctrine);
+    }
+    v.first += lived * co.troops;
     v.second += co.troops;
   }
   // Credible deterrent (P2e): deterrence above the world's median.

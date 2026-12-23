@@ -822,6 +822,146 @@ void test_crisis_card() {
   expect(widget_of(hud, hud.notice_panel)->fill_r < red, "good news is not red");
 }
 
+gsg::ui::TopicCardView sample_topic() {
+  using gsg::text::Icon;
+  using gsg::ui::TextStyle;
+  gsg::ui::TopicCardView v;
+  v.country = true;
+  v.title = "Democratic Republic of the Congo";
+  const gsg::ui::MeterView level{"46%", 0.46, -1.0, 0.6, TextStyle::Body, gsg::ui::Trend::UpGood,
+                                 "Their guard keeps you below 44%", TextStyle::Muted};
+  v.meters = {{"Your reach", level, false}, {"Their guard", level, false}};
+  v.lines = {{Icon::AlertTriangle, "They are preparing a crisis: about 120 days", TextStyle::Bad},
+             {Icon::Users, "They have spies in your country", TextStyle::Warning},
+             {Icon::Target, "Your agents stole technology from Democratic Republic of the Congo",
+              TextStyle::Good}};
+  for (const char* name :
+       {"Steal technology", "Leak their war plans", "Sabotage industry", "Stir up unrest"}) {
+    v.actions.push_back({name, "Works 49%, traced 38%", TextStyle::Warning,
+                         "0.5 political capital, $3.2B", true, false});
+  }
+  v.actions.push_back({"Pull out", "It fades over a year", TextStyle::Body, "Saves $1.6B a year",
+                       true, false});
+  v.reply = "Your agents in Democratic Republic of the Congo are at work";
+  return v;
+}
+
+void test_topic_card() {
+  using gsg::ui::DiploTopic;
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  fill_sample_labels(hud);
+  const auto& card = hud.topic_card;
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  expect(shown_widget(hud, hud.diplo_panel) && !shown_widget(hud, card.panel),
+         "the page opens on relations");
+  expect(widget_of(hud, hud.topic_buttons[0])->selected, "and the strip says so");
+  expect(gsg::ui::topic_for_button(hud, hud.topic_buttons[1]) == DiploTopic::Intelligence &&
+             !gsg::ui::topic_for_button(hud, hud.war_btn),
+         "each button of the strip opens its topic");
+
+  gsg::ui::set_diplo_topic(hud, DiploTopic::Intelligence);
+  gsg::ui::set_topic_card(hud, sample_topic());
+  gsg::ui::set_crisis_card(hud, sample_crisis());
+  gsg::ui::set_offers(hud, {{"Kiribati: trade agreement", "50 days"}});
+  for (const auto& [w, h] : {std::pair{1280, 720}, std::pair{1920, 1080}}) {
+    gsg::ui::layout_play_hud(hud, w, h);
+    const auto* panel = widget_of(hud, card.panel);
+    const auto* offers = widget_of(hud, hud.offers.panel);
+    expect(shown_widget(hud, card.panel) && !shown_widget(hud, hud.diplo_panel) &&
+               !shown_widget(hud, hud.war_btn),
+           "one topic at a time");
+    expect(offers && offers->bounds.y + offers->bounds.height <= hud.ui.to_layout(h) - 12,
+           "the topic card and the offers under it fit the window");
+    expect_clear(panel, widget_of(hud, hud.crisis.panel), "topic card is clear of the crisis");
+    expect_clear(panel, offers, "topic card is clear of the offers");
+    for (const auto id : hud.topic_buttons) {
+      const auto* b = widget_of(hud, id);
+      expect_clear(panel, b, "topic card is clear of the strip");
+      expect(b && gsg::text::measure(b->text).width + 40 <= b->bounds.width,
+             "topic names fit their buttons");
+    }
+    std::vector<gsg::ui::WidgetId> parts = {card.title, card.meters[0].bar, card.meters[1].bar,
+                                            card.reply};
+    for (std::size_t i = 0; i < 3; ++i) parts.push_back(card.lines[i].text);
+    for (std::size_t i = 0; i < 5; ++i) {
+      const auto& a = card.actions[i];
+      parts.insert(parts.end(), {a.button, a.effect, a.cost});
+      expect(!widget_of(hud, a.cost)->text.ends_with("..."), "what an action costs is never cut");
+    }
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+      expect_inside(panel, widget_of(hud, parts[i]), "topic content stays inside its card");
+      for (std::size_t j = 0; j < i; ++j) {
+        expect_clear(widget_of(hud, parts[j]), widget_of(hud, parts[i]),
+                     "topic content does not overlap");
+      }
+    }
+  }
+  expect(!shown_widget(hud, card.actions[5].button) && !shown_widget(hud, card.meters[2].bar),
+         "unused parts stay hidden");
+  expect(gsg::ui::topic_action_for_button(hud, card.actions[3].button) == 3u,
+         "a button knows its action");
+  layout_at_720(hud, gsg::ui::PlayTab::Trade);
+  expect(!shown_widget(hud, card.panel) && !shown_widget(hud, hud.topic_buttons[0]),
+         "topics stay on their page");
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  gsg::ui::set_diplo_topic(hud, DiploTopic::Relations);
+  expect(shown_widget(hud, hud.war_btn) && !shown_widget(hud, card.actions[0].button),
+         "and back");
+}
+
+/// The fullest council card: the seats, four meters, two lines, three actions.
+gsg::ui::TopicCardView sample_council() {
+  using gsg::ui::TextStyle;
+  gsg::ui::TopicCardView v = sample_topic();
+  const gsg::ui::MeterView votes{"11, needs 9", 0.73, -1.0, 0.6, TextStyle::Body,
+                                 gsg::ui::Trend::None, "United Kingdom vetoes it", TextStyle::Bad};
+  v.seats_head = "How they would vote to condemn them";
+  for (std::size_t i = 0; i < gsg::ui::k_council_seats; ++i) {
+    v.seats.push_back({"MMM", i % 3 == 0   ? TextStyle::Good
+                              : i % 3 == 1 ? TextStyle::Bad
+                                           : TextStyle::Body});
+  }
+  v.meters = {{"Case against them", votes, false},
+              {"Condemn them", votes, false},
+              {"Sanctions", votes, false},
+              {"A mandate for war", votes, false}};
+  v.lines.resize(2);
+  v.actions.resize(3);
+  return v;
+}
+
+void test_council_seats() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  fill_sample_labels(hud);
+  const auto& card = hud.topic_card;
+  layout_at_720(hud, gsg::ui::PlayTab::Diplomacy);
+  gsg::ui::set_diplo_topic(hud, gsg::ui::DiploTopic::Bodies);
+  gsg::ui::set_topic_card(hud, sample_council());
+  gsg::ui::set_crisis_card(hud, sample_crisis());
+  gsg::ui::set_offers(hud, {{"Kiribati: trade agreement", "50 days"}});
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* offers = widget_of(hud, hud.offers.panel);
+  expect(offers->bounds.y + offers->bounds.height <= hud.ui.to_layout(720) - 12,
+         "the council card and the offers under it fit the window");
+  for (std::size_t i = 0; i < card.seats.size(); ++i) {
+    const auto* tile = widget_of(hud, card.seats[i].tile);
+    expect(shown_widget(hud, card.seats[i].tile) && shown_widget(hud, card.seats[i].text),
+           "every seat shows");
+    expect_inside(widget_of(hud, card.panel), tile, "a seat stays inside the card");
+    expect_inside(tile, widget_of(hud, card.seats[i].text), "its country fits the tile");
+    expect_clear(tile, widget_of(hud, card.meters[0].label), "seats are clear of the meters");
+    expect_clear(tile, widget_of(hud, card.seats_head), "and of the line above them");
+    for (std::size_t j = 0; j < i; ++j) {
+      expect_clear(widget_of(hud, card.seats[j].tile), tile, "seats do not overlap");
+    }
+  }
+  expect(widget_of(hud, card.seats[0].tile)->bounds.y < widget_of(hud, card.seats[5].tile)->bounds.y,
+         "the permanent seats have their own row");
+  gsg::ui::set_topic_card(hud, sample_topic());
+  expect(!shown_widget(hud, card.seats[0].tile) && !shown_widget(hud, card.seats_head),
+         "other topics have no seats");
+}
+
 void test_country_menu() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   layout_at_720(hud, gsg::ui::PlayTab::Globe);
@@ -882,13 +1022,44 @@ void test_country_menu() {
          "a closed menu returns no actions");
 }
 
+void test_company_list() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Military);
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect(!shown_widget(hud, hud.roster.panel), "no company list without companies");
+  const int without = hud.page_bottom;
+  std::vector<gsg::ui::RosterEntry> rows(10);
+  for (auto& row : rows) {
+    row.name = "12th Mechanized Infantry of the Northern Border Guard";
+    row.tier = "Veteran";
+    row.place = "Provence-Alpes-Cote d'Azur";
+  }
+  gsg::ui::set_roster(hud, rows, "2 more on the map");
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect(hud.roster.shown == gsg::ui::k_roster_rows, "a full list shows");
+  expect(shown_widget(hud, hud.roster.rows.back().name), "with its last row");
+  expect(hud.page_bottom > without, "and makes room for itself");
+  const auto right = [&](gsg::ui::WidgetId id) {
+    const auto* w = hud.ui.find(id);
+    return w->bounds.x + w->bounds.width;
+  };
+  for (const auto& row : hud.roster.rows) {
+    expect(right(row.name) <= hud.ui.find(row.tier)->bounds.x, "the name ends before the tier");
+    expect(right(row.bar) <= hud.ui.find(row.place)->bounds.x, "the bar ends before the place");
+    expect(right(row.place) <= right(hud.roster.panel), "the place stays on the card");
+  }
+  rows.resize(1);
+  gsg::ui::set_roster(hud, rows, "");
+  expect(!shown_widget(hud, hud.roster.rows[1].bar), "unused rows are hidden");
+}
+
 void test_military_and_trade_pages() {
   auto hud = gsg::ui::build_play_hud(1280, 720);
   fill_sample_labels(hud);
   for (const auto tab : {gsg::ui::PlayTab::Military, gsg::ui::PlayTab::Trade}) {
     layout_at_720(hud, tab);
     const auto& cards = tab == gsg::ui::PlayTab::Military ? hud.military : hud.trade;
-    expect(cards.size() == (tab == gsg::ui::PlayTab::Military ? 2u : 3u), "page has its cards");
+    expect(cards.size() == (tab == gsg::ui::PlayTab::Military ? 2u : 1u), "page has its cards");
     for (std::size_t i = 0; i < cards.size(); ++i) {
       expect_card(hud, cards[i], tab == gsg::ui::PlayTab::Military ? "military" : "trade");
       if (i > 0) {
@@ -899,6 +1070,114 @@ void test_military_and_trade_pages() {
     expect(!shown_widget(hud, hud.policy_sections[0].panel) && !shown_widget(hud, hud.country.panel),
            "page hides the other pages' cards");
   }
+}
+
+/// A Market page as full as it gets, with long names.
+gsg::ui::MarketView full_market(std::size_t items) {
+  gsg::ui::MarketView view;
+  for (std::size_t i = 0; i < items; ++i) {
+    view.items.push_back({gsg::text::Icon::Tank, "Self-propelled artillery", "You have 1,240",
+                          gsg::ui::TextStyle::Muted, "$12.4B",
+                          "from Democratic Republic of the Congo"});
+  }
+  view.title = "Self-propelled artillery";
+  view.note = "Hits hard from far away and keeps up with the tanks it covers";
+  for (std::size_t i = 0; i < gsg::ui::k_market_rows; ++i) {
+    gsg::ui::MarketRowView row;
+    row.who = "Democratic Republic of the Congo";
+    row.what = "Partner, 120 men, 180 days";
+    if (i % 2 == 0) {
+      row.price = "$12.4B";
+      row.action = "Hire";
+    } else {
+      row.reason = "You are fighting their friend";
+    }
+    view.rows.push_back(row);
+  }
+  view.more = "1 to 8 of 24";
+  for (std::size_t i = 0; i < gsg::ui::k_market_deals; ++i) {
+    view.deals.push_back({gsg::text::Icon::Squad, gsg::ui::TextStyle::Accent,
+                          "3rd Mechanized Company, from Democratic Republic of the Congo",
+                          "180 days", "Send home"});
+  }
+  return view;
+}
+
+void test_market_page() {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  fill_sample_labels(hud);
+  const auto& page = hud.market;
+  using What = gsg::ui::MarketClick::What;
+  for (const std::size_t items : {std::size_t{1}, std::size_t{3}, std::size_t{6},
+                                  gsg::ui::k_market_items}) {
+    gsg::ui::set_market(hud, full_market(items));
+    layout_at_720(hud, gsg::ui::PlayTab::Trade);
+    const auto* counter = widget_of(hud, page.counter);
+    const auto* deals = widget_of(hud, page.deals_panel);
+    expect_in_window(counter, "market counter fits a 1280x720 window");
+    expect_in_window(deals, "agreed deals fit a 1280x720 window");
+    expect_clear(counter, deals, "agreed deals sit under the counter");
+    expect_clear(widget_of(hud, hud.trade[0].panel), deals, "trade figures sit beside the deals");
+    for (const auto id : page.aisles) {
+      expect_in_window(widget_of(hud, id), "aisles fit the window");
+      expect_clear(widget_of(hud, id), widget_of(hud, page.buy_btn), "aisles are clear of Buy");
+    }
+    for (std::size_t i = 0; i < page.items.size(); ++i) {
+      const auto& item = page.items[i];
+      const auto* card = widget_of(hud, item.button);
+      expect(shown_widget(hud, item.button) == (i < items), "only cards with something show");
+      if (i >= items) continue;
+      expect_clear(card, counter, "shelf is clear of the counter");
+      const gsg::ui::WidgetId stack[] = {item.name, item.have, item.price, item.from};
+      for (std::size_t k = 0; k < std::size(stack); ++k) {
+        expect_inside(card, widget_of(hud, stack[k]), "card text stays inside its card");
+        expect_clear(widget_of(hud, item.icon), widget_of(hud, stack[k]), "card text is clear of the icon");
+        if (k > 0) {
+          expect_clear(widget_of(hud, stack[k - 1]), widget_of(hud, stack[k]),
+                       "card lines do not overlap");
+        }
+      }
+      if (i > 0) {
+        expect_clear(widget_of(hud, page.items[i - 1].button), card, "cards do not overlap");
+      }
+      // The text on a card does not take the click from it.
+      const auto& name = widget_of(hud, item.name)->bounds;
+      const auto hit = hud.ui.hit_test(name.x + 2, name.y + 2);
+      const auto click = hit ? gsg::ui::market_click(hud, *hit) : std::nullopt;
+      expect(click && click->what == What::Item && click->index == i, "a card is one button");
+    }
+    for (const auto& row : page.rows) {
+      const bool open = shown_widget(hud, row.button);
+      expect(open != shown_widget(hud, row.reason), "a row has a button or the reason it is closed");
+      const auto* last = widget_of(hud, open ? row.price : row.lock);
+      const auto* end = widget_of(hud, open ? row.button : row.reason);
+      expect_inside(counter, end, "rows stay inside the counter");
+      expect_clear(widget_of(hud, row.who), widget_of(hud, row.what), "who and what are apart");
+      expect_clear(widget_of(hud, row.what), last, "what is clear of the price");
+      expect_clear(last, end, "price is clear of the button");
+      expect_clear(end, widget_of(hud, page.more_btn), "rows are clear of More");
+    }
+    for (const auto& deal : page.deals) {
+      expect_inside(deals, widget_of(hud, deal.button), "deals stay inside their card");
+      expect_clear(widget_of(hud, deal.text), widget_of(hud, deal.when), "deal text is clear of its days");
+      expect_clear(widget_of(hud, deal.when), widget_of(hud, deal.button), "days are clear of the button");
+    }
+  }
+
+  auto view = full_market(2);
+  view.rows.clear();
+  view.more.clear();
+  view.deals.clear();
+  view.none = "Nobody is selling";
+  gsg::ui::set_market(hud, view);
+  layout_at_720(hud, gsg::ui::PlayTab::Trade);
+  expect(!shown_widget(hud, page.rows[0].button) && !shown_widget(hud, page.more_btn) &&
+             !shown_widget(hud, page.deals[0].text),
+         "an empty counter shows no rows");
+  expect(widget_of(hud, page.none)->text == "Nobody is selling", "and says why");
+  layout_at_720(hud, gsg::ui::PlayTab::Policy);
+  expect(!shown_widget(hud, page.counter) && !shown_widget(hud, page.items[0].button),
+         "the market stays on its own page");
 }
 
 void test_window_scale() {
@@ -991,8 +1270,12 @@ void test_play_hud_layout() {
   test_offers_card();
   test_decision_card();
   test_crisis_card();
+  test_topic_card();
+  test_council_seats();
   test_country_menu();
+  test_company_list();
   test_military_and_trade_pages();
+  test_market_page();
   test_window_scale();
   test_hidden_parts_close_up();
   test_legend_clear_of_cards();
@@ -1036,6 +1319,29 @@ void test_sim_time_resume_and_speed() {
   const auto paused_day = sim.clock().day_index();
   expect(sim.update(5.0) == 0, "pause stops further advances");
   expect(sim.clock().day_index() == paused_day, "day index frozen while paused");
+}
+
+void test_sim_time_days_worked_out_elsewhere() {
+  gsg::ui::SimTimeController sim(gsg::CalendarDate{2000, 1, 1});
+  expect(!sim.day_due(5.0), "no day is owed while paused");
+  sim.resume();
+  sim.set_speed_days_per_second(gsg::ui::SimTimeController::k_speed_month);
+  expect(!sim.day_due(0.02), "20 ms at 30d/s is not a day yet");
+  expect(sim.day_due(0.02), "40 ms at 30d/s is");
+  expect(sim.clock().day_index() == 0, "the clock waits for the day to be done");
+  sim.finish_day();
+  expect(sim.clock().day_index() == 1, "then moves on");
+  expect(!sim.day_due(0.0), "and the day is paid for");
+
+  // Three seconds behind: the arrears are dropped, not worked off in a burst.
+  int days = 0;
+  bool due = sim.day_due(3.0);
+  while (due && days < 100) {
+    sim.finish_day();
+    ++days;
+    due = sim.day_due(0.0);
+  }
+  expect(days == 2, "at most two days are owed at once");
 }
 
 void test_sim_time_speed_cycle_and_toggle() {
@@ -1087,6 +1393,7 @@ int main() {
   test_play_hud_layout();
   test_sim_time_starts_paused();
   test_sim_time_resume_and_speed();
+  test_sim_time_days_worked_out_elsewhere();
   test_sim_time_speed_cycle_and_toggle();
 
   if (g_failed != 0) {

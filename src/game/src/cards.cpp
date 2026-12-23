@@ -2,6 +2,7 @@
 
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
+#include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/inertia.hpp"
@@ -229,6 +230,55 @@ void refresh_player_badge(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
 
 namespace {
 
+// The player's companies: favored first, then the most experienced.
+void refresh_roster(gsg::ui::PlayHud& hud, const gsg::WorldState& world, const gsg::CountryState& c) {
+  std::vector<const gsg::Company*> all;
+  std::size_t proven = 0;
+  for (const auto& co : world.forces().companies()) {
+    if (co.owner == c.id) {
+      all.push_back(&co);
+      proven += gsg::company_tier(co) >= gsg::CompanyTier::Veteran ? 1 : 0;
+    }
+  }
+  std::stable_sort(all.begin(), all.end(), [](const auto* a, const auto* b) {
+    return a->favored != b->favored ? a->favored : a->experience > b->experience;
+  });
+  std::vector<gsg::ui::RosterEntry> rows;
+  for (const auto* co : all) {
+    if (rows.size() == gsg::ui::k_roster_rows) break;
+    gsg::ui::RosterEntry row;
+    row.name = co->name;
+    if (const auto at = row.name.rfind(" Company"); at != std::string::npos && at + 8 == row.name.size()) {
+      row.name.resize(at);
+    }
+    row.favored = co->favored;
+    const auto tier = gsg::company_tier(*co);
+    row.tier = gsg::company_tier_name(tier);
+    row.tier_tone = tier >= gsg::CompanyTier::Veteran   ? TextStyle::Warning
+                    : tier == gsg::CompanyTier::Regular ? TextStyle::Body
+                                                        : TextStyle::Muted;
+    row.progress = gsg::tier_progress(co->experience);
+    if (co->engagement != 0) {
+      row.place = "In battle";
+      row.place_tone = TextStyle::Bad;
+    } else if (gsg::needs_rotation(*co)) {
+      row.place = "Needs rest";
+      row.place_tone = TextStyle::Warning;
+    } else {
+      const auto it = std::find_if(world.regions().begin(), world.regions().end(),
+                                   [&](const auto& r) { return r.id == co->region; });
+      row.place = it != world.regions().end() ? display_or_id(it->name, it->id) : co->region;
+    }
+    rows.push_back(std::move(row));
+  }
+  std::string summary;
+  if (proven > 0) summary = std::to_string(proven) + (proven == 1 ? " veteran" : " veterans");
+  if (all.size() > rows.size()) {
+    summary += (summary.empty() ? "" : ", ") + std::to_string(all.size() - rows.size()) + " more on the map";
+  }
+  gsg::ui::set_roster(hud, rows, summary);
+}
+
 void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                            const gsg::CountryState& c) {
   const auto& n = c.inertia;
@@ -301,36 +351,22 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   gsg::ui::set_tile(hud, forces[6], std::to_string(tired), TextStyle::Warning);
 }
 
-void refresh_trade_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
-                        const gsg::CountryState& c) {
-  // Exports and imports share one scale, so the longer bar is the bigger flow.
-  const double most = std::max(c.goods_exports, c.goods_imports);
-  const auto flow = [&](double amount) {
-    MeterView v;
-    v.level = most > 0.0 ? amount / most : 0.0;
-    v.value = format_fixed(amount, 0) + " units";
-    return v;
-  };
-  gsg::ui::set_meter(hud, hud.trade[0].meters[0], flow(c.goods_exports));
-  gsg::ui::set_meter(hud, hud.trade[0].meters[1], flow(c.goods_imports));
-
-  // Supply chains (stage 6a) and what makes them resilient (P2e).
-  MeterView none;
-  none.value = k_no_data;
+void refresh_trade_strip(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                         const gsg::CountryState& c) {
+  const auto& tiles = hud.trade[0].tiles;
+  gsg::ui::set_tile(hud, tiles[0], format_fixed(c.goods_exports, 0));
+  gsg::ui::set_tile(hud, tiles[1], format_fixed(c.goods_imports, 0));
+  const auto* guard = gsg::route_guardian(world, c);
+  (void)hud.ui.set_label_text(hud.trade[0].title,
+                              !guard        ? "Your trade"
+                              : guard == &c ? "Your trade, on routes you guard"
+                                            : "Your trade, on routes " + guard->name + " guards");
+  // Supply chains (stage 6a) and how fast they can be rerouted (P2e).
   const double supplied = c.industry.supply_factor;
-  const double missing = c.industry_explain.missing;
-  gsg::ui::set_meter(hud, hud.trade[1].meters[0],
-                     c.industry.active() ? share_meter(supplied, tone_low_bad(supplied, 0.98, 0.90))
-                                         : none);
-  gsg::ui::set_meter(hud, hud.trade[1].meters[1],
-                     c.industry.trades() ? share_meter(missing, tone_high_bad(missing, 0.02, 0.10))
-                                         : none);
-  gsg::ui::set_meter(hud, hud.trade[2].meters[0], engine_meter(world, c, 0));
-  MeterView routes = share_meter(gsg::immediate_diversion(world, c));
-  if (const auto* guard = gsg::route_guardian(world, c)) {
-    routes.note = guard == &c ? "Your forces guard your routes" : "Routes guarded by " + guard->name;
-  }
-  gsg::ui::set_meter(hud, hud.trade[2].meters[1], routes);
+  const auto tone = tone_low_bad(supplied, 0.98, 0.90);
+  gsg::ui::set_tile(hud, tiles[2], c.industry.active() ? format_percent(supplied) : k_no_data,
+                    tone == TextStyle::Body ? TextStyle::Heading : tone);
+  gsg::ui::set_tile(hud, tiles[3], format_percent(gsg::immediate_diversion(world, c)));
 }
 
 void clear_cards(gsg::ui::PlayHud& hud, const std::vector<gsg::ui::PlayCard>& cards) {
@@ -348,16 +384,18 @@ void clear_cards(gsg::ui::PlayHud& hud, const std::vector<gsg::ui::PlayCard>& ca
 
 } // namespace
 
-// Military and trade pages.
+// The Military page, and the trade figures on the Market page.
 void refresh_info_cards(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
   const auto* c = world.find_country(world.player_country());
   if (!c) {
     clear_cards(hud, hud.military);
+    gsg::ui::set_roster(hud, {}, "");
     clear_cards(hud, hud.trade);
     return;
   }
   refresh_military_page(hud, world, *c);
-  refresh_trade_page(hud, world, *c);
+  refresh_roster(hud, world, *c);
+  refresh_trade_strip(hud, world, *c);
 }
 
 } // namespace gsg::game

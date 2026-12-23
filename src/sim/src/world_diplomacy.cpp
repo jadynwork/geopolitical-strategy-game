@@ -251,6 +251,25 @@ bool WorldState::at_war(std::string_view a_id, std::string_view b_id) const noex
   return wars_[idx] != 0;
 }
 
+bool WorldState::at_war_at(std::size_t country_index) const noexcept {
+  const std::size_t n = countries_.size();
+  for (std::size_t other = 0; other < n; ++other) {
+    if (other == country_index) {
+      continue;
+    }
+    const std::size_t pair = pair_index(country_index, other, n);
+    if (pair < wars_.size() && wars_[pair] != 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool WorldState::at_war_with_anyone(std::string_view country_id) const noexcept {
+  const std::size_t i = find_country_index(country_id);
+  return i < countries_.size() && at_war_at(i);
+}
+
 bool WorldState::trade_blocked_between(std::size_t a, std::size_t b) const noexcept {
   const std::size_t n = countries_.size();
   if (a >= n || b >= n || a == b) {

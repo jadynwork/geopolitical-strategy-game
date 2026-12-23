@@ -8,6 +8,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -15,6 +19,64 @@
 #include <vector>
 
 namespace gsg::detail {
+
+/// Every country's regions, in list order, sorted out in one pass. A daily
+/// step that visits each country's regions builds this once instead of
+/// walking the whole region list per country (195 x 3,360 string compares).
+/// Valid only while no region changes hands and neither list is resized.
+class OwnedRegions {
+public:
+  OwnedRegions(const std::vector<CountryState>& countries, std::vector<RegionState>& regions)
+      : countries_(countries.data()), regions_(regions.data()), start_(countries.size() + 1, 0) {
+    std::unordered_map<std::string_view, std::size_t> place;
+    place.reserve(countries.size());
+    for (std::size_t c = 0; c < countries.size(); ++c) {
+      place.emplace(countries[c].id, c);
+    }
+    constexpr std::size_t k_none = static_cast<std::size_t>(-1);
+    std::vector<std::size_t> owner(regions.size(), k_none);
+    for (std::size_t i = 0; i < regions.size(); ++i) {
+      if (i > 0 && regions[i].country == regions[i - 1].country) {
+        owner[i] = owner[i - 1];  // the roster lists a country's regions together
+      } else if (const auto it = place.find(regions[i].country); it != place.end()) {
+        owner[i] = it->second;
+      }
+      if (owner[i] != k_none) {
+        ++start_[owner[i] + 1];
+      }
+    }
+    for (std::size_t c = 0; c < countries.size(); ++c) {
+      start_[c + 1] += start_[c];
+    }
+    list_.resize(start_.back());
+    std::vector<std::size_t> next(start_.begin(), start_.end() - 1);
+    for (std::size_t i = 0; i < regions.size(); ++i) {
+      if (owner[i] != k_none) {
+        list_[next[owner[i]]++] = i;
+      }
+    }
+  }
+
+  /// Places in the region list of the regions this member of the country list owns.
+  [[nodiscard]] std::span<const std::size_t> indices(const CountryState& country) const noexcept {
+    const auto c = static_cast<std::size_t>(&country - countries_);
+    return std::span<const std::size_t>(list_).subspan(start_[c], start_[c + 1] - start_[c]);
+  }
+
+  /// The regions themselves, for a range-based for.
+  [[nodiscard]] auto of(const CountryState& country) const noexcept {
+    return indices(country) |
+           std::views::transform([regions = regions_](std::size_t i) -> RegionState& {
+             return regions[i];
+           });
+  }
+
+private:
+  const CountryState* countries_;
+  RegionState* regions_;
+  std::vector<std::size_t> start_;  // where each country's run begins in list_
+  std::vector<std::size_t> list_;
+};
 
 
 [[nodiscard]] inline double clamp01(double value) noexcept {
@@ -279,7 +341,9 @@ inline void write_sector_output(RegionState& region, const CountryState* owner) 
   return trade;
 }
 
-[[nodiscard]] inline double national_gdp_of(const std::vector<RegionState>& regions,
+/// `regions` is the whole list, or just the country's own (OwnedRegions::of).
+template <typename Regions>
+[[nodiscard]] double national_gdp_of(const Regions& regions,
                                      std::string_view country_id) noexcept {
   double gdp = 0.0;
   for (const auto& region : regions) {
@@ -288,6 +352,36 @@ inline void write_sector_output(RegionState& region, const CountryState* owner) 
     }
   }
   return gdp;
+}
+
+/// Books one international payment for goods.
+inline void settle_goods_payment(CountryState& buyer, CountryState& seller,
+                                 double payment) noexcept {
+  if (payment <= 0.0) {
+    return;
+  }
+  // Stage 3: once a country keeps its budget in GDP units, resource trade
+  // is settled by its private sector, not its treasury. The trade still
+  // shows in the external balance and in GDP (net exports, prices).
+  buyer.last_trade_balance -= payment;
+  seller.last_trade_balance += payment;
+  if (!seller.macro.fiscal_calibrated()) {
+    seller.treasury = clamp_low_zero(seller.treasury + payment);
+    seller.period.trade += payment;
+  }
+  if (buyer.macro.fiscal_calibrated()) {
+    return;
+  }
+  if (buyer.treasury >= payment) {
+    buyer.treasury -= payment;
+    buyer.period.trade -= payment;
+  } else {
+    const double unpaid = payment - buyer.treasury;
+    buyer.period.trade -= buyer.treasury;
+    buyer.period.trade_borrowing += unpaid;
+    buyer.debt = clamp_low_zero(buyer.debt + unpaid);
+    buyer.treasury = 0.0;
+  }
 }
 
 [[nodiscard]] inline double move_toward(double value, double target, double step) noexcept {
@@ -436,7 +530,8 @@ struct MacroTotals {
   double unemployed{0.0};
 };
 
-[[nodiscard]] inline MacroTotals macro_totals(const std::vector<RegionState>& regions,
+template <typename Regions>
+[[nodiscard]] MacroTotals macro_totals(const Regions& regions,
                                        std::string_view country_id) noexcept {
   MacroTotals t;
   for (const auto& region : regions) {
@@ -523,7 +618,8 @@ struct MacroTotals {
          (1.0 - InertiaParams::k_wartime_stability * clamp01(c.stability_spending));
 }
 
-[[nodiscard]] inline double war_damage_index(const std::vector<RegionState>& regions,
+template <typename Regions>
+[[nodiscard]] double war_damage_index(const Regions& regions,
                                              std::string_view country) noexcept {
   double pop = 0.0;
   double damaged = 0.0;
@@ -545,5 +641,24 @@ struct MacroTotals {
   return supply_factor * cobb_douglas(m.tfp, m.capital, labor, MacroParams::k_capital_share);
 }
 
+
+/// Seeded roll in [0, 1) from names and a day: the same on every platform and
+/// after a load.
+[[nodiscard]] inline double seeded_roll(std::initializer_list<std::string_view> names,
+                                        std::uint64_t day) noexcept {
+  std::uint64_t h = 1469598103934665603ULL ^ (day * 0x9E3779B97F4A7C15ULL);
+  for (const auto s : names) {
+    for (const char ch : s) {
+      h ^= static_cast<unsigned char>(ch);
+      h *= 1099511628211ULL;
+    }
+    h ^= 0xFF;
+    h *= 1099511628211ULL;
+  }
+  h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  h = (h ^ (h >> 27)) * 0x94D049BB133111EBULL;
+  h ^= h >> 31;
+  return static_cast<double>(h >> 11) * (1.0 / 9007199254740992.0);
+}
 
 } // namespace gsg::detail

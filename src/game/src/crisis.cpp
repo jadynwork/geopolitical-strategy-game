@@ -2,6 +2,7 @@
 
 #include "gsg/game/policy.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/nuclear.hpp"
 
 #include <algorithm>
 #include <array>
@@ -54,7 +55,7 @@ constexpr std::uint64_t k_news_days = 30;
       if (unpopular && rebels) return "You look weak: low approval and a rebellion";
       if (rebels) return "You look weak. Ending the rebellion would end it";
       if (unpopular) return "You look weak. Approval above " + format_percent(need) + " would end it";
-      return "You looked weak, and no longer do";
+      return "Your turmoil tempted them, and it is over. This should pass";
     }
   }
   return {};
@@ -71,13 +72,30 @@ constexpr std::uint64_t k_news_days = 30;
   return v;
 }
 
-[[nodiscard]] gsg::ui::MeterView defence_view(const gsg::CrisisOutlook& o) {
+/// What has been done about it so far, in a few words. Empty when nothing.
+[[nodiscard]] std::string answer_text(const gsg::WorldState& world, const gsg::Crisis& c) {
+  const bool me = c.target == world.player_country();
+  if (c.guarantor == world.player_country() && !c.guarantor.empty()) return "You stand with them";
+  if (!c.guarantor.empty()) {
+    return name_of(world, c.guarantor) + (me ? " stands with you" : " stands with them");
+  }
+  if (me) return {};
+  if (c.stood_firm) return "Their army is mobilised";
+  if (c.deal_relief > 0.0) return "They paid to be left alone";
+  if (c.talks_relief > 0.0) return "The two are talking";
+  return {};
+}
+
+[[nodiscard]] gsg::ui::MeterView defence_view(const gsg::CrisisOutlook& o, bool nuclear,
+                                              const std::string& answer) {
   gsg::ui::MeterView v;
   v.level = std::clamp(o.defence, 0.0, 1.0);
   // Never "100%" while it falls short.
   v.value = format_percent(o.deterred ? 1.0 : std::min(o.defence, 0.99));
   v.tone = o.deterred ? TextStyle::Good : TextStyle::Body;
-  v.note = o.deterred       ? "Strong enough to scare them off"
+  v.note = !answer.empty()  ? answer
+           : o.deterred     ? (nuclear ? "Nuclear weapons hold them back"
+                                       : "Strong enough to scare them off")
            : !o.can_fight   ? "Their army is not ready to attack"
                             : "At 100% they back down";
   return v;
@@ -171,7 +189,9 @@ void refresh_crisis_card(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   view.risk = risk_view(outlook);
   view.defence_label =
       c->target == me->id ? "Your defence" : name_of(world, c->target) + (name_of(world, c->target).ends_with('s') ? "' defence" : "'s defence");
-  view.defence = defence_view(outlook);
+  view.defence = defence_view(
+      outlook, gsg::nuclear_shield(world, c->target, c->aggressor).strength > 0.0,
+      answer_text(world, *c));
   for (const auto& o : gsg::crisis_options(world, me->id, *c)) {
     const bool face = o.move == CrisisMove::StandFirm || o.move == CrisisMove::CallBluff ||
                       o.move == CrisisMove::Guarantee;

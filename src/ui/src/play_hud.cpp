@@ -39,9 +39,9 @@ constexpr int k_tab_h = 28;
 constexpr int k_tab_pad = 14;
 constexpr int k_tab_gap = 6;
 /// Peace card: row pitch, and the two choices at a row's right.
-constexpr int k_peace_row_h = 28;
+constexpr int k_peace_row_h = 26;
 constexpr int k_peace_btn_w = 88;
-constexpr int k_peace_btn_h = 23;
+constexpr int k_peace_btn_h = 22;
 constexpr int k_action_h = 28;
 constexpr int k_action_gap = 6;
 /// Tiles: a big number over a caption.
@@ -67,6 +67,9 @@ constexpr int k_card_icon = 34;
 constexpr int k_card_title_px = 20;
 constexpr int k_card_line = 25;
 constexpr int k_card_btn_h = 32;
+/// The council's seats on the topic card.
+constexpr int k_seat_h = 22;
+constexpr int k_seat_gap = 4;
 constexpr int k_offer_row_h = 30;
 constexpr int k_offers_min_w = 360;
 constexpr int k_offer_btn_w = 64;
@@ -90,6 +93,10 @@ constexpr int k_policy_bar_h = 9;
 constexpr int k_law_row_h = 25;
 constexpr std::size_t k_law_rows_per_col = 3;
 constexpr int k_law_btn_w = 76;
+/// Row pitch of the company list, and its tier and bar columns.
+constexpr int k_roster_row_h = 26;
+constexpr int k_roster_tier_w = 74;
+constexpr int k_roster_bar_w = 90;
 constexpr int k_law_btn_h = 21;
 
 /// Heading band: title, then a rule. Sized from the active face so the rule
@@ -108,9 +115,17 @@ constexpr int k_law_btn_h = 21;
                      [&](const auto& entry) { return entry.first == id; });
 }
 
+/// Widgets of the Diplomacy page's left column show for their own topic only.
+[[nodiscard]] bool topic_ok(const PlayHud& hud, WidgetId id) {
+  const auto it = std::find_if(hud.topic_members.begin(), hud.topic_members.end(),
+                               [&](const auto& entry) { return entry.first == id; });
+  return it == hud.topic_members.end() ||
+         it->second == (hud.topic == DiploTopic::Relations);
+}
+
 void apply_visibility(PlayHud& hud) {
   for (const auto& [id, page] : hud.page_members) {
-    (void)hud.ui.set_visible(id, hud.tab == page && content_ok(hud, id));
+    (void)hud.ui.set_visible(id, hud.tab == page && content_ok(hud, id) && topic_ok(hud, id));
   }
 }
 
@@ -385,10 +400,9 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
   return place_laws(hud, x, bottom + k_card_gap, w);
 }
 
-/// Cards side by side, all as tall as the tallest.
+/// Cards side by side, all as tall as the tallest, and at least `h`.
 int place_cards(PlayHud& hud, const std::vector<PlayCard>& cards, int x, int y,
-                int w) {
-  int h = 0;
+                int w, int h = 0) {
   for (const PlayCard& card : cards) {
     h = std::max(h, card_height(hud, card));
   }
@@ -399,6 +413,42 @@ int place_cards(PlayHud& hud, const std::vector<PlayCard>& cards, int x, int y,
     place_panel(hud.ui, card.panel, {col.x, y, col.w, h}, heading_band());
     place_heading(hud.ui, card.icon, card.title, col.x, y);
     (void)place_body(hud, card, col.x, y + heading_band() + k_body_gap, col.w);
+  }
+  return y + h + k_card_gap;
+}
+
+/// The player's companies in two columns under the cards.
+int place_roster(PlayHud& hud, int x, int y, int w) {
+  auto& ui = hud.ui;
+  const RosterCard& card = hud.roster;
+  if (card.shown == 0) {
+    return y;
+  }
+  constexpr int k_cols = 2;
+  const int cell = gsg::text::cell_height();
+  const int per_col = (static_cast<int>(card.shown) + k_cols - 1) / k_cols;
+  const int h = heading_band() + 5 + per_col * k_roster_row_h + 5;
+  place_panel(ui, card.panel, {x, y, w, h}, heading_band());
+  place_heading(ui, card.icon, card.title, x, y);
+  (void)ui.set_bounds(card.summary,
+                      {x + w - k_pad - text_width(ui, card.summary), y + k_pad, 0, 0});
+  for (std::size_t i = 0; i < card.shown; ++i) {
+    const auto& row = card.rows[i];
+    const Column cards = page_column(x, w, static_cast<int>(i) / per_col, k_cols, k_card_gap);
+    const Column col{cards.x + k_pad, cards.w - 2 * k_pad};
+    const int ry = y + heading_band() + 5 + (static_cast<int>(i) % per_col) * k_roster_row_h;
+    const int text_y = ry + (k_roster_row_h - cell) / 2;
+    // Name and place share what the fixed columns leave.
+    const int text_w = std::max(0, col.w - k_roster_tier_w - k_roster_bar_w - 3 * 12);
+    const int name_w = text_w * 45 / 100;
+    fit_label(ui, row.name, name_w);
+    fit_label(ui, row.place, text_w - name_w);
+    (void)ui.set_bounds(row.name, {col.x, text_y, 0, 0});
+    (void)ui.set_bounds(row.tier, {col.x + name_w + 12, text_y, 0, 0});
+    (void)ui.set_bounds(row.bar, {col.x + name_w + 12 + k_roster_tier_w,
+                                  ry + (k_roster_row_h - k_policy_bar_h) / 2, k_roster_bar_w,
+                                  k_policy_bar_h});
+    (void)ui.set_bounds(row.place, {col.x + col.w - text_width(ui, row.place), text_y, 0, 0});
   }
   return y + h + k_card_gap;
 }
@@ -425,7 +475,7 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
     place_meter(ui, hud.diplo_stance, inner_x, at, inner_w);
     at += k_meter_h + 4;
   }
-  for (const Meter& m : hud.diplo_exhaustion) {
+  for (const Meter& m : {hud.diplo_reputation, hud.diplo_exhaustion[0], hud.diplo_exhaustion[1]}) {
     if (content_ok(hud, m.bar)) {
       place_meter(ui, m, inner_x, at, inner_w);
       at += k_meter_h;
@@ -602,7 +652,7 @@ int place_peace(PlayHud& hud, int x, int y, int w) {
   int at = y + heading_band() + k_body_gap;
   fit_label(ui, card.answer, inner_w);
   (void)ui.set_bounds(card.answer, {inner_x, at, 0, 0});
-  at += k_text_line + 5;
+  at += k_text_line + 2;
   const int text_dy = (k_peace_row_h - cell) / 2;
   const int btn_dy = (k_peace_row_h - k_peace_btn_h) / 2;
   const int back_x = right - k_peace_btn_w;
@@ -626,7 +676,7 @@ int place_peace(PlayHud& hud, int x, int y, int w) {
     at += k_peace_row_h;
   }
   if (content_ok(hud, card.ask.bar)) {
-    at += 6;
+    at += 3;
     place_meter(ui, card.ask, inner_x, at, inner_w);
     at += k_meter_h;
   }
@@ -635,7 +685,7 @@ int place_peace(PlayHud& hud, int x, int y, int w) {
     slot += content_ok(hud, id) ? 1 : 0;
   }
   if (slot > 0) {
-    at += 4;
+    at += 2;
     int i = 0;
     for (const WidgetId id : {card.best_btn, hud.peace_btn}) {
       if (!content_ok(hud, id)) {
@@ -651,6 +701,104 @@ int place_peace(PlayHud& hud, int x, int y, int w) {
   return y + h + k_card_gap;
 }
 
+/// One line of text, cut to `w`. Returns the room it takes, none when empty.
+int place_text_line(Ui& ui, WidgetId id, int x, int y, int w) {
+  fit_label(ui, id, w);
+  (void)ui.set_bounds(id, {x, y, 0, 0});
+  return has_text(ui, id) ? k_text_line : 0;
+}
+
+/// An action's button over its effect and cost. Returns the y below it.
+int place_action(PlayHud& hud, const CrisisAction& a, const Column& c, int y) {
+  const bool button = content_ok(hud, a.button);
+  if (!button && !has_text(hud.ui, a.effect)) {
+    return y;
+  }
+  if (button) {
+    (void)hud.ui.set_bounds(a.button, {c.x, y, c.w, k_action_h});
+    y += k_action_h + 4;
+  }
+  y += place_text_line(hud.ui, a.effect, c.x, y, c.w);
+  y += place_text_line(hud.ui, a.cost, c.x, y, c.w);
+  return y + 8;
+}
+
+/// The strip of topics over the Diplomacy page's left column.
+int place_topics(PlayHud& hud, int x, int y, int w) {
+  const int count = static_cast<int>(hud.topic_buttons.size());
+  for (int i = 0; i < count; ++i) {
+    const Column c = page_column(x, w, i, count, k_tab_gap);
+    (void)hud.ui.set_bounds(hud.topic_buttons[static_cast<std::size_t>(i)],
+                            {c.x, y, c.w, k_btn_h});
+  }
+  return y + k_btn_h + k_card_gap;
+}
+
+/// The topic card at (x, y). Returns the first free row under it.
+int place_topic(PlayHud& hud, int x, int y, int w) {
+  auto& ui = hud.ui;
+  const TopicCard& card = hud.topic_card;
+  const int cell = gsg::text::cell_height();
+  const int inner_x = x + k_pad;
+  const int inner_w = w - 2 * k_pad;
+  int title_x = inner_x;
+  if (content_ok(hud, card.swatch)) {
+    (void)ui.set_bounds(card.swatch, {inner_x, y + k_pad + (cell - k_swatch_h) / 2, k_swatch_w,
+                                      k_swatch_h});
+    title_x += k_swatch_w + 8;
+    fit_label(ui, card.title, x + w - k_pad - title_x);
+    (void)ui.set_bounds(card.title, {title_x, y + k_pad, 0, 0});
+  } else {
+    place_heading(ui, card.icon, card.title, x, y);
+  }
+  int at = y + heading_band() + k_body_gap;
+  if (content_ok(hud, card.seats[0].tile)) {
+    at += place_text_line(ui, card.seats_head, inner_x, at, inner_w) + 2;
+    for (std::size_t i = 0; i < card.seats.size(); ++i) {
+      const bool permanent = i < k_council_permanent;
+      const int count = static_cast<int>(permanent ? k_council_permanent
+                                                   : k_council_seats - k_council_permanent);
+      const int slot = static_cast<int>(permanent ? i : i - k_council_permanent);
+      const Column c = page_column(inner_x, inner_w, slot, count, k_seat_gap);
+      const int row_y = at + (permanent ? 0 : k_seat_h + k_seat_gap);
+      (void)ui.set_bounds(card.seats[i].tile, {c.x, row_y, c.w, k_seat_h});
+      (void)ui.set_bounds(card.seats[i].text,
+                          {c.x + (c.w - text_width(ui, card.seats[i].text)) / 2,
+                           row_y + (k_seat_h - cell) / 2, 0, 0});
+    }
+    at += 2 * k_seat_h + k_seat_gap + k_body_gap;
+  }
+  for (const Meter& m : card.meters) {
+    if (content_ok(hud, m.bar)) {
+      place_meter(ui, m, inner_x, at, inner_w);
+      at += k_meter_h + 2;
+    }
+  }
+  for (const auto& line : card.lines) {
+    if (!has_text(ui, line.text)) {
+      continue;
+    }
+    place_icon(ui, line.icon, inner_x, at, cell);
+    const int text_x = inner_x + cell + k_icon_gap;
+    at += place_text_line(ui, line.text, text_x, at, inner_x + inner_w - text_x) + 2;
+  }
+  at += k_body_gap - 2;
+  // Two to a row, each row as tall as its taller half.
+  for (std::size_t i = 0; i < card.actions.size(); i += 2) {
+    int bottom = at;
+    for (std::size_t side = 0; side < 2 && i + side < card.actions.size(); ++side) {
+      const Column c =
+          page_column(inner_x, inner_w, static_cast<int>(side), 2, k_crisis_col_gap);
+      bottom = std::max(bottom, place_action(hud, card.actions[i + side], c, at));
+    }
+    at = bottom;
+  }
+  at += place_text_line(ui, card.reply, inner_x, at, inner_w);
+  const int h = at - y + k_pad - 4;
+  place_panel(ui, card.panel, {x, y, w, h}, heading_band());
+  return y + h + k_card_gap;
+}
+
 /// The crisis card at (x, y). Returns the first free row under it.
 int place_crisis(PlayHud& hud, int x, int y, int w) {
   auto& ui = hud.ui;
@@ -658,9 +806,7 @@ int place_crisis(PlayHud& hud, int x, int y, int w) {
   const int inner_x = x + k_pad;
   const int inner_w = w - 2 * k_pad;
   const auto line = [&](WidgetId id, int lx, int ly, int lw) {
-    fit_label(ui, id, lw);
-    (void)ui.set_bounds(id, {lx, ly, 0, 0});
-    return has_text(ui, id) ? k_text_line : 0;
+    return place_text_line(ui, id, lx, ly, lw);
   };
   place_heading(ui, card.icon, card.title, x, y);
   if (const auto* title = ui.find(card.title)) {
@@ -679,17 +825,7 @@ int place_crisis(PlayHud& hud, int x, int y, int w) {
     const Column c = page_column(inner_x, inner_w, static_cast<int>(side), 2, k_crisis_col_gap);
     int ay = at + line(card.heads[side], c.x, at, c.w) + 3;
     for (const CrisisAction& a : card.actions[side]) {
-      const bool button = content_ok(hud, a.button);
-      if (!button && !has_text(ui, a.effect)) {
-        continue;
-      }
-      if (button) {
-        (void)ui.set_bounds(a.button, {c.x, ay, c.w, k_action_h});
-        ay += k_action_h + 4;
-      }
-      ay += line(a.effect, c.x, ay, c.w);
-      ay += line(a.cost, c.x, ay, c.w);
-      ay += 8;
+      ay = place_action(hud, a, c, ay);
     }
     bottom = std::max(bottom, ay);
   }
@@ -841,10 +977,19 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       break;
     case PlayTab::Military:
       hud.page_bottom = place_cards(hud, hud.military, k_margin, top, page_w);
+      hud.page_bottom = place_roster(hud, k_margin, hud.page_bottom, page_w);
       break;
     case PlayTab::Diplomacy:
-      hud.page_bottom = place_diplo(hud, k_margin, top, std::min(k_diplo_w, page_w));
-      hud.page_bottom = place_peace(hud, k_margin, hud.page_bottom, std::min(k_diplo_w, page_w));
+      hud.page_bottom = place_topics(hud, k_margin, top, std::min(k_diplo_w, page_w));
+      if (hud.topic == DiploTopic::Relations) {
+        hud.page_bottom =
+            place_diplo(hud, k_margin, hud.page_bottom, std::min(k_diplo_w, page_w));
+        hud.page_bottom =
+            place_peace(hud, k_margin, hud.page_bottom, std::min(k_diplo_w, page_w));
+      } else {
+        hud.page_bottom =
+            place_topic(hud, k_margin, hud.page_bottom, std::min(k_diplo_w, page_w));
+      }
       hud.page_bottom = place_offers_beside(hud, top, page_w);
       if (hud.crisis.on) {
         // At the right edge, or under the other card in a window too narrow
@@ -857,7 +1002,9 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       }
       break;
     case PlayTab::Trade:
-      hud.page_bottom = place_cards(hud, hud.trade, k_margin, top, page_w);
+      hud.page_bottom = place_market_page(hud, k_margin, top, page_w);
+      (void)place_cards(hud, hud.trade, hud.market_strip.x, hud.market_strip.y,
+                        hud.market_strip.width, hud.market_strip.height);
       break;
   }
   place_decision(hud, width, height);
@@ -882,6 +1029,25 @@ std::optional<PlayTab> tab_for_button(const PlayHud& hud, WidgetId id) {
   return std::nullopt;
 }
 
+void set_diplo_topic(PlayHud& hud, DiploTopic topic) {
+  hud.topic = topic;
+  for (std::size_t i = 0; i < hud.topic_buttons.size(); ++i) {
+    if (Widget* w = hud.ui.find(hud.topic_buttons[i])) {
+      w->selected = i == static_cast<std::size_t>(topic);
+    }
+  }
+  apply_visibility(hud);
+}
+
+std::optional<DiploTopic> topic_for_button(const PlayHud& hud, WidgetId id) {
+  for (std::size_t i = 0; i < hud.topic_buttons.size(); ++i) {
+    if (hud.topic_buttons[i] == id) {
+      return static_cast<DiploTopic>(i);
+    }
+  }
+  return std::nullopt;
+}
+
 void set_content_visible(PlayHud& hud, WidgetId id, bool visible) {
   auto& hidden = hud.content_hidden;
   const auto it = std::find(hidden.begin(), hidden.end(), id);
@@ -897,6 +1063,36 @@ void set_content_visible(PlayHud& hud, WidgetId id, bool visible) {
     apply_visibility(hud);
   } else {
     (void)hud.ui.set_visible(id, visible);
+  }
+}
+
+void set_roster(PlayHud& hud, const std::vector<RosterEntry>& entries, std::string_view summary) {
+  auto& card = hud.roster;
+  card.shown = std::min(entries.size(), card.rows.size());
+  for (const WidgetId id : {card.panel, card.title, card.icon, card.summary}) {
+    set_content_visible(hud, id, card.shown > 0);
+  }
+  (void)hud.ui.set_label_text(card.summary, std::string(summary));
+  for (std::size_t i = 0; i < card.rows.size(); ++i) {
+    const auto& row = card.rows[i];
+    const bool on = i < card.shown;
+    for (const WidgetId id : {row.name, row.tier, row.bar, row.place}) {
+      set_content_visible(hud, id, on);
+    }
+    if (!on) {
+      continue;
+    }
+    const RosterEntry& e = entries[i];
+    (void)hud.ui.set_label_text(row.name, e.name);
+    (void)hud.ui.set_label_style(row.name, e.favored ? TextStyle::Heading : TextStyle::Body);
+    (void)hud.ui.set_label_text(row.tier, e.tier);
+    (void)hud.ui.set_label_style(row.tier, e.tier_tone);
+    (void)hud.ui.set_label_text(row.place, e.place);
+    (void)hud.ui.set_label_style(row.place, e.place_tone);
+    if (Widget* bar = hud.ui.find(row.bar)) {
+      bar->level = e.progress;
+      bar->style = e.tier_tone;
+    }
   }
 }
 
@@ -1013,6 +1209,101 @@ bool is_notice(const PlayHud& hud, WidgetId id) noexcept {
          (id == hud.notice_panel || id == hud.notice_icon || id == hud.notice_label);
 }
 
+namespace {
+
+/// Fill one answer. A closed one keeps its name, greyed, with the reason under
+/// it; a null one is hidden.
+void set_action(PlayHud& hud, const CrisisAction& a, const CrisisCardView::Action* view) {
+  auto& ui = hud.ui;
+  const CrisisCardView::Action v = view ? *view : CrisisCardView::Action{};
+  set_content_visible(hud, a.button, view && v.enabled);
+  set_content_visible(hud, a.effect, view != nullptr);
+  set_content_visible(hud, a.cost, view != nullptr);
+  if (Widget* b = ui.find(a.button)) {
+    b->text = v.label;
+    b->fill_r = 110;
+    b->fill_g = 40;
+    b->fill_b = 44;
+    b->fill_a = v.danger ? 255 : 0;
+  }
+  (void)ui.set_label_text(a.effect, v.enabled ? v.effect : v.label);
+  (void)ui.set_label_style(a.effect, v.enabled ? v.effect_tone : TextStyle::Muted);
+  (void)ui.set_label_text(a.cost, v.cost);
+}
+
+}  // namespace
+
+void set_topic_card(PlayHud& hud, const TopicCardView& view) {
+  auto& ui = hud.ui;
+  const TopicCard& card = hud.topic_card;
+  set_content_visible(hud, card.swatch, view.country);
+  set_content_visible(hud, card.icon, !view.country);
+  if (Widget* icon = ui.find(card.icon)) {
+    icon->icon = view.icon;
+  }
+  (void)ui.set_label_text(card.title, view.title);
+  // All or none, so a seat nobody holds still shows.
+  const bool council = !view.seats.empty();
+  set_content_visible(hud, card.seats_head, council);
+  (void)ui.set_label_text(card.seats_head, council ? view.seats_head : "");
+  for (std::size_t i = 0; i < card.seats.size(); ++i) {
+    set_content_visible(hud, card.seats[i].tile, council);
+    set_content_visible(hud, card.seats[i].text, council);
+    if (!council) {
+      continue;
+    }
+    const TopicCardView::Seat seat = i < view.seats.size() ? view.seats[i] : TopicCardView::Seat{};
+    (void)ui.set_label_text(card.seats[i].text, seat.text);
+    if (seat.tone == TextStyle::Good) {
+      (void)ui.set_fill(card.seats[i].tile, 34, 92, 68, 255);
+    } else if (seat.tone == TextStyle::Bad) {
+      (void)ui.set_fill(card.seats[i].tile, 110, 40, 44, 255);
+    } else {
+      (void)ui.set_fill(card.seats[i].tile, 52, 60, 70, 255);
+    }
+  }
+  for (std::size_t i = 0; i < card.meters.size(); ++i) {
+    const Meter& m = card.meters[i];
+    const bool used = i < view.meters.size();
+    set_meter_visible(hud, m, used);
+    if (used) {
+      (void)ui.set_label_text(m.label, view.meters[i].name);
+      set_meter(hud, m, view.meters[i].view);
+      if (Widget* bar = ui.find(m.bar)) {
+        bar->centered = view.meters[i].centered;
+      }
+    }
+  }
+  for (std::size_t i = 0; i < card.lines.size(); ++i) {
+    const auto& line = card.lines[i];
+    const bool used = i < view.lines.size() && !view.lines[i].text.empty();
+    set_content_visible(hud, line.icon, used);
+    set_content_visible(hud, line.text, used);
+    (void)ui.set_label_text(line.text, used ? view.lines[i].text : "");
+    if (used) {
+      (void)ui.set_label_style(line.text, view.lines[i].tone);
+      (void)ui.set_label_style(line.icon, view.lines[i].tone);
+      if (Widget* icon = ui.find(line.icon)) {
+        icon->icon = view.lines[i].icon;
+      }
+    }
+  }
+  for (std::size_t i = 0; i < card.actions.size(); ++i) {
+    set_action(hud, card.actions[i], i < view.actions.size() ? &view.actions[i] : nullptr);
+  }
+  (void)ui.set_label_text(card.reply, view.reply);
+  (void)ui.set_label_style(card.reply, view.reply_tone);
+}
+
+std::optional<std::size_t> topic_action_for_button(const PlayHud& hud, WidgetId id) {
+  for (std::size_t i = 0; i < hud.topic_card.actions.size(); ++i) {
+    if (hud.topic_card.actions[i].button == id) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
 void set_crisis_card(PlayHud& hud, const CrisisCardView& view) {
   auto& ui = hud.ui;
   CrisisCard& card = hud.crisis;
@@ -1030,24 +1321,8 @@ void set_crisis_card(PlayHud& hud, const CrisisCardView& view) {
   set_meter(hud, card.defence, view.defence);
   for (std::size_t side = 0; side < card.actions.size(); ++side) {
     for (std::size_t i = 0; i < k_crisis_rows; ++i) {
-      const CrisisAction& a = card.actions[side][i];
-      const bool used = i < view.actions[side].size();
-      const CrisisCardView::Action v =
-          used ? view.actions[side][i] : CrisisCardView::Action{};
-      set_content_visible(hud, a.button, used && v.enabled);
-      set_content_visible(hud, a.effect, used);
-      set_content_visible(hud, a.cost, used);
-      if (Widget* b = ui.find(a.button)) {
-        b->text = v.label;
-        b->fill_r = 110;
-        b->fill_g = 40;
-        b->fill_b = 44;
-        b->fill_a = v.danger ? 255 : 0;
-      }
-      // A closed answer keeps its name, greyed, with the reason under it.
-      (void)ui.set_label_text(a.effect, v.enabled ? v.effect : v.label);
-      (void)ui.set_label_style(a.effect, v.enabled ? v.effect_tone : TextStyle::Muted);
-      (void)ui.set_label_text(a.cost, v.cost);
+      set_action(hud, card.actions[side][i],
+                 i < view.actions[side].size() ? &view.actions[side][i] : nullptr);
     }
   }
   (void)ui.set_label_text(card.reply, view.reply);
@@ -1230,7 +1505,7 @@ PlayHud build_play_hud(int width, int height) {
   static constexpr std::pair<const char*, Icon> k_tabs[] = {
       {"Map", Icon::Target},     {"Policy", Icon::Scale},
       {"Military", Icon::Shield}, {"Diplomacy", Icon::Flag},
-      {"Trade", Icon::ArrowsExchange},
+      {"Market", Icon::Store},
   };
   static_assert(std::size(k_tabs) == k_play_tab_count);
   for (std::size_t i = 0; i < k_play_tab_count; ++i) {
@@ -1320,21 +1595,54 @@ PlayHud build_play_hud(int width, int height) {
   hud.military.push_back(card("Condition", Icon::Target, 1, {},
                               {"Readiness", "Doctrine", "War exhaustion",
                                "Public support for the war"}));
+  hud.roster.panel = panel();
+  hud.roster.title = label("Your companies", TextStyle::Heading);
+  hud.roster.icon = icon(Icon::Users, TextStyle::Heading);
+  hud.roster.summary = label("", TextStyle::Muted);
+  for (auto& row : hud.roster.rows) {
+    row.name = label("");
+    row.tier = label("");
+    row.bar = keep(ui.add_bar({0, 0, k_roster_bar_w, k_policy_bar_h}, k_z_label));
+    row.place = label("", TextStyle::Muted);
+  }
   claim_page(PlayTab::Military);
 
-  // P3e: goods in and out, supply chains, and what makes them resilient.
-  hud.trade.push_back(card("Goods trade", Icon::Scale, 1, {}, {"Exports", "Imports"}));
-  hud.trade.push_back(card("Supply chains", Icon::Package, 1, {},
-                           {"Factory supplies", "Supplies cut off"}));
-  hud.trade.push_back(card("Resilience", Icon::Factory, 1, {},
-                           {"Industry", "Can switch supplier"}));
+  // Under the market: goods in and out, and how safe the supply chains are.
+  hud.trade.push_back(card("Your trade", Icon::ArrowsExchange, 4,
+                           {{Icon::TrendingUp, "Exports"},
+                            {Icon::Package, "Imports"},
+                            {Icon::Factory, "Factory supplies"},
+                            {Icon::Shield, "Can switch supplier"}},
+                           {}));
   claim_page(PlayTab::Trade);
+  build_market_page(hud);
 
+  const auto topic_side = [&](std::size_t from, bool relations) {
+    for (std::size_t i = from; i < made.size(); ++i) {
+      hud.topic_members.emplace_back(made[i], relations);
+    }
+  };
+  static constexpr std::pair<const char*, Icon> k_topics[] = {
+      {"Relations", Icon::Users}, {"Intelligence", Icon::Target}, {"Nuclear", Icon::Shield},
+      {"UN, IMF", Icon::Flag}};
+  static_assert(std::size(k_topics) == k_diplo_topic_count);
+  for (std::size_t i = 0; i < k_diplo_topic_count; ++i) {
+    hud.topic_buttons[i] = button(k_topics[i].first);
+    if (Widget* w = ui.find(hud.topic_buttons[i])) {
+      w->icon = k_topics[i].second;
+      w->has_icon = true;
+    }
+  }
+  const std::size_t relations_from = made.size();
   hud.diplo_panel = panel();
   hud.diplo_swatch = swatch();
   hud.diplo_title = label("Diplomacy", TextStyle::Heading);
   hud.diplo_stance = meter("Their view of you");
   if (Widget* bar = ui.find(hud.diplo_stance.bar)) {
+    bar->centered = true;
+  }
+  hud.diplo_reputation = meter("Your reputation");
+  if (Widget* bar = ui.find(hud.diplo_reputation.bar)) {
     bar->centered = true;
   }
   hud.diplo_exhaustion[0] = meter("Your war exhaustion");
@@ -1365,6 +1673,32 @@ PlayHud build_play_hud(int width, int height) {
   hud.peace.more_btn = button("More");
   hud.peace.ask = meter("What you ask of them");
   hud.peace.best_btn = button("Best deal");
+  topic_side(relations_from, true);
+
+  const std::size_t topic_from = made.size();
+  hud.topic_card.panel = panel();
+  hud.topic_card.swatch = swatch();
+  hud.topic_card.icon = icon(Icon::Target, TextStyle::Heading);
+  hud.topic_card.title = label("", TextStyle::Heading);
+  hud.topic_card.seats_head = label("", TextStyle::Muted);
+  for (auto& seat : hud.topic_card.seats) {
+    seat.tile = keep(ui.add_panel({0, 0, 10, 10}, k_z_label));
+    seat.text = keep(ui.add_label(0, 0, "", k_z_button));
+  }
+  for (Meter& m : hud.topic_card.meters) {
+    m = meter("");
+  }
+  for (auto& line : hud.topic_card.lines) {
+    line.icon = icon(Icon::Target);
+    line.text = label("");
+  }
+  for (CrisisAction& a : hud.topic_card.actions) {
+    a.button = button("");
+    a.effect = label("");
+    a.cost = label("", TextStyle::Muted);
+  }
+  hud.topic_card.reply = label("");
+  topic_side(topic_from, false);
 
   hud.crisis.panel = panel();
   hud.crisis.icon = icon(Icon::AlertTriangle, TextStyle::Bad);
@@ -1402,13 +1736,18 @@ PlayHud build_play_hud(int width, int height) {
                         hud.laws.crackdown_btn};
   set_region_card(hud, false);
   hide_crisis_card(hud);
+  set_roster(hud, {}, "");
   set_notice(hud, "");
   set_peace_card(hud, false);
   for (const Meter& m : hud.diplo_exhaustion) {
     set_meter_visible(hud, m, false);
   }
 
+  set_meter_visible(hud, hud.diplo_reputation, false);
+
   set_offers(hud, {});
+  set_topic_card(hud, {});
+  set_diplo_topic(hud, DiploTopic::Relations);
 
   // Decision card: above everything, hidden until opened.
   {
