@@ -32,6 +32,7 @@ endif()
 add_library(gsg_tactical_core
   src/engagement.cpp
   src/mapgen.cpp
+  src/ground.cpp
   src/battle.cpp
   src/ai.cpp
 )
@@ -43,9 +44,14 @@ target_compile_options(gsg_tactical_core PRIVATE ${_gsg_tac_warn})
 # Battle screen: software 3D battlefield + HUD drawn into a gsg::draw::Image.
 add_library(gsg_tactical
   src/raster.cpp
+  src/shape.cpp
   src/models.cpp
+  src/soldier_model.cpp
+  src/vehicle_models.cpp
   src/scene.cpp
+  src/reach_outline.cpp
   src/hud.cpp
+  src/battle_hud.cpp
   src/screen.cpp
 )
 add_library(gsg::tactical ALIAS gsg_tactical)
@@ -63,13 +69,14 @@ endif()
 add_executable(gsg_tactical_scene_shot tools/scene_shot.cpp)
 target_link_libraries(gsg_tactical_scene_shot PRIVATE gsg_tactical)
 
+add_executable(gsg_tactical_model_shot tools/model_shot.cpp)
+target_link_libraries(gsg_tactical_model_shot PRIVATE gsg_tactical)
+
 add_executable(gsg_tactical_shot tools/battle_shot.cpp)
 target_link_libraries(gsg_tactical_shot PRIVATE gsg_tactical)
 get_filename_component(GSG_TACTICAL_FONT
   "${CMAKE_CURRENT_SOURCE_DIR}/../../data/fonts/Inter-Variable.ttf" ABSOLUTE)
-get_filename_component(GSG_TACTICAL_FONT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../data/fonts" ABSOLUTE)
-target_compile_definitions(gsg_tactical_shot PRIVATE GSG_TACTICAL_FONT="${GSG_TACTICAL_FONT}"
-                           GSG_TACTICAL_FONT_DIR="${GSG_TACTICAL_FONT_DIR}")
+target_compile_definitions(gsg_tactical_shot PRIVATE GSG_TACTICAL_FONT="${GSG_TACTICAL_FONT}")
 
 enable_testing()
 
@@ -82,3 +89,11 @@ add_executable(gsg_tactical_gpu_record_tests tests/test_gpu_record.cpp)
 target_link_libraries(gsg_tactical_gpu_record_tests PRIVATE gsg_tactical)
 target_compile_options(gsg_tactical_gpu_record_tests PRIVATE ${_gsg_tac_warn})
 add_test(NAME gsg_tactical_gpu_record COMMAND gsg_tactical_gpu_record_tests)
+
+# Panels and input of the battle screen at every window size the game supports.
+add_executable(gsg_tactical_screen_tests tests/test_screen.cpp)
+target_link_libraries(gsg_tactical_screen_tests PRIVATE gsg_tactical)
+target_include_directories(gsg_tactical_screen_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(gsg_tactical_screen_tests PRIVATE GSG_TACTICAL_FONT="${GSG_TACTICAL_FONT}")
+target_compile_options(gsg_tactical_screen_tests PRIVATE ${_gsg_tac_warn})
+add_test(NAME gsg_tactical_screen COMMAND gsg_tactical_screen_tests)

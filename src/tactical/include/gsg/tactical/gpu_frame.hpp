@@ -35,7 +35,6 @@ enum class GpuPass : std::uint8_t {
   LitOutlined,      ///< lit, lifted by `lift`, with a dark outline of `outline`
   Overlay,          ///< unlit, alpha blended (`alpha`), depth tested with `depth_bias`
   OverlayAdditive,  ///< unlit, added (`alpha`), depth tested with `depth_bias`
-  GroundShadow,     ///< flat blob shadow of a mesh (the CPU path's unit shadows)
 };
 
 struct GpuDraw {

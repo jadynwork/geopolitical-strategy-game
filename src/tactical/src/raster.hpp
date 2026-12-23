@@ -109,6 +109,9 @@ struct Xf {
 class Mesh {
 public:
   std::vector<Tri> tris;
+  /// Built to be seen from a distance: small bevels are left sharp and round
+  /// parts get fewer sides (see shape.hpp).
+  bool coarse = false;
 
   void clear() { tris.clear(); }
   void append(const Mesh& other, const Xf& xf);

@@ -56,15 +56,18 @@ V3 tri_normal(V3 a, V3 b, V3 c) { return normalize(cross(b - a, c - a)); }
 }  // namespace
 
 void Mesh::append(const Mesh& other, const Xf& xf) {
-  tris.reserve(tris.size() + other.tris.size());
-  for (const Tri& t : other.tris) {
-    Tri o = t;
-    for (auto& v : o.v) {
-      v.p = xf.point(v.p);
-      v.n = xf.dir(v.n);
+  const float c = std::cos(xf.yaw);
+  const float s = std::sin(xf.yaw);
+  auto turn = [c, s](V3 d) { return V3{d.x * c + d.z * s, d.y, -d.x * s + d.z * c}; };
+  const std::size_t first = tris.size();
+  tris.insert(tris.end(), other.tris.begin(), other.tris.end());
+  for (std::size_t i = first; i < tris.size(); ++i) {
+    Tri& t = tris[i];
+    for (auto& v : t.v) {
+      v.p = turn(v.p * xf.scale) + xf.pos;
+      v.n = turn(v.n);
     }
-    o.origin = xf.point(t.origin);
-    tris.push_back(o);
+    t.origin = turn(t.origin * xf.scale) + xf.pos;
   }
 }
 

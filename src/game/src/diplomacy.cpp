@@ -8,6 +8,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/report.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/text/utf8.hpp"
 #include "gsg/ui/cause_list.hpp"
 #include "gsg/ui/stat_label.hpp"
@@ -80,13 +81,12 @@ using Lines = std::vector<std::pair<std::string, TextStyle>>;
 
 void show_actions(gsg::ui::PlayHud& hud, bool foreign, bool wartime, bool sanctioned,
                   bool allied) {
-  // Offer peace only while at war, declare war only while at peace. Sanctions
-  // and alliance follow the same rule.
+  // Declare war only while at peace. Sanctions and alliance follow the same
+  // rule; peace has its own card.
   const auto show = [&](gsg::ui::WidgetId id, bool on) {
     gsg::ui::set_content_visible(hud, id, on);
   };
   show(hud.war_btn, foreign && !wartime);
-  show(hud.peace_btn, foreign && wartime);
   show(hud.alliance_btn, foreign && !wartime && !sanctioned && !allied);
   show(hud.sanction_btn, foreign && !sanctioned);
   show(hud.lift_btn, foreign && sanctioned);
@@ -176,11 +176,6 @@ void show_target(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                            TextStyle::Body);
       }
     }
-    const auto answer = gsg::peace_answer(world, me, target.id);
-    const bool yes = gsg::accepts(answer);
-    lines.emplace_back((yes ? "They would accept peace: " : "They would refuse peace: ") +
-                           std::string(gsg::peace_answer_text(answer)),
-                       yes ? TextStyle::Good : TextStyle::Muted);
   }
 
   if (world.allied(me, target.id)) {
@@ -202,7 +197,184 @@ void show_target(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   gsg::ui::set_diplo_lines(hud, lines);
 }
 
+/// The regions at stake in the order the card lists them: what the player
+/// took, then what was taken from it, most people first.
+[[nodiscard]] std::vector<gsg::OccupiedRegion> at_stake(const gsg::WorldState& world,
+                                                        const std::string& target) {
+  const auto& me = world.player_country();
+  auto list = gsg::occupied_between(world, me, target);
+  std::unordered_map<std::string_view, double> people;
+  for (const auto& r : world.regions()) people.emplace(r.id, r.population);
+  std::stable_sort(list.begin(), list.end(), [&](const auto& a, const auto& b) {
+    const bool mine_a = a.holder == me;
+    const bool mine_b = b.holder == me;
+    return mine_a != mine_b ? mine_a : people[a.region] > people[b.region];
+  });
+  return list;
+}
+
+/// What the player's peace offer to the target would settle, and their answer.
+void show_peace(gsg::ui::PlayHud& hud, const gsg::WorldState& world, const std::string& target,
+                bool wartime) {
+  auto& card = hud.peace;
+  if (!wartime || card.target != target) {
+    card.choices.clear();
+    card.best = false;
+    card.first = 0;
+    card.target = target;
+  }
+  gsg::ui::set_peace_card(hud, wartime);
+  if (!wartime) {
+    return;
+  }
+  const auto& me = world.player_country();
+  const auto terms = peace_card_terms(hud, world, target);
+  const auto balance = gsg::weigh_peace(world, me, target, terms);
+  const bool yes = gsg::accepts(balance.answer);
+  (void)hud.ui.set_label_text(card.answer,
+                              name_of(world, target) + (yes ? " accepts: " : " refuses: ") +
+                                  std::string(gsg::peace_answer_text(balance.answer)));
+  (void)hud.ui.set_label_style(card.answer, yes ? TextStyle::Good : TextStyle::Bad);
+
+  const auto stake = at_stake(world, target);
+  if (card.first >= stake.size()) {
+    card.first = 0;
+  }
+  std::unordered_map<std::string_view, const gsg::RegionState*> regions;
+  for (const auto& r : world.regions()) regions.emplace(r.id, &r);
+  std::size_t shown = 0;
+  for (std::size_t i = 0; i < card.rows.size(); ++i) {
+    if (card.first + i >= stake.size()) {
+      gsg::ui::set_peace_row(hud, i, {}, {}, {}, {}, false);
+      continue;
+    }
+    const auto& o = stake[card.first + i];
+    const bool mine = o.holder == me;
+    const bool stays = std::binary_search(terms.ceded.begin(), terms.ceded.end(), o.region);
+    const auto it = regions.find(o.region);
+    const std::string name = it != regions.end() ? display_or_id(it->second->name, o.region) : o.region;
+    gsg::ui::set_peace_row(hud, i, o.region, name, mine ? "You keep" : "They keep",
+                           mine ? "Give back" : "Get back", stays);
+    set_country_swatch(hud, card.rows[i].swatch, world, stays ? o.holder : o.owner);
+    ++shown;
+  }
+  const bool paged = stake.size() > card.rows.size();
+  (void)hud.ui.set_label_text(card.more_label,
+                              std::to_string(card.first + 1) + " to " +
+                                  std::to_string(card.first + shown) + " of " +
+                                  std::to_string(stake.size()) + " regions");
+  gsg::ui::set_content_visible(hud, card.more_label, paged);
+  gsg::ui::set_content_visible(hud, card.more_btn, paged);
+
+  // The bar only means something when the size of the ask decides.
+  const bool sized = !stake.empty() && balance.answer != gsg::PeaceAnswer::AcceptBeaten &&
+                     (yes || balance.answer == gsg::PeaceAnswer::RefuseTooMuch);
+  gsg::ui::set_meter_visible(hud, card.ask, sized);
+  if (sized) {
+    constexpr double k_limit_at = 0.7;  // where on the bar their limit sits
+    const double share = balance.yield > 0.0 ? balance.cost / balance.yield : 0.0;
+    gsg::ui::MeterView view;
+    view.level = std::min(1.0, share * k_limit_at);
+    view.mark = k_limit_at;
+    view.tone = yes ? TextStyle::Good : TextStyle::Bad;
+    view.value = !yes ? "Too much" : balance.cost > 0.0 ? "Within reach" : "Nothing";
+    view.note = "the line is their limit";
+    gsg::ui::set_meter(hud, card.ask, view);
+  }
+  const auto best = gsg::best_terms(world, me, target);
+  if (auto* button = hud.ui.find(card.best_btn)) {
+    button->text = gsg::regions_lost(world, me, target, best) > 0 ? "See what they would accept"
+                                                                  : "Best deal";
+  }
+  gsg::ui::set_content_visible(hud, card.best_btn, !(terms == best));
+  gsg::ui::set_content_visible(hud, hud.peace_btn, yes);
+}
+
 } // namespace
+
+gsg::PeaceTerms peace_card_terms(const gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                                 const std::string& target) {
+  const auto& me = world.player_country();
+  auto terms = gsg::best_terms(world, me, target);
+  const bool open = hud.peace.target == target;
+  // Never propose giving up the player's own land unasked: the card then
+  // shows their refusal, and Best deal shows their price.
+  if (!open || !hud.peace.best) {
+    for (const auto& o : gsg::occupied_between(world, me, target)) {
+      if (o.owner == me) std::erase(terms.ceded, o.region);
+    }
+  }
+  if (!open) {
+    return terms;
+  }
+  for (const auto& o : gsg::occupied_between(world, me, target)) {
+    const auto& picked = hud.peace.choices;
+    const auto it = std::find_if(picked.begin(), picked.end(),
+                                 [&](const auto& c) { return c.first == o.region; });
+    if (it == picked.end()) {
+      continue;
+    }
+    const auto at = std::lower_bound(terms.ceded.begin(), terms.ceded.end(), o.region);
+    const bool there = at != terms.ceded.end() && *at == o.region;
+    if (it->second && !there) {
+      terms.ceded.insert(at, o.region);
+    } else if (!it->second && there) {
+      terms.ceded.erase(at);
+    }
+  }
+  return terms;
+}
+
+bool peace_card_click(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
+                      const std::string& target, gsg::ui::WidgetId hit) {
+  auto& card = hud.peace;
+  if (!card.on || card.target != target) {
+    return false;
+  }
+  if (hit == card.best_btn) {
+    card.choices.clear();
+    card.best = true;
+    return true;
+  }
+  if (hit == card.more_btn) {
+    card.first += card.rows.size();  // past the end starts over
+    return true;
+  }
+  for (const auto& row : card.rows) {
+    if (row.region.empty() || (hit != row.keep_btn && hit != row.back_btn)) {
+      continue;
+    }
+    // From the first choice on, every region stays as the card shows it: the
+    // suggestion no longer moves under the player's hand.
+    if (card.choices.empty()) {
+      const auto terms = peace_card_terms(hud, world, target);
+      for (const auto& o : gsg::occupied_between(world, world.player_country(), target)) {
+        card.choices.emplace_back(
+            o.region, std::binary_search(terms.ceded.begin(), terms.ceded.end(), o.region));
+      }
+    }
+    const bool stays = hit == row.keep_btn;
+    const auto it = std::find_if(card.choices.begin(), card.choices.end(),
+                                 [&](const auto& c) { return c.first == row.region; });
+    if (it != card.choices.end()) {
+      it->second = stays;
+    } else {
+      card.choices.emplace_back(row.region, stays);
+    }
+    return true;
+  }
+  return false;
+}
+
+std::string offer_peace_card(const gsg::ui::PlayHud& hud, gsg::WorldState& world,
+                             const std::string& target) {
+  const std::string me = world.player_country();
+  const auto terms = peace_card_terms(hud, world, target);
+  const std::string text = gsg::peace_terms_text(world, me, target, terms);
+  const auto answer = gsg::offer_peace(world, me, target, terms);
+  return gsg::accepts(answer) ? "Peace signed. " + text
+                              : "Peace refused: " + std::string(gsg::peace_answer_text(answer));
+}
 
 void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                        const std::optional<PlaceSelection>& selection) {
@@ -219,6 +391,7 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     for (const auto& meter : hud.diplo_exhaustion) {
       gsg::ui::set_meter_visible(hud, meter, false);
     }
+    show_peace(hud, world, {}, false);
     (void)hud.ui.set_label_text(hud.diplo_title, "Diplomacy");
     show_overview(hud, world);
     return;
@@ -227,6 +400,7 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   (void)hud.ui.set_label_text(hud.diplo_title, name_of(world, target->id));
   (void)hud.ui.set_label_text(hud.diplo_status, "");
   show_target(hud, world, *target);
+  show_peace(hud, world, target->id, world.at_war(me, target->id));
 }
 
 namespace {
@@ -283,7 +457,16 @@ struct Deal {
     case A::ImposeSanctions: return "Trade stops, relations sour";
     case A::LiftSanctions: return "Trade can start again";
     case A::DeclareWar: return "Ends trade and any alliance";
-    case A::MakePeace: return "They will accept";
+    case A::MakePeace: {
+      const auto terms = gsg::best_terms(world, me.id, target);
+      const auto occupied = gsg::occupied_between(world, me.id, target);
+      const auto mine = std::count_if(occupied.begin(), occupied.end(),
+                                      [&](const auto& o) { return o.holder == me.id; });
+      return mine == 0 ? "They accept the old borders"
+                       : "You keep " +
+                             std::to_string(gsg::regions_lost(world, target, me.id, terms)) +
+                             " of the " + std::to_string(mine) + " you took";
+    }
     default: return option.detail;
   }
 }

@@ -2,6 +2,7 @@
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/save.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "test_harness.hpp"

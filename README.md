@@ -39,6 +39,8 @@ rasterizer are written in this repo.
 - **Diplomacy.** Stances, relations, alliances, sanctions, aid, war and peace.
   Right-click any country you do not control for every option toward it, each
   with what it will do or why it is closed right now.
+- **Peace settlements.** Captured land is occupied until a peace settles it:
+  pick region by region what changes hands, and the rest goes back.
 - **Trade between countries.** Trade agreements pay both treasuries and warm
   relations every day; one-off government deals sell or buy food, energy and
   materials and add goodwill. Money that crosses a border keeps its dollar value.
@@ -50,16 +52,17 @@ rasterizer are written in this repo.
   one region: a sector map that follows real state borders, with rivers,
   towns, roads, coasts, fields and mountains in every biome, and companies
   placed in their sectors.
-- **Tactical battles.** An isometric turn-based squad battle: move grid with
-  cover shields, line of sight, action points, reaction fire, and maps for
-  urban, desert, forest, plains, mountain, industrial, jungle, arctic and coast
+- **Tactical battles.** An isometric turn-based squad battle.
+  There is no grid: each unit walks anywhere within its reach, shown as an
+  outline on the ground, and takes cover behind what is really there. Line of
+  sight, action points, reaction fire, and maps for urban, desert, forest, plains, mountain, industrial, jungle, arctic and coast
   ground. Results feed back into the strategic map. Press `V` at any time to
   drop into the region in view.
 - **Save and load.** One save slot (`gsg_save.txt`). The simulation is
   deterministic, so the same choices from the same save give the same result.
 
-Units and props in battle are simple low-poly models built in code. They are
-placeholders until the core loop is settled.
+Units and props in battle are models built in code (soldiers, a BMP-2, BTR-60,
+T-72 and gun trucks); there are no imported assets.
 
 ## Status
 
@@ -107,8 +110,9 @@ On the map:
 | `X` | Quit |
 
 In battle: wheel to zoom, drag to pan, `Q` / `E` to rotate, `Tab` for the
-next squad, `1`–`8` for actions, `C` to centre on the squad, `Enter` to end
-the turn, `Esc` for the menu.
+next soldier, `C` to centre on the squad, `Enter` to end the turn or skip
+through the enemy's, `Esc` to pause. Orders: `M` move, `F` shoot, `P` pin
+down, `W` watch, `G` grenade, `H` heal, `R` reload.
 
 ## Build and run
 
