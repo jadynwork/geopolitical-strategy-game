@@ -237,7 +237,7 @@ gsg::globe::LatLonRing ring_to_latlon(const gsg::borders::Ring& ring) {
 void border_lines(const gsg::globe::BorderGeometry& geom,
                   std::vector<gsg::render::GlobeGpuVertex>& verts,
                   std::vector<std::uint32_t>& indices) {
-  // Same construction as the game window (blank_main.cpp).
+  // Same construction as the game window (globe_scene.cpp).
   constexpr float k_max_chord = 0.02f;
   for (const auto& ring : geom.rings) {
     for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
