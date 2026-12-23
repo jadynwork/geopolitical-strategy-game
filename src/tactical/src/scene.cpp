@@ -50,26 +50,6 @@ float outskirts_height(const BattleMap& map, float x, float z) {
   return std::min(7.f, d * (0.55f + ridge * 0.9f));
 }
 
-int connect_bits(const BattleMap& map, Point p, TileKind kind) {
-  int bits = 0;
-  auto same = [&](int dx, int dy) {
-    const Point q{p.x + dx, p.y + dy};
-    if (!map.in_bounds(q)) {
-      return false;
-    }
-    const auto k = map.at(q).kind;
-    if (kind == TileKind::Wall || kind == TileKind::LowWall) {
-      return k == TileKind::Wall || k == TileKind::LowWall || k == TileKind::Building;
-    }
-    return k == kind;
-  };
-  if (same(1, 0)) bits |= 1;
-  if (same(-1, 0)) bits |= 2;
-  if (same(0, 1)) bits |= 4;
-  if (same(0, -1)) bits |= 8;
-  return bits;
-}
-
 float tile_height(TileKind k, int floors) {
   switch (k) {
     case TileKind::Building: return 1.35f * static_cast<float>(floors) + 0.28f;
@@ -435,11 +415,91 @@ void BattleRenderer::set_map(const BattleMap& map, std::uint64_t seed) {
   seed_ = seed;
   scene_.build(map, seed);
   cache_valid_ = false;
+  ++static_version_;
 }
 
 void BattleRenderer::rebuild(const BattleMap& map) {
   scene_.build(map, seed_);
   cache_valid_ = false;
+  ++static_version_;
+}
+
+void append_gpu_vertices(const Mesh& mesh, std::vector<GpuVertex>& out) {
+  out.reserve(out.size() + mesh.tris.size() * 3);
+  for (const Tri& t : mesh.tris) {
+    V3 g = cross(t.v[1].p - t.v[0].p, t.v[2].p - t.v[0].p);
+    const float len = length(g);
+    g = len > 1e-12f ? g * (1.f / len) : V3{0, 1, 0};
+    for (const Vtx& v : t.v) {
+      GpuVertex o{};
+      o.pos[0] = v.p.x;
+      o.pos[1] = v.p.y;
+      o.pos[2] = v.p.z;
+      o.normal[0] = v.n.x;
+      o.normal[1] = v.n.y;
+      o.normal[2] = v.n.z;
+      o.color[0] = v.c.r;
+      o.color[1] = v.c.g;
+      o.color[2] = v.c.b;
+      o.origin[0] = t.origin.x;
+      o.origin[1] = t.origin.y;
+      o.origin[2] = t.origin.z;
+      o.face[0] = g.x;
+      o.face[1] = g.y;
+      o.face[2] = g.z;
+      o.material = static_cast<std::uint32_t>(t.mat);
+      o.flags = t.two_sided ? k_gpu_two_sided : 0u;
+      out.push_back(o);
+    }
+  }
+}
+
+void BattleRenderer::set_gpu_record(bool on) {
+  gpu_record_ = on;
+  cache_valid_ = false;
+}
+
+const GpuStaticScene& BattleRenderer::gpu_static() {
+  if (gpu_static_.version == static_version_) {
+    return gpu_static_;
+  }
+  GpuStaticScene& g = gpu_static_;
+  g.version = static_version_;
+  g.vertices.clear();
+  append_gpu_vertices(scene_.ground, g.vertices);
+  g.caster_first = static_cast<std::uint32_t>(g.vertices.size());
+  append_gpu_vertices(scene_.props, g.vertices);
+  const auto put3 = [](float* d, float a, float b, float c) {
+    d[0] = a;
+    d[1] = b;
+    d[2] = c;
+  };
+  put3(g.lo, scene_.lo.x, scene_.lo.y, scene_.lo.z);
+  put3(g.hi, scene_.hi.x, scene_.hi.y, scene_.hi.z);
+  g.ao_width = scene_.ao.width();
+  g.ao_height = scene_.ao.height();
+  g.ao_texels_per_unit = scene_.ao.texels_per_unit();
+  const V3 ao_o = scene_.ao.origin();
+  put3(g.ao_origin, ao_o.x, ao_o.y, ao_o.z);
+  g.ao = scene_.ao.values();
+  const Light& L = scene_.light;
+  put3(g.light.to_sun, L.to_sun.x, L.to_sun.y, L.to_sun.z);
+  put3(g.light.sun, L.sun.r, L.sun.g, L.sun.b);
+  put3(g.light.sky, L.sky.r, L.sky.g, L.sky.b);
+  put3(g.light.bounce, L.bounce.r, L.bounce.g, L.bounce.b);
+  const Col bg = rgb(150, 128, 96);  // same as the CPU cache clear
+  put3(g.background, bg.r, bg.g, bg.b);
+  return g;
+}
+
+void BattleRenderer::record(const Mesh& mesh, GpuDraw draw) {
+  if (mesh.tris.empty()) {
+    return;
+  }
+  draw.first = static_cast<std::uint32_t>(gpu_frame_.vertices.size());
+  append_gpu_vertices(mesh, gpu_frame_.vertices);
+  draw.count = static_cast<std::uint32_t>(gpu_frame_.vertices.size()) - draw.first;
+  gpu_frame_.draws.push_back(draw);
 }
 
 void BattleRenderer::render_static(int w, int h) {
@@ -460,6 +520,26 @@ void BattleRenderer::render_static(int w, int h) {
 }
 
 void BattleRenderer::begin_frame(int w, int h) {
+  if (gpu_record_) {
+    // No cache: the GPU draws the whole view each frame from the camera.
+    frame_cam_ = camera;
+    frame_cam_.width = w;
+    frame_cam_.height = h;
+    frame_cam_.off_x = 0.f;
+    frame_cam_.off_y = 0.f;
+    gpu_frame_.static_version = static_version_;
+    gpu_frame_.view.yaw = camera.yaw;
+    gpu_frame_.view.pitch = camera.pitch;
+    gpu_frame_.view.zoom = camera.zoom;
+    gpu_frame_.view.target[0] = camera.target.x;
+    gpu_frame_.view.target[1] = camera.target.y;
+    gpu_frame_.view.target[2] = camera.target.z;
+    gpu_frame_.view.width = w;
+    gpu_frame_.view.height = h;
+    gpu_frame_.vertices.clear();
+    gpu_frame_.draws.clear();
+    return;
+  }
   const bool same_view = cache_valid_ && cache_cam_.zoom == camera.zoom &&
                          cache_cam_.yaw == camera.yaw && cache_cam_.pitch == camera.pitch &&
                          cache_cam_.width == w + 2 * margin_ &&
@@ -498,12 +578,23 @@ void BattleRenderer::begin_frame(int w, int h) {
 }
 
 void BattleRenderer::draw_lit(const Mesh& mesh) {
+  if (gpu_record_) {
+    record(mesh, GpuDraw{GpuPass::Lit});
+    return;
+  }
   ShadeContext ctx{&scene_.light, &scene_.shadow, &scene_.ao};
   std::vector<const Mesh*> meshes{&mesh};
   render(frame_, frame_cam_, meshes, ctx);
 }
 
 void BattleRenderer::draw_lit_outlined(const Mesh& mesh, float lift, float outline) {
+  if (gpu_record_) {
+    GpuDraw d{GpuPass::LitOutlined};
+    d.lift = lift;
+    d.outline = outline;
+    record(mesh, d);
+    return;
+  }
   const int w = frame_.width();
   const int h = frame_.height();
   outline_depth_ = frame_.depth;
@@ -534,14 +625,29 @@ void BattleRenderer::draw_lit_outlined(const Mesh& mesh, float lift, float outli
 }
 
 void BattleRenderer::draw_shadow(const Mesh& mesh, float strength) {
+  if (gpu_record_) {
+    return;  // on the GPU, lit units cast real shadows into the sun shadow map
+  }
   planar_shadow(frame_, frame_cam_, mesh, scene_.light, strength);
 }
 
 void BattleRenderer::draw_overlay(const Mesh& mesh, float alpha, bool additive, float bias) {
+  if (gpu_record_) {
+    GpuDraw d{additive ? GpuPass::OverlayAdditive : GpuPass::Overlay};
+    d.alpha = alpha;
+    d.depth_bias = bias;
+    record(mesh, d);
+    return;
+  }
   overlay(frame_, frame_cam_, mesh, alpha, additive, bias);
 }
 
 void BattleRenderer::resolve(gsg::draw::Image& out) {
+  if (gpu_record_) {
+    // Transparent: the HUD drawn next is composited over the GPU's view.
+    std::fill(out.bytes().begin(), out.bytes().end(), std::uint8_t{0});
+    return;
+  }
   gfx::resolve(frame_, out, 0, 0, true);
 }
 

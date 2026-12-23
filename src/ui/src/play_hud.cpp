@@ -19,6 +19,9 @@ constexpr int k_top_margin = 8;
 constexpr int k_pad = 10;
 constexpr int k_col_w = 340;
 constexpr int k_diplo_w = 440;
+constexpr int k_crisis_w = 420;
+constexpr int k_crisis_col_gap = 12;
+constexpr int k_crisis_other_h = 24;
 constexpr int k_top_h = 44;
 constexpr int k_btn_h = 26;
 /// Gap between cards, and between a card's heading band and its body.
@@ -26,6 +29,7 @@ constexpr int k_card_gap = 8;
 constexpr int k_body_gap = 8;
 constexpr int k_icon_gap = 6;  ///< between an icon and the text after it
 constexpr int k_line = 17;     ///< row pitch in the country menu
+constexpr int k_why_line = 23;   ///< the reasons under a strength on the Policy page
 constexpr int k_text_line = 19;  ///< row pitch for lines of text on a card
 constexpr int k_step_w = 28;
 constexpr int k_step_h = 22;
@@ -34,6 +38,10 @@ constexpr int k_swatch_h = 11;
 constexpr int k_tab_h = 28;
 constexpr int k_tab_pad = 14;
 constexpr int k_tab_gap = 6;
+/// Peace card: row pitch, and the two choices at a row's right.
+constexpr int k_peace_row_h = 28;
+constexpr int k_peace_btn_w = 88;
+constexpr int k_peace_btn_h = 23;
 constexpr int k_action_h = 28;
 constexpr int k_action_gap = 6;
 /// Tiles: a big number over a caption.
@@ -324,10 +332,22 @@ int place_policy(PlayHud& hud, int x, int y, int w) {
   for (std::size_t k = 0; k < hud.policy_sections.size(); ++k) {
     const PlayCard& card = hud.policy_sections[k];
     const Column col = page_column(x, w, static_cast<int>(k), k_page_cols, k_card_gap);
-    const int h = card_height(hud, card, static_cast<int>(k_per_col) * k_policy_row_h);
+    const int h = card_height(hud, card, static_cast<int>(k_per_col) * k_policy_row_h +
+                                             k_why_line);
     place_panel(ui, card.panel, {col.x, y, col.w, h}, heading_band());
     place_heading(ui, card.icon, card.title, col.x, y);
     int ry = place_body(hud, card, col.x, y + heading_band() + k_body_gap, col.w);
+    const auto& why = hud.policy_why[k];
+    const int why_r = col.x + col.w - k_pad;
+    int why_x = col.x + k_pad;
+    (void)ui.set_bounds(why.lead, {why_x, ry, 0, 0});
+    why_x += text_width(ui, why.lead) + 10;
+    for (const WidgetId id : why.causes) {
+      fit_label(ui, id, std::max(0, why_r - why_x));
+      (void)ui.set_bounds(id, {why_x, ry, 0, 0});
+      why_x += text_width(ui, id) + 14;
+    }
+    ry += k_why_line;
     // Name, bar, value, then the two steppers at the column's right.
     const int plus_x = col.x + col.w - k_pad - k_step_w;
     const int minus_x = plus_x - 4 - k_step_w;
@@ -411,7 +431,7 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
 
   // Friendly actions first, war last. Two to a row.
   const WidgetId actions[] = {hud.aid_btn,  hud.alliance_btn, hud.lift_btn,
-                              hud.sanction_btn, hud.peace_btn, hud.war_btn};
+                              hud.sanction_btn, hud.war_btn};
   at += k_body_gap - 2;
   int slot = 0;
   for (const WidgetId id : actions) {
@@ -426,6 +446,129 @@ int place_diplo(PlayHud& hud, int x, int y, int w) {
   at += ((slot + 1) / 2) * (k_action_h + k_action_gap);
   const int h = at - y + (slot > 0 ? k_pad - k_action_gap : 0);
   place_panel(ui, hud.diplo_panel, {x, y, w, h}, band);
+  return y + h + k_card_gap;
+}
+
+/// The peace card under the Diplomacy card: the answer, the regions at stake
+/// with who gets each, how much is being asked, then the way to sign.
+int place_peace(PlayHud& hud, int x, int y, int w) {
+  auto& ui = hud.ui;
+  const PeaceCard& card = hud.peace;
+  if (!card.on) {
+    return y;
+  }
+  const int cell = gsg::text::cell_height();
+  const int inner_x = x + k_pad;
+  const int inner_w = w - 2 * k_pad;
+  const int right = inner_x + inner_w;
+  place_heading(ui, card.icon, card.title, x, y);
+  int at = y + heading_band() + k_body_gap;
+  fit_label(ui, card.answer, inner_w);
+  (void)ui.set_bounds(card.answer, {inner_x, at, 0, 0});
+  at += k_text_line + 5;
+  const int text_dy = (k_peace_row_h - cell) / 2;
+  const int btn_dy = (k_peace_row_h - k_peace_btn_h) / 2;
+  const int back_x = right - k_peace_btn_w;
+  const int keep_x = back_x - 4 - k_peace_btn_w;
+  for (const auto& row : card.rows) {
+    if (row.region.empty()) {
+      continue;
+    }
+    (void)ui.set_bounds(row.swatch, {inner_x, at + (k_peace_row_h - k_swatch_h) / 2,
+                                     k_swatch_w, k_swatch_h});
+    const int name_x = inner_x + k_swatch_w + 8;
+    fit_label(ui, row.name, keep_x - 10 - name_x);
+    (void)ui.set_bounds(row.name, {name_x, at + text_dy, 0, 0});
+    (void)ui.set_bounds(row.keep_btn, {keep_x, at + btn_dy, k_peace_btn_w, k_peace_btn_h});
+    (void)ui.set_bounds(row.back_btn, {back_x, at + btn_dy, k_peace_btn_w, k_peace_btn_h});
+    at += k_peace_row_h;
+  }
+  if (content_ok(hud, card.more_btn)) {
+    (void)ui.set_bounds(card.more_label, {inner_x + k_swatch_w + 8, at + text_dy, 0, 0});
+    (void)ui.set_bounds(card.more_btn, {back_x, at + btn_dy, k_peace_btn_w, k_peace_btn_h});
+    at += k_peace_row_h;
+  }
+  if (content_ok(hud, card.ask.bar)) {
+    at += 6;
+    place_meter(ui, card.ask, inner_x, at, inner_w);
+    at += k_meter_h;
+  }
+  int slot = 0;
+  for (const WidgetId id : {card.best_btn, hud.peace_btn}) {
+    slot += content_ok(hud, id) ? 1 : 0;
+  }
+  if (slot > 0) {
+    at += 4;
+    int i = 0;
+    for (const WidgetId id : {card.best_btn, hud.peace_btn}) {
+      if (!content_ok(hud, id)) {
+        continue;
+      }
+      const Column c = page_column(inner_x, inner_w, i++, slot, k_action_gap);
+      (void)ui.set_bounds(id, {c.x, at, c.w, k_action_h});
+    }
+    at += k_action_h + 4;
+  }
+  const int h = at - y + k_pad - 4;
+  place_panel(ui, card.panel, {x, y, w, h}, heading_band());
+  return y + h + k_card_gap;
+}
+
+/// The crisis card at (x, y). Returns the first free row under it.
+int place_crisis(PlayHud& hud, int x, int y, int w) {
+  auto& ui = hud.ui;
+  CrisisCard& card = hud.crisis;
+  const int inner_x = x + k_pad;
+  const int inner_w = w - 2 * k_pad;
+  const auto line = [&](WidgetId id, int lx, int ly, int lw) {
+    fit_label(ui, id, lw);
+    (void)ui.set_bounds(id, {lx, ly, 0, 0});
+    return has_text(ui, id) ? k_text_line : 0;
+  };
+  place_heading(ui, card.icon, card.title, x, y);
+  if (const auto* title = ui.find(card.title)) {
+    fit_label(ui, card.title, x + w - k_pad - title->bounds.x);
+  }
+  int at = y + heading_band() + k_body_gap - 2;
+  at += line(card.cause, inner_x, at, inner_w) + 5;
+  place_meter(ui, card.risk, inner_x, at, inner_w);
+  at += k_meter_h;
+  place_meter(ui, card.defence, inner_x, at, inner_w);
+  at += k_meter_h + 4;
+
+  // Two columns of answers.
+  int bottom = at;
+  for (std::size_t side = 0; side < card.actions.size(); ++side) {
+    const Column c = page_column(inner_x, inner_w, static_cast<int>(side), 2, k_crisis_col_gap);
+    int ay = at + line(card.heads[side], c.x, at, c.w) + 3;
+    for (const CrisisAction& a : card.actions[side]) {
+      const bool button = content_ok(hud, a.button);
+      if (!button && !has_text(ui, a.effect)) {
+        continue;
+      }
+      if (button) {
+        (void)ui.set_bounds(a.button, {c.x, ay, c.w, k_action_h});
+        ay += k_action_h + 4;
+      }
+      ay += line(a.effect, c.x, ay, c.w);
+      ay += line(a.cost, c.x, ay, c.w);
+      ay += 8;
+    }
+    bottom = std::max(bottom, ay);
+  }
+  at = bottom;
+  at += line(card.reply, inner_x, at, inner_w);
+  if (has_text(ui, card.others_head)) {
+    at += line(card.others_head, inner_x, at + 2, inner_w) + 5;
+    for (const WidgetId id : card.others) {
+      if (content_ok(hud, id)) {
+        (void)ui.set_bounds(id, {inner_x, at, inner_w, k_crisis_other_h});
+        at += k_crisis_other_h + 4;
+      }
+    }
+  }
+  const int h = at - y + k_pad - 4;
+  place_panel(ui, card.panel, {x, y, w, h}, heading_band());
   return y + h + k_card_gap;
 }
 
@@ -564,6 +707,16 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       break;
     case PlayTab::Diplomacy:
       hud.page_bottom = place_diplo(hud, k_margin, top, std::min(k_diplo_w, page_w));
+      hud.page_bottom = place_peace(hud, k_margin, hud.page_bottom, std::min(k_diplo_w, page_w));
+      if (hud.crisis.on) {
+        // At the right edge, or under the other card in a window too narrow
+        // for both.
+        const bool beside = page_w >= k_diplo_w + k_card_gap + k_crisis_w;
+        const int w = std::min(k_crisis_w, page_w);
+        const int bottom = place_crisis(hud, beside ? k_margin + page_w - w : k_margin,
+                                        beside ? top : hud.page_bottom, w);
+        hud.page_bottom = std::max(hud.page_bottom, bottom);
+      }
       break;
     case PlayTab::Trade:
       hud.page_bottom = place_cards(hud, hud.trade, k_margin, top, page_w);
@@ -697,10 +850,97 @@ void set_region_card(PlayHud& hud, bool on) {
   }
 }
 
-void set_notice(PlayHud& hud, std::string_view text) {
+void set_notice(PlayHud& hud, std::string_view text, TextStyle tone) {
   (void)hud.ui.set_label_text(hud.notice_label, std::string(text));
+  (void)hud.ui.set_label_style(hud.notice_icon,
+                               tone == TextStyle::Warning ? tone : TextStyle::Heading);
+  if (tone == TextStyle::Bad) {
+    (void)hud.ui.set_fill(hud.notice_panel, 128, 38, 42, 255);
+  } else if (tone == TextStyle::Good) {
+    (void)hud.ui.set_fill(hud.notice_panel, 30, 84, 58, 255);
+  } else {
+    (void)hud.ui.set_fill(hud.notice_panel, 84, 66, 22, 255);
+  }
+  if (Widget* icon = hud.ui.find(hud.notice_icon)) {
+    icon->icon = tone == TextStyle::Bad ? Icon::AlertTriangle : Icon::Flag;
+  }
   for (const WidgetId id : {hud.notice_panel, hud.notice_icon, hud.notice_label}) {
     set_content_visible(hud, id, !text.empty());
+  }
+}
+
+bool is_notice(const PlayHud& hud, WidgetId id) noexcept {
+  return id != k_invalid_id &&
+         (id == hud.notice_panel || id == hud.notice_icon || id == hud.notice_label);
+}
+
+void set_crisis_card(PlayHud& hud, const CrisisCardView& view) {
+  auto& ui = hud.ui;
+  CrisisCard& card = hud.crisis;
+  card.on = true;
+  for (const WidgetId id : {card.panel, card.icon, card.title, card.cause, card.reply,
+                            card.others_head, card.heads[0], card.heads[1]}) {
+    set_content_visible(hud, id, true);
+  }
+  (void)ui.set_label_text(card.title, view.title);
+  (void)ui.set_label_text(card.cause, view.cause);
+  (void)ui.set_label_text(card.defence.label, view.defence_label);
+  set_meter_visible(hud, card.risk, true);
+  set_meter_visible(hud, card.defence, true);
+  set_meter(hud, card.risk, view.risk);
+  set_meter(hud, card.defence, view.defence);
+  for (std::size_t side = 0; side < card.actions.size(); ++side) {
+    for (std::size_t i = 0; i < k_crisis_rows; ++i) {
+      const CrisisAction& a = card.actions[side][i];
+      const bool used = i < view.actions[side].size();
+      const CrisisCardView::Action v =
+          used ? view.actions[side][i] : CrisisCardView::Action{};
+      set_content_visible(hud, a.button, used && v.enabled);
+      set_content_visible(hud, a.effect, used);
+      set_content_visible(hud, a.cost, used);
+      if (Widget* b = ui.find(a.button)) {
+        b->text = v.label;
+        b->fill_r = 110;
+        b->fill_g = 40;
+        b->fill_b = 44;
+        b->fill_a = v.danger ? 255 : 0;
+      }
+      // A closed answer keeps its name, greyed, with the reason under it.
+      (void)ui.set_label_text(a.effect, v.enabled ? v.effect : v.label);
+      (void)ui.set_label_style(a.effect, v.enabled ? v.effect_tone : TextStyle::Muted);
+      (void)ui.set_label_text(a.cost, v.cost);
+    }
+  }
+  (void)ui.set_label_text(card.reply, view.reply);
+  (void)ui.set_label_style(card.reply, view.reply_tone);
+  (void)ui.set_label_text(card.others_head, view.others.empty() ? "" : "Other crises");
+  for (std::size_t i = 0; i < card.others.size(); ++i) {
+    const bool used = i < view.others.size();
+    set_content_visible(hud, card.others[i], used);
+    if (Widget* b = ui.find(card.others[i]); b && used) {
+      b->text = view.others[i];
+    }
+  }
+}
+
+void hide_crisis_card(PlayHud& hud) {
+  CrisisCard& card = hud.crisis;
+  card.on = false;
+  for (const WidgetId id : {card.panel, card.icon, card.title, card.cause, card.reply,
+                            card.others_head, card.heads[0], card.heads[1]}) {
+    set_content_visible(hud, id, false);
+  }
+  set_meter_visible(hud, card.risk, false);
+  set_meter_visible(hud, card.defence, false);
+  for (const auto& side : card.actions) {
+    for (const CrisisAction& a : side) {
+      for (const WidgetId id : {a.button, a.effect, a.cost}) {
+        set_content_visible(hud, id, false);
+      }
+    }
+  }
+  for (const WidgetId id : card.others) {
+    set_content_visible(hud, id, false);
   }
 }
 
@@ -711,6 +951,45 @@ void set_diplo_lines(PlayHud& hud,
     (void)hud.ui.set_label_text(hud.diplo_lines[i], used ? lines[i].first : "");
     (void)hud.ui.set_label_style(hud.diplo_lines[i],
                                  used ? lines[i].second : TextStyle::Body);
+  }
+}
+
+void set_peace_card(PlayHud& hud, bool on) {
+  PeaceCard& card = hud.peace;
+  card.on = on;
+  for (const WidgetId id : {card.panel, card.title, card.icon, card.answer}) {
+    set_content_visible(hud, id, on);
+  }
+  if (!on) {
+    for (std::size_t i = 0; i < card.rows.size(); ++i) {
+      set_peace_row(hud, i, {}, {}, {}, {}, false);
+    }
+    set_meter_visible(hud, card.ask, false);
+    for (const WidgetId id : {card.more_label, card.more_btn, card.best_btn, hud.peace_btn}) {
+      set_content_visible(hud, id, false);
+    }
+  }
+}
+
+void set_peace_row(PlayHud& hud, std::size_t index, std::string_view region,
+                   std::string_view name, std::string_view keep_text,
+                   std::string_view back_text, bool stays) {
+  if (index >= hud.peace.rows.size()) {
+    return;
+  }
+  auto& row = hud.peace.rows[index];
+  row.region = std::string(region);
+  (void)hud.ui.set_label_text(row.name, std::string(name));
+  const auto fill = [&](WidgetId id, std::string_view text, bool selected) {
+    if (Widget* b = hud.ui.find(id)) {
+      b->text = std::string(text);
+      b->selected = selected;
+    }
+  };
+  fill(row.keep_btn, keep_text, stays);
+  fill(row.back_btn, back_text, !stays);
+  for (const WidgetId id : {row.swatch, row.name, row.keep_btn, row.back_btn}) {
+    set_content_visible(hud, id, !region.empty());
   }
 }
 
@@ -852,6 +1131,12 @@ PlayHud build_play_hud(int width, int height) {
   hud.policy_sections.push_back(
       card("Revenue and security", Icon::Coins, 1, {}, {"Doctrine"}));
   hud.policy_sections.push_back(card("Society", Icon::Users, 1, {}, {"Trust"}));
+  for (auto& why : hud.policy_why) {
+    why.lead = label("", TextStyle::Muted);
+    for (auto& id : why.causes) {
+      id = label("");
+    }
+  }
   static constexpr const char* k_names[] = {
       "Agriculture",     "Energy",          "Materials",      "Research",
       "Infrastructure",  "Tax rate",        "Public spending", "Debt repayment",
@@ -924,15 +1209,53 @@ PlayHud build_play_hud(int width, int height) {
   hud.lift_btn = button("Lift sanctions");
   hud.sanction_btn = button("Impose sanctions");
   hud.peace_btn = button("Offer peace");
+  (void)ui.set_fill(hud.peace_btn, 34, 92, 68, 255);
   hud.war_btn = button("Declare war");
   (void)ui.set_fill(hud.war_btn, 110, 40, 44, 255);
+  hud.peace.panel = panel();
+  hud.peace.title = label("Peace terms", TextStyle::Heading);
+  hud.peace.icon = icon(Icon::Scale, TextStyle::Heading);
+  hud.peace.answer = label("");
+  for (auto& row : hud.peace.rows) {
+    row.swatch = swatch();
+    row.name = label("");
+    row.keep_btn = button("");
+    row.back_btn = button("");
+  }
+  hud.peace.more_label = label("", TextStyle::Muted);
+  hud.peace.more_btn = button("More");
+  hud.peace.ask = meter("What you ask of them");
+  hud.peace.best_btn = button("Best deal");
+
+  hud.crisis.panel = panel();
+  hud.crisis.icon = icon(Icon::AlertTriangle, TextStyle::Bad);
+  hud.crisis.title = label("", TextStyle::Heading);
+  hud.crisis.cause = label("");
+  hud.crisis.risk = meter("Risk of war");
+  hud.crisis.defence = meter("Your defence");
+  hud.crisis.heads[0] = label("Talk it down", TextStyle::Accent);
+  hud.crisis.heads[1] = label("Face it down", TextStyle::Accent);
+  for (auto& side : hud.crisis.actions) {
+    for (CrisisAction& a : side) {
+      a.button = button("");
+      a.effect = label("");
+      a.cost = label("", TextStyle::Muted);
+    }
+  }
+  hud.crisis.reply = label("");
+  hud.crisis.others_head = label("", TextStyle::Muted);
+  for (WidgetId& id : hud.crisis.others) {
+    id = button("");
+  }
   claim_page(PlayTab::Diplomacy);
 
   // Hidden until the data behind them says otherwise.
   hud.content_hidden = {hud.back_to_player_btn, hud.lift_btn, hud.peace_btn,
                         hud.laws.crackdown_btn};
   set_region_card(hud, false);
+  hide_crisis_card(hud);
   set_notice(hud, "");
+  set_peace_card(hud, false);
   for (const Meter& m : hud.diplo_exhaustion) {
     set_meter_visible(hud, m, false);
   }

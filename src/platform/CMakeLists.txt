@@ -113,8 +113,6 @@ target_compile_definitions(gsg_blank
     GSG_ICON_FONT_PATH="${GSG_DATA_ROOT}/fonts/tabler-icons-subset.ttf"
     GSG_MONO_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Regular.ttf"
     GSG_MONO_BOLD_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Bold.ttf"
-    GSG_BATTLE_FONT_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Medium.ttf"
-    GSG_BATTLE_FONT_BOLD_PATH="${GSG_DATA_ROOT}/fonts/JetBrainsMono-Bold.ttf"
 )
 
 # Offscreen DX12 snapshots of the globe (WARP by default; runs in CI):
@@ -133,6 +131,18 @@ target_compile_features(gsg_globe_snapshot PRIVATE cxx_std_20)
 target_include_directories(gsg_globe_snapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 if(MSVC)
   target_compile_options(gsg_globe_snapshot PRIVATE /W4 /permissive- /Zc:__cplusplus)
+endif()
+
+# Battle view on the CPU and on DX12 side by side (fix log item 23; WARP by
+# default, runs in CI):
+#   .\build\platform\Release\gsg_battle_snapshot.exe snapshots
+add_executable(gsg_battle_snapshot src/battle_snapshot_main.cpp)
+target_link_libraries(gsg_battle_snapshot PRIVATE gsg::render gsg::tactical gsg::draw gsg::text)
+target_compile_features(gsg_battle_snapshot PRIVATE cxx_std_20)
+target_compile_definitions(gsg_battle_snapshot PRIVATE
+  GSG_UI_FONT_PATH="${GSG_DATA_ROOT}/fonts/Inter-Variable.ttf")
+if(MSVC)
+  target_compile_options(gsg_battle_snapshot PRIVATE /W4 /permissive- /Zc:__cplusplus)
 endif()
 
 if(NOT GSG_TERRAIN_DIR)

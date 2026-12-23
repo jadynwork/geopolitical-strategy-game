@@ -22,26 +22,10 @@ struct RectI {
   }
 };
 
-namespace color {
-inline constexpr Rgba panel{10, 20, 30, 218};
-inline constexpr Rgba panel_dark{6, 12, 20, 236};
-inline constexpr Rgba edge{64, 104, 124, 255};
-inline constexpr Rgba edge_bright{96, 210, 240, 255};
-inline constexpr Rgba text{232, 238, 244, 255};
-inline constexpr Rgba muted{150, 166, 180, 255};
-inline constexpr Rgba cyan{96, 214, 244, 255};
-inline constexpr Rgba green{110, 220, 140, 255};
-inline constexpr Rgba red{240, 84, 70, 255};
-inline constexpr Rgba amber{240, 190, 80, 255};
-inline constexpr Rgba ally_green{60, 170, 120, 255};
-}  // namespace color
-
 /// Alpha-blend a filled rectangle (uses color.a).
 void fill(Image& img, RectI r, Rgba c);
 /// 1px (or `t` px) outline.
 void frame(Image& img, RectI r, Rgba c, int t = 1);
-/// Panel: translucent fill + outline.
-void panel(Image& img, RectI r, Rgba fill_c = color::panel, Rgba edge_c = color::edge);
 /// Anti-aliased line of width `w`.
 void line(Image& img, float x0, float y0, float x1, float y1, Rgba c, float w = 1.f);
 /// Filled convex polygon (alpha blended, anti-aliased edges).
@@ -50,10 +34,11 @@ void polygon(Image& img, const float* xy, int n, Rgba c);
 void disc(Image& img, float cx, float cy, float r, Rgba c);
 void ring(Image& img, float cx, float cy, float r, float w, Rgba c);
 
-/// Load the battle HUD faces (monospaced). Falls back to gsg::text when not
-/// loaded. Safe to call more than once.
-bool load_battle_fonts(const char* regular_path, const char* bold_path);
+/// `p` scaled into `r`. `light` darkens it; `grey` takes its colour away.
+void picture(Image& img, RectI r, const Image& p, float light = 1.f, bool grey = false);
 
+/// Text in the game's UI face (gsg::text::Face::Ui). The face has one weight:
+/// bold text is struck twice.
 class TextCache {
 public:
   /// Draw text with its top-left at (x, y). `px` is pixel height. Returns the
@@ -70,28 +55,23 @@ private:
     int h = 0;
     std::vector<std::uint8_t> cov;
   };
-  const Entry& get(std::string_view text, int px, bool bold);
+  const Entry& get(std::string_view text, int px);
   std::unordered_map<std::string, Entry> cache_;
 };
 
 enum class Icon : std::uint8_t {
-  Shield,
-  Warning,
-  Crosshair,
-  Medic,
-  Eye,
-  Burst,
+  Arrow,      ///< move
+  Crosshair,  ///< shoot
+  Burst,      ///< pin down
+  Eye,        ///< watch
   Grenade,
   Medkit,
   Reload,
-  Clock,
-  Arrow,
-  Boot,
-  Chevrons,
-  Swords,
-  Ammo,
-  Plus,
-  Truck,
+  Skip,       ///< end the turn
+  Shield,     ///< cover
+  Flag,
+  Star,       ///< squad leader
+  Rocket,
 };
 
 /// Small vector icon in a size x size box.

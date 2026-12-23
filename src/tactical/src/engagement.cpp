@@ -70,7 +70,7 @@ EngagementSetup make_sample_setup(std::uint64_t seed) {
   EngagementSetup s;
   s.engagement_id = "sample-gao-b4";
   s.region_id = "MLI-GAO";
-  s.sector_name = "BATTLE OF GAO // GAO, MALI";
+  s.sector_name = "Gao";
   s.terrain = Terrain::Urban;
   s.seed = seed;
   s.attacker.company_id = "AFG-3";
@@ -82,7 +82,7 @@ EngagementSetup make_sample_setup(std::uint64_t seed) {
   s.attacker.morale01 = 0.75f;
   s.defender.company_id = "";
   s.defender.country_id = "REB";
-  s.defender.display_name = "Rebel Insurgent Militia";
+  s.defender.display_name = "Rebel Militia";
   s.defender.troops = 150;
   s.defender.vehicles = 1;
   s.defender.quality01 = 0.35f;

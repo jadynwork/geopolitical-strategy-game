@@ -40,6 +40,106 @@ constexpr std::array<RatchetBand, 2> k_bands_veteran{
   return n.ratchet_tier[static_cast<std::size_t>(r)];
 }
 
+/// What a country's regions say about its stocks today.
+struct RegionReading {
+  double unrest{0.0};      ///< mean unrest above protest level and above normal
+  double population{0.0};
+  double jobless{0.0};     ///< people out of work
+  double damaged{0.0};     ///< people living with war damage, weighted by it
+  std::size_t regions{0};
+  double site_share{0.0};  ///< best world share of oil, gas or minerals
+};
+
+/// Soldiers as a share of the people: what a country's military budget raises in
+/// the end, or today's army if that is larger. Taken at the start, it is the
+/// army the calibrated economy already carries; only soldiers beyond it take
+/// workers away.
+[[nodiscard]] double carried_army_share(const CountryState& c, std::size_t regions, double population) {
+  if (population <= 0.0) {
+    return 0.0;
+  }
+  const double budget = EconomyParams::k_army_supported_per_region * clamp01(c.military_spending) *
+                        static_cast<double>(regions);
+  const double per_point = EconomyParams::k_personnel_per_strength / population;
+  return std::min(1.0, std::max(clamp_low_zero(c.army_strength) * per_point,
+                                std::min(budget * per_point, EconomyParams::k_max_mobilization)));
+}
+
+/// One pass over the regions, in region order (deterministic sums).
+[[nodiscard]] std::vector<RegionReading> read_regions(const std::vector<CountryState>& countries,
+                                                      const std::vector<RegionState>& regions,
+                                                      const ForcesState& forces) {
+  // The resources the world can't do without; farmland and timber are common.
+  constexpr std::array<ResourceKind, 3> k_critical{ResourceKind::Oil, ResourceKind::Gas,
+                                                   ResourceKind::Minerals};
+  std::unordered_map<std::string_view, std::size_t> index;
+  for (std::size_t i = 0; i < countries.size(); ++i) {
+    index.emplace(countries[i].id, i);
+  }
+  std::vector<RegionReading> out(countries.size());
+  std::vector<std::array<double, 3>> made(countries.size());
+  std::array<double, 3> world{};
+  std::array<double, 3> potential{};
+  const auto& map = forces.map();
+  const bool sites = map && !forces.sites().empty();
+  for (const auto& r : regions) {
+    const auto it = index.find(r.country);
+    if (it == index.end()) {
+      continue;
+    }
+    RegionReading& c = out[it->second];
+    ++c.regions;
+    const double normal = std::max(EconomyParams::k_protest_unrest_threshold,
+                                   clamp01(r.baseline_unrest));
+    c.unrest += std::max(0.0, clamp01(r.unrest) - normal);
+    const double people = std::max(0.0, r.population);
+    c.population += people;
+    c.jobless += people * clamp01(r.unemployment);
+    c.damaged += people * clamp01(r.war_damage);
+    if (!sites) {
+      continue;
+    }
+    const auto* geo = map->find(r.id);
+    if (geo == nullptr) {
+      continue;
+    }
+    const auto site = forces.sites().find(r.id);
+    for (std::size_t k = 0; k < k_critical.size(); ++k) {
+      const auto kind = static_cast<std::size_t>(k_critical[k]);
+      const double full = clamp01(geo->deposits[kind]) * region_output_scale(*geo);
+      potential[k] += full * k_max_site_level;
+      if (site != forces.sites().end() && !r.rebelling) {
+        const double now = full * site->second[kind];
+        made[it->second][k] += now;
+        world[k] += now;
+      }
+    }
+  }
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    if (out[i].regions > 0) {
+      out[i].unrest /= static_cast<double>(out[i].regions);
+    }
+    for (std::size_t k = 0; k < k_critical.size(); ++k) {
+      const double total =
+          std::max(world[k], InertiaParams::k_site_world_floor * potential[k]);
+      if (total > 0.0) {
+        out[i].site_share = std::max(out[i].site_share, made[i][k] / total);
+      }
+    }
+  }
+  return out;
+}
+
+/// A world resource share on the industrial depth scale of the Indispensable
+/// supplier band, so one ratchet can read both.
+[[nodiscard]] double as_supplier_depth(double share) noexcept {
+  using P = InertiaParams;
+  if (share >= P::k_site_share_up) {
+    return P::k_indispensable_up;
+  }
+  return share >= P::k_site_share_down ? P::k_indispensable_down : 0.0;
+}
+
 /// A stock's floor: the lower threshold of the highest tier it holds.
 [[nodiscard]] double floor_for(std::uint8_t tier, const RatchetBand* bands) noexcept {
   return tier == 0 ? 0.0 : bands[tier - 1].down;
@@ -156,6 +256,7 @@ void WorldState::apply_inertia_day() noexcept {
     median_deterrence = sorted[sorted.size() / 2];
   }
   const std::uint64_t today = forces_.day();
+  const auto readings = read_regions(countries_, regions_, forces_);
   for (std::size_t ci = 0; ci < count; ++ci) {
     CountryState& country = countries_[ci];
     InertiaState& n = country.inertia;
@@ -165,6 +266,22 @@ void WorldState::apply_inertia_day() noexcept {
       continue;
     }
     const double before = inertia_level_factor(n);
+    const RegionReading& here = readings[ci];
+    e.site_share = here.site_share;
+    // Soldiers beyond the army the economy started out carrying are workers it
+    // goes without. The first day sets that army for new games and old saves.
+    if (n.army_start < 0.0) {
+      n.army_start = carried_army_share(country, here.regions, here.population);
+    }
+    const double workers = here.population - here.jobless;
+    n.army_labour =
+        workers > 0.0
+            ? std::min(0.5, InertiaParams::k_army_full_time *
+                                std::max(0.0, clamp_low_zero(country.army_strength) *
+                                                      EconomyParams::k_personnel_per_strength -
+                                                  n.army_start * here.population) /
+                                workers)
+            : 0.0;
     const LawTotals laws = law_totals(country.government);
     e.input = inertia_engine_inputs(country);
     // Shared bandwidth (P2e): effort above the start, with a big country's
@@ -201,30 +318,84 @@ void WorldState::apply_inertia_day() noexcept {
     e.depth_target = stock_target(n.anchor[0], n.effort[eco], n.input_start[eco],
                                   InertiaParams::k_target_slope,
                                   InertiaParams::k_target_slope_down, depth_floor);
+    const double site_bonus = InertiaParams::k_site_depth * here.site_share;
+    e.depth_target = std::min(1.0, e.depth_target + site_bonus);
     e.trust_target = stock_target(n.anchor[1], n.effort[leg], n.input_start[leg],
                                   InertiaParams::k_target_slope,
                                   InertiaParams::k_target_slope_down, trust_floor);
     e.doctrine_target = stock_target(n.anchor[2], n.effort[mil], n.input_start[mil],
                                      InertiaParams::k_target_slope,
                                      InertiaParams::k_target_slope_down, doctrine_floor);
+    const double trained_target = e.doctrine_target;
     if (const auto v = veterans.find(country.id); v != veterans.end() && v->second.second > 0.0) {
       e.doctrine_target = std::max(e.doctrine_target, v->second.first / v->second.second);
     }
-    n.industrial_depth = stock_approach(
-        n.industrial_depth, e.depth_target,
-        InertiaParams::k_rate_up_industrial_depth * laws.gain[eco] * build,
-        InertiaParams::k_rate_down,
-        dt_years);
-    n.institutional_trust = stock_approach(
-        n.institutional_trust, e.trust_target,
-        InertiaParams::k_rate_up_trust * laws.gain[leg] * build, InertiaParams::k_rate_down,
-        dt_years);
+    const auto note = [&](std::size_t engine, StockCause cause, double amount) {
+      e.causes[engine][static_cast<std::size_t>(cause)] += amount;
+    };
+    // Moves a stock toward its target and records why: programs at their
+    // plain rate, then what laws, spare workers and overload add or take.
+    // `special` is how much of the target comes from `special_cause`.
+    const auto approach = [&](std::size_t engine, double& stock, double target, double rate,
+                              double law, double labour, double special,
+                              StockCause special_cause) {
+      const double was = stock;
+      stock = stock_approach(stock, target, rate * law * labour * build,
+                             InertiaParams::k_rate_down, dt_years);
+      const double moved = stock - was;
+      if (moved < 0.0) {
+        note(engine, StockCause::Fading, moved);
+      } else if (moved > 0.0) {
+        const double speed = law * labour * e.efficiency;
+        const double plain = speed > 0.0 ? moved / speed : 0.0;
+        const double part = std::clamp(special / std::max(1e-12, target - was), 0.0, 1.0);
+        note(engine, special_cause, plain * part);
+        note(engine, StockCause::Programs, plain * (1.0 - part));
+        note(engine, StockCause::Laws, plain * (law - 1.0));
+        note(engine, StockCause::Labour, plain * law * (labour - 1.0));
+        note(engine, StockCause::Overload, plain * law * labour * (e.efficiency - 1.0));
+      }
+    };
+    const double slack =
+        country.macro.calibrated()
+            ? std::clamp(-InertiaParams::k_labour_slack * country.macro.output_gap,
+                         -InertiaParams::k_labour_slack_range, InertiaParams::k_labour_slack_range)
+            : 0.0;
+    approach(eco, n.industrial_depth, e.depth_target, InertiaParams::k_rate_up_industrial_depth,
+             laws.gain[eco], 1.0 + slack, site_bonus, StockCause::Sites);
+    approach(leg, n.institutional_trust, e.trust_target, InertiaParams::k_rate_up_trust,
+             laws.gain[leg], 1.0, 0.0, StockCause::Programs);
+    // Trouble wears a stock down whatever is spent on it, ratchet floor or
+    // not (D-048).
+    const auto wear_down = [&](std::size_t engine, double& stock, StockCause cause, double rate) {
+      if (rate > 0.0 && stock > 0.0) {
+        const double lost = std::min(stock, stock * rate * dt_years);
+        stock -= lost;
+        note(engine, cause, -lost);
+      }
+    };
+    wear_down(leg, n.institutional_trust, StockCause::Unrest,
+              InertiaParams::k_wear_trust_unrest * here.unrest);
+    wear_down(leg, n.institutional_trust, StockCause::WarExhaustion,
+              InertiaParams::k_wear_trust_exhaustion * n.war_exhaustion);
+    wear_down(leg, n.institutional_trust, StockCause::HarshPolicy,
+              InertiaParams::k_wear_trust_harsh *
+                  (std::max(0.0, country.tax_rate - EconomyParams::k_harsh_tax_rate) +
+                   std::max(0.0, EconomyParams::k_harsh_spending_level - country.spending_level)));
+    wear_down(eco, n.industrial_depth, StockCause::WarDamage,
+              here.population > 0.0
+                  ? InertiaParams::k_wear_depth_damage * here.damaged / here.population
+                  : 0.0);
+    wear_down(eco, n.industrial_depth, StockCause::BlockedTrade,
+              InertiaParams::k_wear_depth_blocked * country.industry_explain.missing);
     // Blind spots (P2e): over capacity, the engines nobody pushes wear down.
     if (e.load > e.capacity && e.capacity > 0.0) {
       const double wear = InertiaParams::k_overload_decay * (e.load / e.capacity - 1.0) * dt_years;
       const auto neglect = [&](std::size_t engine, double& stock, double floor) {
         if (e.input[engine] <= n.input_start[engine] && stock > floor) {
+          const double was = stock;
           stock = std::max(floor, stock - wear * (stock - floor));
+          note(engine, StockCause::Neglect, stock - was);
         }
       };
       neglect(eco, n.industrial_depth, depth_floor);
@@ -233,12 +404,13 @@ void WorldState::apply_inertia_day() noexcept {
     }
     if (country.government.pending_trust_hit > 0.0) {
       // An early repeal (laws.hpp): broken commitments cost trust at once.
+      const double was = n.institutional_trust;
       n.institutional_trust = clamp01(n.institutional_trust - country.government.pending_trust_hit);
+      note(leg, StockCause::BrokenLaw, n.institutional_trust - was);
       country.government.pending_trust_hit = 0.0;
     }
-    n.doctrine = stock_approach(n.doctrine, e.doctrine_target,
-                                InertiaParams::k_rate_up_doctrine * laws.gain[mil] * build,
-                                InertiaParams::k_rate_down, dt_years);
+    approach(mil, n.doctrine, e.doctrine_target, InertiaParams::k_rate_up_doctrine,
+             laws.gain[mil], 1.0, e.doctrine_target - trained_target, StockCause::Veterans);
     if (at_war_any[ci] != 0) {
       // War weariness (P2d); trust absorbs some of it.
       n.war_exhaustion = clamp01(n.war_exhaustion + ForcesParams::k_exhaustion_per_war_day *
@@ -267,7 +439,10 @@ void WorldState::apply_inertia_day() noexcept {
     };
     step_ratchet(Ratchet::SanctionResistant, n.industrial_depth, k_bands_resistant.data(),
                  k_bands_resistant.size());
-    step_ratchet(Ratchet::IndispensableSupplier, n.industrial_depth,
+    // Indispensable by industry, or by the oil, gas or minerals the world
+    // buys from it: whichever stands further along its band.
+    step_ratchet(Ratchet::IndispensableSupplier,
+                 std::max(n.industrial_depth, as_supplier_depth(here.site_share)),
                  k_bands_indispensable.data(), k_bands_indispensable.size());
     step_ratchet(Ratchet::TrustedBorrower, n.institutional_trust, k_bands_trusted.data(),
                  k_bands_trusted.size());
@@ -385,6 +560,8 @@ void WorldState::seed_inertia(const std::vector<data::StatRow>& rows) {
     n.start_sliders = inertia_start_sliders(country);
     n.effort = n.input_start;
     n.anchor = {n.industrial_depth, n.institutional_trust, n.doctrine};
+    n.army_start = -1.0;  // set on the first day, once the budget is seeded
+    n.army_labour = 0.0;
     // A country that already stands above a threshold starts with that tier,
     // quietly: a ratchet crossing is news only when it happens in play.
     const auto seed_tier = [&](Ratchet r, double value, const RatchetBand* bands,

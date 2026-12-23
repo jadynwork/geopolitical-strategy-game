@@ -5,94 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <vector>
-
-// stb_truetype is compiled into gsg_text; only its declarations here.
-#include "stb_truetype.h"
 
 namespace gsg::tactical::hud {
 namespace {
-
-struct MonoFace {
-  bool ready = false;
-  std::vector<unsigned char> data;
-  stbtt_fontinfo info{};
-};
-
-MonoFace& mono_face(bool bold) {
-  static MonoFace faces[2];
-  return faces[bold ? 1 : 0];
-}
-
-bool load_face(MonoFace& f, const char* path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) {
-    return false;
-  }
-  f.data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-  if (f.data.empty() ||
-      !stbtt_InitFont(&f.info, f.data.data(), stbtt_GetFontOffsetForIndex(f.data.data(), 0))) {
-    f.ready = false;
-    return false;
-  }
-  f.ready = true;
-  return true;
-}
-
-// Rasterize a line with a mono face into a coverage buffer.
-void mono_raster(const MonoFace& f, std::string_view text, int px, int& w, int& h,
-                 std::vector<std::uint8_t>& cov) {
-  const float scale = stbtt_ScaleForPixelHeight(&f.info, static_cast<float>(px));
-  int ascent = 0, descent = 0, gap = 0;
-  stbtt_GetFontVMetrics(&f.info, &ascent, &descent, &gap);
-  const int base = static_cast<int>(std::lround(static_cast<float>(ascent) * scale));
-  h = static_cast<int>(std::lround(static_cast<float>(ascent - descent) * scale));
-  // Measure.
-  std::vector<char32_t> cps;
-  std::size_t pos = 0;
-  while (pos < text.size()) {
-    cps.push_back(gsg::text::next_codepoint(text, pos));
-  }
-  float pen = 0.f;
-  for (char32_t cp : cps) {
-    int adv = 0, lsb = 0;
-    stbtt_GetCodepointHMetrics(&f.info, static_cast<int>(cp), &adv, &lsb);
-    pen += static_cast<float>(adv) * scale;
-  }
-  w = static_cast<int>(std::ceil(pen)) + 2;
-  cov.assign(static_cast<std::size_t>(w * h), 0);
-  pen = 0.f;
-  std::vector<unsigned char> glyph;
-  for (char32_t cp : cps) {
-    int adv = 0, lsb = 0;
-    stbtt_GetCodepointHMetrics(&f.info, static_cast<int>(cp), &adv, &lsb);
-    const float shift = pen - std::floor(pen);
-    int x0, y0, x1, y1;
-    stbtt_GetCodepointBitmapBoxSubpixel(&f.info, static_cast<int>(cp), scale, scale, shift, 0.f, &x0, &y0, &x1, &y1);
-    const int gw = x1 - x0;
-    const int gh = y1 - y0;
-    if (gw > 0 && gh > 0) {
-      glyph.assign(static_cast<std::size_t>(gw * gh), 0);
-      stbtt_MakeCodepointBitmapSubpixel(&f.info, glyph.data(), gw, gh, gw, scale, scale, shift, 0.f,
-                                        static_cast<int>(cp));
-      const int ox = static_cast<int>(std::floor(pen)) + x0;
-      const int oy = base + y0;
-      for (int yy = 0; yy < gh; ++yy) {
-        const int ty = oy + yy;
-        if (ty < 0 || ty >= h) continue;
-        for (int xx = 0; xx < gw; ++xx) {
-          const int tx = ox + xx;
-          if (tx < 0 || tx >= w) continue;
-          auto& d = cov[static_cast<std::size_t>(ty * w + tx)];
-          d = std::max<std::uint8_t>(d, glyph[static_cast<std::size_t>(yy * gw + xx)]);
-        }
-      }
-    }
-    pen += static_cast<float>(adv) * scale;
-  }
-}
 
 inline void blend_px(Image& img, int x, int y, Rgba c, int cover) {
   if (x < 0 || y < 0 || x >= img.width() || y >= img.height() || cover <= 0) {
@@ -104,6 +20,22 @@ inline void blend_px(Image& img, int x, int y, Rgba c, int cover) {
   b[i] = static_cast<std::uint8_t>((c.r * a + b[i] * (255 - a)) / 255);
   b[i + 1] = static_cast<std::uint8_t>((c.g * a + b[i + 1] * (255 - a)) / 255);
   b[i + 2] = static_cast<std::uint8_t>((c.b * a + b[i + 2] * (255 - a)) / 255);
+  // Coverage accumulates in alpha, so a HUD drawn on a transparent image is
+  // premultiplied and composites over the GPU battle view (fix log item 23).
+  // Over an opaque image alpha stays 255 and nothing changes.
+  b[i + 3] = static_cast<std::uint8_t>(a + b[i + 3] * (255 - a) / 255);
+}
+
+// Text coverage, blended like blend_px.
+void blit_text(Image& img, int x0, int y0, int w, int h, const std::uint8_t* cov, Rgba c) {
+  for (int row = 0; row < h; ++row) {
+    for (int col = 0; col < w; ++col) {
+      const std::uint8_t k = cov[static_cast<std::size_t>(row * w + col)];
+      if (k != 0) {
+        blend_px(img, x0 + col, y0 + row, c, k);
+      }
+    }
+  }
 }
 
 }  // namespace
@@ -125,11 +57,6 @@ void frame(Image& img, RectI r, Rgba c, int t) {
   fill(img, {r.x, r.y + r.h - t, r.w, t}, c);
   fill(img, {r.x, r.y + t, t, r.h - 2 * t}, c);
   fill(img, {r.x + r.w - t, r.y + t, t, r.h - 2 * t}, c);
-}
-
-void panel(Image& img, RectI r, Rgba fill_c, Rgba edge_c) {
-  fill(img, r, fill_c);
-  frame(img, r, edge_c, 1);
 }
 
 void line(Image& img, float x0, float y0, float x1, float y1, Rgba c, float w) {
@@ -215,14 +142,8 @@ void ring(Image& img, float cx, float cy, float r, float w, Rgba c) {
 
 // --- text --------------------------------------------------------------------
 
-bool load_battle_fonts(const char* regular_path, const char* bold_path) {
-  const bool a = load_face(mono_face(false), regular_path);
-  const bool b = load_face(mono_face(true), bold_path);
-  return a && b;
-}
-
-const TextCache::Entry& TextCache::get(std::string_view text, int px, bool bold) {
-  std::string key = std::to_string(px) + (bold ? "b" : "r");
+const TextCache::Entry& TextCache::get(std::string_view text, int px) {
+  std::string key = std::to_string(px);
   key.push_back('|');
   key.append(text);
   auto it = cache_.find(key);
@@ -233,11 +154,7 @@ const TextCache::Entry& TextCache::get(std::string_view text, int px, bool bold)
     cache_.clear();
   }
   Entry e;
-  const MonoFace& f = mono_face(bold);
-  if (f.ready) {
-    mono_raster(f, text, px, e.w, e.h, e.cov);
-    return cache_.emplace(std::move(key), std::move(e)).first->second;
-  }
+  const gsg::text::ScopedFace face(gsg::text::Face::Ui);
   const auto m = gsg::text::measure(text, px);
   e.w = m.width + 2;
   e.h = std::max(1, gsg::text::cell_height(px));
@@ -249,26 +166,54 @@ const TextCache::Entry& TextCache::get(std::string_view text, int px, bool bold)
 
 int TextCache::draw(Image& img, int x, int y, std::string_view text, int px, Rgba c,
                     bool bold) {
-  const bool mono_bold = bold && mono_face(true).ready;
-  const Entry& e = get(text, px, mono_bold);
-  img.blit_coverage(x, y, e.w, e.h, e.cov.data(), c);
-  if (bold && !mono_bold) {
-    img.blit_coverage(x + 1, y, e.w, e.h, e.cov.data(), c);
+  const Entry& e = get(text, px);
+  blit_text(img, x, y, e.w, e.h, e.cov.data(), c);
+  const int strike = bold ? std::max(1, px / 24) : 0;
+  for (int i = 1; i <= strike; ++i) {
+    blit_text(img, x + i, y, e.w, e.h, e.cov.data(), c);
   }
-  return e.w - 2 + (bold && !mono_bold ? 1 : 0);
+  return e.w - 2 + strike;
 }
 
-int TextCache::width(std::string_view text, int px) { return get(text, px, false).w - 2; }
+int TextCache::width(std::string_view text, int px) { return get(text, px).w - 2; }
 
 int TextCache::height(int px) {
-  const MonoFace& f = mono_face(false);
-  if (f.ready) {
-    const float scale = stbtt_ScaleForPixelHeight(&f.info, static_cast<float>(px));
-    int ascent = 0, descent = 0, gap = 0;
-    stbtt_GetFontVMetrics(&f.info, &ascent, &descent, &gap);
-    return static_cast<int>(std::lround(static_cast<float>(ascent - descent) * scale));
-  }
+  const gsg::text::ScopedFace face(gsg::text::Face::Ui);
   return gsg::text::cell_height(px);
+}
+
+// --- pictures ----------------------------------------------------------------
+
+void picture(Image& img, RectI r, const Image& p, float light, bool grey) {
+  if (r.w <= 0 || r.h <= 0 || p.width() <= 0 || p.height() <= 0) {
+    return;
+  }
+  for (int y = 0; y < r.h; ++y) {
+    const float v = (static_cast<float>(y) + 0.5f) * static_cast<float>(p.height()) / static_cast<float>(r.h) - 0.5f;
+    const int y0 = std::clamp(static_cast<int>(std::floor(v)), 0, p.height() - 1);
+    const int y1 = std::min(y0 + 1, p.height() - 1);
+    const float fy = std::clamp(v - static_cast<float>(y0), 0.f, 1.f);
+    for (int x = 0; x < r.w; ++x) {
+      const float u = (static_cast<float>(x) + 0.5f) * static_cast<float>(p.width()) / static_cast<float>(r.w) - 0.5f;
+      const int x0 = std::clamp(static_cast<int>(std::floor(u)), 0, p.width() - 1);
+      const int x1 = std::min(x0 + 1, p.width() - 1);
+      const float fx = std::clamp(u - static_cast<float>(x0), 0.f, 1.f);
+      const Rgba a = p.get(x0, y0), b = p.get(x1, y0), c = p.get(x0, y1), d = p.get(x1, y1);
+      const auto blend = [&](std::uint8_t q00, std::uint8_t q10, std::uint8_t q01, std::uint8_t q11) {
+        const float top = static_cast<float>(q00) + (static_cast<float>(q10) - static_cast<float>(q00)) * fx;
+        const float low = static_cast<float>(q01) + (static_cast<float>(q11) - static_cast<float>(q01)) * fx;
+        return top + (low - top) * fy;
+      };
+      float red = blend(a.r, b.r, c.r, d.r);
+      float green = blend(a.g, b.g, c.g, d.g);
+      float blue = blend(a.b, b.b, c.b, d.b);
+      if (grey) {
+        red = green = blue = 0.3f * red + 0.59f * green + 0.11f * blue;
+      }
+      const auto lit = [light](float k) { return static_cast<std::uint8_t>(std::clamp(k * light, 0.f, 255.f)); };
+      blend_px(img, r.x + x, r.y + y, {lit(red), lit(green), lit(blue), 255}, 255);
+    }
+  }
 }
 
 // --- icons -------------------------------------------------------------------
@@ -292,113 +237,86 @@ void icon(Image& img, Icon which, int x, int y, int size, Rgba c) {
     polygon(img, pts.data(), static_cast<int>(pts.size() / 2), c);
   };
   switch (which) {
-    case Icon::Shield:
-      poly({0.5f, 0.05f, 0.9f, 0.2f, 0.85f, 0.55f, 0.5f, 0.95f, 0.15f, 0.55f, 0.1f, 0.2f});
-      break;
-    case Icon::Warning:
-      poly({0.5f, 0.06f, 0.96f, 0.9f, 0.04f, 0.9f});
-      L(0.5f, 0.36f, 0.5f, 0.62f, 0.1f);
-      disc(img, fx + 0.5f * s, fy + 0.76f * s, 0.06f * s, Rgba{20, 10, 10, 255});
+    case Icon::Arrow:
+      poly({0.08f, 0.36f, 0.5f, 0.36f, 0.5f, 0.12f, 0.94f, 0.5f, 0.5f, 0.88f, 0.5f, 0.64f, 0.08f, 0.64f});
       break;
     case Icon::Crosshair:
       ring(img, fx + 0.5f * s, fy + 0.5f * s, 0.32f * s, std::max(1.2f, 0.08f * s), c);
-      L(0.5f, 0.05f, 0.5f, 0.3f, 0.08f);
-      L(0.5f, 0.7f, 0.5f, 0.95f, 0.08f);
-      L(0.05f, 0.5f, 0.3f, 0.5f, 0.08f);
-      L(0.7f, 0.5f, 0.95f, 0.5f, 0.08f);
-      break;
-    case Icon::Medic:
-    case Icon::Plus:
-      poly({0.38f, 0.1f, 0.62f, 0.1f, 0.62f, 0.38f, 0.9f, 0.38f, 0.9f, 0.62f, 0.62f, 0.62f,
-            0.62f, 0.9f, 0.38f, 0.9f, 0.38f, 0.62f, 0.1f, 0.62f, 0.1f, 0.38f, 0.38f, 0.38f});
-      break;
-    case Icon::Eye:
-      ring(img, fx + 0.5f * s, fy + 0.5f * s, 0.14f * s, std::max(1.2f, 0.1f * s), c);
-      L(0.05f, 0.5f, 0.3f, 0.28f, 0.07f);
-      L(0.3f, 0.28f, 0.7f, 0.28f, 0.07f);
-      L(0.7f, 0.28f, 0.95f, 0.5f, 0.07f);
-      L(0.05f, 0.5f, 0.3f, 0.72f, 0.07f);
-      L(0.3f, 0.72f, 0.7f, 0.72f, 0.07f);
-      L(0.7f, 0.72f, 0.95f, 0.5f, 0.07f);
+      L(0.5f, 0.06f, 0.5f, 0.32f, 0.08f);
+      L(0.5f, 0.68f, 0.5f, 0.94f, 0.08f);
+      L(0.06f, 0.5f, 0.32f, 0.5f, 0.08f);
+      L(0.68f, 0.5f, 0.94f, 0.5f, 0.08f);
+      disc(img, fx + 0.5f * s, fy + 0.5f * s, 0.06f * s, c);
       break;
     case Icon::Burst:
-      for (int i = 0; i < 8; ++i) {
-        const float a = 6.2831853f * static_cast<float>(i) / 8.f;
-        L(0.5f + std::cos(a) * 0.15f, 0.5f + std::sin(a) * 0.15f,
-          0.5f + std::cos(a) * 0.45f, 0.5f + std::sin(a) * 0.45f, 0.08f);
+      // Three bullets in flight.
+      for (int i = 0; i < 3; ++i) {
+        const float v = 0.2f + 0.3f * static_cast<float>(i);
+        const float u = i == 1 ? 0.18f : 0.f;
+        poly({0.42f + u, v - 0.075f, 0.64f + u, v - 0.075f, 0.76f + u, v, 0.64f + u, v + 0.075f, 0.42f + u, v + 0.075f});
+        L(0.06f + u, v, 0.3f + u, v, 0.06f);
       }
       break;
-    case Icon::Grenade:
-      disc(img, fx + 0.5f * s, fy + 0.6f * s, 0.3f * s, c);
-      poly({0.38f, 0.12f, 0.62f, 0.12f, 0.62f, 0.32f, 0.38f, 0.32f});
-      L(0.62f, 0.18f, 0.85f, 0.3f, 0.07f);
-      break;
-    case Icon::Medkit:
-      poly({0.08f, 0.28f, 0.92f, 0.28f, 0.92f, 0.88f, 0.08f, 0.88f});
-      L(0.35f, 0.28f, 0.35f, 0.14f, 0.08f);
-      L(0.35f, 0.14f, 0.65f, 0.14f, 0.08f);
-      L(0.65f, 0.14f, 0.65f, 0.28f, 0.08f);
-      {
-        const Rgba k{12, 22, 32, 255};
-        line(img, fx + 0.5f * s, fy + 0.4f * s, fx + 0.5f * s, fy + 0.76f * s, k, 0.12f * s);
-        line(img, fx + 0.32f * s, fy + 0.58f * s, fx + 0.68f * s, fy + 0.58f * s, k, 0.12f * s);
+    case Icon::Eye: {
+      // Two arcs that meet at the corners, and the pupil.
+      constexpr int k_steps = 10;
+      for (int i = 0; i < k_steps; ++i) {
+        const float a0 = static_cast<float>(i) / k_steps, a1 = static_cast<float>(i + 1) / k_steps;
+        const float h0 = 0.27f * std::sin(a0 * 3.14159f), h1 = 0.27f * std::sin(a1 * 3.14159f);
+        L(0.05f + 0.9f * a0, 0.5f - h0, 0.05f + 0.9f * a1, 0.5f - h1, 0.08f);
+        L(0.05f + 0.9f * a0, 0.5f + h0, 0.05f + 0.9f * a1, 0.5f + h1, 0.08f);
       }
-      break;
-    case Icon::Reload: {
-      const int steps = 12;
-      for (int i = 0; i < steps; ++i) {
-        const float a0 = 0.6f + 5.f * static_cast<float>(i) / steps;
-        const float a1 = 0.6f + 5.f * static_cast<float>(i + 1) / steps;
-        L(0.5f + std::cos(a0) * 0.35f, 0.5f + std::sin(a0) * 0.35f,
-          0.5f + std::cos(a1) * 0.35f, 0.5f + std::sin(a1) * 0.35f, 0.09f);
-      }
-      poly({0.62f, 0.05f, 0.9f, 0.22f, 0.6f, 0.36f});
+      disc(img, fx + 0.5f * s, fy + 0.5f * s, 0.14f * s, c);
       break;
     }
-    case Icon::Clock:
-      ring(img, fx + 0.5f * s, fy + 0.5f * s, 0.38f * s, std::max(1.2f, 0.09f * s), c);
-      L(0.5f, 0.5f, 0.5f, 0.25f, 0.08f);
-      L(0.5f, 0.5f, 0.7f, 0.6f, 0.08f);
+    case Icon::Grenade:
+      disc(img, fx + 0.45f * s, fy + 0.63f * s, 0.3f * s, c);
+      poly({0.34f, 0.16f, 0.56f, 0.16f, 0.56f, 0.36f, 0.34f, 0.36f});
+      L(0.56f, 0.2f, 0.76f, 0.24f, 0.08f);
+      L(0.76f, 0.24f, 0.8f, 0.5f, 0.08f);
       break;
-    case Icon::Arrow:
-      L(0.1f, 0.5f, 0.7f, 0.5f, 0.14f);
-      poly({0.55f, 0.22f, 0.95f, 0.5f, 0.55f, 0.78f});
+    case Icon::Medkit:
+      poly({0.36f, 0.08f, 0.64f, 0.08f, 0.64f, 0.36f, 0.92f, 0.36f, 0.92f, 0.64f, 0.64f, 0.64f,
+            0.64f, 0.92f, 0.36f, 0.92f, 0.36f, 0.64f, 0.08f, 0.64f, 0.08f, 0.36f, 0.36f, 0.36f});
       break;
-    case Icon::Boot:
-      // Two footprints.
-      for (int k = 0; k < 2; ++k) {
-        const float ox = k == 0 ? 0.12f : 0.52f;
-        const float oy = k == 0 ? 0.32f : 0.05f;
-        poly({ox + 0.08f, oy + 0.0f, ox + 0.26f, oy + 0.02f, ox + 0.3f, oy + 0.3f, ox + 0.24f, oy + 0.42f,
-              ox + 0.08f, oy + 0.42f, ox + 0.02f, oy + 0.24f});
-        disc(img, fx + (ox + 0.16f) * s, fy + (oy + 0.55f) * s, 0.09f * s, c);
+    case Icon::Reload: {
+      const int steps = 14;
+      for (int i = 0; i < steps; ++i) {
+        const float a0 = 0.35f + 4.9f * static_cast<float>(i) / steps;
+        const float a1 = 0.35f + 4.9f * static_cast<float>(i + 1) / steps;
+        L(0.5f + std::cos(a0) * 0.34f, 0.5f + std::sin(a0) * 0.34f,
+          0.5f + std::cos(a1) * 0.34f, 0.5f + std::sin(a1) * 0.34f, 0.1f);
       }
+      poly({0.6f, 0.02f, 0.92f, 0.2f, 0.62f, 0.42f});
       break;
-    case Icon::Chevrons:
-      L(0.2f, 0.3f, 0.5f, 0.12f, 0.1f);
-      L(0.5f, 0.12f, 0.8f, 0.3f, 0.1f);
-      L(0.2f, 0.55f, 0.5f, 0.37f, 0.1f);
-      L(0.5f, 0.37f, 0.8f, 0.55f, 0.1f);
-      L(0.2f, 0.8f, 0.5f, 0.62f, 0.1f);
-      L(0.5f, 0.62f, 0.8f, 0.8f, 0.1f);
+    }
+    case Icon::Skip:
+      poly({0.08f, 0.16f, 0.44f, 0.5f, 0.08f, 0.84f});
+      poly({0.44f, 0.16f, 0.8f, 0.5f, 0.44f, 0.84f});
+      poly({0.82f, 0.16f, 0.93f, 0.16f, 0.93f, 0.84f, 0.82f, 0.84f});
       break;
-    case Icon::Swords:
-      L(0.12f, 0.12f, 0.88f, 0.88f, 0.12f);
-      L(0.88f, 0.12f, 0.12f, 0.88f, 0.12f);
-      L(0.62f, 0.86f, 0.86f, 0.62f, 0.1f);
-      L(0.14f, 0.62f, 0.38f, 0.86f, 0.1f);
+    case Icon::Shield:
+      poly({0.5f, 0.05f, 0.9f, 0.2f, 0.85f, 0.55f, 0.5f, 0.95f, 0.15f, 0.55f, 0.1f, 0.2f});
       break;
-    case Icon::Ammo:
-      for (int i = 0; i < 3; ++i) {
-        const float u = 0.18f + 0.26f * static_cast<float>(i);
-        poly({u, 0.35f, u + 0.08f, 0.12f, u + 0.16f, 0.35f, u + 0.16f, 0.9f, u, 0.9f});
+    case Icon::Star: {
+      std::vector<float> pts;
+      for (int i = 0; i < 10; ++i) {
+        const float a = 3.14159f * (static_cast<float>(i) / 5.f - 0.5f);
+        const float r = i % 2 == 0 ? 0.48f : 0.2f;
+        pts.push_back(fx + (0.5f + std::cos(a) * r) * s);
+        pts.push_back(fy + (0.52f + std::sin(a) * r) * s);
       }
+      polygon(img, pts.data(), 10, c);
       break;
-    case Icon::Truck:
-      poly({0.05f, 0.3f, 0.62f, 0.3f, 0.62f, 0.72f, 0.05f, 0.72f});
-      poly({0.62f, 0.42f, 0.82f, 0.42f, 0.95f, 0.58f, 0.95f, 0.72f, 0.62f, 0.72f});
-      disc(img, fx + 0.25f * s, fy + 0.78f * s, 0.11f * s, c);
-      disc(img, fx + 0.78f * s, fy + 0.78f * s, 0.11f * s, c);
+    }
+    case Icon::Rocket:
+      L(0.1f, 0.9f, 0.62f, 0.38f, 0.14f);
+      poly({0.5f, 0.3f, 0.92f, 0.08f, 0.7f, 0.5f});
+      poly({0.02f, 0.7f, 0.2f, 0.66f, 0.34f, 0.8f, 0.3f, 0.98f});
+      break;
+    case Icon::Flag:
+      L(0.2f, 0.06f, 0.2f, 0.96f, 0.08f);
+      poly({0.22f, 0.08f, 0.92f, 0.08f, 0.74f, 0.32f, 0.92f, 0.56f, 0.22f, 0.56f});
       break;
   }
 }

@@ -109,6 +109,9 @@ struct Xf {
 class Mesh {
 public:
   std::vector<Tri> tris;
+  /// Built to be seen from a distance: small bevels are left sharp and round
+  /// parts get fewer sides (see shape.hpp).
+  bool coarse = false;
 
   void clear() { tris.clear(); }
   void append(const Mesh& other, const Xf& xf);
@@ -216,6 +219,11 @@ public:
   void build(const std::vector<float>& heights, int w, int h, float texels_per_unit,
              V3 origin);
   [[nodiscard]] float at(V3 p) const;
+  [[nodiscard]] int width() const { return w_; }
+  [[nodiscard]] int height() const { return h_; }
+  [[nodiscard]] float texels_per_unit() const { return tpu_; }
+  [[nodiscard]] V3 origin() const { return origin_; }
+  [[nodiscard]] const std::vector<float>& values() const { return ao_; }
 
 private:
   int w_ = 0, h_ = 0;

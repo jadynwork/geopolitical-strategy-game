@@ -422,8 +422,8 @@ day; 180 days of approval under 0.25 call a snap vote 60 days out. The vote
 share is approval plus 0.1 per point of Labour and of Rural support over 0.5,
 with a ±3-point swing from a hash of the country and the day (not the world
 RNG, so saves and the proofs stay comparable). 45% wins: +5 political
-capital (the cap is 10) and +0.03 approval. **Losing is a setback** (the
-recommended rule; Jadyn's answer is pending): political capital to 0, the
+capital (the cap is 10) and +0.03 approval. **Losing is a setback** (decided
+for Jadyn while they were away, 2026-12-22; easy to change in hold_election): political capital to 0, the
 newest law repealed, approval reset to 0.5, and two years in which capital
 regenerates at half speed. The new government governs the way its strongest
 faction wants (Business growth, Labour populist, Security militarist, Rural
@@ -448,6 +448,20 @@ not saved; putting them and a Factions card on screen is for the screen
 layout work. The roster override list grows to 76, adding Gulf and other
 monarchies that are not democracies in practice.
 
+## D-041: One text renderer; stb_truetype stays (2026-12-22)
+
+Fix log item 29, decided for Jadyn while they were away (easy to reverse).
+The battle screen no longer loads fonts or calls stb_truetype itself: its HUD
+draws with gsg::text's Mono and MonoBold faces, the same JetBrains Mono the
+war room uses, so the game has one text renderer. JetBrains Mono Medium,
+used only by the battle HUD, is removed; side-by-side 1600x900 battle
+captures show no loss of legibility. stb_truetype (public domain, a single
+header in src/text/third_party, compiled only in src/text/src/truetype.cpp)
+stays as the one piece of outside code, because writing a TrueType
+rasterizer gains nothing a player sees. Replacing it later touches only
+truetype.cpp. Faces: Inter for the interface, JetBrains Mono for numbers,
+map labels and the battle HUD, Tabler icons.
+
 ## D-042: Battle ground, light and labels (2026-12-22)
 
 Fix log items 22 and 24, made while Jadyn was away; every number is a
@@ -467,3 +481,191 @@ curve gets a stronger S-curve (0.5 instead of 0.35), and saturation is 0.86
 instead of 0.8. **Labels**: unit labels are placed after the HUD panels and
 step around them and around each other. A label with no free spot is left
 out, unless it belongs to the selected or targeted unit.
+
+## D-043: Buildings and trees standing on the region map (2026-12-22)
+
+*Decided for Jadyn while away; every number below is a one-line change.*
+
+The close region map was a flat photo. Each theater now gets **props**:
+buildings and trees placed from its own imagery (`gsg/terrain/props.hpp`)
+and drawn by the DX12 globe as real 3D geometry with ground shadows.
+
+**Where they go.** At 10–15 m a pixel a mud-brick town and a rocky desert
+look alike, so buildings only go inside Natural Earth towns, urban outlines
+and airports, grown through connected built-up texture for up to 2.5 km (the
+real town runs past the Natural Earth point). Inside a town every 36 m cell
+gets one building if its pixel is a lit, textured, non-green roof. Trees go
+on dark green crowns that are darker than the ground all round them, which
+leaves out rivers, marsh edges and smooth desert. At most 60,000 buildings
+and 50,000 trees per theater; Gao gets about 8,900 and 10,500, Kupyansk
+(synthesized) about 22,000 and 50,000, in about a second on one core. Real
+packs are scattered at load ("Placing buildings and trees"), synthesized
+ones on the stream's worker thread.
+
+**How they look.** Buildings are boxes 12–26 m by 10–22 m, one or two
+storeys (3–7 m) with a few 10–20 m blocks in the densest cores, turned to
+the local street grid. Trees are faceted crowns 6–13 m across. They stand
+at 0.55 of the map's vertical exaggeration (about 1.6x up close): at the full
+3x a house was a dark tower. Roof and crown colours come from the imagery
+under them, roofs a little brighter than the ground. They grow out of the
+ground between map detail 0.70 and 0.86 and are not drawn further out. The
+props' sun comes from the south-west, not the hill shade's north-west: the
+tilted camera looks north, so with the north-west light it saw only shaded
+walls and the first Windows snapshot showed Gao as dark specks. Shadows
+(26% dark) fall to the north-east beside each prop; they are the same mesh
+squashed onto the ground, darkening each pixel once (stencil bit 2; the line
+passes now read only bit 1).
+
+This was checked on Linux by placement previews and tests
+(`gsg_terrain_props_preview`, `test_props`). The drawing itself can only be
+seen in the Windows CI's WARP snapshots (11 and 13 are the close views).
+
+## D-044: Battle view on DX12, CPU renderer kept as fallback (2026-12-22)
+
+Fix log item 23. The battle screen now records its 3D view as plain data
+(`gsg/tactical/gpu_frame.hpp`: the static ground and props once per map, the
+units and ground overlays as a draw list each frame) when it runs in GPU
+mode, and `gsg::render::BattleGpu` draws it on DX12. The HUD stays on the
+CPU, drawn on a transparent image with premultiplied alpha and composited
+over the GPU view.
+
+- **Same look, ported rather than redesigned.** The HLSL is a line-by-line
+  port of the CPU shading: the material detail and bump functions, the same
+  integer hash noise, sun, sky and bounce terms, ground ambient occlusion
+  (uploaded as a texture), the unit lift and outline, and the tone curve,
+  grade and vignette. A side-by-side CI capture keeps the two comparable.
+- **Real shadows for everything.** The CPU path shadowed only props, with a
+  flat blob under units. The GPU path renders a 4096² sun shadow map each
+  frame from props and every moving mesh, sampled with a 3×3 grid of
+  bilinear comparisons, so soldiers and vehicles cast real shadows on the
+  ground, walls and each other.
+- **Fallback.** The game tries the DX12 pipeline on the first battle. If it
+  fails to build, or a frame throws, the window logs why and goes back to
+  the CPU renderer for the rest of the session. `GSG_BATTLE_CPU=1` forces
+  the CPU renderer.
+- **Checked without a PC.** `gsg_battle_snapshot` renders five biomes both
+  ways on the WARP software adapter in the Windows CI job and writes
+  `<scene>_cpu.bmp` and `<scene>_gpu.bmp`, printed into the log with the
+  globe previews.
+
+## D-045: Crises the player can answer (2026-12-22)
+
+A country threatened by an AI country can hold talks, pay, mobilise or call the
+bluff, and anyone else can mediate or promise to defend it. Each answer uses a
+different strength (trust, treasury, army) and shows the chance of war it leads
+to. AI countries behave as before when the player does nothing. Extends D-028
+and D-032. Full note:
+`docs/decisions/2026-12-22-crises-the-player-can-answer.md`. Reopen when AI
+countries should answer crises themselves, or when the player can start one.
+
+## D-046: Wars end in land settlements (2026-12-22)
+
+*Decided for Jadyn while away; every number is in the tuning file.*
+
+Land taken in a war is **occupied**: it works for whoever holds it, but the
+game remembers whose it was. A peace names the regions that change hands and
+the rest go back. Two AI countries settle on the war goals the aggressor
+holds, so no AI war erases a country unless it reclaims a breakaway. The
+player picks region by region on the Diplomacy page, and the other side says
+yes up to a limit that rises as its war goes badly. Taking a country's last
+region no longer ends the war: the player sets the terms. Reopens the
+"negotiated terms" clause of D-035. Full note:
+`docs/decisions/2026-12-22-land-settlements.md`. Reopen when peace should
+carry money, demilitarized zones or land that was never captured.
+
+## D-048: What wears a strength down, and who can't be attacked cheaply (2026-12-22)
+
+The design notes ask that national strengths compound and can also be lost.
+Until now they only drifted toward a spending target.
+
+**Wear.** Unrest, war exhaustion and harsh taxes or cuts take a yearly share off
+trust; war damage and trade that is cut off take one off industrial depth
+(`InertiaParams::k_wear_*`). This is the only way below a milestone's floor, so
+a milestone can be lost, but only to real trouble. In default play every one of
+these is zero, so the five-year bounds hold unchanged.
+
+**Workers.** Industry builds up to 25% faster with idle hands and slower at full
+employment. Soldiers beyond the army the starting budget would raise take
+workers out of the economy. Only 15% of them count as full time
+(`k_army_full_time`): army points stand for up to 20% of a population, which can
+only be mostly reservists. Counting all of them cost Tuvalu and Samoa over 10%
+of output in a year.
+
+**Key suppliers.** Developed oil, gas and mineral sites raise the depth target,
+and 10% of world output of any of them makes a country an Indispensable supplier
+(lost under 6%). An AI needs a 3:1 army to attack one it trades with. Cutting
+trade first removes that protection.
+
+**Battles.** A region with 15% or more of its country's output is decisive, in
+countries with four regions or more.
+
+**On screen.** Each strength on the Policy page shows the two things moving it
+most, in points a year, and sliders carry a mark where a law stops them.
+
+The save version stays 54: the army baseline is an optional key, set on the
+first day when a save lacks it.
+
+## D-049: Battles without a grid, and new battle models (2026-12-22)
+
+Jadyn: "We can probably lose the blocky models and grid movement in the
+tactical view as well. Turns should take moves, but the grid is a little
+absurd."
+
+- **Movement is a distance, not a number of tiles.** Battles stay turn-based
+  with 2 AP. One AP buys a stretch of movement (`Unit::mobility`), spent in
+  any direction and in as many legs as the player likes; what is left stays
+  usable until the unit shoots or the turn ends. Reach and paths come from an
+  any-angle search over a fine hidden raster, checked against the real shape
+  of walls, bags and trunks (`gsg/tactical/ground.hpp`). Tiles remain only as
+  the way maps are generated.
+- **Cover, sight and blasts are measured.** Cover comes from what stands
+  within reach of the soldier on the side the shot comes from. Sight uses
+  three rays across the shoulders. Grenades have a radius. Moving near cover
+  snaps to it, so the player doesn't have to be exact.
+- **What the player sees.** A smooth outline round the ground the unit can
+  reach and still act from, a fainter one for its full reach, a dashed path,
+  shields on usable cover, and distances in metres.
+- **Balance.** Over 540 auto-resolved battles attackers win 86% (89% with the
+  grid) in 4.6 turns (4.7). A resolve takes about twice as long as before
+  (roughly 67 ms on the build container).
+- **Models.** Soldiers are posed on a small skeleton (standing, kneeling,
+  running, falling, weapon up or lowered) and skinned with smooth bodies,
+  kit and weapons for their role. Vehicles are a BMP-2, BTR-60, T-72 and
+  pickup with gunner, with bevelled plates, running gear and turrets that turn
+  to aim. All built in code (`shape.hpp`, `soldier_model.cpp`,
+  `vehicle_models.cpp`), no imported assets. At battle distance they use about
+  2,000 triangles a soldier and up to 9,000 a vehicle; closest zoom uses the
+  full version. A model is rebuilt only when its pose changes.
+- **Plants and crates.** Trees, palms and bushes have leaves instead of
+  smooth blobs; crates are boarded and drums have rims.
+- `gsg_tactical_model_shot` draws contact sheets of the models for checking.
+
+## D-050: The battle screen in the game's own style (2026-12-22)
+
+Jadyn: "Not bad, but we need the tactical view to reflect the ui changes weve
+made across the game. Its far too jumbled and complicated leading to a
+suboptimal gaming experience."
+
+- **Same language as the war room.** Inter instead of the monospaced face,
+  sentence case, plain words, dark cards with a thin edge, cyan for the
+  player and red for the enemy, one main button. Laid out for 1280 x 720 and
+  grown in quarter steps like the other screens. The panels are drawn from
+  plain view structs in `src/tactical/src/battle_hud.*`.
+- **Three things on screen.** Top: both sides as two bars with the number
+  still standing, a mark where a side breaks and runs, and whose turn it is.
+  Left: the squad as portraits with health, actions left and a badge for
+  specialists. Bottom: the selected soldier and the orders, as on the map.
+  The company strength and strategic feedback panels, the build and frame
+  rate text, the squad list and the detail panel are gone. Auto-resolve and
+  retreat are on the pause card.
+- **A clear field.** No name plates. A small mark over each fighter, health
+  only when hurt, hit chances over the enemies while aiming, and one tip for
+  what a click would do ("Good cover, 7 m, 1 action left"). Shields show only
+  around the spot under the pointer, control points only in the last five
+  turns, when they decide the fight. The made-up background gunfire is gone:
+  every shot on screen is a real one.
+- **Pace.** A banner announces the player's and the enemy's turn. The others'
+  turns play half again as fast, and `Enter` skips through them. The view
+  comes back to the selected soldier when the player's turn starts.
+- **Keys.** Orders have letters as on the map (`M` `F` `P` `W` `G` `H` `R`);
+  `1` to `7` still work.

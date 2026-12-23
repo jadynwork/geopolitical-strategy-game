@@ -136,6 +136,17 @@ std::vector<CauseTerm> exchange_rate_causes(const CountryState& country) {
   };
 }
 
+std::vector<CauseTerm> stock_causes(const CountryState& country, Engine engine) {
+  std::vector<CauseTerm> out;
+  const auto& causes = country.inertia_explain.causes[static_cast<std::size_t>(engine)];
+  out.reserve(causes.size());
+  for (std::size_t k = 0; k < causes.size(); ++k) {
+    out.push_back({std::string(stock_cause_name(static_cast<StockCause>(k))),
+                   100.0 * InertiaParams::k_days_per_year * causes[k]});
+  }
+  return out;
+}
+
 namespace {
 
 [[nodiscard]] std::string percent(double share) {

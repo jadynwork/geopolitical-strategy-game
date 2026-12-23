@@ -1,4 +1,5 @@
 // Unrest stages, rebellion, secession and breakaway countries.
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
 
@@ -273,7 +274,13 @@ void WorldState::apply_rebellion_day() noexcept {
   for (auto& region : regions_) {
     const double unrest = clamp01(region.unrest);
     const bool was_rebelling = region.rebelling;
-    if (unrest >= EconomyParams::k_rebellion_unrest_threshold) {
+    // Durable institutions: people give the state more rope (D-048).
+    double limit = EconomyParams::k_rebellion_unrest_threshold;
+    if (const auto* state = find_country(region.country);
+        state != nullptr && ratchet_tier(*state, Ratchet::DurableInstitutions) > 0) {
+      limit += InertiaParams::k_durable_unrest_tolerance;
+    }
+    if (unrest >= limit) {
       ++region.high_unrest_days;
     } else {
       region.high_unrest_days = 0;
@@ -517,6 +524,10 @@ void WorldState::apply_rebellion_day() noexcept {
       if (!(regions_[idx].rebelling &&
             regions_[idx].rebelling_days >=
                 EconomyParams::k_secession_rebelling_days_required)) {
+        continue;
+      }
+      // Occupied land that throws its occupier out goes home (D-046).
+      if (restore_region(*this, regions_[idx])) {
         continue;
       }
       if (breakaway_id.empty()) {

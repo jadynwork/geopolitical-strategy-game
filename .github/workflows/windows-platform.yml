@@ -96,6 +96,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem snapshots | Format-Table Name, Length
 
+      # The battle view on the CPU and on DX12 (WARP), same battle state, so
+      # the GPU port can be compared against the CPU look (fix log item 23).
+      - name: Build and run gsg_battle_snapshot (WARP)
+        shell: pwsh
+        run: |
+          cmake --build build/platform --config Release --parallel --target gsg_battle_snapshot
+          .\build\platform\Release\gsg_battle_snapshot.exe snapshots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # Also print small JPEG copies into the log (base64 between markers) so
       # reviewers without artifact access can decode them.
       - name: Print snapshot previews

@@ -51,7 +51,6 @@
 #include "gsg/game/play_pages.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -82,12 +81,6 @@
 #error "GSG_BORDERS_MANIFEST must be set to the border manifest path"
 #endif
 
-#ifndef GSG_BATTLE_FONT_PATH
-#define GSG_BATTLE_FONT_PATH "data/fonts/JetBrainsMono-Medium.ttf"
-#endif
-#ifndef GSG_BATTLE_FONT_BOLD_PATH
-#define GSG_BATTLE_FONT_BOLD_PATH "data/fonts/JetBrainsMono-Bold.ttf"
-#endif
 #ifndef GSG_UI_FONT_PATH
 #define GSG_UI_FONT_PATH "data/fonts/Inter-Variable.ttf"
 #define GSG_ICON_FONT_PATH "data/fonts/tabler-icons-subset.ttf"
@@ -766,6 +759,8 @@ struct StartupData {
                           features_error)) {
       std::cerr << "terrain features: " << features_error << "\n";
     }
+    mark("Placing buildings and trees");
+    gsg::app::scatter_real_theater_props(d->terrain, &d->features);
     gsg::app::build_admin_set(d->dataset, d->admin);
   }
   mark("Loading world");
@@ -816,11 +811,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                    window.height());
     // TrueType UI face; without it the 5x7 bitmap face stays in use.
     (void)gsg::text::load_font_file(GSG_UI_FONT_PATH);
-    // Tactical battle HUD face; the battle screen falls back to gsg::text.
-    (void)gsg::tactical::load_battle_fonts(GSG_BATTLE_FONT_PATH,
-                                           GSG_BATTLE_FONT_BOLD_PATH);
     (void)gsg::text::load_icon_font_file(GSG_ICON_FONT_PATH);
-    // Monospace faces for the war-room map labels and cards.
+    // Monospace faces for the war-room map labels and cards and the battle
+    // HUD (one text renderer, fix log item 29).
     (void)gsg::text::load_face_file(gsg::text::Face::Mono, GSG_MONO_FONT_PATH);
     (void)gsg::text::load_face_file(gsg::text::Face::MonoBold,
                                     GSG_MONO_BOLD_FONT_PATH);
@@ -1135,6 +1128,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       std::string target;
       std::uint64_t day = 0;
     } diplo_reply;
+    CrisisFocus crisis_focus;
     int law_hint = -1;  // law row under the pointer; its effects show instead
     auto refresh_playing_labels = [&] {
       refresh_top_bar(hud, sim.world(), sim_time);
@@ -1149,6 +1143,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             gsg::law_effect_text(gsg::law_catalogue()[static_cast<std::size_t>(law_hint)]));
       }
       refresh_diplomacy(hud, sim.world(), selection);
+      refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
       if (!diplo_reply.text.empty()) {
         const auto* shown = selection && selection->place.found
                                 ? find_sim_country(sim.world(), selection->place.iso)
@@ -1170,6 +1165,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     auto enter_playing = [&] {
       screen = AppScreen::Playing;
       selection = std::nullopt;
+      crisis_focus = {};
       grab_point.reset();
       was_primary_down = false;
       gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Globe);
@@ -1541,23 +1537,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::uint64_t battle_counter = 0;
     // Engagement the open battle was started for (0 = sample battle).
     std::uint32_t battle_engagement = 0;
-    auto battle_options = [&] {
-      gsg::tactical::BattleScreenOptions bopt;
-      const auto* pc = sim.world().find_country(sim.world().player_country());
-      std::string label = pc ? (pc->name.empty() ? pc->id : pc->name) : "PLAYER";
-      std::transform(label.begin(), label.end(), label.begin(), [](unsigned char ch) {
-        return static_cast<char>(std::toupper(ch));
-      });
-      if (pc) {
-        label += " [" + pc->id + "]";
+    // Fix log item 23: the battle view draws on DX12 when its pipeline
+    // builds (real sun shadows, same look as the CPU renderer). The CPU
+    // renderer stays as the fallback; GSG_BATTLE_CPU=1 forces it.
+    bool battle_gpu_ok = true;
+    bool battle_gpu_tried = false;
+    auto enable_battle_gpu = [&](gsg::tactical::BattleScreen& b) {
+      if (!battle_gpu_tried) {
+        battle_gpu_tried = true;
+        const char* force_cpu = std::getenv("GSG_BATTLE_CPU");
+        if (force_cpu != nullptr && force_cpu[0] == '1') {
+          battle_gpu_ok = false;
+          std::cerr << "Battle view: CPU renderer (GSG_BATTLE_CPU=1)\n";
+        } else {
+          battle_gpu_ok = renderer.try_init_battle_gpu();
+          if (!battle_gpu_ok) {
+            std::cerr << "Battle view: CPU renderer, DX12 pipeline failed: "
+                      << renderer.battle_gpu_error() << '\n';
+          }
+        }
       }
-      bopt.player_label = label;
-      bopt.build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
-      if (pc) {
-        bopt.army_strength = pc->army_strength;
-        bopt.strength_per_soldier = gsg::ForcesParams::k_strength_per_soldier;
-      }
-      return bopt;
+      b.set_gpu_mode(battle_gpu_ok);
     };
 
     while (window.pump_events()) {
@@ -1629,8 +1629,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         if (!window.is_minimized()) {
           battle->render(framebuffer);
-          renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
-                                framebuffer.height());
+          bool presented = false;
+          if (battle->gpu_mode()) {
+            try {
+              renderer.present_battle(battle->gpu_static_scene(), battle->gpu_frame(),
+                                      framebuffer.bytes().data(), framebuffer.width(),
+                                      framebuffer.height());
+              presented = true;
+            } catch (const std::exception& e) {
+              std::cerr << "Battle view: DX12 failed (" << e.what()
+                        << "), back to the CPU renderer\n";
+              battle_gpu_ok = false;
+              battle->set_gpu_mode(false);
+              battle->render(framebuffer);
+            }
+          }
+          if (!presented) {
+            renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
+                                  framebuffer.height());
+          }
         }
         continue;
       }
@@ -1736,6 +1753,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           dirty = true;
         }
         const auto day_before = sim.clock().day_index();
+        const auto threat_day = sim.world().forces().day();
         while (sim.clock().day_index() < sim_time.clock().day_index()) {
           const auto month = sim.clock().current_date().month;
           sim.world().advance_day(sim.rng());
@@ -1747,6 +1765,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         if (sim.clock().day_index() != day_before) {
           refresh_country_menu();
+        }
+        // Someone threatens the player: stop the clock and show the crisis, with
+        // what can be done about it.
+        if (sim.world().forces().day() != threat_day &&
+            new_threat_since(sim.world(), threat_day)) {
+          sim_time.pause();
+          focus_on_threat(sim.world(), selection, crisis_focus);
+          gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Diplomacy);
+          refresh_playing_labels();
+          dirty = true;
         }
         // A player engagement waits for Fight / Auto-resolve: hold time.
         if (warroom.wants_pause(sim.world()) && !sim_time.clock().paused()) {
@@ -1761,11 +1789,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         // B starts a sample engagement (debug entry until the companies
         // layer raises real ones).
         if (keys.had_input && keys.pressed.find('B') != std::string::npos) {
-          const auto bopt = battle_options();
           ++battle_counter;
           auto setup = gsg::tactical::make_sample_setup(
               static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
-          battle = std::make_unique<gsg::tactical::BattleScreen>(setup, bopt);
+          battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
+          enable_battle_gpu(*battle);
           battle_engagement = 0;
           continue;
         }
@@ -1792,7 +1820,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 sim.world(), region, rmap ? rmap->find(region) : nullptr,
                 static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
             sim_time.pause();
-            battle = std::make_unique<gsg::tactical::BattleScreen>(setup, battle_options());
+            battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
+            enable_battle_gpu(*battle);
             battle_engagement = 0;
             continue;
           }
@@ -1921,8 +1950,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             const auto input = gsg::engagement_input(sim.world(), *e);
             const auto setup =
                 to_battle_setup(input, rmap ? rmap->find(input.region) : nullptr);
-            battle = std::make_unique<gsg::tactical::BattleScreen>(
-                setup, battle_options());
+            battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
+            enable_battle_gpu(*battle);
             battle_engagement = *manual;
             last_tick = clock::now();
             continue;
@@ -1937,6 +1966,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         refresh_policy_rows(hud, sim.world());
         refresh_diplomacy(hud, sim.world(), selection);
+        refresh_crisis_card(hud, sim.world(), selection, crisis_focus);
         bool clicked_ui = false;
         // The country menu sits over everything: its buttons act, a click
         // inside it does nothing else, and a click outside closes it.
@@ -1993,6 +2023,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             } else if (auto tab = gsg::ui::tab_for_button(hud, *hit); tab) {
               gsg::ui::set_play_tab(hud, *tab);
               gsg::ui::layout_play_hud(hud, window.width(), window.height());
+              dirty = true;
+            } else if (hud.notice_is_crisis && gsg::ui::is_notice(hud, *hit)) {
+              // The red tag leads to the crisis it is about.
+              focus_on_threat(sim.world(), selection, crisis_focus);
+              gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Diplomacy);
+              refresh_playing_labels();
+              dirty = true;
+            } else if (click_crisis_card(hud, sim.world(), selection, crisis_focus, *hit)) {
+              refresh_playing_labels();
               dirty = true;
             } else if (hit == hud.back_to_player_btn) {
               // Back to the player's country, which keeps its green layer.
@@ -2098,10 +2137,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                   (void)gsg::declare_war(sim.world(), player_id, target->id);
                   dirty = true;
                 } else if (hit == hud.peace_btn) {
-                  const auto answer = gsg::offer_peace(sim.world(), player_id, target->id);
-                  peace_reply = std::string(gsg::accepts(answer) ? "Peace agreed: "
-                                                                 : "Peace refused: ") +
-                                std::string(gsg::peace_answer_text(answer));
+                  peace_reply = offer_peace_card(hud, sim.world(), target->id);
+                  dirty = true;
+                  borders_need_refresh = true;  // land may have changed hands
+                } else if (peace_card_click(hud, sim.world(), target->id, *hit)) {
                   dirty = true;
                 } else if (hit == hud.alliance_btn) {
                   // Same rule as the country menu: they accept only when
@@ -2277,6 +2316,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 gsg::app::dxgi_format(theater->height.format),
                 theater->height.width, theater->height.height,
                 gsg::app::texture_mips(theater->height));
+            std::uint32_t buildings = 0;
+            const auto props = gsg::app::prop_instances(*theater, buildings);
+            renderer.upload_globe_props(props, buildings);
             uploaded_theater = theater->id;
           }
           const float map_aspect = static_cast<float>(window.width()) /

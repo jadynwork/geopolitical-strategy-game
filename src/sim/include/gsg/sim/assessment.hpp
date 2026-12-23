@@ -18,6 +18,7 @@ namespace gsg {
 
 class WorldState;
 struct CountryState;
+struct Crisis;
 struct InertiaState;
 
 struct AssessmentParams {
@@ -70,6 +71,9 @@ struct AssessmentParams {
   /// Defence = target army × (1 + doctrine above its start) + this share of
   /// each ally's army.
   static inline double k_allied_projection = 0.5;
+  /// Army ratio an AI needs to attack an Indispensable supplier it trades
+  /// with (losing the supplies weighs against the war).
+  static inline double k_supplier_ratio = 3.0;
 };
 
 /// Why an AI's stance toward a country moved.
@@ -131,5 +135,10 @@ struct WarReadiness {
 };
 [[nodiscard]] WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
                                          const CountryState& target) noexcept;
+/// The same with the target's posture taken from `crisis` instead of the open
+/// crisis between the two (null for none), to weigh a move before it is made.
+[[nodiscard]] WarReadiness war_readiness(const WorldState& world, const CountryState& aggressor,
+                                         const CountryState& target,
+                                         const Crisis* crisis) noexcept;
 
 } // namespace gsg

@@ -1,11 +1,12 @@
 #pragma once
 
-// The playable battle screen: isometric battlefield, squad roster, action
-// bar, strategic feedback, and the result panel. Platform-agnostic: the host
-// feeds input and presents the image.
+// The playable battle screen: the battlefield, both sides' strength, the squad,
+// the order bar and the result card. Platform-agnostic: the host feeds input
+// and presents the image. Text is in the UI face (gsg::text::load_font_file).
 
 #include "gsg/draw/image.hpp"
 #include "gsg/tactical/engagement.hpp"
+#include "gsg/tactical/gpu_frame.hpp"
 
 #include <memory>
 #include <string>
@@ -25,28 +26,9 @@ struct BattleInput {
   std::string keys;
 };
 
-struct BattleScreenOptions {
-  /// Shown in the top bar, e.g. "AFGHANISTAN [AFG]".
-  std::string player_label = "PLAYER";
-  /// Game title text at the top-left.
-  std::string build_label = "GEOPOLITICAL STRATEGY GAME // BUILD 1.1";
-  /// The player's national army strength (sim points), for the "-x% Army
-  /// Strength" line. 0 shows losses against the company instead.
-  double army_strength = 0.0;
-  /// National army strength the sim removes per soldier killed
-  /// (ForcesParams::k_strength_per_soldier). 0 shows losses against the
-  /// company instead.
-  double strength_per_soldier = 0.0;
-};
-
-/// Load the monospaced HUD faces used by the battle screen (call once at
-/// start-up). Without them the screen falls back to the game's UI face.
-bool load_battle_fonts(const char* regular_ttf, const char* bold_ttf);
-
 class BattleScreen {
 public:
-  explicit BattleScreen(const EngagementSetup& setup,
-                        BattleScreenOptions options = {});
+  explicit BattleScreen(const EngagementSetup& setup);
   ~BattleScreen();
   BattleScreen(const BattleScreen&) = delete;
   BattleScreen& operator=(const BattleScreen&) = delete;
@@ -61,15 +43,23 @@ public:
   [[nodiscard]] bool done() const;
   [[nodiscard]] EngagementResult result() const;
 
-  /// Test hooks: select a squad member and hover a tile as if the mouse
+  /// Test hooks: select a squad member and hover a spot as if the mouse
   /// were over it (used for screenshots).
   void debug_select(int roster_slot);
-  void debug_hover_tile(int x, int y);
+  void debug_hover(float x, float y);
   void debug_center_on_squad();
-  /// Hover the best 1-AP cover tile of the selected unit.
-  void debug_hover_cover_tile();
-  /// Spawn some cosmetic firefight tracers frozen mid-flight.
-  void debug_ambient(int bursts);
+  /// Hover the best cover the selected unit can reach and still act.
+  void debug_hover_cover();
+
+  /// GPU mode (fix log item 23). render() then draws only the HUD, on a
+  /// transparent image with premultiplied alpha, and records the 3D view for
+  /// a GPU renderer: the static scene once per map, the moving parts and
+  /// ground overlays each frame. Off by default (the CPU draws everything).
+  void set_gpu_mode(bool on);
+  [[nodiscard]] bool gpu_mode() const;
+  [[nodiscard]] const GpuStaticScene& gpu_static_scene();
+  /// The frame recorded by the last render().
+  [[nodiscard]] const GpuFrame& gpu_frame() const;
 
 private:
   struct Impl;

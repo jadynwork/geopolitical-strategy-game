@@ -1,4 +1,5 @@
 #include "models.hpp"
+#include "shape.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -35,7 +36,12 @@ void faceted_rock(Mesh& m, V3 c, V3 r, Col col, std::uint32_t& s) {
                        std::sin(th) * ring * r.z};
     }
   }
-  const V3 top = c + V3{(frand(s) - 0.5f) * r.x * 0.4f, r.y * 1.02f, (frand(s) - 0.5f) * r.z * 0.4f};
+  // Close it just above the last ring, so the top is a facet, not a spike.
+  V3 top{};
+  for (const V3& p : v[kRings]) {
+    top = top + p * (1.f / static_cast<float>(kSegs));
+  }
+  top = top + V3{(frand(s) - 0.5f) * r.x * 0.08f, r.y * 0.05f, (frand(s) - 0.5f) * r.z * 0.08f};
   for (int k = 0; k < kRings; ++k) {
     for (int i = 0; i < kSegs; ++i) {
       const int n = (i + 1) % kSegs;
@@ -49,234 +55,90 @@ void faceted_rock(Mesh& m, V3 c, V3 r, Col col, std::uint32_t& s) {
   }
 }
 
-// Rotate a point around the z axis through `pivot` (pitching a limb or body
-// forward in the x-y plane).
-V3 rot_z(V3 p, V3 pivot, float ang) {
-  const float c = std::cos(ang);
-  const float s = std::sin(ang);
-  const V3 d = p - pivot;
-  return {pivot.x + d.x * c - d.y * s, pivot.y + d.x * s + d.y * c, p.z};
+// One leaf (or a sprig of them): a small diamond lit as part of the crown it
+// sits on, so a cloud of leaves shades like one soft mass.
+void leaf(Mesh& m, V3 at, V3 along, V3 across, V3 lit, Col col) {
+  const Vtx root{at - along, lit, col * 0.86f};
+  const Vtx tip{at + along, lit, col * 1.08f};
+  m.smooth(root, {at + across, lit, col}, tip, Mat::Foliage);
+  m.smooth(root, {at - across, lit, col}, tip, Mat::Foliage);
+}
+
+// Crown of leaves round an ellipsoid: a dark heart, and leaves standing off
+// it at all angles so the edge breaks up.
+void leaf_crown(Mesh& m, V3 c, V3 r, int leaves, float size, Col col, std::uint32_t& s) {
+  m.ellipsoid(c, r * 0.72f, 4, 7, col * 0.55f, Mat::Foliage);
+  for (int i = 0; i < leaves; ++i) {
+    // Even spread over the sphere, then roughed up.
+    const float y = 1.f - 1.86f * (static_cast<float>(i) + 0.5f) / static_cast<float>(leaves);
+    const float ring = std::sqrt(std::max(0.f, 1.f - y * y));
+    const float a = static_cast<float>(i) * 2.39996f + (frand(s) - 0.5f) * 0.9f;
+    const V3 d{std::cos(a) * ring, y, std::sin(a) * ring};
+    const float reach = 0.74f + 0.34f * frand(s);
+    const V3 at = c + V3{d.x * r.x, d.y * r.y, d.z * r.z} * reach;
+    const V3 out = normalize(V3{d.x / r.x, d.y / r.y, d.z / r.z});
+    const V3 lit = normalize(out + V3{0.f, 0.35f, 0.f});
+    const V3 wild{frand(s) - 0.5f, frand(s) - 0.5f, frand(s) - 0.5f};
+    const V3 along = normalize(cross(out, wild) + out * 0.45f);
+    const V3 across = normalize(cross(out, along) + wild * 0.5f);
+    const float k = size * (0.7f + 0.6f * frand(s));
+    // Deeper and lower leaves sit in the shade of the rest.
+    const float shade = 1.f + 0.4f * (y * 0.5f + 0.5f) + 0.6f * (reach - 0.74f);
+    leaf(m, at, along * k, across * (k * 0.55f), lit, jitter(col, s, 0.16f) * shade);
+  }
+}
+
+// Conifer: whorls of drooping boughs that shorten toward the tip.
+void conifer(Mesh& m, float h, float spread, Col col, float snow, std::uint32_t& s) {
+  m.cylinder({0, 0, 0}, 0.07f, 0.015f, h * 0.96f, 6, rgb(88, 68, 50), Mat::Wood, false);
+  const int whorls = 11;
+  for (int w = 0; w < whorls; ++w) {
+    const float t = static_cast<float>(w) / static_cast<float>(whorls - 1);
+    const float y = h * (0.2f + 0.76f * t);
+    const float len = spread * (1.f - 0.88f * t) * (0.9f + 0.2f * frand(s));
+    const int boughs = 10 - static_cast<int>(t * 4.f);
+    const float turn = frand(s) * 6.283f;
+    for (int i = 0; i < boughs; ++i) {
+      const float a = turn + 6.2831853f * static_cast<float>(i) / static_cast<float>(boughs) + (frand(s) - 0.5f) * 0.35f;
+      const V3 d{std::cos(a), 0.f, std::sin(a)};
+      const V3 side{-d.z, 0.f, d.x};
+      const float l = len * (0.82f + 0.36f * frand(s));
+      const V3 root{d.x * 0.02f, y + l * 0.12f, d.z * 0.02f};
+      const V3 mid = V3{0.f, y, 0.f} + d * (l * 0.55f);
+      const V3 tip = V3{0.f, y - l * 0.3f, 0.f} + d * l;
+      const V3 lit = normalize(d * 0.7f + V3{0.f, 0.75f, 0.f});
+      const Col c = jitter(col, s, 0.14f) * (1.f + 0.4f * t);
+      const bool white = frand(s) < snow;
+      const Col top = white ? rgb(228, 233, 240) : c;
+      const float wide = l * 0.24f + 0.015f;
+      m.smooth({root, lit, top * 0.8f}, {mid + side * wide, lit, top}, {tip, lit, c * 1.12f}, Mat::Foliage);
+      m.smooth({root, lit, top * 0.8f}, {mid - side * wide, lit, top}, {tip, lit, c * 1.12f}, Mat::Foliage);
+      // The dark underside, seen from low angles and in the gaps.
+      const V3 under = normalize(d * 0.5f + V3{0.f, -0.8f, 0.f});
+      const V3 drop{0.f, -0.012f, 0.f};
+      m.smooth({root + drop, under, c * 0.45f}, {mid + side * wide + drop, under, c * 0.45f}, {tip + drop, under, c * 0.5f}, Mat::Foliage);
+      m.smooth({root + drop, under, c * 0.45f}, {mid - side * wide + drop, under, c * 0.45f}, {tip + drop, under, c * 0.5f}, Mat::Foliage);
+    }
+  }
+}
+
+// Trunk that forks into a few limbs reaching into the crown.
+void trunk(Mesh& m, float h, float r, Col bark, int limbs, float reach, std::uint32_t& s) {
+  m.cylinder({0, 0, 0}, r * 1.25f, r, h * 0.14f, 8, bark * 0.9f, Mat::Wood, false);
+  m.cylinder({0, h * 0.14f, 0}, r, r * 0.7f, h * 0.5f, 8, bark, Mat::Wood, false);
+  for (int i = 0; i < limbs; ++i) {
+    const float a = 6.2831853f * (static_cast<float>(i) + 0.6f * frand(s)) / static_cast<float>(limbs);
+    const V3 from{0.f, h * (0.48f + 0.12f * frand(s)), 0.f};
+    const V3 to{std::cos(a) * reach, h * (0.76f + 0.1f * frand(s)), std::sin(a) * reach};
+    m.cylinder_axis(from, to, r * 0.36f, 5, bark * 0.92f, Mat::Wood, false);
+  }
 }
 
 }  // namespace
 
-// --- soldier -----------------------------------------------------------------
-
-void build_soldier(Mesh& out, const SoldierLook& look, const SoldierPose& pose) {
-  std::uint32_t s = look.seed * 2654435761u + 7u;
-  const Col skins[] = {rgb(72, 48, 34), rgb(96, 64, 44), rgb(124, 88, 62),
-                       rgb(150, 110, 80), rgb(84, 56, 40)};
-  const Col skin = skins[look.seed % 5];
-  Col uniform, pants, vest, head_col, boots = rgb(58, 46, 34);
-  if (!look.militia) {
-    // Desert multicam: tan fatigues, darker coyote plate carrier and helmet.
-    uniform = jitter(rgb(194, 176, 138), s, 0.05f);
-    pants = jitter(rgb(184, 166, 128), s, 0.05f);
-    vest = jitter(rgb(150, 134, 98), s, 0.05f);
-    head_col = jitter(rgb(164, 148, 112), s, 0.04f);
-    if (look.camo == Camo::Woodland) {
-      uniform = jitter(rgb(138, 138, 102), s, 0.05f);
-      pants = jitter(rgb(128, 128, 94), s, 0.05f);
-      // Coyote plate carrier over green multicam, as worn in the reference.
-      vest = jitter(rgb(136, 120, 88), s, 0.05f);
-      head_col = jitter(rgb(100, 106, 76), s, 0.04f);
-    } else if (look.camo == Camo::Jungle) {
-      uniform = jitter(rgb(96, 110, 70), s, 0.05f);
-      pants = jitter(rgb(90, 102, 66), s, 0.05f);
-      vest = jitter(rgb(112, 104, 74), s, 0.05f);
-      head_col = jitter(rgb(84, 96, 62), s, 0.04f);
-    } else if (look.camo == Camo::Snow) {
-      uniform = jitter(rgb(222, 224, 222), s, 0.03f);
-      pants = jitter(rgb(206, 208, 206), s, 0.03f);
-      vest = jitter(rgb(150, 154, 146), s, 0.05f);
-      head_col = jitter(rgb(214, 216, 214), s, 0.03f);
-    }
-  } else {
-    const Col shirts[] = {rgb(150, 132, 98), rgb(118, 112, 104), rgb(128, 96, 70),
-                          rgb(96, 104, 84), rgb(160, 150, 130)};
-    const Col wraps[] = {rgb(40, 38, 36), rgb(150, 44, 38), rgb(176, 160, 128),
-                         rgb(60, 70, 90)};
-    uniform = shirts[(look.seed / 3) % 5];
-    pants = jitter(rgb(70, 64, 56), s, 0.1f);
-    vest = jitter(rgb(84, 78, 60), s, 0.08f);
-    head_col = wraps[(look.seed / 7) % 4];
-    boots = rgb(44, 38, 32);
-  }
-  const Col gun = rgb(34, 34, 34);
-  const Col gun_wood = rgb(92, 60, 36);
-  const Mat body_mat = look.militia ? Mat::Cloth : Mat::Camo;
-
-  const float c = std::clamp(pose.crouch, 0.f, 1.f);
-  const float stride = pose.walk != 0.f ? std::sin(pose.walk) * 0.09f : 0.f;
-  const float lift = pose.walk != 0.f ? std::max(0.f, std::cos(pose.walk)) * 0.03f : 0.f;
-
-  // Hip height drops when crouching.
-  const float hip_y = 0.48f - 0.2f * c + lift * 0.3f;
-  const float hip_w = 0.065f;
-
-  Mesh body;
-  // Legs: thigh then shin, for each side (z = +/-).
-  for (int side = -1; side <= 1; side += 2) {
-    const float z = static_cast<float>(side) * hip_w;
-    const float sw = static_cast<float>(side) * stride;
-    V3 hip{0.f, hip_y, z};
-    V3 knee, foot;
-    if (side < 0) {
-      // Front leg when crouching: knee up, foot forward.
-      knee = {0.17f * c + sw + 0.02f, hip_y - 0.22f + 0.12f * c, z};
-      foot = {0.16f * c + sw * 1.4f + 0.02f, 0.035f + lift * (sw > 0 ? 1.f : 0.f), z};
-    } else {
-      // Back leg: knee on the ground when kneeling.
-      knee = {0.02f - 0.04f * c + sw, hip_y - 0.22f - 0.08f * c, z};
-      foot = {-0.2f * c + sw * 1.4f - 0.01f, 0.035f + 0.02f * c, z};
-    }
-    body.capsule(hip, knee, 0.044f, 0.035f, pants, body_mat);
-    body.capsule(knee, foot + V3{0, 0.03f, 0}, 0.033f, 0.028f, pants, body_mat);
-    // Knee pad and boot.
-    body.ellipsoid(knee + V3{0.03f, 0.f, 0.f}, {0.03f, 0.035f, 0.035f}, 3, 6,
-                   look.militia ? pants * 0.9f : vest * 0.8f, Mat::Cloth);
-    body.pillow(foot + V3{0.025f, 0.f, 0.f}, {0.065f, 0.035f, 0.036f}, boots, Mat::Flat);
-  }
-  // Torso leans forward when aiming / crouching.
-  const float lean = 0.12f + 0.22f * c;
-  const V3 pelvis{0.f, hip_y, 0.f};
-  const float torso_h = 0.3f;
-  Mesh torso;
-  torso.pillow({0.f, 0.02f, 0.f}, {0.06f, 0.05f, 0.09f}, pants, body_mat);  // hips
-  torso.pillow({0.f, torso_h * 0.55f, 0.f}, {0.065f, torso_h * 0.5f, 0.1f}, uniform, body_mat);
-  if (!look.militia || look.seed % 2 == 0) {
-    // Plate carrier / chest rig.
-    torso.pillow({0.005f, torso_h * 0.55f, 0.f}, {0.08f, torso_h * 0.36f, 0.108f}, vest, Mat::Cloth);
-    for (int i = -1; i <= 1; ++i) {
-      torso.pillow({0.085f, 0.1f, static_cast<float>(i) * 0.062f}, {0.018f, 0.04f, 0.026f},
-                   vest * 0.82f, Mat::Cloth);
-    }
-  }
-  // Backpack.
-  if (!look.militia) {
-    torso.pillow({-0.1f, 0.18f, 0.f}, {0.038f, 0.085f, 0.075f}, vest * 0.9f, Mat::Cloth);
-  }
-  // Neck and head.
-  torso.capsule({0.f, torso_h - 0.01f, 0.f}, {0.005f, torso_h + 0.04f, 0.f}, 0.03f, 0.028f, skin, Mat::Skin, 6);
-  const V3 head_c{0.01f, torso_h + 0.1f, 0.f};
-  torso.ellipsoid(head_c, {0.06f, 0.07f, 0.056f}, 5, 10, skin, Mat::Skin);
-  if (!look.militia) {
-    torso.ellipsoid(head_c + V3{-0.008f, 0.022f, 0.f}, {0.082f, 0.072f, 0.078f}, 5, 12,
-                    head_col, Mat::Camo, true);
-    torso.cylinder(head_c + V3{-0.008f, 0.014f, 0.f}, 0.086f, 0.084f, 0.016f, 12,
-                   head_col * 0.85f, Mat::Flat);
-    // Goggles band / NVG mount nub.
-    torso.box(head_c + V3{0.06f, 0.05f, -0.015f}, head_c + V3{0.085f, 0.075f, 0.015f},
-              rgb(40, 42, 38), Mat::Flat);
-  } else {
-    // Head wrap: fuller cloth wrap with a tail.
-    torso.ellipsoid(head_c + V3{-0.01f, 0.025f, 0.f}, {0.072f, 0.062f, 0.068f}, 4, 10,
-                    head_col, Mat::Cloth, true);
-    torso.ellipsoid(head_c + V3{-0.005f, -0.035f, 0.f}, {0.06f, 0.032f, 0.062f}, 3, 9,
-                    head_col, Mat::Cloth);
-    torso.capsule(head_c + V3{-0.06f, 0.02f, 0.02f}, head_c + V3{-0.1f, -0.1f, 0.04f}, 0.02f,
-                  0.012f, head_col, Mat::Cloth, 6);
-  }
-  // Arms holding the weapon at the shoulder.
-  const float aim = std::clamp(pose.aim, 0.f, 1.f);
-  const V3 sh_r{0.0f, torso_h - 0.04f, 0.11f};
-  const V3 sh_l{0.0f, torso_h - 0.04f, -0.11f};
-  const float gun_y = torso_h - 0.06f - (1.f - aim) * 0.14f;
-  const V3 grip{0.12f, gun_y - 0.02f, 0.05f};
-  const V3 fore{0.28f, gun_y - 0.005f, 0.01f};
-  const V3 elbow_r{0.05f, torso_h - 0.17f, 0.15f};
-  const V3 elbow_l{0.16f, torso_h - 0.15f, -0.08f};
-  torso.capsule(sh_r, elbow_r, 0.031f, 0.026f, uniform, body_mat);
-  torso.capsule(elbow_r, grip, 0.026f, 0.022f, uniform, body_mat);
-  torso.capsule(sh_l, elbow_l, 0.031f, 0.026f, uniform, body_mat);
-  torso.capsule(elbow_l, fore, 0.026f, 0.022f, uniform, body_mat);
-  const Col glove = look.militia ? skin : rgb(60, 56, 44);
-  torso.ellipsoid(grip, {0.024f, 0.022f, 0.022f}, 3, 6, glove, Mat::Skin);
-  torso.ellipsoid(fore, {0.024f, 0.022f, 0.022f}, 3, 6, glove, Mat::Skin);
-  // Weapon.
-  const V3 stock{-0.02f, gun_y + 0.01f, 0.07f};
-  switch (look.role) {
-    case UnitRole::Heavy: {
-      // PKM-style: slim stock and receiver, long thin barrel, box under it.
-      const V3 receiver{0.24f, gun_y + 0.015f, 0.035f};
-      const V3 muzzle{0.56f, gun_y + 0.025f, 0.03f};
-      torso.beam(stock, receiver, 0.015f, 0.024f, gun, Mat::Flat);
-      torso.beam(receiver, muzzle, 0.008f, 0.009f, gun, Mat::Flat);
-      torso.box(V3{0.13f, gun_y - 0.06f, 0.012f}, V3{0.19f, gun_y - 0.005f, 0.06f},
-                rgb(70, 72, 52), Mat::Flat);  // ammo box
-      torso.beam(V3{0.46f, gun_y, 0.03f}, V3{0.52f, gun_y - 0.12f, 0.06f}, 0.008f,
-                 0.008f, gun, Mat::Flat);  // bipod
-      break;
-    }
-    case UnitRole::AntiTank: {
-      const V3 back{-0.24f, torso_h + 0.03f, 0.1f};
-      const V3 front{0.42f, torso_h + 0.02f, 0.08f};
-      torso.cylinder_axis(back, front, 0.035f, 8, rgb(70, 80, 52), Mat::Flat);
-      torso.ellipsoid(front + V3{0.07f, 0.f, 0.f}, {0.09f, 0.045f, 0.045f}, 3, 8,
-                      rgb(60, 66, 46), Mat::Flat);
-      break;
-    }
-    case UnitRole::Marksman: {
-      torso.beam(stock, V3{0.6f, gun_y + 0.02f, 0.03f}, 0.014f, 0.02f, gun, Mat::Flat);
-      torso.beam(V3{0.06f, gun_y + 0.05f, 0.05f}, V3{0.2f, gun_y + 0.05f, 0.05f},
-                 0.016f, 0.016f, rgb(20, 20, 20), Mat::Flat);  // scope
-      break;
-    }
-    default: {
-      const V3 muzzle{0.46f, gun_y + 0.01f, 0.03f};
-      torso.beam(stock, muzzle, 0.014f, 0.022f, gun, Mat::Flat);
-      torso.box(V3{0.15f, gun_y - 0.08f, 0.025f}, V3{0.19f, gun_y, 0.045f},
-                look.militia ? gun_wood : gun, Mat::Flat);  // magazine
-      if (look.militia) {
-        torso.beam(stock, V3{0.06f, gun_y, 0.06f}, 0.016f, 0.026f, gun_wood, Mat::Wood);
-      }
-      break;
-    }
-  }
-  if (look.role == UnitRole::Medic) {
-    // White armband with a red cross.
-    torso.box({-0.03f, torso_h - 0.12f, 0.125f}, {0.04f, torso_h - 0.07f, 0.15f},
-              rgb(230, 230, 225), Mat::Flat);
-    torso.box({-0.005f, torso_h - 0.115f, 0.15f}, {0.015f, torso_h - 0.075f, 0.153f},
-              rgb(200, 30, 30), Mat::Flat);
-  }
-  // Pitch the torso forward at the hips.
-  for (auto& t : torso.tris) {
-    for (auto& v : t.v) {
-      v.p = rot_z(v.p, V3{0, 0, 0}, -lean);
-      const V3 nn = rot_z(v.n, V3{0, 0, 0}, -lean);
-      v.n = nn;
-      v.p = v.p + pelvis;
-    }
-  }
-  body.append(torso);
-
-  if (pose.dead > 0.f) {
-    // Topple backwards around the feet.
-    const float ang = pose.dead * 1.45f;
-    for (auto& t : body.tris) {
-      for (auto& v : t.v) {
-        const V3 p = rot_z(v.p, V3{-0.05f, 0.f, 0.f}, ang);
-        v.p = {p.x, std::max(0.01f, p.y * (1.f - pose.dead * 0.6f)), p.z};
-        v.n = rot_z(v.n, V3{0, 0, 0}, ang);
-        v.c = v.c * (1.f - 0.25f * pose.dead);
-      }
-    }
-  }
-  body.set_origin({0, 0, 0});
-  out.append(body);
-}
-
-// --- vehicles ----------------------------------------------------------------
+// --- props -------------------------------------------------------------------
 
 namespace {
-
-void wheel(Mesh& m, V3 c, float r, float w) {
-  m.cylinder_axis(c + V3{0, 0, -w}, c + V3{0, 0, w}, r, 12, rgb(30, 30, 28), Mat::Rubber);
-  m.cylinder_axis(c + V3{0, 0, w > 0 ? w : -w} * 1.02f,
-                  c + V3{0, 0, w > 0 ? w : -w} * 1.03f, r * 0.55f, 8,
-                  rgb(70, 72, 60), Mat::Flat);
-}
 
 // Extruded side profile (in x-y) across z in [-hw, hw], with outward faces.
 void extrude(Mesh& m, const std::vector<V3>& prof, float hw, Col col, Mat mat,
@@ -329,125 +191,6 @@ void extrude(Mesh& m, const std::vector<V3>& prof, float hw, Col col, Mat mat,
 }
 
 }  // namespace
-
-void build_apc(Mesh& out, bool destroyed) {
-  Mesh m;
-  const Col paint = destroyed ? rgb(46, 42, 38) : rgb(96, 98, 66);
-  // Hull side profile (x forward, y up).
-  const std::vector<V3> hull = {{-1.15f, 0.26f, 0}, {0.95f, 0.26f, 0},
-                                {1.22f, 0.46f, 0},  {1.02f, 0.66f, 0},
-                                {0.55f, 0.86f, 0},  {-1.05f, 0.86f, 0},
-                                {-1.18f, 0.62f, 0}};
-  extrude(m, hull, 0.5f, paint, Mat::Paint, 0.4f);
-  // Wheels.
-  for (float x : {-0.82f, -0.42f, 0.28f, 0.7f}) {
-    wheel(m, {x, 0.2f, 0.47f}, 0.2f, 0.07f);
-    wheel(m, {x, 0.2f, -0.47f}, 0.2f, -0.07f);
-  }
-  // Turret and gun.
-  if (!destroyed) {
-    m.cylinder({0.18f, 0.86f, 0.f}, 0.2f, 0.15f, 0.16f, 12, paint * 0.95f, Mat::Paint);
-    m.cylinder_axis({0.3f, 0.95f, 0.f}, {0.95f, 0.97f, 0.f}, 0.025f, 6,
-                    rgb(36, 36, 32), Mat::Flat);
-    // Hatches and stowage.
-    m.cylinder({-0.4f, 0.86f, 0.18f}, 0.09f, 0.09f, 0.025f, 8, paint * 0.85f, Mat::Paint);
-    m.cylinder({-0.4f, 0.86f, -0.18f}, 0.09f, 0.09f, 0.025f, 8, paint * 0.85f, Mat::Paint);
-    m.box({-0.9f, 0.86f, -0.32f}, {-0.6f, 0.94f, 0.32f}, rgb(90, 84, 60), Mat::Cloth);
-    // Vision blocks.
-    m.box({0.62f, 0.78f, -0.3f}, {0.72f, 0.83f, 0.3f}, rgb(30, 36, 40), Mat::Flat);
-  }
-  m.set_origin({0, 0, 0});
-  out.append(m);
-}
-
-void build_ifv(Mesh& out, bool destroyed) {
-  Mesh m;
-  const Col paint = destroyed ? rgb(46, 42, 38) : rgb(84, 98, 62);
-  // Low hull with the sharp ribbed nose.
-  const std::vector<V3> hull = {{-1.2f, 0.3f, 0}, {0.9f, 0.3f, 0}, {1.3f, 0.52f, 0},
-                                {0.72f, 0.7f, 0}, {-1.12f, 0.74f, 0}, {-1.22f, 0.58f, 0}};
-  extrude(m, hull, 0.52f, paint, Mat::Paint, 0.46f);
-  // Tracks: dark belts with road wheels and side skirts.
-  for (float side : {-1.f, 1.f}) {
-    const float z = side * 0.5f;
-    m.box({-1.22f, 0.04f, std::min(z, z + side * 0.14f)}, {1.12f, 0.36f, std::max(z, z + side * 0.14f)},
-          rgb(38, 36, 32), Mat::Rubber);
-    for (int i = 0; i < 6; ++i) {
-      const float x = -0.95f + static_cast<float>(i) * 0.37f;
-      m.cylinder_axis({x, 0.17f, z + side * 0.145f}, {x, 0.17f, z + side * 0.16f}, 0.15f, 10,
-                      rgb(64, 66, 56), Mat::Flat);
-    }
-    m.box({-1.2f, 0.36f, std::min(z, z + side * 0.16f)}, {1.0f, 0.42f, std::max(z, z + side * 0.16f)},
-          paint * 0.85f, Mat::Paint);
-  }
-  if (!destroyed) {
-    // Turret with long autocannon and ATGM tube.
-    m.cylinder({0.0f, 0.74f, 0.f}, 0.32f, 0.24f, 0.22f, 12, paint * 0.95f, Mat::Paint);
-    m.cylinder_axis({0.25f, 0.86f, 0.f}, {1.45f, 0.88f, 0.f}, 0.028f, 6, rgb(34, 34, 30), Mat::Flat);
-    m.cylinder_axis({-0.1f, 1.0f, 0.12f}, {0.35f, 1.0f, 0.12f}, 0.04f, 6, paint * 0.8f, Mat::Paint);
-    // Rear troop hatches, stowage, exhausts.
-    for (float x : {-0.55f, -0.85f}) {
-      for (float z : {-0.2f, 0.2f}) {
-        m.box({x - 0.12f, 0.74f, z - 0.12f}, {x + 0.12f, 0.77f, z + 0.12f}, paint * 0.88f, Mat::Paint);
-      }
-    }
-    m.box({-1.15f, 0.62f, -0.4f}, {-1.05f, 0.72f, 0.4f}, rgb(90, 84, 60), Mat::Cloth);
-    m.box({0.55f, 0.66f, -0.36f}, {0.7f, 0.7f, -0.24f}, rgb(30, 36, 40), Mat::Flat);
-  }
-  m.set_origin({0, 0, 0});
-  out.append(m);
-}
-
-void build_technical(Mesh& out, bool insurgent, bool destroyed) {
-  Mesh m;
-  Col paint = insurgent ? rgb(150, 66, 50) : rgb(110, 116, 78);
-  if (destroyed) {
-    paint = rgb(48, 42, 36);
-  }
-  const Col trim = insurgent ? rgb(210, 200, 180) : rgb(150, 140, 110);
-  // Chassis and bed.
-  m.box({-0.95f, 0.22f, -0.4f}, {0.95f, 0.36f, 0.4f}, paint * 0.8f, Mat::Paint);
-  m.box({-0.95f, 0.36f, -0.4f}, {-0.05f, 0.58f, -0.34f}, paint, Mat::Paint);
-  m.box({-0.95f, 0.36f, 0.34f}, {-0.05f, 0.58f, 0.4f}, paint, Mat::Paint);
-  m.box({-0.95f, 0.36f, -0.4f}, {-0.89f, 0.58f, 0.4f}, paint, Mat::Paint);
-  // Cab and hood.
-  const std::vector<V3> cab = {{-0.05f, 0.36f, 0}, {0.55f, 0.36f, 0},
-                               {0.5f, 0.62f, 0},   {0.38f, 0.82f, 0},
-                               {-0.03f, 0.82f, 0}};
-  extrude(m, cab, 0.4f, insurgent ? trim : paint, Mat::Paint, 0.37f);
-  m.box({0.55f, 0.36f, -0.39f}, {0.96f, 0.56f, 0.39f}, paint, Mat::Paint);
-  // Windscreen and side windows.
-  m.face({0.505f, 0.63f, -0.33f}, {0.505f, 0.63f, 0.33f}, {0.395f, 0.8f, 0.33f},
-         {0.395f, 0.8f, -0.33f}, normalize(V3{0.85f, 0.55f, 0}), rgb(40, 50, 58), Mat::Flat);
-  for (int side = -1; side <= 1; side += 2) {
-    const float z = static_cast<float>(side) * 0.376f;
-    m.face({0.02f, 0.62f, z}, {0.4f, 0.62f, z}, {0.34f, 0.78f, z}, {0.02f, 0.78f, z},
-           {0, 0, static_cast<float>(side)}, rgb(40, 50, 58), Mat::Flat);
-  }
-  for (float x : {-0.6f, 0.62f}) {
-    wheel(m, {x, 0.18f, 0.4f}, 0.18f, 0.06f);
-    wheel(m, {x, 0.18f, -0.4f}, 0.18f, -0.06f);
-  }
-  if (!destroyed) {
-    // Pintle-mounted machine gun.
-    m.beam({-0.45f, 0.36f, 0.f}, {-0.45f, 0.86f, 0.f}, 0.025f, 0.025f, rgb(40, 40, 38), Mat::Flat);
-    m.box({-0.55f, 0.84f, -0.05f}, {-0.3f, 0.93f, 0.05f}, rgb(34, 34, 32), Mat::Flat);
-    m.beam({-0.3f, 0.89f, 0.f}, {0.15f, 0.9f, 0.f}, 0.015f, 0.015f, rgb(30, 30, 30), Mat::Flat);
-    m.box({-0.58f, 0.78f, -0.14f}, {-0.52f, 0.98f, 0.14f}, rgb(60, 62, 56), Mat::Flat);  // shield
-    if (insurgent) {
-      // Patchy white paint on the doors.
-      for (int side = -1; side <= 1; side += 2) {
-        const float z = static_cast<float>(side) * 0.402f;
-        m.face({0.05f, 0.4f, z}, {0.3f, 0.4f, z}, {0.3f, 0.56f, z}, {0.05f, 0.56f, z},
-               {0, 0, static_cast<float>(side)}, trim, Mat::Paint);
-      }
-    }
-  }
-  m.set_origin({0, 0, 0});
-  out.append(m);
-}
-
-// --- props -------------------------------------------------------------------
 
 namespace {
 
@@ -710,8 +453,20 @@ void build_prop(Mesh& m, TileKind kind, std::uint8_t variant, int connect,
         const V3 c{(frand(s) - 0.5f) * 0.4f, 0.f, (frand(s) - 0.5f) * 0.4f};
         const float y0 = i == 2 ? 0.36f : 0.f;
         const Col col = jitter(rgb(130, 98, 62), s, 0.1f);
-        m.box_rot(c + V3{0, y0 + sz * 0.5f, 0}, {sz * 0.5f, sz * 0.5f, sz * 0.5f},
-                  frand(s) * 0.6f, col, Mat::Wood);
+        // Boarded sides inside a frame of battens.
+        const float h = sz * 0.5f;
+        const Frame box = Frame{c + V3{0, y0 + h, 0}}.yawed(frand(s) * 0.6f);
+        bevel_box(m, box, {h * 0.94f, h * 0.94f, h * 0.94f}, 0.005f, col * 0.86f, Mat::Wood);
+        const float b = sz * 0.075f;
+        for (float u : {-1.f, 1.f}) {
+          for (float v : {-1.f, 1.f}) {
+            bevel_box(m, box.moved(u * (h - b), 0.f, v * (h - b)), {b, h, b}, 0.006f, col * 1.06f, Mat::Wood);
+            bevel_box(m, box.moved(0.f, u * (h - b), v * (h - b)), {h, b, b}, 0.006f, col * 1.02f, Mat::Wood);
+            bevel_box(m, box.moved(u * (h - b), v * (h - b), 0.f), {b, b, h}, 0.006f, col * 1.02f, Mat::Wood);
+          }
+        }
+        m.beam(box.at(-h * 0.8f, -h * 0.8f, h * 0.96f), box.at(h * 0.8f, h * 0.8f, h * 0.96f), b * 0.4f, b * 0.8f, col, Mat::Wood);
+        m.beam(box.at(-h * 0.8f, h * 0.8f, -h * 0.96f), box.at(h * 0.8f, -h * 0.8f, -h * 0.96f), b * 0.4f, b * 0.8f, col, Mat::Wood);
       }
       break;
     }
@@ -721,8 +476,14 @@ void build_prop(Mesh& m, TileKind kind, std::uint8_t variant, int connect,
       const int n = 2 + static_cast<int>(variant % 3);
       for (int i = 0; i < n; ++i) {
         const V3 c{(frand(s) - 0.5f) * 0.5f, 0.f, (frand(s) - 0.5f) * 0.5f};
-        m.cylinder(c, 0.14f, 0.14f, 0.42f, 10, jitter(col, s, 0.08f), Mat::Metal);
-        m.cylinder(c + V3{0, 0.14f, 0}, 0.145f, 0.145f, 0.02f, 10, col * 0.7f, Mat::Metal, false);
+        // Steel drum: rolled rims, two swages, a sunken lid with its bung.
+        const Turn drum[] = {{0.f, 0.143f}, {0.014f, 0.143f}, {0.018f, 0.137f}, {0.132f, 0.137f},
+                             {0.14f, 0.145f}, {0.148f, 0.137f}, {0.272f, 0.137f}, {0.28f, 0.145f},
+                             {0.288f, 0.137f}, {0.402f, 0.137f}, {0.406f, 0.143f}, {0.42f, 0.143f},
+                             {0.42f, 0.132f}, {0.408f, 0.13f}, {0.408f, 0.f}};
+        const Col paint = jitter(col, s, 0.08f);
+        turned(m, c, {0, 1, 0}, drum, 16, paint, Mat::Metal);
+        m.cylinder(c + V3{0.07f, 0.408f, 0.04f}, 0.018f, 0.018f, 0.01f, 7, paint * 0.6f, Mat::Metal);
       }
       break;
     }
@@ -797,7 +558,12 @@ void build_prop(Mesh& m, TileKind kind, std::uint8_t variant, int connect,
     }
     case TileKind::Wreck: {
       Mesh car;
-      build_technical(car, (variant & 1) != 0, true);
+      VehicleLook look;
+      look.kind = VehicleKind::Pickup;
+      look.insurgent = (variant & 1) != 0;
+      look.seed = variant;
+      look.destroyed = true;
+      build_vehicle(car, look);
       Xf xf;
       xf.yaw = static_cast<float>(variant) * 0.05f;
       xf.scale = 0.9f;
@@ -1204,22 +970,37 @@ void build_decor(Mesh& m, std::uint8_t type, std::uint8_t variant) {
         prev = p;
       }
       const V3 top = prev;
-      const int fronds = 11;
+      const int fronds = 17;
       for (int i = 0; i < fronds; ++i) {
-        const float a = 6.2831853f * static_cast<float>(i) / fronds + frand(s) * 0.4f;
-        const float len = 0.85f + frand(s) * 0.35f;
+        // Arching ribs with leaflets down both sides; the older, lower ones
+        // hang and dry out.
+        const float age = static_cast<float>(i) / static_cast<float>(fronds - 1);
+        const float a = static_cast<float>(i) * 2.39996f + frand(s) * 0.3f;
+        const float len = 0.8f + frand(s) * 0.35f;
         const V3 dir{std::cos(a), 0.f, std::sin(a)};
         const V3 side{-dir.z, 0.f, dir.x};
-        const float droop = 0.35f + frand(s) * 0.3f;
-        const Col leaf = jitter(rgb(78, 104, 52), s, 0.15f);
-        V3 p0 = top;
-        for (int k = 1; k <= 4; ++k) {
-          const float t = static_cast<float>(k) / 4.f;
-          const V3 p1 = top + dir * (len * t) + V3{0, 0.25f * t - droop * t * t, 0};
-          const float wdt = 0.13f * std::sin(t * k_pi) + 0.02f;
-          m.tri(p0, p1 + side * wdt, p1 - side * wdt, leaf, Mat::Foliage);
-          m.tri(p0 + side * 0.03f, p0 - side * 0.03f, p1, leaf * 0.9f, Mat::Foliage);
-          p0 = p1;
+        const float rise = 0.62f - 0.6f * age;
+        const float droop = 0.5f + 0.45f * age + frand(s) * 0.15f;
+        const Col green = jitter(mix(rgb(88, 112, 56), rgb(138, 122, 74), age > 0.8f ? 0.75f : age * 0.25f), s, 0.12f);
+        auto rib = [&](float t) {
+          return top + dir * (len * (t - 0.12f * t * t)) + V3{0.f, rise * t - droop * t * t, 0.f};
+        };
+        const int parts = 11;
+        for (int k = 0; k < parts; ++k) {
+          const float t0 = static_cast<float>(k) / parts;
+          const float t1 = static_cast<float>(k + 1) / parts;
+          const V3 p0 = rib(t0);
+          const V3 p1 = rib(t1);
+          m.beam(p0, p1, 0.007f, 0.006f, green * 0.8f, Mat::Foliage);
+          const float w = 0.2f * std::sin(std::min(1.f, t0 * 1.15f + 0.16f) * k_pi) + 0.03f;
+          for (float sd : {-1.f, 1.f}) {
+            const V3 tip = lerp(p0, p1, 0.9f) + side * (sd * w) + dir * (w * 0.55f) + V3{0.f, -w * (0.28f + 0.3f * frand(s)), 0.f};
+            const V3 n = normalize(V3{0.f, 1.f, 0.f} + side * (sd * 0.35f) + dir * (0.5f * t0));
+            const Col lc = green * (0.86f + 0.3f * frand(s));
+            const std::size_t first = m.tris.size();
+            m.smooth({p0, n, lc * 0.85f}, {p1, n, lc * 0.85f}, {tip, n, lc * 1.1f}, Mat::Foliage);
+            m.tris[first].two_sided = true;
+          }
         }
       }
       // Date clusters.
@@ -1233,8 +1014,7 @@ void build_decor(Mesh& m, std::uint8_t type, std::uint8_t variant) {
       for (int i = 0; i < n; ++i) {
         const V3 c{(frand(s) - 0.5f) * 0.3f, 0.f, (frand(s) - 0.5f) * 0.3f};
         const float r = 0.08f + 0.08f * frand(s);
-        m.ellipsoid(c + V3{0, r * 0.6f, 0}, {r, r * 0.8f, r}, 3, 6, jitter(base, s, 0.15f),
-                    Mat::Foliage);
+        leaf_crown(m, c + V3{0, r * 0.7f, 0}, {r, r * 0.9f, r}, 26, 0.03f, jitter(base, s, 0.12f), s);
       }
       break;
     }
@@ -1262,15 +1042,9 @@ void build_decor(Mesh& m, std::uint8_t type, std::uint8_t variant) {
       }
       break;
     }
-    case 4: {  // pine / broadleaf tree
-      const float h = 1.6f + frand(s) * 0.8f;
-      m.cylinder({0, 0, 0}, 0.08f, 0.05f, h * 0.45f, 6, rgb(92, 70, 50), Mat::Wood, false);
-      for (int i = 0; i < 3; ++i) {
-        const float y = h * (0.3f + 0.22f * static_cast<float>(i));
-        const float r = 0.55f - 0.15f * static_cast<float>(i);
-        m.cylinder({0, y, 0}, r, 0.02f, h * 0.4f, 8,
-                   jitter(rgb(62, 90, 52), s, 0.12f), Mat::Foliage);
-      }
+    case 4: {  // pine
+      const float h = 1.7f + frand(s) * 0.9f;
+      conifer(m, h, 0.58f, rgb(66, 92, 54), 0.f, s);
       break;
     }
     case 6: {  // pebbles
@@ -1305,15 +1079,15 @@ void build_decor(Mesh& m, std::uint8_t type, std::uint8_t variant) {
       const bool birch = type == 18;
       const float h = 1.7f + frand(s) * 1.0f;
       const Col bark = birch ? rgb(214, 210, 200) : rgb(86, 68, 50);
-      m.cylinder({0, 0, 0}, 0.07f, 0.05f, h * 0.55f, 6, bark, Mat::Wood, false);
-      const int blobs = 4 + static_cast<int>(frand(s) * 3.f);
-      const Col leaf = birch ? rgb(120, 140, 70) : rgb(74, 98, 50);
-      for (int i = 0; i < blobs; ++i) {
-        const float a = frand(s) * 6.283f;
-        const float r = 0.15f + frand(s) * 0.3f;
-        const V3 c{std::cos(a) * r, h * (0.6f + 0.3f * frand(s)), std::sin(a) * r};
-        const float rr = (birch ? 0.3f : 0.42f) + frand(s) * 0.2f;
-        m.ellipsoid(c, {rr, rr * 0.8f, rr}, 4, 7, jitter(leaf, s, 0.14f), Mat::Foliage);
+      trunk(m, h, birch ? 0.05f : 0.065f, bark, birch ? 3 : 4, 0.24f, s);
+      const int crowns = birch ? 5 : 7;
+      const Col leaves = birch ? rgb(132, 148, 78) : rgb(82, 104, 54);
+      for (int i = 0; i < crowns; ++i) {
+        const float a = static_cast<float>(i) * 2.39996f + frand(s) * 0.6f;
+        const float r = i == 0 ? 0.f : (birch ? 0.2f : 0.3f) + frand(s) * 0.12f;
+        const V3 c{std::cos(a) * r, h * (i == 0 ? 0.92f : 0.64f + 0.24f * frand(s)), std::sin(a) * r};
+        const float rr = (birch ? 0.24f : 0.32f) + frand(s) * 0.1f;
+        leaf_crown(m, c, {rr, rr * 0.82f, rr}, birch ? 80 : 110, birch ? 0.05f : 0.062f, jitter(leaves, s, 0.1f), s);
       }
       break;
     }
@@ -1365,19 +1139,14 @@ void build_decor(Mesh& m, std::uint8_t type, std::uint8_t variant) {
         const float a = frand(s) * 6.283f;
         const float r = 0.2f + frand(s) * 0.55f;
         const V3 c{std::cos(a) * r, h - 0.1f + frand(s) * 0.35f, std::sin(a) * r};
-        m.ellipsoid(c, {0.6f, 0.28f, 0.6f}, 4, 7, jitter(rgb(52, 90, 40), s, 0.15f), Mat::Foliage);
+        m.cylinder_axis({0.f, h * 0.82f, 0.f}, c, 0.03f, 5, rgb(98, 86, 68), Mat::Wood, false);
+        leaf_crown(m, c, {0.5f, 0.24f, 0.5f}, 130, 0.075f, jitter(rgb(58, 94, 44), s, 0.12f), s);
       }
       break;
     }
     case 12: {  // snow-laden conifer
       const float h = 1.6f + frand(s) * 0.9f;
-      m.cylinder({0, 0, 0}, 0.07f, 0.05f, h * 0.4f, 6, rgb(80, 64, 50), Mat::Wood, false);
-      for (int i = 0; i < 4; ++i) {
-        const float y = h * (0.22f + 0.19f * static_cast<float>(i));
-        const float r = 0.56f - 0.12f * static_cast<float>(i);
-        m.cylinder({0, y, 0}, r, 0.02f, h * 0.32f, 8, jitter(rgb(46, 70, 54), s, 0.1f), Mat::Foliage);
-        m.cylinder({0, y + h * 0.1f, 0}, r * 0.75f, 0.02f, h * 0.24f, 8, rgb(232, 236, 242), Mat::Snow);
-      }
+      conifer(m, h, 0.58f, rgb(52, 76, 58), 0.62f, s);
       break;
     }
     case 13: {  // green grass tuft
@@ -1403,7 +1172,7 @@ void build_decor(Mesh& m, std::uint8_t type, std::uint8_t variant) {
       for (int i = 0; i < 4; ++i) {
         const V3 c{(frand(s) - 0.5f) * 0.35f, 0.18f + frand(s) * 0.1f, (frand(s) - 0.5f) * 0.35f};
         const float r = 0.2f + frand(s) * 0.12f;
-        m.ellipsoid(c, {r, r * 0.8f, r}, 4, 6, jitter(rgb(70, 96, 46), s, 0.15f), Mat::Foliage);
+        leaf_crown(m, c, {r * 0.95f, r * 0.8f, r * 0.95f}, 64, 0.046f, jitter(rgb(76, 100, 50), s, 0.12f), s);
       }
       break;
     }

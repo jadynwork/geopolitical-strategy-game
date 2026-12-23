@@ -18,6 +18,7 @@ add_library(gsg_terrain
   src/features.cpp
   src/synth.cpp
   src/admin.cpp
+  src/props.cpp
 )
 add_library(gsg::terrain ALIAS gsg_terrain)
 
@@ -57,3 +58,8 @@ add_test(NAME gsg_terrain_tests COMMAND gsg_terrain_tests)
 #   gsg_terrain_synth_preview <data/terrain> <lat> <lon> <out-prefix>
 add_executable(gsg_terrain_synth_preview tools/synth_preview.cpp)
 target_link_libraries(gsg_terrain_synth_preview PRIVATE gsg_terrain)
+
+# Writes the theater imagery with scattered props painted on, for review:
+#   gsg_terrain_props_preview <data/terrain> <lat> <lon> <out.ppm>
+add_executable(gsg_terrain_props_preview tools/props_preview.cpp)
+target_link_libraries(gsg_terrain_props_preview PRIVATE gsg_terrain)

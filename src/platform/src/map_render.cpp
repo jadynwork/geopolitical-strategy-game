@@ -100,6 +100,49 @@ const terrain::Theater* theater_for_camera(const terrain::TerrainSet& terrain,
   return terrain.nearest_theater(lat, lon, 4.0);
 }
 
+std::uint32_t prop_seed(const std::string& theater_id) noexcept {
+  std::uint32_t h = 2166136261u;
+  for (const char c : theater_id) {
+    h = (h ^ static_cast<std::uint8_t>(c)) * 16777619u;
+  }
+  return h;
+}
+
+void scatter_real_theater_props(terrain::TerrainSet& terrain,
+                                const terrain::FeatureSet* features) {
+  for (auto& t : terrain.mutable_theaters()) {
+    t.props = terrain::scatter_props(t, features, prop_seed(t.id));
+  }
+}
+
+std::vector<render::GlobeGpuPropInstance> prop_instances(const terrain::Theater& theater,
+                                                         std::uint32_t& buildings) {
+  std::vector<render::GlobeGpuPropInstance> out;
+  out.reserve(theater.props.size());
+  buildings = 0;
+  for (const auto& p : theater.props) {
+    render::GlobeGpuPropInstance g;
+    g.lat = static_cast<float>(p.lat);
+    g.lon = static_cast<float>(p.lon);
+    g.yaw = p.yaw;
+    g.kind = p.kind == terrain::PropKind::Tree ? 1.f : 0.f;
+    g.width_m = p.width_m;
+    g.depth_m = p.depth_m;
+    g.height_m = p.height_m;
+    g.r = p.rgb[0] / 255.f;
+    g.g = p.rgb[1] / 255.f;
+    g.b = p.rgb[2] / 255.f;
+    if (p.kind == terrain::PropKind::Building) {
+      ++buildings;
+    }
+    out.push_back(g);
+  }
+  // scatter_props already puts buildings first; keep that order safe.
+  std::stable_partition(out.begin(), out.end(),
+                        [](const render::GlobeGpuPropInstance& g) { return g.kind < 0.5f; });
+  return out;
+}
+
 TheaterStream::TheaterStream(const terrain::TerrainSet& terrain,
                              const terrain::FeatureSet* features)
     : terrain_(terrain), features_(features) {}
@@ -176,7 +219,9 @@ const terrain::Theater* TheaterStream::update(const globe::OrbitCamera& camera,
       opts.admin = adm;
       // Close-up imagery only: the map's regions are the states themselves,
       // so the theater's lettered sectors are not fitted or named.
-      return std::make_unique<terrain::Theater>(terrain::synthesize_theater(*t, f, cell, opts));
+      auto th = std::make_unique<terrain::Theater>(terrain::synthesize_theater(*t, f, cell, opts));
+      th->props = terrain::scatter_props(*th, f, prop_seed(th->id));
+      return th;
     });
   }
   if (wait && job_.valid()) {

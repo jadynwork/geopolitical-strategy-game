@@ -193,6 +193,15 @@ void write_forces(std::ostream& out, const ForcesState& f) {
   for (std::size_t i = 0; i < f.depots().size(); ++i) {
     out << key_for("depot", i, "region") << '=' << f.depots()[i] << '\n';
   }
+  // Occupied land (D-046). Optional keys, like the depots.
+  out << "occupation_count=" << f.occupations().size() << '\n';
+  for (std::size_t i = 0; i < f.occupations().size(); ++i) {
+    const auto& o = f.occupations()[i];
+    out << key_for("occupation", i, "region") << '=' << o.region << '\n';
+    out << key_for("occupation", i, "owner") << '=' << o.owner << '\n';
+    out << key_for("occupation", i, "holder") << '=' << o.holder << '\n';
+    out << key_for("occupation", i, "day") << '=' << o.day << '\n';
+  }
   out << "war_declaration_count=" << f.war_declarations().size() << '\n';
   for (std::size_t i = 0; i < f.war_declarations().size(); ++i) {
     const auto& d = f.war_declarations()[i];
@@ -220,6 +229,30 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("crisis", i, "day_started") << '=' << c.day_started << '\n';
     out << key_for("crisis", i, "day_ends") << '=' << c.day_ends << '\n';
     out << key_for("crisis", i, "grievance") << '=' << c.grievance << '\n';
+    // What has been done about it (D-045). Optional keys, written once
+    // something has, so they need no version bump.
+    if (c.talks_day > 0) {
+      out << key_for("crisis", i, "talks_day") << '=' << c.talks_day << '\n';
+      out << key_for("crisis", i, "talks_relief") << '=' << c.talks_relief << '\n';
+    }
+    if (c.deal_relief > 0.0) {
+      out << key_for("crisis", i, "deal_relief") << '=' << c.deal_relief << '\n';
+    }
+    if (c.stood_firm) out << key_for("crisis", i, "stood_firm") << "=1\n";
+    if (!c.guarantor.empty()) {
+      out << key_for("crisis", i, "guarantor") << '=' << c.guarantor << '\n';
+    }
+  }
+  out << "crisis_outcome_count=" << f.crisis_outcomes().size() << '\n';
+  for (std::size_t i = 0; i < f.crisis_outcomes().size(); ++i) {
+    const auto& o = f.crisis_outcomes()[i];
+    out << key_for("crisis_outcome", i, "day") << '=' << o.day << '\n';
+    out << key_for("crisis_outcome", i, "aggressor") << '=' << o.aggressor << '\n';
+    out << key_for("crisis_outcome", i, "target") << '=' << o.target << '\n';
+    out << key_for("crisis_outcome", i, "reason") << '=' << static_cast<int>(o.reason) << '\n';
+    out << key_for("crisis_outcome", i, "how") << '=' << static_cast<int>(o.how) << '\n';
+    out << key_for("crisis_outcome", i, "respite_until") << '=' << o.respite_until << '\n';
+    out << key_for("crisis_outcome", i, "guarantor") << '=' << o.guarantor << '\n';
   }
   out << "war_goal_count=" << f.war_goals().size() << '\n';
   for (std::size_t i = 0; i < f.war_goals().size(); ++i) {
@@ -385,7 +418,35 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       c.day_started = u64(key_for("crisis", i, "day_started"));
       c.day_ends = u64(key_for("crisis", i, "day_ends"));
       c.grievance = f64(key_for("crisis", i, "grievance"));
+      // Optional (D-045): a save from before the player could answer a crisis
+      // has none of these.
+      const auto has = [&](const char* field) { return map.count(key_for("crisis", i, field)) > 0; };
+      if (has("talks_day")) {
+        c.talks_day = u64(key_for("crisis", i, "talks_day"));
+        c.talks_relief = f64(key_for("crisis", i, "talks_relief"));
+      }
+      if (has("deal_relief")) c.deal_relief = f64(key_for("crisis", i, "deal_relief"));
+      c.stood_firm = has("stood_firm") && u64(key_for("crisis", i, "stood_firm")) != 0;
+      if (has("guarantor")) c.guarantor = require_key(map, key_for("crisis", i, "guarantor"));
       f.crises().push_back(std::move(c));
+    }
+  }
+  if (const auto oc = map.find("crisis_outcome_count"); oc != map.end()) {
+    const auto n = static_cast<std::size_t>(parse_u64(oc->second, "crisis_outcome_count"));
+    for (std::size_t i = 0; i < n; ++i) {
+      CrisisOutcome o;
+      o.day = u64(key_for("crisis_outcome", i, "day"));
+      o.aggressor = require_key(map, key_for("crisis_outcome", i, "aggressor"));
+      o.target = require_key(map, key_for("crisis_outcome", i, "target"));
+      o.reason = war_reason(key_for("crisis_outcome", i, "reason"));
+      const auto how = u64(key_for("crisis_outcome", i, "how"));
+      if (how > static_cast<std::uint64_t>(CrisisEnd::TargetStruck)) {
+        throw SaveError("crisis outcome out of range");
+      }
+      o.how = static_cast<CrisisEnd>(how);
+      o.respite_until = u64(key_for("crisis_outcome", i, "respite_until"));
+      o.guarantor = require_key(map, key_for("crisis_outcome", i, "guarantor"));
+      f.crisis_outcomes().push_back(std::move(o));
     }
   }
   if (const auto wg = map.find("war_goal_count"); wg != map.end()) {
@@ -428,6 +489,19 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     }
     std::sort(depots.begin(), depots.end());
     depots.erase(std::unique(depots.begin(), depots.end()), depots.end());
+  }
+  if (const auto oc = map.find("occupation_count"); oc != map.end()) {
+    const auto n_occ = static_cast<std::size_t>(parse_u64(oc->second, "occupation_count"));
+    for (std::size_t i = 0; i < n_occ; ++i) {
+      Occupation o;
+      o.region = require_key(map, key_for("occupation", i, "region"));
+      o.owner = require_key(map, key_for("occupation", i, "owner"));
+      o.holder = require_key(map, key_for("occupation", i, "holder"));
+      o.day = u64(key_for("occupation", i, "day"));
+      f.occupations().push_back(std::move(o));
+    }
+    std::sort(f.occupations().begin(), f.occupations().end(),
+              [](const Occupation& a, const Occupation& b) { return a.region < b.region; });
   }
   const auto n_names = static_cast<std::size_t>(u64("name_counter_count"));
   for (std::size_t i = 0; i < n_names; ++i) {
@@ -477,6 +551,10 @@ void write_inertia(std::ostream& out, const WorldState& world) {
         << '\n';
     out << key_for("inertia", i, "anchor") << '=' << list(n.anchor) << '\n';
     out << key_for("inertia", i, "start_sliders") << '=' << list(n.start_sliders) << '\n';
+    // D-048 (optional keys): army at calibration and the workers it took.
+    if (n.army_start >= 0.0) {
+      out << key_for("inertia", i, "army") << '=' << n.army_start << ',' << n.army_labour << '\n';
+    }
     out << key_for("government", i, "capital") << '=' << c.government.political_capital << '\n';
     out << key_for("government", i, "cooldown") << '=' << c.government.cooldown_days << '\n';
     out << key_for("government", i, "laws") << '=';
@@ -587,6 +665,14 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
       }
     } else {
       n.start_sliders = inertia_start_sliders(c);
+    }
+    if (const auto it = map.find(key_for("inertia", i, "army")); it != map.end()) {
+      const auto army = doubles(key_for("inertia", i, "army"), 2);
+      if (army[0] < 0.0 || army[0] > 1.0 || army[1] < 0.0 || army[1] > 1.0) {
+        throw SaveError("inertia army out of range");
+      }
+      n.army_start = army[0];
+      n.army_labour = army[1];
     }
     c.government.political_capital = f64(key_for("government", i, "capital"));
     if (c.government.political_capital < 0.0) {

@@ -3,6 +3,7 @@
 #include "gsg/sim/rules.hpp"
 
 #include "gsg/sim/assessment.hpp"
+#include "gsg/sim/crisis.hpp"
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/external.hpp"
 #include "gsg/sim/forces.hpp"
@@ -11,6 +12,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/politics.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/war_support.hpp"
 #include "gsg/sim/world_state.hpp"
 
@@ -55,6 +57,32 @@ std::vector<TuningEntry> build() {
       {"AssessmentParams.k_rising_military", &AssessmentParams::k_rising_military},
       {"AssessmentParams.k_rising_full", &AssessmentParams::k_rising_full},
       {"AssessmentParams.k_allied_projection", &AssessmentParams::k_allied_projection},
+      {"AssessmentParams.k_supplier_ratio", &AssessmentParams::k_supplier_ratio},
+      {"CrisisParams.k_full_grievance", &CrisisParams::k_full_grievance},
+      {"CrisisParams.k_war_scale_max", &CrisisParams::k_war_scale_max},
+      {"CrisisParams.k_talks_base", &CrisisParams::k_talks_base},
+      {"CrisisParams.k_talks_trust", &CrisisParams::k_talks_trust},
+      {"CrisisParams.k_talks_stubborn", &CrisisParams::k_talks_stubborn},
+      {"CrisisParams.k_talks_capital", &CrisisParams::k_talks_capital},
+      {"CrisisParams.k_talks_relation", &CrisisParams::k_talks_relation},
+      {"CrisisParams.k_mediate_share", &CrisisParams::k_mediate_share},
+      {"CrisisParams.k_deal_gdp_share", &CrisisParams::k_deal_gdp_share},
+      {"CrisisParams.k_deal_relief", &CrisisParams::k_deal_relief},
+      {"CrisisParams.k_deal_full_share", &CrisisParams::k_deal_full_share},
+      {"CrisisParams.k_deal_floor", &CrisisParams::k_deal_floor},
+      {"CrisisParams.k_deal_relation", &CrisisParams::k_deal_relation},
+      {"CrisisParams.k_deal_approval", &CrisisParams::k_deal_approval},
+      {"CrisisParams.k_deal_memory", &CrisisParams::k_deal_memory},
+      {"CrisisParams.k_firm_capital", &CrisisParams::k_firm_capital},
+      {"CrisisParams.k_firm_gdp_share", &CrisisParams::k_firm_gdp_share},
+      {"CrisisParams.k_firm_boost", &CrisisParams::k_firm_boost},
+      {"CrisisParams.k_firm_provocation", &CrisisParams::k_firm_provocation},
+      {"CrisisParams.k_guarantee_capital", &CrisisParams::k_guarantee_capital},
+      {"CrisisParams.k_guarantee_share", &CrisisParams::k_guarantee_share},
+      {"CrisisParams.k_guarantee_relation", &CrisisParams::k_guarantee_relation},
+      {"CrisisParams.k_bluff_pressure", &CrisisParams::k_bluff_pressure},
+      {"CrisisParams.k_bluff_max", &CrisisParams::k_bluff_max},
+      {"CrisisParams.k_bluff_approval", &CrisisParams::k_bluff_approval},
       {"DiplomacyParams.k_aid_gdp_share", &DiplomacyParams::k_aid_gdp_share},
       {"DiplomacyParams.k_aid_min", &DiplomacyParams::k_aid_min},
       {"DiplomacyParams.k_aid_relation_per_gdp_share", &DiplomacyParams::k_aid_relation_per_gdp_share},
@@ -147,6 +175,7 @@ std::vector<TuningEntry> build() {
       {"ForcesParams.k_ammo_per_battery_battle", &ForcesParams::k_ammo_per_battery_battle},
       {"ForcesParams.k_army_short_coverage", &ForcesParams::k_army_short_coverage},
       {"ForcesParams.k_ammo_floor", &ForcesParams::k_ammo_floor},
+      {"ForcesParams.k_decisive_output_share", &ForcesParams::k_decisive_output_share},
       {"IndustryParams.k_immediate_diversion", &IndustryParams::k_immediate_diversion},
       {"IndustryParams.k_adaptation_rate", &IndustryParams::k_adaptation_rate},
       {"IndustryParams.k_scarcity_inflation", &IndustryParams::k_scarcity_inflation},
@@ -201,6 +230,20 @@ std::vector<TuningEntry> build() {
       {"InertiaParams.k_seed_depth_default", &InertiaParams::k_seed_depth_default},
       {"InertiaParams.k_seed_stock_min", &InertiaParams::k_seed_stock_min},
       {"InertiaParams.k_seed_stock_max", &InertiaParams::k_seed_stock_max},
+      {"InertiaParams.k_wear_trust_unrest", &InertiaParams::k_wear_trust_unrest},
+      {"InertiaParams.k_wear_trust_exhaustion", &InertiaParams::k_wear_trust_exhaustion},
+      {"InertiaParams.k_wear_trust_harsh", &InertiaParams::k_wear_trust_harsh},
+      {"InertiaParams.k_wear_depth_damage", &InertiaParams::k_wear_depth_damage},
+      {"InertiaParams.k_wear_depth_blocked", &InertiaParams::k_wear_depth_blocked},
+      {"InertiaParams.k_labour_slack", &InertiaParams::k_labour_slack},
+      {"InertiaParams.k_labour_slack_range", &InertiaParams::k_labour_slack_range},
+      {"InertiaParams.k_army_full_time", &InertiaParams::k_army_full_time},
+      {"InertiaParams.k_site_depth", &InertiaParams::k_site_depth},
+      {"InertiaParams.k_site_world_floor", &InertiaParams::k_site_world_floor},
+      {"InertiaParams.k_site_share_up", &InertiaParams::k_site_share_up},
+      {"InertiaParams.k_site_share_down", &InertiaParams::k_site_share_down},
+      {"InertiaParams.k_durable_unrest_tolerance", &InertiaParams::k_durable_unrest_tolerance},
+      {"InertiaParams.k_wartime_stability", &InertiaParams::k_wartime_stability},
       {"LawParams.k_starting_capital", &LawParams::k_starting_capital},
       {"LawParams.k_capital_cap", &LawParams::k_capital_cap},
       {"LawParams.k_capital_regen", &LawParams::k_capital_regen},
@@ -296,6 +339,13 @@ std::vector<TuningEntry> build() {
       {"PoliticsParams.k_crackdown_labour", &PoliticsParams::k_crackdown_labour},
       {"PoliticsParams.k_crackdown_unrest", &PoliticsParams::k_crackdown_unrest},
       {"PoliticsParams.k_crackdown_cooldown", &PoliticsParams::k_crackdown_cooldown},
+      {"SettlementParams.k_yield_base", &SettlementParams::k_yield_base},
+      {"SettlementParams.k_yield_exhausted", &SettlementParams::k_yield_exhausted},
+      {"SettlementParams.k_yield_capital", &SettlementParams::k_yield_capital},
+      {"SettlementParams.k_yield_occupied", &SettlementParams::k_yield_occupied},
+      {"SettlementParams.k_captured_weight", &SettlementParams::k_captured_weight},
+      {"SettlementParams.k_opening_offer", &SettlementParams::k_opening_offer},
+      {"SettlementParams.k_losing_occupied", &SettlementParams::k_losing_occupied},
       {"WarSupportParams.k_base", &WarSupportParams::k_base},
       {"WarSupportParams.k_trust", &WarSupportParams::k_trust},
       {"WarSupportParams.k_rally", &WarSupportParams::k_rally},
