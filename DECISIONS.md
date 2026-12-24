@@ -967,8 +967,9 @@ the second.
 - **Three traits, few points.** A design is a tank, carrier, artillery piece or
   scout car with 1 to 5 points each in firepower, armor and speed. Nine points
   make the ordinary vehicle of its generation. Each point more or less moves one
-  trait by 15% (speed 12%) and the price by 10%, so the choice is what to give
-  up, or how much to save.
+  trait by 15% (speed 12%). A point more costs 10%, a point less saves 5%, so the
+  choice is what to give up, or how much to save. At 10% both ways a stripped-down
+  modern tank beat the standard one and cost less. Build time follows the price.
 - **Research opens generations.** Weapons research is the research level plus a
   part for industry and size. It opens modern designs at 0.45, which the USA,
   China, South Korea and Germany have at the start, and next-generation ones at

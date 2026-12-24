@@ -117,8 +117,9 @@ EquipmentSpec design_spec(std::string_view owner, const DesignChoice& c, int ser
   const bool next = c.generation >= k_generation_next;
   const auto& base = equipment_of(c.unit, std::min(c.generation, k_generation_modern));
   const double power = next ? P::k_next_power : 1.0;
+  const int extra = c.points() - 3 * k_design_ordinary;
   const double price = (next ? P::k_next_price : 1.0) *
-                       std::max(0.1, 1.0 + P::k_price_step * (c.points() - 3 * k_design_ordinary));
+                       std::max(0.1, 1.0 + (extra > 0 ? P::k_price_step : P::k_saving_step) * extra);
   const auto trait = [](int points, double step) {
     return std::max(0.1, 1.0 + step * (points - k_design_ordinary));
   };
@@ -131,7 +132,7 @@ EquipmentSpec design_spec(std::string_view owner, const DesignChoice& c, int ser
   s.attack = base.attack * power * trait(c.firepower, P::k_power_step);
   s.defense = base.defense * power * trait(c.armor, P::k_power_step);
   s.speed_km_day = base.speed_km_day * trait(c.speed, P::k_speed_step);
-  s.build_days = base.build_days;
+  s.build_days = std::max(1, static_cast<int>(std::lround(base.build_days * price)));  // dearer takes longer
   s.maker = owner;
   const int best = std::max({c.firepower, c.armor, c.speed});
   const bool even = c.firepower == c.armor && c.armor == c.speed;

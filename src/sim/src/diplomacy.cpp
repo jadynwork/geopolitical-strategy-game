@@ -277,7 +277,8 @@ struct Trader {
   if (seller.use > 0.0) {
     const double seller_value = world.convert_treasury(
         seller.id, buyer.id, g.gdp_share * seller.gdp / (seller.use * MacroParams::k_days_per_year));
-    per_unit = 0.5 * (per_unit + seller_value);
+    // But a poor country is not paid at a rich one's level.
+    per_unit = std::min(0.5 * (per_unit + seller_value), DP::k_deal_seller_max_markup * seller_value);
   }
   double factor = 1.0 - EP::k_trade_relation_discount * world.relation_between(seller.id, buyer.id);
   if (world.trade_pact(seller.id, buyer.id)) factor -= DP::k_deal_pact_discount;

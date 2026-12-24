@@ -96,6 +96,25 @@ GSG_TEST(design_points_move_strength_between_traits) {
   GSG_EXPECT(gun.name != plain.name);
 }
 
+GSG_TEST(design_cheap_ones_are_not_a_bargain) {
+  // Stripped down as far as it goes, a design gives no more strength for the
+  // money than the ordinary vehicle, and a newer one costs more than an older.
+  for (int g = gsg::k_generation_basic; g <= gsg::k_generation_next; ++g) {
+    const auto even = gsg::design_spec("aaa", tank(g, 3, 3, 3), 1);
+    const auto bare = gsg::design_spec("aaa", tank(g, 1, 1, 1), 1);
+    GSG_EXPECT((bare.attack + bare.defense) / bare.cost_musd <=
+               (even.attack + even.defense) / even.cost_musd + 1e-9);
+    if (g > gsg::k_generation_basic && g < gsg::k_generation_next) {
+      GSG_EXPECT(bare.cost_musd > gsg::equipment_of(UnitKind::Tank, g - 1).cost_musd);
+    }
+  }
+}
+
+GSG_TEST(design_next_generation_takes_longer_to_build) {
+  const auto next = gsg::design_spec("aaa", tank(gsg::k_generation_next, 3, 3, 3), 1);
+  GSG_EXPECT(next.build_days > gsg::equipment_of(UnitKind::Tank, gsg::k_generation_modern).build_days);
+}
+
 GSG_TEST(design_ids_say_everything) {
   const auto s = gsg::design_spec("breakaway:1", tank(4, 5, 2, 4), 7);
   const auto* found = gsg::find_equipment(s.id);

@@ -102,10 +102,15 @@ bool grant_licence(WorldState& world, std::string_view country, std::string_view
                                std::string_view id) noexcept;
 
 /// How many modern sets the country's industry keeps in service (each licence
-/// adds a few), and how many it owns that it built itself. Bought sets don't
+/// adds a few of what it is for), and how many it owns that it built itself. Bought sets don't
 /// count.
 [[nodiscard]] int modern_capacity(const WorldState& world, std::string_view country) noexcept;
 [[nodiscard]] int modern_built(const WorldState& world, std::string_view country) noexcept;
+
+/// Sets of `spec` the country can still build. A licence's own few count for
+/// what it licenses only; past those a set takes from the country's industry.
+[[nodiscard]] int sets_buildable(const WorldState& world, std::string_view country,
+                                 const EquipmentSpec& spec);
 
 /// Share [0, 1] of the spare parts the owner gets for a type of equipment. A
 /// company's gear fights at this share of its strength. 1 unless a country
