@@ -16,7 +16,8 @@ namespace {
 using gsg::CrisisMove;
 using gsg::ui::TextStyle;
 
-constexpr std::uint64_t k_reply_days = 30;
+/// Three seconds at month speed.
+constexpr std::uint64_t k_reply_days = 90;
 constexpr std::uint64_t k_news_days = 30;
 
 [[nodiscard]] std::string name_of(const gsg::WorldState& world, const std::string& id) {

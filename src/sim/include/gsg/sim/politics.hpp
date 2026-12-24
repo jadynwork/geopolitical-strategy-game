@@ -147,6 +147,9 @@ struct PoliticsParams {
 /// Influence-weighted mean of faction support.
 [[nodiscard]] double elite_support(const PoliticsState& politics) noexcept;
 
+/// Political capital a government gains in a day (approval, trust, elites).
+[[nodiscard]] double political_capital_regen(const CountryState& country) noexcept;
+
 /// What a faction would settle at under the country's current policies.
 [[nodiscard]] double faction_target(const WorldState& world, const CountryState& country,
                                     Faction faction);

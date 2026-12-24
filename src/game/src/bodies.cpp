@@ -25,7 +25,8 @@ using Action = gsg::ui::CrisisCardView::Action;
 using Order = BodiesFocus::Order;
 using View = gsg::ui::TopicCardView;
 
-constexpr std::uint64_t k_reply_days = 30;
+/// Three seconds at month speed.
+constexpr std::uint64_t k_reply_days = 90;
 constexpr std::uint64_t k_notice_days = 30;
 constexpr std::uint64_t k_news_days = 365;
 /// Relations a seat is coloured at while nothing is being voted on.

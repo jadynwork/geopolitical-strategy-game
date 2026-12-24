@@ -77,4 +77,8 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world);
 /// The law whose row on the Policy page is under the pointer, or -1.
 [[nodiscard]] int hovered_law(const gsg::ui::PlayHud& hud, int x, int y);
 
+/// Enacts the law in this row of the Laws card, or repeals it when it is in
+/// force. Returns what happened, to show the player.
+std::string change_law(gsg::WorldState& world, std::size_t index);
+
 } // namespace gsg::game

@@ -234,6 +234,12 @@ private:
   std::uint32_t estimate_engagement_ = 0;
   std::uint64_t estimate_seed_ = 0;  // with the id, survives a loaded save
   EngagementOutcome estimate_{};
+  /// Sets the status line and shows it anew, even when it says the same as
+  /// before, so a second press does not look ignored.
+  void say(std::string text) {
+    status_ = std::move(text);
+    shown_status_.clear();
+  }
   std::string status_;
   // The status line fades after a few seconds.
   std::string shown_status_;

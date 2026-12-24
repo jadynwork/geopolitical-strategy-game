@@ -208,7 +208,8 @@ void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   const auto& gov = player.government;
   const auto& e = player.inertia_explain;
   std::string summary = "Political capital " + format_fixed(gov.political_capital, 1) + " of " +
-                        format_fixed(gsg::LawParams::k_capital_cap, 0);
+                        format_fixed(gsg::LawParams::k_capital_cap, 0) + ", +" +
+                        format_fixed(gsg::political_capital_regen(player) * 30.0, 1) + " a month";
   if (gov.cooldown_days > 0) {
     summary += "     Next law in " + std::to_string(gov.cooldown_days) + " days";
   }
@@ -251,9 +252,9 @@ void refresh_inertia_policy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     if (adopted) {
       status = "In force";
     } else if (error == gsg::LawError::NotEnoughCapital) {
-      status = "Needs " + cost;
+      status = "Needs " + cost + " capital";
     } else if (error == gsg::LawError::Cooldown) {
-      status = "Costs " + cost;
+      status = "Costs " + cost + " capital";
     }
     (void)hud.ui.set_label_text(row.status, status);
     (void)hud.ui.set_label_style(row.status, adopted ? TextStyle::Good : TextStyle::Muted);
@@ -316,6 +317,23 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     }
   }
   return -1;
+}
+
+std::string change_law(gsg::WorldState& world, std::size_t index) {
+  const auto catalogue = gsg::law_catalogue();
+  const std::string me = world.player_country();
+  const auto* player = world.find_country(me);
+  if (!player || index >= catalogue.size()) {
+    return {};
+  }
+  const auto& law = catalogue[index];
+  const bool repeal = gsg::is_adopted(player->government, law.id);
+  const auto error = repeal ? world.repeal_law(me, law.id) : world.enact_law(me, law.id);
+  const std::string name(law.name);
+  if (error != gsg::LawError::None) {
+    return name + ": " + std::string(gsg::law_error_text(error));
+  }
+  return repeal ? name + " is repealed" : name + " is now law";
 }
 
 } // namespace gsg::game

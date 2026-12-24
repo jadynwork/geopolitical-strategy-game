@@ -84,10 +84,17 @@ using Lines = std::vector<std::pair<std::string, TextStyle>>;
   return out;
 }
 
+/// What the player's aid to a country costs, in treasury units.
+[[nodiscard]] double aid_cost(const gsg::WorldState& world, const gsg::CountryState& me) {
+  return std::min(std::max(0.0, me.treasury),
+                  std::max(gsg::DiplomacyParams::k_aid_min,
+                           gsg::DiplomacyParams::k_aid_gdp_share * world.national_gdp(me.id)));
+}
+
 void show_actions(gsg::ui::PlayHud& hud, bool foreign, bool wartime, bool sanctioned,
                   bool allied) {
-  // Declare war only while at peace. Sanctions and alliance follow the same
-  // rule; peace has its own card.
+  // Declare war only while at peace. Aid, sanctions and alliance follow the
+  // same rules as the country menu; peace has its own card.
   const auto show = [&](gsg::ui::WidgetId id, bool on) {
     gsg::ui::set_content_visible(hud, id, on);
   };
@@ -95,7 +102,7 @@ void show_actions(gsg::ui::PlayHud& hud, bool foreign, bool wartime, bool sancti
   show(hud.alliance_btn, foreign && !wartime && !sanctioned && !allied);
   show(hud.sanction_btn, foreign && !sanctioned);
   show(hud.lift_btn, foreign && sanctioned);
-  show(hud.aid_btn, foreign);
+  show(hud.aid_btn, foreign && !wartime);
 }
 
 /// What the world thinks of the player's word, and the last thing that hurt it.
@@ -443,6 +450,11 @@ void refresh_diplomacy(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     show_overview(hud, world);
     return;
   }
+  if (const auto* mine = world.find_country(me)) {
+    const std::string aid =
+        "Send aid, " + format_money(treasury_musd(world, *mine, aid_cost(world, *mine)));
+    set_button_text(hud.ui, hud.aid_btn, aid.c_str());
+  }
   set_country_swatch(hud, hud.diplo_swatch, world, target->id);
   (void)hud.ui.set_label_text(hud.diplo_title, name_of(world, target->id));
   (void)hud.ui.set_label_text(hud.diplo_status, "");
@@ -473,11 +485,7 @@ namespace {
       return "Loses " + money(world.trade_pact_yearly_income(me.id, target)) +
              " a year, hurts your reputation";
     case A::SendAid: {
-      const double aid =
-          std::min(std::max(0.0, me.treasury),
-                   std::max(gsg::DiplomacyParams::k_aid_min,
-                            gsg::DiplomacyParams::k_aid_gdp_share * world.national_gdp(me.id)));
-      return "Costs " + money(aid) + ", wins goodwill";
+      return "Costs " + money(aid_cost(world, me)) + ", wins goodwill";
     }
     case A::ProposeAlliance: return "They will accept";
     case A::LeaveAlliance: return "Ends the alliance, hurts your reputation";
