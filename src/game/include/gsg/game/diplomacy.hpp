@@ -46,9 +46,27 @@ bool peace_card_click(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
 /// The right-click menu for `target`: what the player can do now, each with its
 /// effect in a few words. Refusals worth knowing about (an alliance, a trade
 /// agreement, peace) stay as grey lines with the reason; everything else that
-/// is closed is left out.
+/// is closed is left out. `region` is what a missile launched from here hits.
 [[nodiscard]] std::vector<gsg::ui::CountryMenuEntry> country_menu_entries(
-    const gsg::WorldState& world, const std::string& target);
+    const gsg::WorldState& world, const std::string& target, const std::string& region = {});
+
+/// Launching a missile from the country menu: this plus its place in
+/// gsg::k_missile_items, beside the gsg::DiploAction codes.
+inline constexpr int k_launch_action = 1100;
+
+/// The country the menu is about for a click on `place`: whoever holds the
+/// region when the player is at war with them, otherwise the country on the
+/// map. Empty for the player's own land and the sea.
+[[nodiscard]] std::string menu_country(const gsg::WorldState& world,
+                                       const gsg::borders::LookupResult& place);
+
+/// Launches from the menu and says what it hit, or why it did not go.
+struct LaunchReply {
+  std::string text;
+  bool done = false;
+};
+[[nodiscard]] LaunchReply launch_from_menu(gsg::WorldState& world, int action,
+                                           const std::string& region);
 
 /// "Friendly, allied, trade agreement".
 [[nodiscard]] std::string country_menu_summary(const gsg::WorldState& world,

@@ -573,6 +573,7 @@ void write_market(std::ostream& out, const MarketState& s) {
     out << key_for("market_hired", i, "home") << '=' << h.home << '\n';
     out << key_for("market_hired", i, "home_region") << '=' << h.home_region << '\n';
     out << key_for("market_hired", i, "day_ends") << '=' << h.day_ends << '\n';
+    out << key_for("market_hired", i, "fee") << '=' << h.fee_musd << '\n';
   }
   out << "market_order_count=" << s.orders.size() << '\n';
   for (std::size_t i = 0; i < s.orders.size(); ++i) {
@@ -615,6 +616,9 @@ void read_market(const std::unordered_map<std::string, std::string>& map, Market
     h.home = require_key(map, key_for("market_hired", i, "home"));
     h.home_region = require_key(map, key_for("market_hired", i, "home_region"));
     h.day_ends = u64(key_for("market_hired", i, "day_ends"));
+    if (const auto fee = map.find(key_for("market_hired", i, "fee")); fee != map.end()) {
+      h.fee_musd = parse_f64(fee->second, "market hire fee");
+    }
     s.hired.push_back(std::move(h));
   }
   if (!map.contains("market_order_count")) {

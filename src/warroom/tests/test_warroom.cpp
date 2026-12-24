@@ -383,6 +383,32 @@ void test_crowded_towns_are_moved_apart() {
 
 } // namespace
 
+void test_orders_answer_every_time() {
+  auto w = make_world();
+  gsg::warroom::WarRoom room;
+  const auto paint = [&](float t) {
+    gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
+    room.paint(img, w, projector(), t);
+    return img;
+  };
+  const auto same = [](const gsg::draw::Image& a, const gsg::draw::Image& b) {
+    return std::equal(a.bytes().begin(), a.bytes().end(), b.bytes().begin());
+  };
+  (void)paint(0.f);
+  EXPECT(room.on_key(w, 'M'));  // no company selected: it says so
+  const auto said = paint(1.f);
+  const auto quiet = paint(20.f);
+  EXPECT(!same(said, quiet));
+  EXPECT(room.on_key(w, 'M'));  // and says so again
+  EXPECT(same(paint(21.f), said));
+
+  // E closes the card it opened.
+  const auto r = gsg::purchase_company(w, "aaa", "aaa_cap", {3, 0, 0, 0, 0, 0});
+  room.select_company(r.company);
+  EXPECT(room.on_key(w, 'E') && room.raise_open());
+  EXPECT(room.on_key(w, 'E') && !room.raise_open());
+}
+
 int main() {
   test_paint_shows_companies_and_hq();
   test_tired_company_is_marked();
@@ -398,6 +424,7 @@ int main() {
   test_manual_fight_is_handed_to_caller();
   test_uprising_card_sends_the_nearest_company();
   test_crowded_towns_are_moved_apart();
+  test_orders_answer_every_time();
   if (g_failed) {
     std::fprintf(stderr, "%d expectation(s) failed\n", g_failed);
     return 1;

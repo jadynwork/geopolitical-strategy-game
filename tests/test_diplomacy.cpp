@@ -187,11 +187,9 @@ GSG_TEST(cancel_trade_pact_costs_relation) {
 }
 
 GSG_TEST(sell_food_moves_stock_money_and_relation) {
-  auto world = make_world(/*a_days=*/90.0, /*b_days=*/100.0);
-  // It was not short of food, so it is a sale and no favour.
-  GSG_EXPECT(gsg::deal_goodwill(world, "aaa", "bbb", gsg::DealGood::Food) == 0.0);
+  auto world = make_world(/*a_days=*/90.0, /*b_days=*/40.0);
   const auto deal = gsg::plan_resource_deal(world, "aaa", "bbb", gsg::DealGood::Food);
-  // Buyer room is 120 - 100 = 20 days; seller spare 30 days; cap 30 days.
+  // Buyer room is 60 - 40 = 20 days; seller spare 30 days; cap 30 days.
   GSG_EXPECT(std::fabs(deal.quantity - 20.0 * k_daily_use) < 1e-6);
   // 20 days of a year's 4% of GDP 1000, relation 0, no pact.
   const double expected_price = 20.0 / 365.0 * 0.04 * 1000.0;
@@ -205,7 +203,8 @@ GSG_TEST(sell_food_moves_stock_money_and_relation) {
   GSG_EXPECT(std::fabs(world.regions()[1].food - (food_b + deal.quantity)) < 1e-6);
   GSG_EXPECT(std::fabs(world.countries()[0].treasury - (1000.0 + expected_price)) < 1e-9);
   GSG_EXPECT(std::fabs(world.countries()[1].treasury - (1000.0 - expected_price)) < 1e-9);
-  GSG_EXPECT(world.relation_between("aaa", "bbb") == 0.0);
+  GSG_EXPECT(std::fabs(world.relation_between("aaa", "bbb") -
+                       gsg::DiplomacyParams::k_deal_relation_bonus) < 1e-12);
 
   // Buyer is now full: the next sale is listed but refused, with a reason.
   const auto opts = gsg::diplomacy_options(world, "aaa", "bbb");
@@ -311,7 +310,7 @@ GSG_TEST(buy_refused_without_treasury_or_spare_stock) {
 }
 
 GSG_TEST(pact_discount_lowers_deal_price) {
-  auto world = make_world(90.0, 100.0);
+  auto world = make_world(90.0, 40.0);
   const double plain = gsg::plan_resource_deal(world, "aaa", "bbb", gsg::DealGood::Food).price;
   GSG_EXPECT(world.set_trade_pact("aaa", "bbb", true));
   const double partner = gsg::plan_resource_deal(world, "aaa", "bbb", gsg::DealGood::Food).price;

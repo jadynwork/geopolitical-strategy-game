@@ -25,8 +25,8 @@ struct ControlsLegend {
   /// Margin from the chosen corner (pixels).
   int margin = 12;
   int padding = 8;
-  int z_panel = 20;
-  int z_label = 21;
+  int z_panel = 30;  ///< over the cards of every page
+  int z_label = 31;
 };
 
 /// Key and action for each control. H shows or hides this legend.

@@ -114,7 +114,16 @@ int GameApp::run() {
     const auto pointer = window.consume_pointer();
 
     if (keys.had_input && keys.quit && !battle) {
-      window.request_close();
+      // One stray key press must not cost the player the game.
+      constexpr auto k_quit_window = std::chrono::seconds(5);
+      if (screen != AppScreen::Playing || (quit_asked && now - *quit_asked < k_quit_window)) {
+        window.request_close();
+      } else {
+        quit_asked = now;
+        (void)hud.ui.set_label_text(hud.message_label,
+                                    "Press X again to quit. " + saved_text());
+        dirty = true;
+      }
     }
 
     // Tactical battle layer: while a battle is open it owns input and the
@@ -167,7 +176,7 @@ void GameApp::handle_resize() {
   framebuffer = gsg::draw::Image(window.width(), window.height());
   space_backdrop_dirty = true;
   if (screen == AppScreen::MainMenu) {
-    layout_main_menu(main_menu, window.width(), window.height());
+    layout_main_menu(main_menu, window.width(), window.height(), game_open);
     (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
   } else if (screen == AppScreen::CountrySelect) {
     country_select = build_country_select(window.width(), window.height());

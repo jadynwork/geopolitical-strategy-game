@@ -6,6 +6,7 @@
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/goods.hpp"
+#include "gsg/sim/missiles.hpp"
 
 #include <algorithm>
 #include <array>
@@ -229,7 +230,7 @@ constexpr GoodText k_goods[] = {
   // The player's own limits hold for every country, so say it once.
   if (!selling && mine.room[g] < gsg::smallest_deal(book, me, good)) {
     ranked.clear();
-    l.item.from = "Your stores are full";
+    l.item.from = "You have enough for now";
   } else if (selling && ranked.empty()) {
     l.item.from = mine.spare[g] > 0.0 ? "Every country has enough" : "You have none to spare";
   }
@@ -331,15 +332,19 @@ constexpr RoleText k_roles[] = {
     o.deal = [q, selling](gsg::WorldState& w) -> std::string {
       const auto* c = w.forces().find_company(q.company);
       const std::string name = c ? c->name : std::string();
+      const auto* from = w.forces().find_company(gsg::trainer_company(w, q.seller));
+      const std::string teacher = from ? from->name : std::string();
       MarketBlock block = MarketBlock::None;
       if (!gsg::hire_trainers(w, q.seller, q.buyer, &block)) return market_block_text(block, selling);
-      return selling ? "Your trainers leave for " + name_of(w, q.buyer)
+      return selling ? teacher + " trains troops of " + name_of(w, q.buyer) + " for " +
+                           days_text(static_cast<double>(q.days))
                      : "Trainers from " + name_of(w, q.seller) + " take on " + name;
     };
     l.offers.push_back(std::move(o));
   }
   if (l.offers.empty()) {
-    l.item.from = selling ? "Nobody needs them" : green == 0 ? "No need for trainers"
+    l.item.from = selling ? gsg::trainer_company(world, me) == 0 ? "None of your troops can teach now"
+                                                                  : "Nobody needs them" : green == 0 ? "No need for trainers"
                                                              : "Nobody can teach yours";
   }
   return l;
@@ -458,6 +463,8 @@ void tidy(Listing& l, bool once) {
       l.item.have += ", at " + std::to_string(std::lround(100.0 * parts)) + "%";
       l.item.have_tone = TextStyle::Warning;
       l.note = "A seller stopped sending spare parts";
+    } else if (gsg::is_missile(face.id)) {
+      l.note = "In a war, right-click an enemy state on the map to launch them";
     }
   }
   for (const auto* s : shelf.gear) {

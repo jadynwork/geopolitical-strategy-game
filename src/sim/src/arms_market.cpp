@@ -17,6 +17,7 @@ namespace {
 
 using MP = MarketParams;
 using detail::bump_relation;
+using detail::can_pay;
 using detail::pay;
 using detail::tell;
 
@@ -66,17 +67,10 @@ constexpr std::uint64_t k_check_days = 7;  ///< between looks at who fell out wi
 /// Whether its own industry can build `need` sets that serve as well as `s`.
 [[nodiscard]] bool builds_as_good(const WorldState& w, std::string_view country, const EquipmentSpec& s,
                                   int need) {
-  if (modern_capacity(w, country) - modern_built(w, country) < need) return false;
   const auto choices = equipment_choices(w, country, s.unit);
   return std::any_of(choices.begin(), choices.end(), [&](const EquipmentSpec* e) {
-    return !is_upgrade(*e, s) && can_make(w, country, *e);
+    return !is_upgrade(*e, s) && sets_buildable(w, country, *e) >= need;
   });
-}
-
-[[nodiscard]] MarketBlock can_pay(const WorldState& w, std::string_view buyer, double musd) {
-  const auto* b = w.find_country(buyer);
-  return b && b->treasury >= musd * money_per_musd(w, buyer) ? MarketBlock::None
-                                                             : MarketBlock::BuyerBroke;
 }
 
 /// The company an AI country equips first: its most experienced one.
@@ -126,7 +120,11 @@ constexpr std::uint64_t k_check_days = 7;  ///< between looks at who fell out wi
   GearQuote q = open_quote(w, seller, buyer, MarketTerms::Basic);
   q.item = s.id;
   q.sets = free > 0 ? std::min(wanted, free) : wanted;
-  q.price_musd = q.sets * equipment_set_cost_musd(s) * MP::k_gear_markup * market_price_factor(q.terms);
+  // Its depots go first (order_gear).
+  const int used = std::min(q.sets, stock);
+  q.price_musd = equipment_set_cost_musd(s) *
+                 (used * MP::k_used_price +
+                  (q.sets - used) * MP::k_gear_markup * market_price_factor(q.terms));
   q.days = MP::k_gear_travel_days + (stock < q.sets ? static_cast<std::uint64_t>(s.build_days) : 0);
   if (q.block == MarketBlock::None && free <= 0) q.block = MarketBlock::FactoriesBusy;
   if (q.block == MarketBlock::None) q.block = can_pay(w, buyer, q.price_musd);
@@ -154,11 +152,6 @@ constexpr std::uint64_t k_check_days = 7;  ///< between looks at who fell out wi
   return q;
 }
 
-[[nodiscard]] bool can_teach(const WorldState& w, std::string_view seller) {
-  const auto* best = best_company(w, seller);
-  return best && best->experience >= MP::k_trainer_experience;
-}
-
 [[nodiscard]] std::optional<GearQuote> trainer_quote(const WorldState& w, std::string_view seller,
                                                      std::string_view buyer, const Company* green) {
   if (seller == buyer || !green) return std::nullopt;
@@ -166,6 +159,7 @@ constexpr std::uint64_t k_check_days = 7;  ///< between looks at who fell out wi
   q.company = green->id;
   q.days = MP::k_trainer_days;
   q.price_musd = green->full_troops() * MP::k_trainer_musd * market_price_factor(q.terms);
+  if (q.block == MarketBlock::None && detail::at_war_with_anyone(w, seller)) q.block = MarketBlock::SellerBusy;
   if (q.block == MarketBlock::None) q.block = can_pay(w, buyer, q.price_musd);
   return q;
 }
@@ -413,24 +407,37 @@ std::vector<GearQuote> trainer_sellers(const WorldState& w, std::string_view buy
   const auto* green = greenest_company(w, buyer);
   if (!green) return {};
   return ask_everyone(w, false, [&](std::string_view seller) {
-    return can_teach(w, seller) ? trainer_quote(w, seller, buyer, green) : std::nullopt;
+    return trainer_company(w, seller) ? trainer_quote(w, seller, buyer, green) : std::nullopt;
   });
 }
 
 std::vector<GearQuote> trainer_buyers(const WorldState& w, std::string_view seller) {
-  if (!can_teach(w, seller)) return {};
+  if (!trainer_company(w, seller)) return {};
   return ask_everyone(w, true, [&](std::string_view buyer) {
     return trainer_quote(w, seller, buyer, greenest_company(w, buyer));
   });
 }
 
 bool hire_trainers(WorldState& w, std::string_view seller, std::string_view buyer, MarketBlock* block) {
-  const auto q = can_teach(w, seller) ? trainer_quote(w, seller, buyer, greenest_company(w, buyer))
-                                      : std::nullopt;
+  const auto from = trainer_company(w, seller);
+  const auto q = from ? trainer_quote(w, seller, buyer, greenest_company(w, buyer)) : std::nullopt;
   if (!settle(w, q, block)) return false;
+  w.forces().find_company(from)->training_days = MP::k_trainer_days;
   (void)train_to_regular(w, q->company, MP::k_trainer_gain);
   if (auto* c = w.forces().find_company(q->company)) c->training_days = MP::k_trainer_days;
   return true;
+}
+
+std::uint32_t trainer_company(const WorldState& w, std::string_view country) noexcept {
+  const Company* pick = nullptr;
+  for (const auto& c : w.forces().companies()) {
+    if (c.owner != country || c.experience < MP::k_trainer_experience || c.engagement != 0 ||
+        c.training_days > 0 || !c.path.empty() || w.market().find(c.id)) {
+      continue;
+    }
+    if (!pick || c.experience < pick->experience) pick = &c;
+  }
+  return pick ? pick->id : 0;
 }
 
 int green_companies(const WorldState& w, std::string_view country) noexcept {
@@ -486,13 +493,12 @@ void ai_buy_gear(WorldState& w) {
     if (c.id != player && (month + i) % k_ai_gear_months == 0) buyers.push_back(c.id);
   }
   for (const auto& buyer : buyers) {
-    // The first offer it can afford with money to spare. The player's own
-    // sales are the player's to make.
+    // The first offer it can afford. The player's own sales are the player's
+    // to make.
     const auto pick = [&](const std::vector<GearQuote>& quotes) -> const GearQuote* {
-      const double purse = w.find_country(buyer)->treasury / money_per_musd(w, buyer);
       for (const auto& q : quotes) {
         if (q.block != MarketBlock::None) return nullptr;
-        if (q.seller != player && purse >= q.price_musd * MP::k_ai_hire_reserve) return &q;
+        if (q.seller != player) return &q;
       }
       return nullptr;
     };

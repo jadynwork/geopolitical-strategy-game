@@ -65,14 +65,18 @@ using gsg::ui::TextStyle;
   return out;
 }
 
-/// "Presidential republic, led by A. Name".
-[[nodiscard]] std::string politics_text(const gsg::data::Country* facts) {
-  std::string text;
-  if (facts && facts->government) {
-    text = government_text(*facts->government);
+/// "Led by A. Name (President)". On a line of its own: together with the
+/// government, most were cut off before the title. A title too long for the
+/// line is left out whole.
+[[nodiscard]] std::string leader_text(const gsg::data::Country* facts) {
+  if (!facts || !facts->leader || facts->leader->empty()) {
+    return {};
   }
-  if (facts && facts->leader && !facts->leader->empty()) {
-    text += (text.empty() ? "Led by " : ", led by ") + *facts->leader;
+  constexpr int k_line_w = 318;  // inside the country card
+  std::string text = "Led by " + *facts->leader;
+  if (const auto title = text.find(" (");
+      title != std::string::npos && gsg::text::measure(text).width > k_line_w) {
+    text.resize(title);
   }
   return text;
 }
@@ -135,7 +139,9 @@ void refresh_country_card(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
       player ? "Back to " + display_or_id(player->name, player->id) : std::string());
 
   const auto* facts = find_data_country(roster, country ? country->id : iso);
-  (void)hud.ui.set_label_text(hud.country_note, politics_text(facts));
+  (void)hud.ui.set_label_text(
+      hud.country_note, facts && facts->government ? government_text(*facts->government) : "");
+  (void)hud.ui.set_label_text(hud.country_leader, leader_text(facts));
   set_country_swatch(hud, hud.country_swatch, world, country ? country->id : iso);
   (void)hud.ui.set_label_text(
       hud.country.title, country  ? display_or_id(country->name, country->id)
@@ -273,6 +279,9 @@ void refresh_roster(gsg::ui::PlayHud& hud, const gsg::WorldState& world, const g
   }
   std::string summary;
   if (proven > 0) summary = std::to_string(proven) + (proven == 1 ? " veteran" : " veterans");
+  if (!rows.empty() && all.size() <= rows.size() && proven == 0) {
+    summary = "A full bar means the next rank";
+  }
   if (all.size() > rows.size()) {
     summary += (summary.empty() ? "" : ", ") + std::to_string(all.size() - rows.size()) + " more on the map";
   }
@@ -306,8 +315,11 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                     deters ? "Defence, deters attack" : "Defence with allies");
   gsg::ui::set_tile(hud, forces[5], format_soldiers(c.last_army_tied_down), TextStyle::Warning);
 
-  gsg::ui::set_meter(hud, condition[0],
-                     share_meter(c.readiness, tone_low_bad(c.readiness, 0.50, 0.25)));
+  MeterView ready = share_meter(c.readiness, tone_low_bad(c.readiness, 0.50, 0.25));
+  if (ready.tone != TextStyle::Body) {
+    ready.note = "More military spending raises it";
+  }
+  gsg::ui::set_meter(hud, condition[0], ready);
   gsg::ui::set_meter(hud, condition[1], engine_meter(world, c, 2));
   MeterView tiredness;
   tiredness.value = k_no_data;
@@ -342,7 +354,14 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   }
 
   const double experience = gsg::veteran_experience_floor(c);
-  gsg::ui::set_tile(hud, forces[2], format_percent(c.military_spending));
+  // In money: the slider's percentage read like a share of the budget. Nothing
+  // is paid before the first day.
+  const double paid = c.period.military_spending + c.period.army_upkeep;
+  gsg::ui::set_tile(
+      hud, forces[2],
+      paid > 0.0
+          ? format_money(treasury_musd(world, c, paid * gsg::MacroParams::k_days_per_year))
+          : k_no_data);
   gsg::ui::set_tile(hud, forces[1],
                     format_money(world.forces().summary_of(c.id).upkeep_musd_year));
   gsg::ui::set_tile_visible(hud, forces[4], experience >= 0.005);
@@ -354,8 +373,15 @@ void refresh_military_page(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
 void refresh_trade_strip(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
                          const gsg::CountryState& c) {
   const auto& tiles = hud.trade[0].tiles;
-  gsg::ui::set_tile(hud, tiles[0], format_fixed(c.goods_exports, 0));
-  gsg::ui::set_tile(hud, tiles[1], format_fixed(c.goods_imports, 0));
+  // In dollars a year. The goods the regions swap have no unit a player knows.
+  const auto trade = [&](double share) {
+    return share > 0.0 ? format_money(treasury_musd(world, c, share * world.national_gdp(c.id)))
+                       : std::string(k_no_data);
+  };
+  const auto& today = c.external_explain;
+  const bool traded = today.exports > 0.0 || today.imports > 0.0;
+  gsg::ui::set_tile(hud, tiles[0], trade(traded ? today.exports : c.external.export_share0));
+  gsg::ui::set_tile(hud, tiles[1], trade(traded ? today.imports : c.external.import_share0));
   const auto* guard = gsg::route_guardian(world, c);
   (void)hud.ui.set_label_text(hud.trade[0].title,
                               !guard        ? "Your trade"

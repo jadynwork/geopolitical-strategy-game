@@ -130,7 +130,8 @@ gsg::ui::DecisionView offer_view(const gsg::WorldState& world, const DiploOffer&
   }
   const auto money = [&](double units) { return format_money(treasury_musd(world, *me, units)); };
   v.who = name_of(world, o.from);
-  v.when = counted(days_left(world, o), "day", "days") + " to answer";
+  const long left = days_left(world, o);
+  v.when = left == 0 ? "Last day to answer" : counted(left, "day", "days") + " to answer";
   v.reason = reason_text(world, o);
   switch (o.kind) {
     case OfferKind::Alliance:
@@ -199,7 +200,7 @@ void refresh_offers(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     }
     const long left = days_left(world, o);
     set_country_swatch(hud, hud.offers.rows[rows.size()].swatch, world, o.from);
-    rows.push_back({name_of(world, o.from) + ": " + short_text(o), counted(left, "day", "days"),
+    rows.push_back({name_of(world, o.from) + ": " + short_text(o), left == 0 ? "Last day" : counted(left, "day", "days"),
                     left <= k_soon_days ? TextStyle::Warning : TextStyle::Muted});
   }
   gsg::ui::set_offers(hud, rows);

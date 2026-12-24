@@ -16,6 +16,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/market.hpp"
+#include "gsg/sim/missiles.hpp"
 #include "gsg/sim/offers.hpp"
 #include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/reputation.hpp"
@@ -125,6 +126,7 @@ std::vector<TuningEntry> build() {
       {"DesignParams.k_power_step", &DesignParams::k_power_step},
       {"DesignParams.k_speed_step", &DesignParams::k_speed_step},
       {"DesignParams.k_price_step", &DesignParams::k_price_step},
+      {"DesignParams.k_saving_step", &DesignParams::k_saving_step},
       {"DesignParams.k_next_power", &DesignParams::k_next_power},
       {"DesignParams.k_next_price", &DesignParams::k_next_price},
       {"DesignParams.k_develop_sets", &DesignParams::k_develop_sets},
@@ -136,6 +138,7 @@ std::vector<TuningEntry> build() {
       {"DiplomacyParams.k_deal_max_days", &DiplomacyParams::k_deal_max_days},
       {"DiplomacyParams.k_deal_seller_keep_days", &DiplomacyParams::k_deal_seller_keep_days},
       {"DiplomacyParams.k_deal_buyer_target_days", &DiplomacyParams::k_deal_buyer_target_days},
+      {"DiplomacyParams.k_deal_seller_max_markup", &DiplomacyParams::k_deal_seller_max_markup},
       {"DiplomacyParams.k_deal_min_days", &DiplomacyParams::k_deal_min_days},
       {"DiplomacyParams.k_food_gdp_share", &DiplomacyParams::k_food_gdp_share},
       {"DiplomacyParams.k_energy_gdp_share", &DiplomacyParams::k_energy_gdp_share},
@@ -156,6 +159,7 @@ std::vector<TuningEntry> build() {
       {"MarketParams.k_ai_goods_reserve", &MarketParams::k_ai_goods_reserve},
       {"MarketParams.k_gear_markup", &MarketParams::k_gear_markup},
       {"MarketParams.k_export_share", &MarketParams::k_export_share},
+      {"MarketParams.k_used_price", &MarketParams::k_used_price},
       {"MarketParams.k_licence_price_sets", &MarketParams::k_licence_price_sets},
       {"MarketParams.k_arming_enemy_relation", &MarketParams::k_arming_enemy_relation},
       {"MarketParams.k_parts_loss", &MarketParams::k_parts_loss},
@@ -211,6 +215,13 @@ std::vector<TuningEntry> build() {
       {"EspionageParams.k_traced_relation_quiet", &EspionageParams::k_traced_relation_quiet},
       {"EspionageParams.k_traced_relation_loud", &EspionageParams::k_traced_relation_loud},
       {"EspionageParams.k_ai_relation", &EspionageParams::k_ai_relation},
+      {"MissileParams.k_smart_range_km", &MissileParams::k_smart_range_km},
+      {"MissileParams.k_rocket_range_km", &MissileParams::k_rocket_range_km},
+      {"MissileParams.k_smart_losses", &MissileParams::k_smart_losses},
+      {"MissileParams.k_rocket_losses", &MissileParams::k_rocket_losses},
+      {"MissileParams.k_smart_damage", &MissileParams::k_smart_damage},
+      {"MissileParams.k_rocket_damage", &MissileParams::k_rocket_damage},
+      {"MissileParams.k_killed_share", &MissileParams::k_killed_share},
       {"NuclearParams.k_shield_half", &NuclearParams::k_shield_half},
       {"NuclearParams.k_umbrella", &NuclearParams::k_umbrella},
       {"NuclearParams.k_warning_shield", &NuclearParams::k_warning_shield},

@@ -227,9 +227,18 @@ void refresh_top_bar(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   using gsg::ui::TextStyle;
   const auto& clock = sim_time.clock();
   const std::string date = format_date(clock.current_date());
-  if (const auto* shown = hud.ui.find(hud.date_label); shown && shown->text != date) {
-    // The last command's result has been read by the time a day passes.
-    (void)hud.ui.set_label_text(hud.message_label, "");
+  // The last command's result stays for five seconds of play, however many
+  // days those are, and as long as the game is paused.
+  constexpr std::uint64_t k_message_seconds = 5;
+  const std::uint64_t today = clock.day_index();
+  if (const auto* shown = hud.ui.find(hud.message_label)) {
+    if (shown->text != hud.message_seen || today < hud.message_day) {
+      hud.message_seen = shown->text;
+      hud.message_day = today;
+    } else if (!shown->text.empty() && today >= hud.message_day + k_message_seconds * clock.speed()) {
+      (void)hud.ui.set_label_text(hud.message_label, "");
+      hud.message_seen.clear();
+    }
   }
   (void)hud.ui.set_label_text(hud.date_label, date);
   (void)hud.ui.set_label_text(hud.state_label, clock.paused() ? "Paused" : "");
@@ -415,13 +424,19 @@ void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& worl
   if (refresh_crisis_notice(hud, world)) {
     return;
   }
+  using gsg::ui::DiploTopic;
+  using gsg::ui::PlayTab;
+  using Link = gsg::ui::PlayHud::NoticeLink;
   if (refresh_nuclear_notice(hud, world)) {
+    hud.notice_opens = Link{PlayTab::Diplomacy, DiploTopic::Nuclear};
     return;
   }
   if (refresh_bodies_notice(hud, world)) {
+    hud.notice_opens = Link{PlayTab::Diplomacy, DiploTopic::Bodies};
     return;
   }
   if (refresh_intel_notice(hud, world)) {
+    hud.notice_opens = Link{PlayTab::Diplomacy, DiploTopic::Intelligence};
     return;
   }
   // Hired troops that went home, or did not make it.
@@ -431,6 +446,7 @@ void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& worl
           market_news(world, today > k_contract_days ? today - k_contract_days : 0);
       !ended.empty()) {
     gsg::ui::set_notice(hud, ended);
+    hud.notice_opens = Link{PlayTab::Military, DiploTopic::Relations};
     return;
   }
   constexpr std::uint64_t k_notice_days = 30;
@@ -445,6 +461,10 @@ void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& worl
     }
   }
   gsg::ui::set_notice(hud, pick ? gsg::milestone_text(world, *pick) : std::string());
+  if (pick && pick->country == world.player_country()) {
+    // The strength it is about heads a column there.
+    hud.notice_opens = Link{PlayTab::Policy, DiploTopic::Relations};
+  }
 }
 
 } // namespace gsg::game

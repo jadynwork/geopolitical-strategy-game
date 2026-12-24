@@ -4,7 +4,9 @@
 #include "gsg/game/market.hpp"
 #include "gsg/game/menus.hpp"
 #include "gsg/game/play_pages.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/market.hpp"
+#include "gsg/sim/missiles.hpp"
 #include "gsg/sim/reputation.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/vehicle_design.hpp"
@@ -57,6 +59,53 @@ void test_country_menu(gsg::WorldState& world) {
   (void)world.set_war("USA", "FRA", false);
 }
 
+/// Bought missiles are launched from the country menu.
+void test_missiles(gsg::WorldState world) {
+  const std::string data = GSG_DATA_ROOT_DIR;
+  world.forces().set_map(gsg::load_region_map(data + "/world/roster/region_geo.csv"));
+  const auto line = [](const std::vector<gsg::ui::CountryMenuEntry>& all, int which) {
+    const auto it = std::find_if(all.begin(), all.end(), [&](const auto& e) {
+      return e.action == k_launch_action + which;
+    });
+    return it == all.end() ? nullptr : &*it;
+  };
+  std::string mexican;
+  for (const auto& r : world.regions()) {
+    if (r.country == "MEX" && r.name == "Chihuahua") mexican = r.id;
+  }
+  expect(!mexican.empty(), "a region next to the player");
+  expect(!line(country_menu_entries(world, "MEX", mexican), 0), "no missiles, no line");
+  expect(gsg::add_to_arsenal(world, "USA", "smart_missiles", 3, true), "missiles arrive");
+  auto menu = country_menu_entries(world, "MEX", mexican);
+  expect(line(menu, 0) && !line(menu, 0)->enabled && line(menu, 0)->detail == "Only in war",
+         "in peace it says what they need");
+  expect(world.set_war("USA", "MEX", true), "war starts");
+  menu = country_menu_entries(world, "MEX", mexican);
+  expect(line(menu, 0) && line(menu, 0)->enabled &&
+             line(menu, 0)->detail == "At Chihuahua, 3 ready" && !line(menu, 1),
+         "in war they can be launched at the state clicked on");
+  menu = country_menu_entries(world, "MEX");
+  expect(!line(menu, 0)->enabled && line(menu, 0)->detail == "Right-click a state to aim",
+         "without a state it asks for one");
+  const auto reply = launch_from_menu(world, k_launch_action, mexican);
+  expect(reply.done && reply.text.starts_with("Hit ") &&
+             gsg::arsenal_sets(world, "USA", "smart_missiles") == 2,
+         "the launch says what it hit");
+
+  // An enemy on the player's own land can be aimed at too.
+  gsg::borders::LookupResult place;
+  place.found = place.has_region = true;
+  place.iso = "USA";
+  for (auto& r : world.regions()) {
+    if (r.country == "USA" && place.region_id.empty()) {
+      place.region_id = r.id;
+      expect(menu_country(world, place).empty(), "no menu for one's own land");
+      r.country = "MEX";
+    }
+  }
+  expect(menu_country(world, place) == "MEX", "unless the enemy holds it");
+}
+
 void test_market(gsg::WorldState world) {
   using Click = gsg::ui::MarketClick;
   using W = Click::What;
@@ -104,7 +153,10 @@ void test_market(gsg::WorldState world) {
          "a closed row does nothing");
   (void)world.set_stance("CAN", "USA", stance);
 
-  // Goods: one click moves them and the money.
+  // Goods: one click moves them and the money. The player is short of food.
+  for (auto& r : world.regions()) {
+    if (r.country == "USA") r.food /= 3.0;
+  }
   focus = {};
   (void)click_market(world, focus, {W::Aisle, static_cast<std::size_t>(MarketAisle::Goods)});
   expect(focus.aisle == MarketAisle::Goods, "an aisle is opened");
@@ -452,6 +504,12 @@ void test_start_screens() {
     const auto menu = build_main_menu(w, h);
     const auto* quit = menu.ui.find(menu.quit);
     expect(quit && (quit->bounds.y + quit->bounds.height) * scale <= h, "start menu fits");
+    expect(menu.resume == gsg::ui::k_invalid_id, "nothing to continue before a game");
+    const auto open = build_main_menu(w, h, /*game_open=*/true);
+    const auto* status = open.ui.find(open.status);
+    expect(open.ui.find(open.resume) && status &&
+               (status->bounds.y + status->bounds.height) * scale <= h,
+           "with a game open the menu offers Continue and still fits");
   }
   auto pick = build_country_select(1280, 720);
   std::vector<CountryChoice> choices;
@@ -683,6 +741,80 @@ void test_reputation(gsg::WorldState& world) {
          "the menu warns first");
 }
 
+/// Text the player has to read is whole, stays long enough, and leads somewhere.
+void test_messages(gsg::WorldState& world, const gsg::data::WorldData& roster) {
+  namespace ui = gsg::ui;
+  auto hud = ui::build_play_hud(1280, 720);
+  const auto text = [&](ui::WidgetId id) { return hud.ui.find(id)->text; };
+  const auto hidden = [&](ui::WidgetId id) {
+    return std::find(hud.content_hidden.begin(), hud.content_hidden.end(), id) !=
+           hud.content_hidden.end();
+  };
+
+  // At month speed a result used to go after a thirtieth of a second.
+  ui::SimTimeController time(gsg::CalendarDate{2026, 1, 1});
+  time.set_speed_days_per_second(ui::SimTimeController::k_speed_month);
+  time.resume();
+  refresh_top_bar(hud, world, time);
+  (void)hud.ui.set_label_text(hud.message_label, "Game saved");
+  refresh_top_bar(hud, world, time);
+  for (int day = 0; day < 90; ++day) time.finish_day();
+  refresh_top_bar(hud, world, time);
+  expect(text(hud.message_label) == "Game saved", "a message stays for seconds, not for a day");
+  for (int day = 0; day < 90; ++day) time.finish_day();
+  refresh_top_bar(hud, world, time);
+  expect(text(hud.message_label).empty(), "and then it goes");
+
+  // Every country's leader reads whole in the narrowest card.
+  const StatIndex none;
+  ui::set_play_tab(hud, ui::PlayTab::Globe);
+  for (const auto& c : roster.countries) {
+    std::optional<PlaceSelection> picked(std::in_place);
+    picked->place.found = true;
+    picked->place.iso = c.id;
+    refresh_country_card(hud, world, time, picked, roster, none, none);
+    ui::layout_play_hud(hud, 1280, 720);
+    for (const auto id : {hud.country.title, hud.country_note, hud.country_leader}) {
+      expect(!text(id).ends_with("..."), "cut off for " + c.name + ": " + text(id));
+    }
+  }
+
+  // The country card's buttons: the price of aid, and no aid to an enemy.
+  std::optional<PlaceSelection> france(std::in_place);
+  france->place.found = true;
+  france->place.iso = "FRA";
+  refresh_diplomacy(hud, world, france);
+  expect(!hidden(hud.aid_btn) && text(hud.aid_btn).starts_with("Send aid, $"),
+         "aid says what it costs");
+  (void)world.set_war("USA", "FRA", true);
+  refresh_diplomacy(hud, world, france);
+  expect(hidden(hud.aid_btn), "no aid to a country you fight");
+  (void)world.set_war("USA", "FRA", false);
+
+  // Laws say what happened, and why not.
+  auto& gov = world.find_country("USA")->government;
+  const auto before = gov;
+  const std::string law(gsg::law_catalogue()[0].name);
+  gov.political_capital = 10.0;
+  expect(change_law(world, 0) == law + " is now law", "a new law is announced");
+  expect(change_law(world, 1).ends_with("busy with the last change"), "a refusal gives its reason");
+  world.find_country("USA")->government = before;
+
+  // The tag beside the tabs leads to the page its news is about.
+  gsg::NuclearEvent found;
+  found.day = world.forces().day();
+  found.kind = gsg::NuclearEventKind::Exposed;
+  found.country = "FRA";
+  world.nuclear().events.push_back(found);
+  refresh_milestone_notice(hud, world);
+  expect(hud.notice_opens && hud.notice_opens->tab == ui::PlayTab::Diplomacy &&
+             hud.notice_opens->topic == ui::DiploTopic::Nuclear,
+         "nuclear news opens the nuclear topic");
+  world.nuclear().events.pop_back();
+  ui::set_notice(hud, "");
+  expect(!hud.notice_opens, "no tag, no link");
+}
+
 }  // namespace
 
 int main() {
@@ -705,11 +837,13 @@ int main() {
   test_country_menu(sim.world());
   test_reputation(sim.world());
   gsg::seed_starting_forces(sim.world());
+  test_missiles(sim.world());
   test_market(sim.world());
   test_offers(sim.world());
   test_politics_line(sim.world());
   (void)sim.world().seed_starting_programs({});
   test_peace_card(sim.world());
+  test_messages(sim.world(), *loaded.world);
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";
     return 1;

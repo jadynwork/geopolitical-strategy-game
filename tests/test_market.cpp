@@ -530,3 +530,114 @@ GSG_TEST(market_ai_countries_buy_the_better_design) {
   GSG_EXPECT(gsg::sets_wanted(world, "ccc", id) == 0);
   GSG_EXPECT(gsg::sets_wanted(world, "ccc", better.id) == 2);
 }
+
+// ------------------------------------------------- no free money
+
+GSG_TEST(market_goods_bought_cheap_cannot_be_sold_on) {
+  auto world = make_world();
+  // bbb is poor and has food to spare, ccc is rich and short of it.
+  world.regions()[1].gdp = 100.0;
+  world.regions()[2].gdp = 10000.0;
+  world.regions()[2].food /= 30.0;
+  world.regions()[0].food /= 3.0;
+  const auto food = gsg::DealGood::Food;
+  int bought = 0;
+  while (bought < 50 && gsg::resource_deal_open(world, "bbb", "aaa", food)) {
+    GSG_EXPECT(gsg::carry_out_deal(world, "bbb", "aaa", food));
+    ++bought;
+  }
+  GSG_EXPECT(bought > 0);
+  // Buying stops where selling starts, so what came in stays in.
+  GSG_EXPECT(!gsg::resource_deal_open(world, "aaa", "ccc", food));
+}
+
+GSG_TEST(market_used_sets_sell_for_less_than_new_ones_cost) {
+  auto world = make_arms_world();
+  world.find_country("ccc")->treasury = 1.0e12;
+  (void)gsg::form_alliance(world, "aaa", "bbb");
+  const auto bought = gsg::gear_sellers(world, "aaa", k_item)[0];
+  GSG_EXPECT(gsg::order_gear(world, "bbb", "aaa", k_item));
+  run_market_to(world, bought.days);
+  // From the best buying terms to the best selling ones: still a loss.
+  const auto buyers = gsg::gear_buyers(world, "aaa", k_item);
+  const auto sold = std::find_if(buyers.begin(), buyers.end(), [](const auto& q) { return q.buyer == "ccc"; });
+  GSG_EXPECT(sold != buyers.end() && sold->block == MarketBlock::None);
+  GSG_EXPECT(sold->terms == MarketTerms::Basic);
+  GSG_EXPECT(sold->price_musd / sold->sets < bought.price_musd / bought.sets);
+}
+
+GSG_TEST(market_ai_buyers_keep_a_reserve_whoever_sells) {
+  auto world = make_arms_world();
+  world.set_player_country("bbb");
+  const double per = gsg::money_per_musd(world, "ccc");
+  const auto price = gsg::gear_buyers(world, "bbb", k_item)[0].price_musd;
+  world.find_country("ccc")->treasury = 2.0 * price * per;
+  MarketBlock block = MarketBlock::None;
+  GSG_EXPECT(!gsg::order_gear(world, "bbb", "ccc", k_item, &block));
+  GSG_EXPECT(block == MarketBlock::BuyerBroke);
+  world.find_country("ccc")->treasury = 1.01 * MarketParams::k_ai_hire_reserve * price * per;
+  GSG_EXPECT(gsg::order_gear(world, "bbb", "ccc", k_item, &block));
+}
+
+GSG_TEST(market_trainers_are_one_company_at_a_time) {
+  auto world = make_arms_world();
+  (void)world.set_trade_pact("aaa", "ccc", true);
+  (void)world.set_trade_pact("aaa", "ddd", true);
+  for (auto& c : world.forces().companies()) c.experience = c.owner == "aaa" ? 0.1 : 0.4;
+  world.forces().companies()[0].experience = 0.3; // the only one that can teach
+  for (const char* id : {"ccc", "ddd"}) {
+    world.find_country(id)->treasury = 1.0e12;
+    for (auto& c : world.forces().companies()) {
+      if (c.owner == id) c.experience = 0.05;
+    }
+  }
+  const auto teacher = gsg::trainer_company(world, "aaa");
+  GSG_EXPECT(teacher == world.forces().companies()[0].id);
+  GSG_EXPECT(gsg::hire_trainers(world, "aaa", "ccc"));
+  GSG_EXPECT(world.forces().find_company(teacher)->training_days == MarketParams::k_trainer_days);
+  GSG_EXPECT(!gsg::hire_trainers(world, "aaa", "ddd"));
+  world.forces().find_company(teacher)->training_days = 0;
+  GSG_EXPECT(gsg::hire_trainers(world, "aaa", "ddd"));
+}
+
+GSG_TEST(market_calling_a_company_home_returns_the_unused_fee) {
+  auto world = make_world();
+  (void)world.set_trade_pact("aaa", "bbb", true);
+  const auto quote = gsg::hire_quotes(world, "aaa", CompanyRole::Infantry)[0];
+  GSG_EXPECT(gsg::hire_company(world, "aaa", quote.company));
+  const double paid = world.find_country("aaa")->treasury;
+  (void)world.set_sanction("bbb", "aaa", true);
+  set_day(world, MarketParams::k_hire_days / 4);
+  gsg::apply_market_day(world);
+  GSG_EXPECT(world.market().hired.empty());
+  const double back = (world.find_country("aaa")->treasury - paid) / gsg::money_per_musd(world, "aaa");
+  GSG_EXPECT(std::abs(back - 0.75 * quote.fee_musd) < 1e-6 * quote.fee_musd);
+}
+
+GSG_TEST(market_a_licence_is_for_its_own_design_only) {
+  auto world = make_arms_world(); // ccc's own industry builds nothing modern
+  GSG_EXPECT(gsg::modern_capacity(world, "ccc") == 0);
+  GSG_EXPECT(gsg::grant_licence(world, "ccc", "smart_missiles"));
+  GSG_EXPECT(gsg::sets_buildable(world, "ccc", *gsg::find_equipment("smart_missiles")) == 4);
+  GSG_EXPECT(!gsg::can_make(world, "ccc", "modern_tanks"));
+  GSG_EXPECT(gsg::sets_buildable(world, "ccc", *gsg::find_equipment("modern_tanks")) == 0);
+  // It leaves a country with industry as much room for the rest as before.
+  const auto& tanks = *gsg::find_equipment("modern_tanks");
+  const int before = gsg::sets_buildable(world, "bbb", tanks);
+  GSG_EXPECT(gsg::grant_licence(world, "bbb", "smart_missiles"));
+  GSG_EXPECT(gsg::sets_buildable(world, "bbb", tanks) == before);
+  (void)gsg::add_to_arsenal(world, "bbb", "smart_missiles", 3);
+  GSG_EXPECT(gsg::sets_buildable(world, "bbb", tanks) == before);
+}
+
+GSG_TEST(market_poor_sellers_are_not_paid_at_a_rich_countrys_level) {
+  auto world = make_world();
+  world.regions()[1].food /= 3.0; // bbb is rich and short of food
+  world.regions()[1].gdp = 1000.0 * world.regions()[0].gdp;
+  const auto deal = gsg::plan_resource_deal(world, "aaa", "bbb", gsg::DealGood::Food);
+  // A month of food for as many people is worth this much at home.
+  const double days = deal.quantity / gsg::daily_use_of(world, "aaa", gsg::DealGood::Food);
+  const double home = world.regions()[0].gdp * gsg::DiplomacyParams::k_food_gdp_share * days / 365.0;
+  GSG_EXPECT(days > 0.0);
+  GSG_EXPECT(std::abs(deal.proceeds - gsg::DiplomacyParams::k_deal_seller_max_markup * home) < 1e-6 * home);
+}

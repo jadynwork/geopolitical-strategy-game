@@ -269,7 +269,7 @@ void place_globe_page(PlayHud& hud, int x, int y, int w) {
   auto& ui = hud.ui;
   const int band = heading_band();
   const int cell = gsg::text::cell_height();
-  const WidgetId notes[] = {hud.country_note, hud.country_politics};
+  const WidgetId notes[] = {hud.country_note, hud.country_leader, hud.country_politics};
   int extra = 0;
   for (const WidgetId id : notes) {
     extra += has_text(ui, id) ? k_text_line : 0;
@@ -853,7 +853,7 @@ void place_top_bar(PlayHud& hud, int width) {
   const int text_y = k_top_margin + (k_top_h - cell) / 2;
   const int btn_y = k_top_margin + (k_top_h - k_btn_h) / 2;
 
-  // Right side, from the edge inward: Menu, Save, speeds, Pause, date. Fixed
+  // Right side, from the edge inward: Menu, Help, Save, speeds, Pause, date. Fixed
   // slots, so a longer date or "Paused" cannot push into a button.
   int right = k_margin + bar_w - k_pad;
   const auto place_btn = [&](WidgetId id, int w, int gap) {
@@ -862,6 +862,7 @@ void place_top_bar(PlayHud& hud, int width) {
     right -= gap;
   };
   place_btn(hud.menu_btn, 56, 4);
+  place_btn(hud.help_btn, 50, 4);
   place_btn(hud.save_btn, 52, 16);
   place_btn(hud.speed_month_btn, 54, 2);
   place_btn(hud.speed_week_btn, 50, 2);
@@ -873,25 +874,30 @@ void place_top_bar(PlayHud& hud, int width) {
   (void)ui.set_bounds(hud.date_label, {right, text_y, 0, 0});
   right -= 16;
 
-  // Left side: the player's country, then the key figures. The name gives way
-  // when a small window is short of room.
+  // Left side: the player's country, then the key figures. In a small window
+  // the space between the figures gives way first, then the name.
   int x = k_margin + k_pad;
   (void)ui.set_bounds(hud.player_swatch,
                       {x, text_y + (cell - k_swatch_h) / 2, k_swatch_w, k_swatch_h});
   x += k_swatch_w + 8;
   constexpr int k_stat_icon = 18;
-  constexpr int k_stat_gap = 18;
   // The name sits under its number, so it only costs room when it is wider.
   const auto stat_w = [&](const TopStat& s) {
     return std::max(text_width(ui, s.value) + 4 + cell, text_width(ui, s.name));
   };
   int stats_w = 0;
   for (const TopStat& s : hud.top_stats) {
-    stats_w += k_stat_icon + 7 + stat_w(s) + k_stat_gap;
+    stats_w += k_stat_icon + 7 + stat_w(s);
   }
-  fit_label(ui, hud.player_label, std::max(40, right - stats_w - 6 - x));
+  constexpr int k_name_gap = 24;
+  const int gaps = static_cast<int>(hud.top_stats.size()) - 1;
+  const int spare =
+      right - x - text_width(ui, hud.player_label) - k_name_gap - stats_w;
+  const int stat_gap = std::clamp(spare / std::max(1, gaps), 8, 18);
+  fit_label(ui, hud.player_label,
+            std::max(40, right - x - k_name_gap - stats_w - gaps * stat_gap));
   (void)ui.set_bounds(hud.player_label, {x, text_y, 0, 0});
-  x += text_width(ui, hud.player_label) + 24;
+  x += text_width(ui, hud.player_label) + k_name_gap;
   for (const TopStat& s : hud.top_stats) {
     place_icon(ui, s.icon, x, k_top_margin + (k_top_h - k_stat_icon) / 2, k_stat_icon);
     x += k_stat_icon + 7;
@@ -904,7 +910,7 @@ void place_top_bar(PlayHud& hud, int width) {
     if (trend && trend->bounds.height > 0) {
       place_icon(ui, s.trend, x + text_width(ui, s.value) + 4, value_y + (value_h - cell) / 2, cell);
     }
-    x += stat_w(s) + k_stat_gap;
+    x += stat_w(s) + stat_gap;
   }
 }
 
@@ -1186,6 +1192,7 @@ void set_region_card(PlayHud& hud, bool on) {
 }
 
 void set_notice(PlayHud& hud, std::string_view text, TextStyle tone) {
+  hud.notice_opens.reset();
   (void)hud.ui.set_label_text(hud.notice_label, std::string(text));
   (void)hud.ui.set_label_style(hud.notice_icon,
                                tone == TextStyle::Warning ? tone : TextStyle::Heading);
@@ -1500,6 +1507,7 @@ PlayHud build_play_hud(int width, int height) {
   hud.speed_week_btn = button("Week");
   hud.speed_month_btn = button("Month");
   hud.save_btn = button("Save");
+  hud.help_btn = button("Help");
   hud.menu_btn = button("Menu");
 
   static constexpr std::pair<const char*, Icon> k_tabs[] = {
@@ -1515,7 +1523,7 @@ PlayHud build_play_hud(int width, int height) {
       w->has_icon = true;
     }
   }
-  hud.message_label = label("", TextStyle::Muted);
+  hud.message_label = label("");
   hud.notice_panel = panel();
   (void)ui.set_fill(hud.notice_panel, 84, 66, 22, 255);
   hud.notice_icon = icon(Icon::Flag, TextStyle::Warning);
@@ -1535,6 +1543,7 @@ PlayHud build_play_hud(int width, int height) {
   std::erase(made, hud.country.icon);  // the flag swatch takes its place
   hud.country_swatch = swatch();
   hud.country_note = label("", TextStyle::Muted);
+  hud.country_leader = label("", TextStyle::Muted);
   hud.country_politics = label("");
   hud.region = card("-", Icon::Flag, 1, {{Icon::Users, "People"}}, {"Unrest"});
   hud.back_to_player_btn = button("Back");
@@ -1586,7 +1595,7 @@ PlayHud build_play_hud(int width, int height) {
   hud.military.push_back(card("Forces", Icon::Shield, 2,
                               {{Icon::Users, "Companies"},
                                {Icon::Coins, "Companies cost a year"},
-                               {Icon::Cash, "Military budget"},
+                               {Icon::Cash, "Army budget a year"},
                                {Icon::Target, "Defence with allies"},
                                {Icon::TrendingUp, "Experience of recruits"},
                                {Icon::Flag, "Busy keeping order"},
@@ -1609,8 +1618,8 @@ PlayHud build_play_hud(int width, int height) {
 
   // Under the market: goods in and out, and how safe the supply chains are.
   hud.trade.push_back(card("Your trade", Icon::ArrowsExchange, 4,
-                           {{Icon::TrendingUp, "Exports"},
-                            {Icon::Package, "Imports"},
+                           {{Icon::TrendingUp, "Exports a year"},
+                            {Icon::Package, "Imports a year"},
                             {Icon::Factory, "Factory supplies"},
                             {Icon::Shield, "Can switch supplier"}},
                            {}));

@@ -15,7 +15,8 @@ rasterizer are written in this repo.
 
 ## What you can do now
 
-- **Start a game.** Main menu with New Game, Load Game and Quit. New Game opens
+- **Start a game.** Main menu with New Game, Load Game and Quit, and
+  Continue while a game is open. New Game opens
   a searchable country list; pick one and you start on your country.
 - **The globe.** A DirectX 12 globe with real colour and elevation, country
   borders and first-level region borders (`R`), and a sun and planets behind
@@ -49,6 +50,9 @@ rasterizer are written in this repo.
   licences to build a design, trainers, and whole companies for hire. Who deals
   with you and at what price depends on your relations, and a seller you fall
   out with stops sending spare parts. AI countries trade on the same rules.
+- **Missiles you can fire.** Spare Smart missiles and Guided rockets are launched
+  in a war: right-click a state the enemy holds. Smart missiles hit its troops,
+  rockets reach further and wreck the state itself.
 - **Trade between countries.** Trade agreements pay both treasuries and warm
   relations every day; one-off government deals sell or buy food, energy and
   materials and add goodwill. Money that crosses a border keeps its dollar value.
@@ -121,10 +125,10 @@ On the map:
 | `C` / `G` | Raise a company / resource sites |
 | `D` | Show or hide the policy and diplomacy panels |
 | `V` | Tactical view of the region in view |
-| `H` | Show or hide the controls list |
+| `H` | Show or hide the controls list (also the Help button) |
 | `S` | Save |
-| `Esc` | Close a card, leave the region view, then back to the menu |
-| `X` | Quit |
+| `Esc` | Back one step: close a card, return to the map, leave the region view, then the menu, where Continue goes back to the game |
+| `X` | Quit (press twice during a game) |
 
 In battle: wheel to zoom, drag to pan, `Q` / `E` to rotate, `Tab` for the
 next soldier, `C` to centre on the squad, `Enter` to end the turn or skip

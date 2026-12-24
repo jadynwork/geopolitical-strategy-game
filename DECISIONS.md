@@ -967,8 +967,9 @@ the second.
 - **Three traits, few points.** A design is a tank, carrier, artillery piece or
   scout car with 1 to 5 points each in firepower, armor and speed. Nine points
   make the ordinary vehicle of its generation. Each point more or less moves one
-  trait by 15% (speed 12%) and the price by 10%, so the choice is what to give
-  up, or how much to save.
+  trait by 15% (speed 12%). A point more costs 10%, a point less saves 5%, so the
+  choice is what to give up, or how much to save. At 10% both ways a stripped-down
+  modern tank beat the standard one and cost less. Build time follows the price.
 - **Research opens generations.** Weapons research is the research level plus a
   part for industry and size. It opens modern designs at 0.45, which the USA,
   China, South Korea and Germany have at the start, and next-generation ones at
@@ -1179,3 +1180,22 @@ test machine without a graphics card.
   lowers their priority on Windows.
 
 Reopen if single frames in the region view still take more than 50 ms on a player's PC.
+
+## D-070: Bought missiles can be launched (2026-12-24)
+
+Jadyn bought missiles on the market and could not launch them: Smart missiles and
+Guided rockets were only equipment for a company's platoons. Spare sets can now be
+fired (`gsg/sim/missiles.hpp`). The numbers are a proposal, in `MissileParams`.
+
+- **From the map.** In a war, right-click a state the enemy holds. The menu has a line
+  for each missile the player owns, and says why when it can't be launched.
+- **Smart missiles hit troops.** The strongest enemy company in the state loses a fifth
+  of its men and vehicles, or the garrison does where no company stands. They reach
+  400 km, from a region the player holds or one of the player's companies.
+- **Guided rockets wreck the state,** its output and infrastructure, and tire the enemy
+  of the war. They reach 1,200 km.
+- **One set, one launch.** A neighbouring state is always in reach. Missiles never wipe
+  a company out and do less to ruins, so ground still has to be taken by troops.
+
+AI countries don't launch any yet. Nuclear strikes (D-052) stay separate. The save
+format is unchanged: the depots, losses and damage were in it already.
