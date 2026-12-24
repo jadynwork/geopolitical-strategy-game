@@ -5,6 +5,7 @@ add_executable(gsg_tests
   test_determinism.cpp
   test_day_runner.cpp
   test_save_load.cpp
+  test_old_saves.cpp
   test_world_state.cpp
   test_economy.cpp
   test_economy_pass.cpp
@@ -106,6 +107,9 @@ set_tests_properties(gsg_tests PROPERTIES
 )
 # Same folder as a fallback for running gsg_tests directly, outside ctest.
 target_compile_definitions(gsg_tests PRIVATE "GSG_DEFAULT_DATA_ROOT=\"${GSG_DATA_ROOT}\"")
+
+target_compile_definitions(gsg_tests PRIVATE
+  "GSG_OLD_SAVES_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/saves\"")
 
 # Statistics pipeline (data/world/statistics): fixture tests and validation of
 # the committed indicators.csv. Python 3 standard library only; skipped when no

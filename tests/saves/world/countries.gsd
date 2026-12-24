@@ -1,0 +1,43 @@
+# Three real countries cut out of data/world/roster for tests.
+
+[country]
+id = EST
+name = Estonia
+iso2 = EE
+capital_region = EST_harju_maakond
+corruption = 0.2400
+debt = 659.2818
+inflation = 0.0300
+tax_revenue_share = 0.2267
+government = parliamentary_republic
+leader = Kristen Michal (Prime Minister)
+active_personnel = 7000
+military_gdp_share = 0.0337
+
+[country]
+id = NLD
+name = Netherlands
+iso2 = NL
+capital_region = NLD_zuid_holland
+corruption = 0.2200
+debt = 2330.1610
+inflation = 0.0290
+tax_revenue_share = 0.2528
+government = constitutional_monarchy
+leader = Rob Jetten (Prime Minister)
+active_personnel = 41000
+military_gdp_share = 0.0219
+
+[country]
+id = SAU
+name = Saudi Arabia
+iso2 = SA
+capital_region = SAU_riyadh_region
+corruption = 0.4300
+debt = 851.6103
+inflation = 0.0190
+tax_revenue_share = 0.0809
+government = absolute_monarchy
+leader = Mohammed bin Salman (Crown Prince)
+active_personnel = 282000
+military_gdp_share = 0.0648

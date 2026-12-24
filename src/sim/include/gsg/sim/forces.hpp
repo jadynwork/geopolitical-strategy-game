@@ -49,6 +49,7 @@ enum class Terrain : std::uint8_t { Plains = 0, Urban, Desert, Forest, Mountain,
 /// Defender multiplier in an engagement (urban and mountains favour defence).
 [[nodiscard]] double terrain_defense_factor(Terrain terrain) noexcept;
 
+/// Saved by position: add new kinds at the end, before Count.
 enum class ResourceKind : std::uint8_t { Oil = 0, Gas, Minerals, Farmland, Timber, Count };
 inline constexpr std::size_t k_resource_kind_count = static_cast<std::size_t>(ResourceKind::Count);
 
@@ -102,6 +103,7 @@ void add_region_towns(RegionMap& map, std::string_view csv_text);
 
 // ---------------------------------------------------------------- units
 
+/// Saved by position: add new kinds at the end, before Count.
 enum class UnitKind : std::uint8_t {
   Rifle = 0,   // rifle platoon
   Mechanized,  // mechanized infantry platoon with IFVs
