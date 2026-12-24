@@ -35,7 +35,7 @@
 
 namespace gsg::game {
 
-MainMenuUi build_main_menu(int width, int height) {
+MainMenuUi build_main_menu(int width, int height, bool game_open) {
   MainMenuUi menu;
   menu.ui.set_scale(gsg::ui::scale_for_window(width, height));
   // One pixel over, so a rounded-down size leaves no gap at the edges.
@@ -47,7 +47,8 @@ MainMenuUi build_main_menu(int width, int height) {
   constexpr int k_pitch = k_button_h + 12;
   const int cell = gsg::text::cell_height();
   const int name_h = gsg::text::cell_height(k_name_px);
-  const int total = name_h + 14 + cell + 40 + 3 * k_pitch + 10 + cell;
+  const int buttons = game_open ? 4 : 3;
+  const int total = name_h + 14 + cell + 40 + buttons * k_pitch + 10 + cell;
   int y = std::max(24, (full_h - total) / 2);
 
   const auto backdrop = menu.ui.add_panel({0, 0, full_w, full_h}, 0);
@@ -70,20 +71,23 @@ MainMenuUi build_main_menu(int width, int height) {
     y += k_pitch;
     return id;
   };
+  if (game_open) {
+    menu.resume = button("Continue");
+  }
   menu.new_game = button("New Game");
   menu.load_game = button("Load Game");
   menu.quit = button("Quit");
   // Status doubles as the place for load or save messages.
   menu.status = menu.ui.add_label(x, y + 10, "Build 1.0", 11, gsg::ui::TextStyle::Muted);
   // The main action is drawn in the accent colour.
-  if (auto* start = menu.ui.find(menu.new_game)) {
+  if (auto* start = menu.ui.find(game_open ? menu.resume : menu.new_game)) {
     start->selected = true;
   }
   return menu;
 }
 
-void layout_main_menu(MainMenuUi& menu, int width, int height) {
-  menu = build_main_menu(width, height);
+void layout_main_menu(MainMenuUi& menu, int width, int height, bool game_open) {
+  menu = build_main_menu(width, height, game_open);
 }
 
 CountrySelectUi build_country_select(int width, int height) {

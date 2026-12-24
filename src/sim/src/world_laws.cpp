@@ -106,6 +106,17 @@ LawError WorldState::repeal_law(std::string_view country_id, std::string_view la
   return repeal_on(c->government, *law, c->inertia.mass, c->inertia.institutional_trust);
 }
 
+double political_capital_regen(const CountryState& c) noexcept {
+  // Fix log item 20: backed by the elites, a government builds capital faster.
+  const double elites =
+      c.politics.seeded
+          ? (PoliticsParams::k_capital_elite_floor + elite_support(c.politics)) *
+                (c.politics.opposition_days > 0 ? PoliticsParams::k_opposition_regen : 1.0)
+          : 1.0;
+  return LawParams::k_capital_regen * (0.5 + clamp01(c.approval)) *
+         (0.5 + clamp01(c.inertia.institutional_trust)) * elites;
+}
+
 void WorldState::apply_laws_day() noexcept {
   const OwnedRegions owned_regions(countries_, regions_);
   for (auto& c : countries_) {
@@ -120,17 +131,7 @@ void WorldState::apply_laws_day() noexcept {
       }
     }
     if (c.inertia.seeded) {
-      // Fix log item 20: backed by the elites, a government builds capital
-      // faster.
-      const double elites =
-          c.politics.seeded
-              ? (PoliticsParams::k_capital_elite_floor + elite_support(c.politics)) *
-                    (c.politics.opposition_days > 0 ? PoliticsParams::k_opposition_regen : 1.0)
-              : 1.0;
-      add_political_capital(g,
-                            LawParams::k_capital_regen * (0.5 + clamp01(c.approval)) *
-                                (0.5 + clamp01(c.inertia.institutional_trust)) * elites,
-                            LawParams::k_capital_cap);
+      add_political_capital(g, political_capital_regen(c), LawParams::k_capital_cap);
     }
     if (g.adopted.empty() && g.days_since_change == GovernmentState::k_no_change) {
       continue;

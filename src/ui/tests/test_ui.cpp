@@ -143,7 +143,7 @@ bool inside_widget(const gsg::ui::Widget* panel, const gsg::ui::Widget* child) {
 void test_controls_legend_toggle() {
   gsg::ui::Ui ui;
   gsg::ui::ControlsLegend legend;
-  gsg::ui::build_controls_legend(ui, legend, /*width=*/640, /*height=*/360);
+  gsg::ui::build_controls_legend(ui, legend, /*width=*/1280, /*height=*/720);
 
   expect(legend.panel != gsg::ui::k_invalid_id, "legend panel created");
   expect(legend.keys.size() == legend.labels.size(), "key and action pairs");
@@ -157,9 +157,9 @@ void test_controls_legend_toggle() {
   expect(first_key && !first_key->visible, "keys hidden until H");
   expect(first_action && !first_action->visible, "actions hidden until H");
 
-  // Bottom-right, clear of a top-left status panel.
-  expect(panel->bounds.x > 280, "legend panel is right of status width");
-  expect(panel->bounds.y > 92, "legend panel is below status height");
+  // Bottom-right, clear of the left column and of the tab bar.
+  expect(panel->bounds.x > 460, "legend panel is right of the page's left column");
+  expect(panel->bounds.y > 92, "legend panel is below the tab bar");
 
   const bool after_show = gsg::ui::toggle_controls_legend(ui, legend);
   expect(after_show && legend.visible, "H shows the legend");

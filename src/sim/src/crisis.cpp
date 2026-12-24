@@ -323,9 +323,9 @@ std::vector<CrisisOption> crisis_options(const WorldState& world, std::string_vi
   if (actor != crisis.target) {
     std::string fighting;
     if (world.at_war(actor, crisis.aggressor)) {
-      fighting = "You are at war with " + name_of(world, crisis.aggressor);
+      fighting = "At war with " + name_of(world, crisis.aggressor);
     } else if (world.at_war(actor, crisis.target)) {
-      fighting = "You are at war with " + name_of(world, crisis.target);
+      fighting = "At war with " + name_of(world, crisis.target);
     }
     std::string mediate_no = fighting;
     if (mediate_no.empty() && world.relation_between(actor, crisis.aggressor) <=

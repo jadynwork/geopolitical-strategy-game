@@ -174,7 +174,9 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
     show_page_charts(hud, player_graphs, cause_panels,
                      framebuffer.width());
     gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-    draw_player_graphs(framebuffer, hud.ui, player_graphs);
+    if (!legend.visible) {
+      draw_player_graphs(framebuffer, hud.ui, player_graphs);  // they would cover the list
+    }
     renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
                           framebuffer.height());
     borders_need_refresh = true;
@@ -253,9 +255,11 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
                         war_time());
     }
     gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-    draw_player_graphs(framebuffer, hud.ui, player_graphs);
+    if (!legend.visible) {
+      draw_player_graphs(framebuffer, hud.ui, player_graphs);  // they would cover the list
+    }
     // A pop-up takes the war room cards' place while it is open.
-    if (war_layer && !hud.country_menu.open && !hud.decision.open) {
+    if (war_layer && !hud.country_menu.open && !hud.decision.open && !legend.visible) {
       warroom.paint_panels(framebuffer, sim.world());
     }
 
@@ -284,9 +288,11 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
                         war_time());
     }
     gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-    draw_player_graphs(framebuffer, hud.ui, player_graphs);
+    if (!legend.visible) {
+      draw_player_graphs(framebuffer, hud.ui, player_graphs);  // they would cover the list
+    }
     // A pop-up takes the war room cards' place while it is open.
-    if (war_layer && !hud.country_menu.open && !hud.decision.open) {
+    if (war_layer && !hud.country_menu.open && !hud.decision.open && !legend.visible) {
       warroom.paint_panels(framebuffer, sim.world());
     }
     if (update_borders) {

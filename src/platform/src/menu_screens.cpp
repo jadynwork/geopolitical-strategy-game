@@ -13,7 +13,9 @@ void GameApp::update_main_menu(const PointerFrame& pointer) {
   if (pointer.click) {
     const auto hit =
         main_menu.ui.hit_test(pointer.click_x, pointer.click_y);
-    if (hit == main_menu.new_game) {
+    if (game_open && hit == main_menu.resume) {
+      resume_game();
+    } else if (hit == main_menu.new_game) {
       screen = AppScreen::CountrySelect;
       country_page = 0;
       country_query.clear();
@@ -127,6 +129,8 @@ namespace {
 void GameApp::start_new_game_with_country(const CountryChoice& choice) {
   gsg::SimulationConfig cfg{};
   cfg.start_paused = true;
+  game_open = false;
+  saved_on.reset();
   sim = gsg::Simulation{cfg};
   sim.load_world_data(roster);
   {
@@ -144,7 +148,7 @@ void GameApp::start_new_game_with_country(const CountryChoice& choice) {
   if (!sim.world().set_player_country(choice.id)) {
     menu_status = "Could not set player country.";
     screen = AppScreen::MainMenu;
-    layout_main_menu(main_menu, window.width(), window.height());
+    layout_main_menu(main_menu, window.width(), window.height(), game_open);
     (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
     dirty = true;
     return;
@@ -169,19 +173,21 @@ void GameApp::try_load_game() {
   try {
     gsg::SimulationConfig cfg{};
     cfg.start_paused = true;
-    sim = gsg::Simulation{cfg};
-    gsg::load_simulation(sim, k_save_path);
-    attach_forces();
-    // A save from an earlier build gets what the game has gained since.
-    (void)sim.world().fill_in_older_save(roster, load_stat_rows(), region_map.get());
-    if (sim.world().player_country().empty()) {
+    // Loaded beside the open game, so a bad file does not cost the player it.
+    gsg::Simulation loaded{cfg};
+    gsg::load_simulation(loaded, k_save_path);
+    if (loaded.world().player_country().empty()) {
       menu_status = "Save has no player country.";
       (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
       dirty = true;
       return;
     }
+    sim = std::move(loaded);
+    attach_forces();
+    // A save from an earlier build gets what the game has gained since.
+    (void)sim.world().fill_in_older_save(roster, load_stat_rows(), region_map.get());
+    saved_on = sim.clock().current_date();
     enter_playing();
-    menu_status = "Loaded gsg_save.txt";
   } catch (const std::exception& ex) {
     menu_status = std::string("Load failed: ") + ex.what();
     if (menu_status.size() > 48) {
@@ -192,11 +198,28 @@ void GameApp::try_load_game() {
   }
 }
 
+std::string GameApp::saved_text() const {
+  return saved_on ? "Last saved " + format_date(*saved_on) : "This game is not saved";
+}
+
+void GameApp::resume_game() {
+  screen = AppScreen::Playing;
+  const auto& player_id = sim.world().player_country();
+  if (const auto center = country_center_direction(places, player_id)) {
+    selection = player_selection(*center, player_id, sim.world());
+  }
+  space_backdrop_dirty = true;
+  borders_need_refresh = true;
+  dirty = true;
+}
+
 void GameApp::return_to_menu() {
   day_runner.abandon();
   screen = AppScreen::MainMenu;
-  menu_status = "Build 1.0";
-  layout_main_menu(main_menu, window.width(), window.height());
+  // The game waits behind the menu; Continue goes back to it.
+  sim_time.pause();
+  menu_status = game_open ? saved_text() : "Build 1.0";
+  layout_main_menu(main_menu, window.width(), window.height(), game_open);
   (void)main_menu.ui.set_label_text(main_menu.status, menu_status);
   selection = std::nullopt;
   grab_point.reset();

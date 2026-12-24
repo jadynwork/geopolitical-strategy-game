@@ -16,6 +16,7 @@
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/market.hpp"
+#include "gsg/sim/missiles.hpp"
 #include "gsg/sim/offers.hpp"
 #include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/reputation.hpp"
@@ -209,6 +210,13 @@ std::vector<TuningEntry> build() {
       {"EspionageParams.k_traced_relation_quiet", &EspionageParams::k_traced_relation_quiet},
       {"EspionageParams.k_traced_relation_loud", &EspionageParams::k_traced_relation_loud},
       {"EspionageParams.k_ai_relation", &EspionageParams::k_ai_relation},
+      {"MissileParams.k_smart_range_km", &MissileParams::k_smart_range_km},
+      {"MissileParams.k_rocket_range_km", &MissileParams::k_rocket_range_km},
+      {"MissileParams.k_smart_losses", &MissileParams::k_smart_losses},
+      {"MissileParams.k_rocket_losses", &MissileParams::k_rocket_losses},
+      {"MissileParams.k_smart_damage", &MissileParams::k_smart_damage},
+      {"MissileParams.k_rocket_damage", &MissileParams::k_rocket_damage},
+      {"MissileParams.k_killed_share", &MissileParams::k_killed_share},
       {"NuclearParams.k_shield_half", &NuclearParams::k_shield_half},
       {"NuclearParams.k_umbrella", &NuclearParams::k_umbrella},
       {"NuclearParams.k_warning_shield", &NuclearParams::k_warning_shield},

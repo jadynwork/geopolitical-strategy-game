@@ -1179,3 +1179,22 @@ test machine without a graphics card.
   lowers their priority on Windows.
 
 Reopen if single frames in the region view still take more than 50 ms on a player's PC.
+
+## D-070: Bought missiles can be launched (2026-12-24)
+
+Jadyn bought missiles on the market and could not launch them: Smart missiles and
+Guided rockets were only equipment for a company's platoons. Spare sets can now be
+fired (`gsg/sim/missiles.hpp`). The numbers are a proposal, in `MissileParams`.
+
+- **From the map.** In a war, right-click a state the enemy holds. The menu has a line
+  for each missile the player owns, and says why when it can't be launched.
+- **Smart missiles hit troops.** The strongest enemy company in the state loses a fifth
+  of its men and vehicles, or the garrison does where no company stands. They reach
+  400 km, from a region the player holds or one of the player's companies.
+- **Guided rockets wreck the state,** its output and infrastructure, and tire the enemy
+  of the war. They reach 1,200 km.
+- **One set, one launch.** A neighbouring state is always in reach. Missiles never wipe
+  a company out and do less to ruins, so ground still has to be taken by troops.
+
+AI countries don't launch any yet. Nuclear strikes (D-052) stay separate. The save
+format is unchanged: the depots, losses and damage were in it already.

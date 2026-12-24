@@ -10,6 +10,10 @@ namespace gsg::app {
 void GameApp::enter_playing() {
   day_runner.abandon();
   screen = AppScreen::Playing;
+  game_open = true;
+  quit_asked.reset();
+  (void)hud.ui.set_label_text(hud.message_label, "");
+  diplo_reply = {};
   selection = std::nullopt;
   crisis_focus = {};
   market_focus = {};
@@ -69,7 +73,7 @@ void GameApp::refresh_playing_labels() {
                             ? find_sim_country(sim.world(), selection->place.iso)
                             : nullptr;
     if (shown && shown->id == diplo_reply.target &&
-        sim.world().forces().day() <= diplo_reply.day + 30) {
+        sim.world().forces().day() <= diplo_reply.day + 90) {
       (void)hud.ui.set_label_text(hud.diplo_status, diplo_reply.text);
     } else {
       diplo_reply.text.clear();
@@ -96,7 +100,8 @@ void GameApp::try_save_game() {
   try {
     sync_sim_from_sim_time(sim, sim_time);
     gsg::save_simulation(sim, k_save_path);
-    (void)hud.ui.set_label_text(hud.message_label, "Saved gsg_save.txt");
+    saved_on = sim.clock().current_date();
+    (void)hud.ui.set_label_text(hud.message_label, "Game saved");
   } catch (const std::exception& ex) {
     (void)hud.ui.set_label_text(hud.message_label,
                                std::string("Save failed: ") + ex.what());
@@ -117,8 +122,13 @@ void GameApp::show_country_menu(const std::string& target_id, int mx, int my) {
   gsg::ui::open_country_menu(hud, mx, my, window.width(), window.height(), target_id,
                              display_or_id(target->name, target->id),
                              country_menu_summary(sim.world(), target_id),
-                             country_menu_entries(sim.world(), target_id));
+                             country_menu_entries(sim.world(), target_id, selected_region()));
   dirty = true;
+}
+
+// The state or province last clicked on, empty for none.
+std::string GameApp::selected_region() const {
+  return selection && selection->place.has_region ? selection->place.region_id : std::string();
 }
 
 // Same place, fresh numbers (after an action or a new day).
@@ -199,18 +209,6 @@ bool GameApp::update_playing(const KeyFrame& keys, const PointerFrame& pointer, 
     (void)day_runner.start(sim);
   }
 
-  // B starts a sample engagement (debug entry until the companies
-  // layer raises real ones).
-  if (keys.had_input && keys.pressed.find('B') != std::string::npos) {
-    ++battle_counter;
-    auto setup = gsg::tactical::make_sample_setup(
-        static_cast<std::uint64_t>(sim.clock().day_index()) * 131ULL + battle_counter);
-    battle = std::make_unique<gsg::tactical::BattleScreen>(setup);
-    enable_battle_gpu(*battle);
-    battle_engagement = 0;
-    return true;
-  }
-
   // V drops into the tactical view of the open region (or the region
   // under the cursor on the globe) at any time, battle or not.
   if (keys.had_input && keys.pressed.find('V') != std::string::npos) {
@@ -274,12 +272,10 @@ bool GameApp::update_playing(const KeyFrame& keys, const PointerFrame& pointer, 
                            : gsg::warroom::ClickResult{};
     if (!r.consumed) {
       select_place_at(pointer.right_click_x, pointer.right_click_y);
-      const auto* picked =
-          (selection && selection->place.found && !selection->place.iso.empty())
-              ? find_sim_country(sim.world(), selection->place.iso)
-              : nullptr;
-      if (picked && picked->id != sim.world().player_country()) {
-        show_country_menu(picked->id, pointer.right_click_x,
+      const std::string picked =
+          selection ? menu_country(sim.world(), selection->place) : std::string();
+      if (!picked.empty()) {
+        show_country_menu(picked, pointer.right_click_x,
                           pointer.right_click_y);
       } else {
         gsg::ui::close_country_menu(hud);
@@ -345,6 +341,11 @@ bool GameApp::update_playing(const KeyFrame& keys, const PointerFrame& pointer, 
         market_focus.first = 0;
         gsg::ui::close_country_menu(hud);
         gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Trade);
+        refresh_playing_labels();
+      } else if (*action >= k_launch_action) {
+        const auto reply = launch_from_menu(sim.world(), *action, selected_region());
+        gsg::ui::set_country_menu_result(hud, reply.text, reply.done);
+        refresh_country_menu();
         refresh_playing_labels();
       } else {
         const auto act = static_cast<gsg::DiploAction>(*action);
@@ -455,12 +456,21 @@ void GameApp::play_keys(const KeyFrame& keys) {
       warroom.on_key(sim.world(), keys.command)) {
     dirty = true;
   }
-  // Escape first closes war-room cards and orders, then the menu.
+  // Escape goes back one step: what is on top closes, another page leads to
+  // the map, then war-room cards and the region view, and last the menu.
   if (keys.menu_back) {
     if (hud.decision.open) {
       finish_offer(std::nullopt);
     } else if (hud.country_menu.open) {
       gsg::ui::close_country_menu(hud);
+      dirty = true;
+    } else if (legend.visible) {
+      (void)gsg::ui::toggle_controls_legend(hud.ui, legend);
+      dirty = true;
+    } else if (hud.tab != gsg::ui::PlayTab::Globe) {
+      gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Globe);
+      refresh_playing_labels();
+      borders_need_refresh = true;
       dirty = true;
     } else if (warroom.on_key(sim.world(), 27)) {
       dirty = true;
@@ -479,6 +489,9 @@ void GameApp::play_keys(const KeyFrame& keys) {
 void GameApp::click_play_hud(std::optional<gsg::ui::WidgetId> hit) {
   if (hit == hud.save_btn) {
     try_save_game();
+  } else if (hit == hud.help_btn) {
+    (void)gsg::ui::toggle_controls_legend(hud.ui, legend);
+    dirty = true;
   } else if (hit == hud.menu_btn) {
     return_to_menu();
   } else if (auto tab = gsg::ui::tab_for_button(hud, *hit); tab) {
@@ -504,6 +517,13 @@ void GameApp::click_play_hud(std::optional<gsg::ui::WidgetId> hit) {
     // The red tag leads to the crisis it is about.
     focus_on_threat(sim.world(), selection, crisis_focus);
     gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Diplomacy);
+    refresh_playing_labels();
+    dirty = true;
+  } else if (hud.notice_opens && gsg::ui::is_notice(hud, *hit)) {
+    // Any other tag leads to the page its news is about.
+    const auto link = *hud.notice_opens;
+    gsg::ui::set_diplo_topic(hud, link.topic);
+    gsg::ui::set_play_tab(hud, link.tab);
     refresh_playing_labels();
     dirty = true;
   } else if (click_crisis_card(hud, sim.world(), selection, crisis_focus, *hit)) {
@@ -575,19 +595,11 @@ void GameApp::click_play_hud(std::optional<gsg::ui::WidgetId> hit) {
       dirty = true;
     }
     // Laws card (P3a): enact or repeal, on the same rules as the AI.
-    const auto catalogue = gsg::law_catalogue();
-    for (std::size_t i = 0; i < hud.laws.rows.size() && i < catalogue.size(); ++i) {
+    for (std::size_t i = 0; i < hud.laws.rows.size(); ++i) {
       if (hit != hud.laws.rows[i].action || player_id.empty()) {
         continue;
       }
-      const auto* player = sim.world().find_country(player_id);
-      if (!player) {
-        break;
-      }
-      const auto& law = catalogue[i];
-      (void)(gsg::is_adopted(player->government, law.id)
-                 ? sim.world().repeal_law(player_id, law.id)
-                 : sim.world().enact_law(player_id, law.id));
+      (void)hud.ui.set_label_text(hud.message_label, change_law(sim.world(), i));
       refresh_policy_rows(hud, sim.world());
       dirty = true;
       break;
@@ -600,45 +612,39 @@ void GameApp::click_play_hud(std::optional<gsg::ui::WidgetId> hit) {
     const bool foreign_ok =
         target && !player_id.empty() && target->id != player_id;
     if (foreign_ok) {
-      bool aid_failed = false;
-      std::string peace_reply;
-      std::optional<gsg::DiploResult> alliance;
+      // Every button answers on the card, by the rules and in the words the
+      // country menu uses.
+      using gsg::DiploAction;
+      const std::string them = target->id;
+      std::string reply;
+      std::optional<DiploAction> action;
       if (hit == hud.sanction_btn) {
-        (void)sim.world().set_sanction(player_id, target->id, true);
-        dirty = true;
+        action = DiploAction::ImposeSanctions;
       } else if (hit == hud.lift_btn) {
-        (void)sim.world().set_sanction(player_id, target->id, false);
-        dirty = true;
+        action = DiploAction::LiftSanctions;
       } else if (hit == hud.aid_btn) {
-        aid_failed = !gsg::perform_diplomacy(sim.world(), player_id, target->id,
-                                             gsg::DiploAction::SendAid)
-                          .done;
-        dirty = true;
+        action = DiploAction::SendAid;
       } else if (hit == hud.war_btn) {
-        // By the rules the menu and the AI use, reputation included.
-        (void)gsg::perform_diplomacy(sim.world(), player_id, target->id,
-                                     gsg::DiploAction::DeclareWar);
-        dirty = true;
+        action = DiploAction::DeclareWar;
+      } else if (hit == hud.alliance_btn) {
+        action = DiploAction::ProposeAlliance;
       } else if (hit == hud.peace_btn) {
-        peace_reply = offer_peace_card(hud, sim.world(), target->id);
+        reply = offer_peace_card(hud, sim.world(), them);
         dirty = true;
         borders_need_refresh = true;  // land may have changed hands
-      } else if (peace_card_click(hud, sim.world(), target->id, *hit)) {
+      } else if (peace_card_click(hud, sim.world(), them, *hit)) {
         dirty = true;
-      } else if (hit == hud.alliance_btn) {
-        // Same rule as the country menu: they accept only when
-        // relations are friendly, and the alliance then holds.
-        alliance = gsg::perform_diplomacy(sim.world(), player_id, target->id,
-                                          gsg::DiploAction::ProposeAlliance);
+      }
+      if (action) {
+        const auto result =
+            gsg::perform_diplomacy(sim.world(), player_id, them, *action);
+        reply = country_action_text(sim.world(), them, *action, result);
         dirty = true;
       }
       refresh_diplomacy(hud, sim.world(), selection);
       gsg::ui::layout_play_hud(hud, window.width(), window.height());
       // Kept, because the labels are rebuilt before every frame.
-      diplo_reply = {aid_failed ? std::string("Aid failed")
-                     : alliance ? alliance->message
-                                : peace_reply,
-                     target->id, sim.world().forces().day()};
+      diplo_reply = {std::move(reply), them, sim.world().forces().day()};
       refresh_country_menu();
     } else if (hit == hud.sanction_btn || hit == hud.lift_btn ||
                hit == hud.aid_btn || hit == hud.war_btn ||

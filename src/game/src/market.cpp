@@ -6,6 +6,7 @@
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/goods.hpp"
+#include "gsg/sim/missiles.hpp"
 
 #include <algorithm>
 #include <array>
@@ -458,6 +459,8 @@ void tidy(Listing& l, bool once) {
       l.item.have += ", at " + std::to_string(std::lround(100.0 * parts)) + "%";
       l.item.have_tone = TextStyle::Warning;
       l.note = "A seller stopped sending spare parts";
+    } else if (gsg::is_missile(face.id)) {
+      l.note = "In a war, right-click an enemy state on the map to launch them";
     }
   }
   for (const auto* s : shelf.gear) {
