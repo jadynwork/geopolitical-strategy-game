@@ -56,6 +56,7 @@ add_executable(gsg_tests
   test_vehicle_design.cpp
   test_scale.cpp
   test_sea.cpp
+  test_naval.cpp
   test_supply.cpp
   test_settlement.cpp
   test_rules.cpp

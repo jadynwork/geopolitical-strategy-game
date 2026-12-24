@@ -28,6 +28,8 @@ add_library(gsg_sim
   src/tuning_registry.cpp
   src/war_support.cpp
   src/sea.cpp
+  src/sea_grid.cpp
+  src/naval.cpp
   src/settlement.cpp
   src/explain.cpp
   src/macro.cpp

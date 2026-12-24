@@ -21,6 +21,7 @@
 // small country's budget). This file does not change the macro economy.
 
 #include "gsg/sim/civil_war.hpp"
+#include "gsg/sim/fleet.hpp"
 
 #include <array>
 #include <cstdint>
@@ -78,6 +79,9 @@ struct RegionMap {
   std::unordered_map<std::string, std::uint32_t> index_of;
   /// Sea lanes and straits (sea.hpp); null without lane data.
   std::shared_ptr<const SeaMap> sea;
+  /// The water ships sail on and each region's port (sea_grid.hpp); null
+  /// without that data.
+  std::shared_ptr<const SeaGrid> grid;
 
   [[nodiscard]] const RegionGeo* find(std::string_view id) const noexcept;
   [[nodiscard]] std::uint32_t index(std::string_view id) const noexcept; // npos -> UINT32_MAX
@@ -88,7 +92,7 @@ inline constexpr std::uint32_t k_no_region = 0xFFFFFFFFu;
 /// Parses region_geo.csv text. Lines starting with '#' are comments.
 /// Throws std::runtime_error on a malformed row.
 [[nodiscard]] std::shared_ptr<RegionMap> parse_region_map(std::string_view csv_text);
-/// Also reads region_towns.csv and sea_lanes.csv next to it, when they are there.
+/// Also reads region_towns.csv, sea_lanes.csv and sea_grid.txt next to it, when they are there.
 [[nodiscard]] std::shared_ptr<RegionMap> load_region_map(const std::string& path);
 /// Adds the towns of a region_towns.csv text to `map`. Throws like
 /// parse_region_map; towns of unknown regions are skipped.
@@ -205,7 +209,12 @@ struct Company {
   double site_to_lat{0.0};
   double site_to_lon{0.0};
   double site_progress_km{0.0};
+  /// Going by sea (D-070, naval.hpp): the fleet it is booked on, 0 for none,
+  /// and the region it is bound for. Aboard, it is in no region.
+  std::uint32_t fleet{0};
+  std::string sea_target;
 
+  [[nodiscard]] bool aboard() const noexcept { return fleet != 0 && region.empty(); }
   [[nodiscard]] bool has_site() const noexcept { return !site_region.empty() && site_region == region; }
   /// Where the company stands inside its region now (moves interpolated).
   /// False when it has no spot of its own.
@@ -723,6 +732,7 @@ struct ForcesParams {
 /// Per-country running totals for the HUD (not saved; rebuilt each day).
 struct CountryForcesSummary {
   int companies{0};
+  int ships{0};
   int troops{0};
   int vehicles{0};
   double upkeep_musd_year{0.0};
@@ -847,6 +857,21 @@ public:
   /// optional keys, so older saves load with none).
   [[nodiscard]] const std::vector<Occupation>& occupations() const noexcept { return occupations_; }
   [[nodiscard]] std::vector<Occupation>& occupations() noexcept { return occupations_; }
+  /// Every country's fleets (D-070, naval.hpp; optional save keys).
+  [[nodiscard]] const std::vector<Fleet>& fleets() const noexcept { return fleets_; }
+  [[nodiscard]] std::vector<Fleet>& fleets() noexcept { return fleets_; }
+  [[nodiscard]] const Fleet* find_fleet(std::uint32_t id) const noexcept;
+  [[nodiscard]] Fleet* find_fleet(std::uint32_t id) noexcept;
+  [[nodiscard]] std::uint32_t next_fleet_id() const noexcept { return next_fleet_id_; }
+  void set_next_fleet_id(std::uint32_t id) noexcept { next_fleet_id_ = id; }
+  /// Whether the starting fleets were handed out: saves from before there
+  /// were ships get theirs on the next day.
+  [[nodiscard]] bool fleets_seeded() const noexcept { return fleets_seeded_; }
+  void set_fleets_seeded(bool on) noexcept { fleets_seeded_ = on; }
+  /// What happened at sea lately, newest last (kept to k_report_keep; not
+  /// saved).
+  [[nodiscard]] const std::vector<NavalEvent>& naval_events() const noexcept { return naval_events_; }
+  [[nodiscard]] std::vector<NavalEvent>& naval_events() noexcept { return naval_events_; }
   /// Peaces signed lately, newest last (kept to k_report_keep).
   [[nodiscard]] const std::vector<PeaceSigned>& peaces() const noexcept { return peaces_; }
   [[nodiscard]] std::vector<PeaceSigned>& peaces() noexcept { return peaces_; }
@@ -863,7 +888,9 @@ public:
            a.war_goals_ == b.war_goals_ && a.depots_ == b.depots_ &&
            a.uprisings_ == b.uprisings_ && a.uprising_events_ == b.uprising_events_ &&
            a.occupations_ == b.occupations_ && a.arsenals_ == b.arsenals_ &&
-           a.licences_ == b.licences_ && a.fallen_ == b.fallen_ && a.designs_ == b.designs_;
+           a.licences_ == b.licences_ && a.fallen_ == b.fallen_ && a.designs_ == b.designs_ &&
+           a.fleets_ == b.fleets_ && a.next_fleet_id_ == b.next_fleet_id_ &&
+           a.fleets_seeded_ == b.fleets_seeded_;
   }
 
 private:
@@ -884,6 +911,9 @@ private:
   std::vector<FallenCompany> fallen_;
   std::vector<VehicleDesign> designs_;
   std::vector<Occupation> occupations_;
+  std::vector<Fleet> fleets_;
+  std::uint32_t next_fleet_id_{1};
+  bool fleets_seeded_{false};
   std::uint32_t next_company_id_{1};
   std::uint32_t next_engagement_id_{1};
   std::uint64_t day_{0};
@@ -893,6 +923,7 @@ private:
   bool auto_resolve_player_{true};
   std::vector<EngagementReport> reports_;
   std::vector<PeaceSigned> peaces_;
+  std::vector<NavalEvent> naval_events_;
   std::unordered_map<std::string, CountryForcesSummary> summaries_;
 };
 
@@ -924,6 +955,18 @@ enum class ForcesError : std::uint8_t {
   FullStrength,
   DesignersBusy,
   TooManyDesigns,
+  // At sea (D-070).
+  AtSea,
+  NoShip,
+  ShipsBusy,
+  ShipsTooSmall,
+  NoPort,
+  NoSeaRoute,
+  NoShipyard,
+  TooManyShips,
+  UnknownFleet,
+  FleetBusy,
+  NothingToSplit,
 };
 [[nodiscard]] std::string_view forces_error_text(ForcesError error) noexcept;
 
@@ -953,7 +996,8 @@ PurchaseResult reinforce_company(WorldState& world, std::uint32_t company,
 
 /// Orders a company to march to `target_region` along the shortest allowed
 /// path: own and allied regions, and regions of countries at war with the
-/// owner. Returns the path length in regions through `out_path` if not null.
+/// owner. Without a way by land it goes by sea if a ship is free (naval.hpp).
+/// Returns the path by land, if any, through `out_path` if not null.
 ForcesError order_move(WorldState& world, std::uint32_t company, std::string_view target_region,
                        std::vector<std::string>* out_path = nullptr);
 ForcesError order_hold(WorldState& world, std::uint32_t company, bool defend);
@@ -968,7 +1012,8 @@ ForcesError order_sector(WorldState& world, std::uint32_t company, double from_l
 /// Extends the current route from its last region to `target_region`.
 ForcesError order_waypoint(WorldState& world, std::uint32_t company,
                            std::string_view target_region);
-/// Region the company will end up in (last path region, or where it is).
+/// Region the company will end up in (where it goes by sea, the last path
+/// region, or where it is).
 [[nodiscard]] std::string company_destination(const Company& company);
 
 /// Shortest allowed path for `country` from one region to another

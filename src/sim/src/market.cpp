@@ -86,7 +86,7 @@ using detail::tell;
 
 /// In shape to go abroad.
 [[nodiscard]] bool fit_to_hire(const Company& c) noexcept {
-  return c.engagement == 0 && c.training_days == 0 && c.path.empty() &&
+  return c.engagement == 0 && c.training_days == 0 && c.path.empty() && c.fleet == 0 &&
          c.strength01() >= MP::k_hire_min_strength;
 }
 
@@ -152,6 +152,8 @@ void transfer(Company& c, std::string_view owner, std::string region) {
   c.order = CompanyOrder::Hold;
   c.site_region.clear();
   c.site_moving = false;
+  c.fleet = 0;
+  c.sea_target.clear();
   c.training_days = MP::k_hire_travel_days;
 }
 

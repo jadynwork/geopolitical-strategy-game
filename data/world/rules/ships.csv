@@ -1,0 +1,11 @@
+# Ships (D-070). room: platoons on foot a ship carries (one with vehicles takes
+# two), 0 for a warship. cost and upkeep in $M. modern: 1 needs the industry
+# that builds modern equipment.
+ship,name,plural,tier,room,cost_musd,upkeep_musd_year,power,hull,speed_km_day,build_days,modern
+transport_boat,Transport boat,transport boats,1,6,3,0.2,0,0.5,350,20,0
+landing_craft,Landing craft,landing craft,2,16,20,1,0.2,1,450,45,0
+landing_ship,Landing ship,landing ships,3,40,150,6,0.5,4,650,120,0
+assault_ship,Assault ship,assault ships,4,100,900,30,2,10,900,270,1
+patrol_boat,Patrol boat,patrol boats,1,0,15,1,1,1.5,900,45,0
+frigate,Frigate,frigates,2,0,300,12,5,6,1000,180,0
+destroyer,Destroyer,destroyers,3,0,1100,40,12,12,1100,300,1

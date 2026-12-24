@@ -90,7 +90,7 @@ MissileResult launch_missiles(WorldState& world, std::string_view from, std::str
     res.company = mark->name;
     res.vehicles = static_cast<int>(std::ceil(losses * std::max(0, mark->vehicles)));
   } else {
-    men = static_cast<int>(std::lround(losses * detail::region_garrison(world, *goal)));
+    men = static_cast<int>(std::lround(losses * detail::garrison_troops(world, *goal)));
   }
   res.killed = static_cast<int>(std::lround(share01(MP::k_killed_share) * men));
   res.wounded = men - res.killed;
