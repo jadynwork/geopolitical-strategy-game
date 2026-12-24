@@ -86,9 +86,7 @@ using Lines = std::vector<std::pair<std::string, TextStyle>>;
 
 /// What the player's aid to a country costs, in treasury units.
 [[nodiscard]] double aid_cost(const gsg::WorldState& world, const gsg::CountryState& me) {
-  return std::min(std::max(0.0, me.treasury),
-                  std::max(gsg::DiplomacyParams::k_aid_min,
-                           gsg::DiplomacyParams::k_aid_gdp_share * world.national_gdp(me.id)));
+  return gsg::aid_amount(world, me.id);
 }
 
 void show_actions(gsg::ui::PlayHud& hud, bool foreign, bool wartime, bool sanctioned,
@@ -489,6 +487,8 @@ namespace {
     case A::SendAid: {
       return "Costs " + money(aid_cost(world, me)) + ", wins goodwill";
     }
+    case A::AskForAid:
+      return "Get " + money(gsg::aid_on_request(world, me.id, target)) + " for political capital";
     case A::ProposeAlliance: return "They will accept";
     case A::LeaveAlliance: return "Ends the alliance, hurts your reputation";
     case A::ImposeSanctions: return "Trade stops, relations sour";
@@ -520,7 +520,12 @@ namespace {
     return at == std::string::npos ? option.detail : "No, " + option.detail.substr(at + 2);
   }
   if (option.action == A::ImproveRelations && !world.at_war(me, target)) return option.detail;
-  if ((option.action != A::ProposeAlliance && option.action != A::ProposeTradePact) ||
+  if (option.action == A::AskForAid && !world.at_war(me, target) &&
+      (option.detail.starts_with("Not enough") || option.detail.starts_with("They cannot"))) {
+    return option.detail;
+  }
+  if ((option.action != A::ProposeAlliance && option.action != A::ProposeTradePact &&
+       option.action != A::AskForAid) ||
       world.at_war(me, target)) {
     return {};
   }
@@ -644,6 +649,7 @@ std::vector<gsg::ui::CountryMenuEntry> country_menu_entries(const gsg::WorldStat
     }
     // Goodwill and harsh words mean nothing to a country you are fighting.
     if (wartime && (option.action == gsg::DiploAction::SendAid ||
+                    option.action == gsg::DiploAction::AskForAid ||
                     option.action == gsg::DiploAction::Denounce ||
                     option.action == gsg::DiploAction::StopImproving)) {
       continue;
@@ -692,6 +698,7 @@ std::string country_action_text(const gsg::WorldState& world, const std::string&
     return result.message;
   }
   const std::string them = name_of(world, target);
+  if (action == gsg::DiploAction::AskForAid) return them + " sends you aid";
   return action == gsg::DiploAction::SendAid ? "Aid sent to " + them : result.message;
 }
 

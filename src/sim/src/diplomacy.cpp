@@ -199,13 +199,6 @@ void bump_relation(WorldState& world, std::string_view a, std::string_view b, do
   (void)world.set_relation(a, b, world.relation_between(a, b) + delta);
 }
 
-[[nodiscard]] double aid_amount(const WorldState& world, std::string_view actor) {
-  const auto* c = world.find_country(actor);
-  if (!c) return 0.0;
-  const double want = std::max(DP::k_aid_min, DP::k_aid_gdp_share * world.national_gdp(actor));
-  return std::min(want, std::max(0.0, c->treasury));
-}
-
 /// Relation an aid package buys: its size against the recipient's economy,
 /// capped per gift and smaller as relations warm.
 [[nodiscard]] double aid_goodwill(const WorldState& world, std::string_view actor,
@@ -438,6 +431,22 @@ std::string relation_summary(const WorldState& world, std::string_view actor,
   return s;
 }
 
+double aid_amount(const WorldState& world, std::string_view actor) {
+  const auto* c = world.find_country(actor);
+  if (!c) return 0.0;
+  double want = DP::k_aid_gdp_share * world.national_gdp(actor);
+  if (!(world.usd_per_gdp_unit(actor) > 0.0)) want = std::max(DP::k_aid_min, want);
+  return std::min(want, std::max(0.0, c->treasury));
+}
+
+double aid_on_request(const WorldState& world, std::string_view actor, std::string_view target) {
+  const double mine = world.national_gdp(actor);
+  const double theirs = world.convert_treasury(target, actor, world.national_gdp(target));
+  if (!(mine > 0.0) || theirs < DP::k_ask_size * mine) return 0.0;
+  return std::min({DP::k_ask_gdp_share * mine, DP::k_aid_gdp_share * theirs,
+                   DP::k_ask_max_musd * money_per_musd(world, actor)});
+}
+
 std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_view actor,
                                            std::string_view target) {
   std::vector<DiploOption> out;
@@ -545,6 +554,21 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
         ok ? "Give " + amount(aid) + " from treasury, relations " +
                  signed2(aid_goodwill(world, actor, target, aid))
            : std::string("Treasury is empty"));
+  }
+  if (const double aid = aid_on_request(world, actor, target); aid > 0.0) {
+    std::string why = block;
+    if (why.empty() && rel < DP::k_ask_relation) {
+      why = "They refuse: relations " + signed2(rel) + ", need " + signed2(DP::k_ask_relation);
+    } else if (why.empty() && world.find_country(target)->treasury <
+                                  world.convert_treasury(actor, target, aid)) {
+      why = "They cannot spare the money";
+    } else if (why.empty() &&
+               world.find_country(actor)->government.political_capital < DP::k_ask_capital) {
+      why = "Not enough political capital";
+    }
+    add(DiploAction::AskForAid, DiploGroup::Alliance, "Ask for aid", why.empty(),
+        why.empty() ? "Get " + amount(aid) + ", relations " + signed2(-DP::k_ask_relation_cost)
+                    : why);
   }
   if (allied) {
     add(DiploAction::LeaveAlliance, DiploGroup::Alliance, "Leave alliance", true,
@@ -655,6 +679,21 @@ DiploResult perform_diplomacy(WorldState& world, std::string_view actor,
       res.done = true;
       res.message = "Sent " + amount(aid) + " in aid to " + them + ", relations " +
                     signed2(goodwill);
+      break;
+    }
+    case DiploAction::AskForAid: {
+      const double aid = aid_on_request(world, actor, target);
+      auto* asker = world.find_country(actor);
+      auto* donor = world.find_country(target);
+      const double given = world.convert_treasury(actor, target, aid);
+      asker->government.political_capital -= DP::k_ask_capital;
+      asker->treasury += aid;
+      asker->last_aid_received += aid;
+      donor->treasury -= given;
+      donor->last_aid_sent += given;
+      bump_relation(world, actor, target, -DP::k_ask_relation_cost);
+      res.done = true;
+      res.message = them + " sent " + amount(aid) + " in aid";
       break;
     }
     case DiploAction::ProposeAlliance:

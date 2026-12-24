@@ -1219,6 +1219,37 @@ fired (`gsg/sim/missiles.hpp`). The numbers are a proposal, in `MissileParams`.
 AI countries don't launch any yet. Nuclear strikes (D-052) stay separate. The save
 format is unchanged: the depots, losses and damage were in it already.
 
+## D-071: Small countries get something to do (2026-12-24)
+
+Starting as each of the 195 countries showed that the smallest had no move left: Tuvalu's
+army cost 18% of its GDP a year and its cash was gone in months, the cheapest thing it
+could build cost 13 times its cash, and 32 countries had no site that would pay for itself
+within ten years. A player there could only wait.
+
+- **Armies they can pay for.** A starting army is cut until it costs 1% of GDP a year: cheap
+  weapons first, then fewer platoons, down to one. Tuvalu's last platoon still costs 3.5%.
+  Only ten countries change.
+- **Small sites.** Under about $1.9B of GDP, a site shrinks with the economy, price and
+  income alike (`site_scale`), so the first farm costs about 2% of GDP. Larger countries
+  build what they did.
+- **Tourism.** A sixth kind of site, only for the 32 countries whose other sites hardly pay,
+  such as the Bahamas and Seychelles. About a third of their regions
+  have it. Like the other deposits it is a game estimate made by `build_region_geo.py`, not
+  a measurement. Older saves load with none built.
+- **Asking for aid.** A country can ask an economy 100 times its size for 2% of its own GDP,
+  at most $50M. It takes relations of 0.2 and costs one point of political capital and 0.1 of
+  relations. Political capital grows by about one and a half points a year, and laws compete
+  for it, so it cannot be farmed.
+- **Sending aid.** The smallest package was 10 treasury units, which was everything a poor
+  country had. In the real world it is now 0.5% of GDP for everyone.
+- **Offers from nearby.** Equal offers of goods went out in alphabetical order, so the
+  Bahamas heard from Angola, Albania and Argentina. Nearer capitals now go first: Cuba, the
+  Dominican Republic and the United States.
+
+Not solved: the Vatican has no shape on the region map, so it has no sites and its company
+cannot march. Islands reach others on ships (D-072). Reopen the numbers when the yearly
+income of trade agreements changes.
+
 ## D-072: Companies cross water on ships (2026-12-24)
 
 Jadyn: islands such as the Bahamas had no way to start a war or send units to other

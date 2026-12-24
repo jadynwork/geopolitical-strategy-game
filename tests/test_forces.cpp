@@ -1,5 +1,6 @@
 #include "gsg/data/loader.hpp"
 #include "gsg/sim/company_quality.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/settlement.hpp"
@@ -7,6 +8,7 @@
 #include "gsg/sim/world_state.hpp"
 #include "test_harness.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -1028,4 +1030,47 @@ GSG_TEST(forces_the_first_small_mine_on_earth_is_not_a_monopoly) {
   GSG_EXPECT(w.countries()[0].inertia_explain.site_share > 0.0);
   GSG_EXPECT(w.countries()[0].inertia_explain.site_share < gsg::InertiaParams::k_site_share_up);
   GSG_EXPECT(gsg::ratchet_tier(w.countries()[0], gsg::Ratchet::IndispensableSupplier) == 0);
+}
+
+// D-071: a country worth less than one ordinary farm can still build one, and
+// it does not start with an army it cannot pay.
+GSG_TEST(forces_tiny_economies_get_tiny_sites_and_armies) {
+  gsg::RegionGeo islet;
+  islet.area_km2 = 10.0;
+  GSG_EXPECT(gsg::site_scale(islet, 20'000.0) == 0.25);
+  GSG_EXPECT(gsg::site_scale(islet, 57.0) < 0.01);
+  islet.area_km2 = 40'000.0;
+  GSG_EXPECT(gsg::site_scale(islet, 57.0) == 2.0);
+
+  auto w = make_world();
+  gsg::seed_starting_forces(w);
+  const auto normal = *std::find_if(w.forces().companies().begin(), w.forces().companies().end(),
+                                    [](const auto& c) { return c.owner == "aaa"; });
+  w = make_world();
+  for (auto& r : w.regions()) {
+    if (r.country == "aaa") r.population = 3000.0;
+  }
+  GSG_EXPECT(gsg::gdp_musd(w, "aaa") < 1000.0);
+  gsg::seed_starting_forces(w);
+  const auto tiny = *std::find_if(w.forces().companies().begin(), w.forces().companies().end(),
+                                  [](const auto& c) { return c.owner == "aaa"; });
+  GSG_EXPECT(normal.unit_count() == 4 && gsg::company_upkeep_musd_year(normal) > 10.0);
+  GSG_EXPECT(tiny.unit_count() >= 1 && tiny.troops > 0);
+  GSG_EXPECT(gsg::company_upkeep_musd_year(tiny) <
+             0.7 * gsg::company_upkeep_musd_year(normal));
+}
+
+// D-071: the save gained a site kind. One written before that still loads.
+GSG_TEST(forces_sites_from_before_tourism_load) {
+  gsg::Simulation sim;
+  sim.world() = make_world();
+  sim.world().forces().sites()["aaa_cap"] = gsg::SiteLevels{1, 0, 2, 0, 3, 0};
+  std::string text = gsg::serialize_simulation(sim);
+  const std::string now = "1,0,2,0,3,0";
+  const auto at = text.find(now);
+  GSG_EXPECT(at != std::string::npos);
+  text.replace(at, now.size(), "1,0,2,0,3");
+  gsg::Simulation loaded;
+  gsg::deserialize_simulation(loaded, text);
+  GSG_EXPECT(loaded.world().forces().sites() == sim.world().forces().sites());
 }

@@ -198,6 +198,17 @@ void draw_glyph(Canvas& cv, Glyph g, Pt c, float size, Rgba col) {
     cv.stroke(t.line({{0.f, 0.30f}, {0.f, 0.46f}}), lw * 1.3f, col);
     break;
   }
+  case Glyph::Tourism: {
+    std::vector<Pt> shade;
+    for (int i = 0; i <= 12; ++i) {
+      const float a = k_pi + k_pi * i / 12.f;
+      shade.push_back(t(0.42f * std::cos(a), 0.02f + 0.42f * std::sin(a)));
+    }
+    cv.fill(shade, col);
+    cv.stroke(t.line({{0.f, 0.f}, {0.f, 0.44f}}), lw * 1.3f, col);
+    cv.stroke(t.line({{-0.30f, 0.44f}, {0.30f, 0.44f}}), lw, col);
+    break;
+  }
   case Glyph::Move: {
     cv.stroke(t.line({{-0.40f, 0.f}, {0.10f, 0.f}}), lw * 2.f, col);
     cv.fill(t.poly({{0.06f, -0.30f}, {0.44f, 0.f}, {0.06f, 0.30f}}), col);

@@ -68,6 +68,7 @@ constexpr std::array<SiteEconomy, k_resource_kind_count> k_default_sites{{
     {400.0, 260.0}, // minerals
     {150.0, 90.0},  // farmland
     {120.0, 70.0},  // timber
+    {200.0, 100.0}, // tourism
 }};
 
 // PLACEHOLDER values (docs/INERTIA_ARCHITECTURE.md 2.6). Shipped as
@@ -111,7 +112,7 @@ constexpr std::array<std::string_view, k_ship_class_count> k_ship_ids{
 constexpr std::array<std::string_view, k_unit_kind_count> k_unit_ids{
     "rifle", "mechanized", "tank", "recon", "artillery", "anti_tank"};
 constexpr std::array<std::string_view, k_resource_kind_count> k_resource_ids{
-    "oil", "gas", "minerals", "farmland", "timber"};
+    "oil", "gas", "minerals", "farmland", "timber", "tourism"};
 constexpr std::array<std::string_view, 8> k_lever_ids{
     "none", "tax_rate", "military", "anti_corruption", "healthcare", "energy", "materials",
     "debt_repayment"};

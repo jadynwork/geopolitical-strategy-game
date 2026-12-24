@@ -87,6 +87,12 @@ DiplomacyParams.k_aid_gdp_share,0.005
 DiplomacyParams.k_aid_min,10
 DiplomacyParams.k_aid_relation_per_gdp_share,20
 DiplomacyParams.k_aid_relation_cap,0.05
+DiplomacyParams.k_ask_capital,1
+DiplomacyParams.k_ask_size,100
+DiplomacyParams.k_ask_gdp_share,0.02
+DiplomacyParams.k_ask_max_musd,50
+DiplomacyParams.k_ask_relation,0.2
+DiplomacyParams.k_ask_relation_cost,0.1
 DiplomacyParams.k_deal_max_days,30
 DiplomacyParams.k_deal_seller_keep_days,60
 DiplomacyParams.k_deal_buyer_target_days,60
@@ -272,6 +278,7 @@ OfferParams.k_goods_urgency,0.3
 OfferParams.k_goods_size,0.3
 OfferParams.k_goods_min_size,0.01
 OfferParams.k_goods_neighbour,0.1
+OfferParams.k_goods_near,0.1
 OfferParams.k_alliance_priority,0.5
 OfferParams.k_decline_relation,0.03
 ExternalParams.k_export_price_elasticity,0.8
@@ -318,6 +325,8 @@ CivilWarParams.k_organised_trucks,2
 CivilWarParams.k_vehicles_per_strength,1.0
 ForcesParams.k_usd_per_capita_neutral,14356.30323
 ForcesParams.k_disband_strength,0.15
+ForcesParams.k_small_site_per_musd,0.000133
+ForcesParams.k_start_upkeep_share,0.01
 ForcesParams.k_capture_unrest,0.25
 ForcesParams.k_secure_unrest_relief,0.2
 ForcesParams.k_rebel_win_unrest,0.02
