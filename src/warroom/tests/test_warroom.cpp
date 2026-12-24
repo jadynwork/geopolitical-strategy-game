@@ -4,6 +4,7 @@
 #include "gsg/tacmap/uprising.hpp"
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/equipment.hpp"
+#include "gsg/sim/naval.hpp"
 #include "gsg/warroom/warroom.hpp"
 
 #include <algorithm>
@@ -396,6 +397,77 @@ void test_relief_is_not_a_worn_out_company() {
   EXPECT(w.forces().find_company(worn)->path.empty());
 }
 
+/// The same four regions on two islands, with ports in aaa_cap and bbb_2.
+gsg::WorldState make_island_world() {
+  auto w = make_world();
+  auto map = gsg::parse_region_map(
+      "region_id,lat,lon,area_km2,terrain,neighbors,oil,gas,minerals,farmland,timber\n"
+      "aaa_cap,0.0,0.0,20000,plains,aaa_2,0.8,0,0,0,0\n"
+      "aaa_2,0.0,1.0,20000,plains,aaa_cap,0,0,0,0,0\n"
+      "bbb_2,0.0,2.0,20000,urban,bbb_cap,0,0,0,0,0\n"
+      "bbb_cap,0.0,3.0,20000,plains,bbb_2,0,0,0,0,0\n");
+  std::string sea = "grid,180,360\n";
+  for (int row = 0; row < 180; ++row) sea += "row," + std::to_string(row) + ",0;360\n";
+  sea += "port,aaa_cap,0.5,0.5\nport,bbb_2,0.5,2.5\n";
+  map->grid = gsg::parse_sea_grid(sea, *map);
+  w.forces().set_map(map);
+  w.forces().set_fleets_seeded(true);
+  return w;
+}
+
+void test_ships_are_built_and_carry_a_company() {
+  auto w = make_island_world();
+  EXPECT(w.set_war("aaa", "bbb", true));
+  const auto r = gsg::purchase_company(w, "aaa", "aaa_cap", {3, 0, 0, 0, 0, 0});
+  w.forces().find_company(r.company)->training_days = 0;
+  gsg::warroom::WarRoom room;
+  room.select_company(r.company);
+  // No road and no ship: the message says what to do about it.
+  const auto refused = room.on_right_click(w, "bbb_2");
+  EXPECT(refused.consumed && refused.message.find("with L") != std::string::npos);
+  EXPECT(room.on_key(w, 'G'));
+  EXPECT(room.on_key(w, 'L'));
+  EXPECT(room.ships_open() && !room.resources_open());
+  gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
+  EXPECT(click_until(room, w, img, 150, 300, [&] { return !w.forces().fleets().empty(); }, 1400));
+  EXPECT(w.forces().fleets().size() == 1 && w.forces().fleets().front().port == "aaa_cap");
+  for (int i = 0; i < 60 && w.forces().fleets().front().building(); ++i) gsg::apply_forces_day(w);
+  const auto fleet = w.forces().fleets().front().id;
+  EXPECT(!w.forces().find_fleet(fleet)->building());
+  const auto sent = room.on_right_click(w, "bbb_2");
+  EXPECT(sent.message.find("by sea") != std::string::npos);
+  EXPECT(w.forces().find_company(r.company)->fleet == fleet);
+  // Aboard it is drawn as its fleet, and every card still paints.
+  for (int i = 0; i < 5 && !w.forces().find_company(r.company)->aboard(); ++i) gsg::apply_forces_day(w);
+  EXPECT(w.forces().find_company(r.company)->aboard());
+  for (const char key : {'K', 'E', 'C', 'G', 'L'}) {
+    EXPECT(room.on_key(w, key));
+    room.paint(img, w, projector(), 0.f);
+  }
+}
+
+void test_fleet_is_picked_and_sails() {
+  auto w = make_island_world();
+  EXPECT(w.set_war("aaa", "bbb", true));
+  EXPECT(gsg::build_ship(w, "aaa", "aaa_cap", gsg::ShipClass::TransportBoat).error == gsg::ForcesError::None);
+  w.forces().fleets().front().build_days = 0;
+  w.forces().fleets().front().name = "1st Fleet";
+  const auto fleet = w.forces().fleets().front().id;
+  gsg::warroom::WarRoom room;
+  gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
+  // Its badge stands over the port, at (350, 350).
+  EXPECT(click_until(room, w, img, 180, 380, [&] { return room.selected_fleet() == fleet; }));
+  EXPECT(room.selected_company() == 0);
+  EXPECT(room.on_right_click(w, "aaa_2").message.find("o port") != std::string::npos);  // inland
+  EXPECT(!w.forces().find_fleet(fleet)->at_sea());
+  EXPECT(room.on_right_click(w, "bbb_2").consumed);
+  EXPECT(w.forces().find_fleet(fleet)->to == "bbb_2");
+  EXPECT(room.on_key(w, 'T'));  // home again
+  EXPECT(w.forces().find_fleet(fleet)->to != "bbb_2");
+  room.select_company(1);
+  EXPECT(room.selected_fleet() == 0);
+}
+
 void test_crowded_towns_are_moved_apart() {
   std::vector<gsg::tacmap::TownMarker> towns(4);
   for (auto& t : towns) t.at = {100.f, 100.f};
@@ -451,6 +523,8 @@ int main() {
   test_manual_fight_is_handed_to_caller();
   test_uprising_card_sends_the_nearest_company();
   test_relief_is_not_a_worn_out_company();
+  test_ships_are_built_and_carry_a_company();
+  test_fleet_is_picked_and_sails();
   test_crowded_towns_are_moved_apart();
   test_orders_answer_every_time();
   if (g_failed) {

@@ -1,6 +1,6 @@
 #pragma once
 
-/// Ships: carrying companies across water, and battles at sea (D-070).
+/// Ships: carrying companies across water, and battles at sea (D-071).
 ///
 ///   Build    In any of a country's own regions with a port. New ships join a
 ///            fleet lying idle there, or make a new one.

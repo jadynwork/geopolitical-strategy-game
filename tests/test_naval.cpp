@@ -1,4 +1,4 @@
-// Ships, carrying companies across water and battles at sea (naval.hpp, D-070).
+// Ships, carrying companies across water and battles at sea (naval.hpp, D-071).
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/naval.hpp"
 #include "gsg/sim/rules.hpp"

@@ -6,6 +6,7 @@
 //   gsg_warroom_sample out.ppm [PLAYER_ISO3 ENEMY_ISO3 [width height]]
 //   gsg_warroom_sample out.ppm --theater [width height]
 //   gsg_warroom_sample out.ppm --revolt PLAYER_ISO3 [battle|card [width height]]
+//   gsg_warroom_sample out.ppm --sea PLAYER_ISO3 ENEMY_ISO3 [width height]
 //
 // --theater stages the demo scene (gsg/warroom/demo.hpp) in the Gao theater
 // and draws its imagery on the CPU (no relief): a quick local preview of what
@@ -13,6 +14,9 @@
 //
 // --revolt runs a country into civil war with high taxes and thin services
 // and frames the region where the first battle waits (or its uprising card).
+//
+// --sea sends a company across the water and frames its fleet halfway there,
+// with the card to build ships open.
 //
 // The region fills here are a stand-in for the world-map renderer: a flat
 // colour per terrain class so the overlay can be judged on a map.
@@ -351,6 +355,11 @@ int main(int argc, char** argv) {
     for (int i = 2; i + 1 < argc; ++i) argv[i] = argv[i + 1];
     --argc;
   }
+  const bool sea = argc > 4 && std::string(argv[2]) == "--sea";
+  if (sea) {
+    for (int i = 2; i + 1 < argc; ++i) argv[i] = argv[i + 1];
+    --argc;
+  }
   const std::string player = argc > 3 || revolt ? argv[2] : "AFG";
   const std::string enemy = argc > 3 ? argv[3] : "PAK";
   const int W = argc > 5 ? std::stoi(argv[4]) : 1920;
@@ -431,11 +440,16 @@ int main(int argc, char** argv) {
     bool waiting = false;
     for (const auto& e : world.forces().engagements()) waiting = waiting || e.awaiting_player;
     if (waiting) break;
+    if (sea) {
+      const auto* c = world.forces().find_company(lead);
+      const auto* f = c && c->aboard() ? world.forces().find_fleet(c->fleet) : nullptr;
+      if (f && f->at_sea() && f->sailed_km > 0.4 * gsg::course_length_km(f->course)) break;
+    }
     sim.tick_one_day();
   }
   // A second company heading out, so a dashed order shows.
   for (auto& c : world.forces().companies()) {
-    if (!revolt && c.owner == player && c.id != lead && c.engagement == 0 && c.path.empty()) {
+    if (!revolt && !sea && c.owner == player && c.id != lead && c.engagement == 0 && c.path.empty()) {
       std::string best_id;
       double best_d = 1e18;
       const auto* g0 = map.find(c.region);
@@ -460,6 +474,19 @@ int main(int argc, char** argv) {
   const gsg::RegionGeo* focus = nullptr;
   if (const auto* c = world.forces().find_company(lead)) focus = map.find(c->region);
   if (revolt) focus = map.find(revolt_region);
+  gsg::RegionGeo afloat;
+  std::uint32_t fleet = 0;
+  if (sea) {
+    const auto* c = world.forces().find_company(lead);
+    const auto* f = c ? world.forces().find_fleet(c->fleet) : nullptr;
+    gsg::SeaSpot at;
+    if (f && gsg::fleet_position(world, *f, at)) {
+      afloat.lat = at.lat;
+      afloat.lon = at.lon;
+      focus = &afloat;
+      fleet = f->id;
+    }
+  }
   if (!focus) focus = map.find(world.find_country(player)->capital_region);
   gsg::globe::OrbitCamera camera;
   const auto dir = gsg::globe::lat_lon_to_unit(static_cast<float>(focus->lat), static_cast<float>(focus->lon));
@@ -547,6 +574,10 @@ int main(int argc, char** argv) {
   room.set_manual_available(true);
   room.select_company(lead);
   if (revolt) room.set_focus_region(revolt_region);
+  if (fleet != 0) {
+    room.select_fleet(fleet);
+    (void)room.on_key(world, 'L');
+  }
   gsg::warroom::MapProjector proj;
   proj.project = project;
   proj.detail = 1.f;

@@ -254,7 +254,7 @@ void write_equipment(std::ostream& out, const ForcesState& f) {
   }
 }
 
-/// D-070: fleets (optional keys; a save without them gets its starting fleets
+/// D-071: fleets (optional keys; a save without them gets its starting fleets
 /// on the next day).
 void write_fleets(std::ostream& out, const ForcesState& f) {
   if (!f.fleets_seeded() && f.fleets().empty()) return;
@@ -444,7 +444,7 @@ void write_forces(std::ostream& out, const ForcesState& f) {
       out << (k ? ";" : "") << c.honours[k];
     }
     out << '\n';
-    // D-070, optional: the fleet it goes with, and where to.
+    // D-071, optional: the fleet it goes with, and where to.
     if (c.fleet != 0) {
       out << key_for("company", i, "fleet") << '=' << c.fleet << '\n';
       out << key_for("company", i, "sea_target") << '=' << c.sea_target << '\n';

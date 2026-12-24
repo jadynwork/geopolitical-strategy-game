@@ -94,7 +94,7 @@ constexpr std::array<LawDef, 9> k_default_laws{{
      "guards trade routes and allies"},
 }};
 
-// PLACEHOLDER values (D-070). Shipped as data/world/rules/ships.csv.
+// PLACEHOLDER values (D-071). Shipped as data/world/rules/ships.csv.
 constexpr std::array<ShipSpec, k_ship_class_count> k_default_ships{{
     {"Transport boat", "transport boats", 1, 6, 3.0, 0.2, 0.0, 0.5, 350.0, 20, false},
     {"Landing craft", "landing craft", 2, 16, 20.0, 1.0, 0.2, 1.0, 450.0, 45, false},
@@ -614,7 +614,7 @@ std::string unit_specs_csv() {
 
 std::string ships_csv() {
   std::string out =
-      "# Ships (D-070). room: platoons on foot a ship carries (one with vehicles takes\n"
+      "# Ships (D-071). room: platoons on foot a ship carries (one with vehicles takes\n"
       "# two), 0 for a warship. cost and upkeep in $M. modern: 1 needs the industry\n"
       "# that builds modern equipment.\n";
   out += std::string(k_ships_header) + "\n";

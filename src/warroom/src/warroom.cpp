@@ -34,7 +34,13 @@ using draw::Rgba;
   return Miniature::Soldier;
 }
 
-[[nodiscard]] Side side_of(const WorldState& w, std::string_view owner) {
+[[nodiscard]] bool in_rect(const RectF& r, int x, int y) {
+  return r.contains(static_cast<float>(x), static_cast<float>(y));
+}
+
+} // namespace
+
+Side side_of(const WorldState& w, std::string_view owner) {
   const auto& player = w.player_country();
   if (owner == player) return Side::Own;
   if (!player.empty() && w.at_war(player, owner)) return Side::Enemy;
@@ -42,16 +48,13 @@ using draw::Rgba;
   return Side::Neutral;
 }
 
-[[nodiscard]] bool in_rect(const RectF& r, int x, int y) {
-  return r.contains(static_cast<float>(x), static_cast<float>(y));
-}
-
-} // namespace
-
 WarRoom::WarRoom() { reset(); }
 
 void WarRoom::reset() {
   selected_ = 0;
+  selected_fleet_ = 0;
+  move_hint_ = {};
+  ships_open_ = false;
   hovered_region_.clear();
   focus_region_.clear();
   armed_.reset();
@@ -106,6 +109,17 @@ std::string WarRoom::buy_region(const WorldState& world) const {
 void WarRoom::run_command(WorldState& world, Command c) {
   auto* co = world.forces().find_company(selected_);
   const bool own = co && co->owner == world.player_country();
+  if (selected_fleet_ != 0) {
+    if (c == Command::Move) {
+      armed_ = c;
+      say("Click a region with a coast to sail there (right-click also sails).");
+      return;
+    }
+    if (c == Command::Retreat) {
+      run_fleet_button(world, k_fleet_home);
+      return;
+    }
+  }
   switch (c) {
   case Command::Move:
   case Command::Waypoint:
@@ -122,7 +136,10 @@ void WarRoom::run_command(WorldState& world, Command c) {
       say("Select one of your companies first.");
       return;
     }
-    (void)order_hold(world, selected_, true);
+    if (const auto e = order_hold(world, selected_, true); e != ForcesError::None) {
+      say(std::string(forces_error_text(e)));
+      return;
+    }
     say(co->name + " digs in and defends.");
     return;
   case Command::Retreat: {
@@ -131,7 +148,7 @@ void WarRoom::run_command(WorldState& world, Command c) {
       return;
     }
     const auto e = order_retreat(world, selected_);
-    say(e == ForcesError::None ? co->name + " falls back."
+    say(e == ForcesError::None ? co->name + (co->aboard() ? " turns back." : " falls back.")
                                : std::string(forces_error_text(e)));
     return;
   }
@@ -147,6 +164,7 @@ void WarRoom::run_command(WorldState& world, Command c) {
   case Command::Raise:
   case Command::Resources:
   case Command::Design:
+  case Command::Ships:
     toggle_card(c);
     return;
   case Command::Company:
@@ -167,11 +185,13 @@ void WarRoom::toggle_card(Command c) {
   const bool resources = c == Command::Resources && !resources_open_;
   const bool company = c == Command::Company && !company_open_;
   const bool design = c == Command::Design && !design_open_;
+  const bool ships = c == Command::Ships && !ships_open_;
   raise_open_ = raise || reinforce;
   reinforce_mode_ = reinforce;
   resources_open_ = resources;
   company_open_ = company;
   design_open_ = design;
+  ships_open_ = ships;
 }
 
 GearChoice WarRoom::raise_gear(const WorldState& world) const {
@@ -281,14 +301,18 @@ bool WarRoom::on_key(WorldState& world, char key) {
   case 'G': case 'g': run_command(world, Command::Resources); return true;
   case 'K': case 'k': run_command(world, Command::Company); return true;
   case 'N': case 'n': run_command(world, Command::Design); return true;
+  case 'L': case 'l': run_command(world, Command::Ships); return true;
   case 27:
-    if (armed_ || raise_open_ || resources_open_ || design_open_ || selected_ != 0) {
+    if (armed_ || raise_open_ || resources_open_ || design_open_ || ships_open_ || selected_ != 0 ||
+        selected_fleet_ != 0) {
       armed_.reset();
       company_open_ = false;
       design_open_ = false;
+      ships_open_ = false;
       raise_open_ = false;
       resources_open_ = false;
       selected_ = 0;
+      selected_fleet_ = 0;
       return true;
     }
     return false;
@@ -329,6 +353,12 @@ bool WarRoom::sector_move(WorldState& world, int x, int y, const std::string& re
 
 ClickResult WarRoom::on_right_click(WorldState& world, const std::string& region, int x, int y) {
   ClickResult res;
+  if (selected_fleet_ != 0 && !region.empty()) {
+    res.consumed = true;
+    sail_selected(world, region);
+    res.message = status_;
+    return res;
+  }
   auto* co = world.forces().find_company(selected_);
   if (!co || co->owner != world.player_country() || region.empty()) return res;
   res.consumed = true;
@@ -337,9 +367,7 @@ ClickResult WarRoom::on_right_click(WorldState& world, const std::string& region
     return res;
   }
   const auto e = order_move(world, selected_, region);
-  res.message = e == ForcesError::None
-                    ? co->name + " moving to " + region_name(world, region)
-                    : std::string(forces_error_text(e));
+  res.message = e == ForcesError::None ? moving_text(world, *co, region) : move_error(world, *co, e);
   say(res.message);
   armed_.reset();
   return res;
@@ -414,6 +442,8 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
                     ? "Supply depot built in " + region_name(world, where) + " for " +
                           money_text(per > 0.0 ? r.cost_money / per : 0.0) + "."
                     : std::string(forces_error_text(r.error));
+    } else if (id >= k_fleet_home && id < k_build_ship + static_cast<int>(k_ship_class_count)) {
+      run_fleet_button(world, id);
     } else if (id == k_send_relief) {
       send_relief(world);
     } else if (id == k_fight) {
@@ -445,6 +475,11 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     const auto cmd = *armed_;
     armed_.reset();
     res.consumed = true;
+    if (selected_fleet_ != 0) {
+      sail_selected(world, region);
+      res.message = status_;
+      return res;
+    }
     auto* co = world.forces().find_company(selected_);
     if (!co) return res;
     if (cmd == Command::Move && sector_move(world, x, y, region)) {
@@ -453,8 +488,7 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     }
     const auto e = cmd == Command::Waypoint ? order_waypoint(world, selected_, region)
                                             : order_move(world, selected_, region);
-    status_ = e == ForcesError::None ? co->name + " moving to " + region_name(world, region)
-                                     : std::string(forces_error_text(e));
+    status_ = e == ForcesError::None ? moving_text(world, *co, region) : move_error(world, *co, e);
     res.message = status_;
     return res;
   }
@@ -468,7 +502,17 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
       toggle_card(Command::Raise);
       return res;
     }
-    selected_ = static_cast<std::uint32_t>(it->id);
+    if ((it->id & k_fleet_marker) != 0) {
+      const auto fleet = static_cast<std::uint32_t>(it->id & ~k_fleet_marker);
+      const auto* f = world.forces().find_fleet(fleet);
+      if (f && f->owner == world.player_country()) {
+        select_fleet(fleet);
+        status_ = f->name + " selected. Right-click a region with a coast to sail there.";
+        res.message = status_;
+      }
+      return res;
+    }
+    select_company(static_cast<std::uint32_t>(it->id));
     if (const auto* co = world.forces().find_company(selected_)) {
       status_ = co->name + (region_view_ ? " selected. Right-click a state or province to move there."
                                          : " selected. Right-click a region to move.");
@@ -525,6 +569,10 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
   }
   panels_ready_ = true;
   if (selected_ != 0 && !f.find_company(selected_)) selected_ = 0;
+  if (selected_fleet_ != 0) {
+    const auto* fleet = f.find_fleet(selected_fleet_);
+    if (!fleet || fleet->owner != player) selected_fleet_ = 0;
+  }
   // The player's supply, traced again only when the day or the depots change.
   if (supply_day_ != f.day() || supply_depots_ != f.depots().size() || supply_.country != player) {
     supply_ = trace_supply(world, player);
@@ -862,6 +910,8 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
     }
   }
 
+  add_fleets(scene, world, proj, selected_fleet_, hovered_marker, W, H);
+
   // HQ & supply depot at the player's capital.
   if (const auto* pc = world.find_country(player)) {
     Pt q;
@@ -932,7 +982,15 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
         }
         if (p.points.size() >= 2) scene.paths.push_back(std::move(p));
       }
-      hint = path.empty() ? "No route" : (enemy ? "Attack" : "Move here");
+      if (!path.empty()) {
+        hint = enemy ? "Attack" : "Move here";
+      } else {
+        auto& known = move_hint_;
+        if (known.company != sel->id || known.day != f.day() || known.from != from || known.to != hovered_region_) {
+          known = {sel->id, f.day(), from, hovered_region_, sea_hint(world, *sel, hovered_region_)};
+        }
+        hint = known.text;
+      }
     }
     if (!hint.empty()) {
       scene.hint = {{static_cast<float>(pointer_x_), static_cast<float>(pointer_y_)}, hint, true};
@@ -944,6 +1002,14 @@ void WarRoom::paint_map(draw::Image& image, const WorldState& world, const MapPr
       h.filled = true;
       if (!h.rings.empty()) scene.regions.push_back(std::move(h));
     }
+  }
+
+  if (const auto* fleet = f.find_fleet(selected_fleet_);
+      fleet && !hovered_region_.empty() && scene.detail >= 0.35f) {
+    const auto* hr = find_region(world, hovered_region_);
+    const bool open = hr && side_of(world, hr->country) != Side::Neutral && region_port(world, hovered_region_);
+    scene.hint = {{static_cast<float>(pointer_x_), static_cast<float>(pointer_y_)},
+                  open ? "Sail here" : "No port for you here", true};
   }
 
   // Contacts: pending player engagements and fresh battle reports.

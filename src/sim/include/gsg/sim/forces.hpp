@@ -209,7 +209,7 @@ struct Company {
   double site_to_lat{0.0};
   double site_to_lon{0.0};
   double site_progress_km{0.0};
-  /// Going by sea (D-070, naval.hpp): the fleet it is booked on, 0 for none,
+  /// Going by sea (D-071, naval.hpp): the fleet it is booked on, 0 for none,
   /// and the region it is bound for. Aboard, it is in no region.
   std::uint32_t fleet{0};
   std::string sea_target;
@@ -857,7 +857,7 @@ public:
   /// optional keys, so older saves load with none).
   [[nodiscard]] const std::vector<Occupation>& occupations() const noexcept { return occupations_; }
   [[nodiscard]] std::vector<Occupation>& occupations() noexcept { return occupations_; }
-  /// Every country's fleets (D-070, naval.hpp; optional save keys).
+  /// Every country's fleets (D-071, naval.hpp; optional save keys).
   [[nodiscard]] const std::vector<Fleet>& fleets() const noexcept { return fleets_; }
   [[nodiscard]] std::vector<Fleet>& fleets() noexcept { return fleets_; }
   [[nodiscard]] const Fleet* find_fleet(std::uint32_t id) const noexcept;
@@ -955,7 +955,7 @@ enum class ForcesError : std::uint8_t {
   FullStrength,
   DesignersBusy,
   TooManyDesigns,
-  // At sea (D-070).
+  // At sea (D-071).
   AtSea,
   NoShip,
   ShipsBusy,

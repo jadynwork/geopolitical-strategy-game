@@ -1,4 +1,4 @@
-# Ships (D-070). room: platoons on foot a ship carries (one with vehicles takes
+# Ships (D-071). room: platoons on foot a ship carries (one with vehicles takes
 # two), 0 for a warship. cost and upkeep in $M. modern: 1 needs the industry
 # that builds modern equipment.
 ship,name,plural,tier,room,cost_musd,upkeep_musd_year,power,hull,speed_km_day,build_days,modern

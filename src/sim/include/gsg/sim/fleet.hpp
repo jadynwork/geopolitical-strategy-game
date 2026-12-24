@@ -1,6 +1,6 @@
 #pragma once
 
-/// Ships and fleets as the forces state keeps them (D-070). What they do is
+/// Ships and fleets as the forces state keeps them (D-071). What they do is
 /// in naval.hpp.
 
 #include "gsg/sim/sea_grid.hpp"
@@ -80,7 +80,7 @@ struct NavalEvent {
     Launched = 0, ///< new ships joined `fleet`
     Landed,       ///< companies went ashore in `region`
     Battle,       ///< `country` beat `other` at sea near `region`
-    Lost,         ///< `country` lost its last ships of `fleet` with its port
+    Lost,         ///< ships `country` was building in `region` fell with its port
   };
   Kind kind{Kind::Launched};
   std::uint64_t day{0};
@@ -89,7 +89,7 @@ struct NavalEvent {
   std::string fleet;
   std::string other_fleet;
   std::string region;
-  /// Launched: ships. Landed: companies. Battle: ships `country` lost.
+  /// Launched, Lost: ships. Landed: companies. Battle: ships `country` lost.
   int count{0};
   /// Battle: ships `other` lost, and the soldiers drowned on both sides.
   int other_count{0};

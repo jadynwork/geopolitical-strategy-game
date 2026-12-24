@@ -394,6 +394,12 @@ void work_on_slips(WorldState& w, const RegionIndex& idx) {
     if (!f.building()) continue;
     const auto it = idx.find(f.port);
     if (it == idx.end() || it->second->country != f.owner) {
+      NavalEvent e;
+      e.kind = NavalEvent::Kind::Lost;
+      e.country = f.owner;
+      e.region = f.port;
+      e.count = ship_count(f);
+      tell(w, std::move(e));
       f.ships = {};
       continue;
     }
