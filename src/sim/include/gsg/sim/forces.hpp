@@ -501,7 +501,8 @@ struct Occupation {
   [[nodiscard]] friend bool operator==(const Occupation&, const Occupation&) = default;
 };
 
-/// A peace that was signed, for the news (not saved).
+/// A peace that was signed, for the news and the truce it starts
+/// (settlement.hpp, truce_between). Saved.
 struct PeaceSigned {
   std::uint64_t day{0};
   std::string a;
@@ -844,7 +845,7 @@ public:
   /// optional keys, so older saves load with none).
   [[nodiscard]] const std::vector<Occupation>& occupations() const noexcept { return occupations_; }
   [[nodiscard]] std::vector<Occupation>& occupations() noexcept { return occupations_; }
-  /// Peaces signed lately, newest last (kept to k_report_keep; not saved).
+  /// Peaces signed lately, newest last (kept to k_report_keep).
   [[nodiscard]] const std::vector<PeaceSigned>& peaces() const noexcept { return peaces_; }
   [[nodiscard]] std::vector<PeaceSigned>& peaces() noexcept { return peaces_; }
 

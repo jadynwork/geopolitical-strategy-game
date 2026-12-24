@@ -115,6 +115,19 @@ GSG_TEST(council_condemnation_costs_standing) {
   GSG_EXPECT(gsg::standing_of(world, "IRN") < before);
 }
 
+GSG_TEST(council_condemns_a_country_once_a_year) {
+  auto world = make_world();
+  give_case(world);
+  world.find_country("DEU")->government.political_capital = 10.0;
+  GSG_EXPECT(gsg::propose_resolution(world, "DEU", "IRN", ResolutionKind::Condemn).done);
+  run_days(world, WP::k_floor_days);
+  GSG_EXPECT(world.bodies().events.back().outcome == CouncilOutcome::Passed);
+  GSG_EXPECT(!gsg::proposal_blocked(world, "DEU", "IRN", ResolutionKind::Condemn).empty());
+  GSG_EXPECT(gsg::proposal_blocked(world, "DEU", "IRN", ResolutionKind::Sanction).empty());
+  run_days(world, WP::k_order_days);
+  GSG_EXPECT(gsg::proposal_blocked(world, "DEU", "IRN", ResolutionKind::Condemn).empty());
+}
+
 GSG_TEST(council_ally_with_a_veto_stops_it) {
   auto world = make_world();
   give_case(world);

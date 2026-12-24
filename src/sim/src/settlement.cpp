@@ -522,6 +522,19 @@ void sweep_occupations(WorldState& world) {
   }
 }
 
+std::uint64_t truce_between(const WorldState& world, std::string_view a,
+                            std::string_view b) noexcept {
+  const std::uint64_t day = world.forces().day();
+  std::uint64_t left = 0;
+  for (const auto& p : world.forces().peaces()) {
+    const bool pair = (p.a == a && p.b == b) || (p.a == b && p.b == a);
+    if (pair && day < p.day + SP::k_truce_days) {
+      left = std::max(left, p.day + SP::k_truce_days - day);
+    }
+  }
+  return left;
+}
+
 bool goal_achieved(const WorldState& world, std::string_view aggressor, std::string_view target) {
   for (const auto& g : world.forces().war_goals()) {
     if (g.aggressor != aggressor || g.target != target) continue;

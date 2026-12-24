@@ -37,6 +37,9 @@ struct SettlementParams {
   /// With this share of the country occupied it counts as losing, as it does
   /// when exhausted or without its capital, and yields land.
   static inline double k_losing_occupied = 0.25;
+  /// Days a signed peace binds both sides. Whoever attacks before then breaks
+  /// its word (Deed::BrokePeace), and AI countries start no quarrel.
+  static constexpr std::uint64_t k_truce_days = 730;
 };
 
 /// What a peace deal does with the land the two sides took from each other.
@@ -140,6 +143,10 @@ bool restore_region(WorldState& world, RegionState& region);
 /// Daily: land still occupied after a war ended without terms goes back, and
 /// records of land that changed hands another way are dropped.
 void sweep_occupations(WorldState& world);
+
+/// Days left of the peace the two signed, 0 for none.
+[[nodiscard]] std::uint64_t truce_between(const WorldState& world, std::string_view a,
+                                          std::string_view b) noexcept;
 
 /// Every region of the aggressor's goal is out of the target's hands.
 [[nodiscard]] bool goal_achieved(const WorldState& world, std::string_view aggressor,

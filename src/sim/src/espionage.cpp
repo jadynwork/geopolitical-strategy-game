@@ -109,6 +109,26 @@ void gain_skill(WorldState& world, const CountryState& c, double gain) {
   return most;
 }
 
+/// Why `owner` has no use for another theft yet. Empty when it has.
+[[nodiscard]] std::string theft_blocked(const WorldState& world, std::string_view owner,
+                                        std::string_view target) {
+  const std::uint64_t day = world.forces().day();
+  for (const auto& n : world.espionage().networks) {
+    if (n.owner == owner && n.target != target && n.op == SpyOp::StealTechnology) {
+      return "Already stealing from " + name_of(world, n.target);
+    }
+  }
+  for (const auto& r : world.espionage().reports) {
+    if (r.owner == owner && r.op == SpyOp::StealTechnology && r.event == SpyEvent::Worked &&
+        day < r.day + SP::k_steal_learn_days) {
+      const auto left = r.day + SP::k_steal_learn_days - day;
+      return "Still learning from the last theft, " + std::to_string(left) +
+             (left == 1 ? " day" : " days");
+    }
+  }
+  return {};
+}
+
 [[nodiscard]] double technology_gap(const CountryState& me, const CountryState& them) noexcept {
   return them.inertia.industrial_depth - me.inertia.industrial_depth;
 }
@@ -384,6 +404,8 @@ std::vector<SpyOpOption> spy_options(const WorldState& world, std::string_view o
                           0.05, 0.95);
     if (master_service(world, owner)) o.traced *= SP::k_master_caught;
     const double need = loud(op) ? SP::k_reach_damage : SP::k_reach_steal;
+    const std::string theft =
+        op == SpyOp::StealTechnology ? theft_blocked(world, owner, target) : std::string();
     if (!n || !n->active) {
       o.why_not = "Needs a network";
     } else if (reach < need) {
@@ -394,6 +416,8 @@ std::vector<SpyOpOption> spy_options(const WorldState& world, std::string_view o
       o.why_not = "They plan nothing against you";
     } else if (n->op != SpyOp::None) {
       o.why_not = "Your agents are busy";
+    } else if (!theft.empty()) {
+      o.why_not = theft;
     } else if (day < n->rest_until) {
       const auto left = n->rest_until - day;
       o.why_not = "Lying low, " + std::to_string(left) + (left == 1 ? " day" : " days");

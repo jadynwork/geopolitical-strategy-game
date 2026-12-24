@@ -169,6 +169,9 @@ struct EspionageParams {
   static inline double k_steal_max = 0.02;
   /// A lead smaller than this is not worth a theft.
   static inline double k_steal_min_gap = 0.05;
+  /// A country learns from one theft at a time: after one that worked, days
+  /// before its industry has use for the next, wherever it comes from.
+  static constexpr std::uint64_t k_steal_learn_days = 365;
   static inline double k_leak_relief = 0.5;
   static inline double k_sabotage_damage = 0.10;
   static inline double k_sabotage_stock = 0.25;

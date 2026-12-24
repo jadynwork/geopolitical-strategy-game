@@ -97,6 +97,8 @@ DiplomacyParams.k_energy_gdp_share,0.04
 DiplomacyParams.k_materials_gdp_share,0.03
 DiplomacyParams.k_deal_pact_discount,0.1
 DiplomacyParams.k_deal_relation_bonus,0.02
+DiplomacyParams.k_outreach_base,3
+DiplomacyParams.k_outreach_mass,5
 MarketParams.k_distrust_relation,-0.15
 MarketParams.k_partner_relation,0.35
 MarketParams.k_basic_price,1.25
@@ -569,6 +571,7 @@ ReputationParams.k_vetoed,0.04
 ReputationParams.k_defied_council,0.08
 ReputationParams.k_broke_loan,0.12
 ReputationParams.k_kept_loan,-0.08
+ReputationParams.k_broke_peace,0.3
 SeaParams.k_detour_loss,1
 SettlementParams.k_yield_base,0.05
 SettlementParams.k_yield_exhausted,0.25
@@ -832,6 +835,7 @@ EconomyParams.k_sanction_relation_step,0.001
 EconomyParams.k_pact_relation_lift,0.3
 EconomyParams.k_pact_relation_target,0.6
 EconomyParams.k_pact_income_rate,0.005
+EconomyParams.k_pact_next_share,0.75
 EconomyParams.k_pact_price_bonus,0.2
 EconomyParams.k_pact_accept_relation,-0.2
 EconomyParams.k_pact_cancel_penalty,0.05

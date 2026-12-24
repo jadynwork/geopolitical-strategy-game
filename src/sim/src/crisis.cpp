@@ -2,6 +2,7 @@
 #include "gsg/sim/crisis.hpp"
 
 #include "gsg/sim/assessment.hpp"
+#include "gsg/sim/settlement.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -280,6 +281,7 @@ const Crisis* crisis_against(const WorldState& world, std::string_view country) 
 
 bool in_respite(const WorldState& world, std::string_view aggressor,
                 std::string_view target) noexcept {
+  if (truce_between(world, aggressor, target) > 0) return true;
   const auto& all = world.forces().crisis_outcomes();
   return std::any_of(all.begin(), all.end(), [&](const CrisisOutcome& o) {
     return o.aggressor == aggressor && o.target == target &&
@@ -523,7 +525,8 @@ CrisisResult perform_crisis_move(WorldState& world, std::string_view actor,
         break;
       }
       close_crisis(world, crisis_id, CrisisEnd::BluffCalled);
-      me->approval = clamp01(me->approval + CP::k_bluff_approval);
+      // Nobody cheers for facing down an army that could not attack.
+      if (it->war_chance > 0.0) me->approval = clamp01(me->approval + CP::k_bluff_approval);
       res.message = them + " was bluffing and backed down";
       break;
     }

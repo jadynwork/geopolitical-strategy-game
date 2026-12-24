@@ -1,6 +1,8 @@
 // How wars end (D-046): occupied land, peace terms and what they do.
+#include "gsg/sim/crisis.hpp"
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/reputation.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/simulation.hpp"
@@ -276,6 +278,37 @@ GSG_TEST(occupations_round_trip_through_a_save) {
   const PeaceTerms terms{{"bbb_1", "bbb_3"}};
   GSG_EXPECT(gsg::peace_terms_from_string(gsg::peace_terms_to_string(terms)) == terms);
   GSG_EXPECT(gsg::peace_terms_from_string("").ceded.empty());
+}
+
+GSG_TEST(attacking_again_right_after_peace_breaks_it) {
+  auto w = long_war();
+  GSG_EXPECT(gsg::truce_between(w, "aaa", "bbb") == 0);
+  GSG_EXPECT(gsg::apply_settlement(w, "aaa", "bbb", {}));
+  GSG_EXPECT(gsg::truce_between(w, "bbb", "aaa") == gsg::SettlementParams::k_truce_days);
+  // Still hostile from the war, which used to count as cause for the next.
+  GSG_EXPECT(w.relation_between("aaa", "bbb") <=
+             gsg::EconomyParams::k_relation_hostile_threshold);
+  GSG_EXPECT(gsg::judge_war(w, "aaa", "bbb") == gsg::Deed::BrokePeace);
+  GSG_EXPECT(gsg::in_respite(w, "bbb", "aaa"));
+  // A save keeps it.
+  gsg::Simulation sim{};
+  sim.world() = w;
+  gsg::Simulation loaded{};
+  gsg::deserialize_simulation(loaded, gsg::serialize_simulation(sim));
+  GSG_EXPECT(gsg::judge_war(loaded.world(), "aaa", "bbb") == gsg::Deed::BrokePeace);
+  // They threaten us: that is cause again.
+  auto threatened = w;
+  threatened.forces().crises().push_back(
+      {1, "bbb", "aaa", gsg::WarReason::BorderHostility, 1, 61, 1.0});
+  GSG_EXPECT(gsg::judge_war(threatened, "aaa", "bbb") == gsg::Deed::Count);
+  // Two years on it has run out.
+  auto later = w;
+  auto& f = later.forces();
+  f.set_counters(f.next_company_id(), f.next_engagement_id(),
+                 f.day() + gsg::SettlementParams::k_truce_days);
+  GSG_EXPECT(gsg::judge_war(later, "aaa", "bbb") == gsg::Deed::Count);
+  GSG_EXPECT(gsg::perform_diplomacy(w, "aaa", "bbb", gsg::DiploAction::DeclareWar).done);
+  GSG_EXPECT(gsg::standing_of(w, "aaa") <= -gsg::ReputationParams::k_broke_peace + 1e-9);
 }
 
 GSG_TEST(peace_terms_read_as_one_sentence) {

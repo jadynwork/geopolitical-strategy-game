@@ -14,7 +14,7 @@
 ///           gives the forecast on the screen, so lobbying a member shows its
 ///           effect at once.
 /// Resolutions
-///   Condemn    costs the target standing (reputation.hpp).
+///   Condemn    costs the target standing (reputation.hpp). Once a year.
 ///   Sanction   every AI country that is no friend of the target cuts trade
 ///              with it for a year. The player is asked to join, and pays in
 ///              standing for ignoring it.
