@@ -8,6 +8,7 @@ add_library(gsg_sim
   src/simulation.cpp
   src/day_runner.cpp
   src/world_state.cpp
+  src/world_upgrade.cpp
   src/world_diplomacy.cpp
   src/world_macro.cpp
   src/world_economy.cpp

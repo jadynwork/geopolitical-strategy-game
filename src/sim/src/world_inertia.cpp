@@ -561,6 +561,9 @@ void WorldState::seed_inertia(const std::vector<data::StatRow>& rows) {
     people[region.country] += clamp_low_zero(region.population);
   }
   for (auto& country : countries_) {
+    if (!country.seceded_from.empty()) {
+      continue;
+    }
     InertiaState n;
     n.seeded = true;
     n.mass = mass_from_gdp_usd(find(gdp_usd, country.id));

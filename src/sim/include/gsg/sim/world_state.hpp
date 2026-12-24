@@ -1540,6 +1540,18 @@ private:
   std::size_t count_{0};              // countries listed when last built
 };
 
+/// What WorldState::fill_in_older_save had to fill in.
+struct OldSaveFill {
+  bool trade{false};      // trade, exchange rates and sectors
+  bool ratings{false};    // Industry, Trust, Doctrine and political capital
+  bool politics{false};   // regime and factions
+  bool goods{false};      // what each region really makes
+  bool companies{false};  // starting companies
+  [[nodiscard]] bool any() const noexcept {
+    return trade || ratings || politics || goods || companies;
+  }
+};
+
 class WorldState {
 public:
   WorldState() = default;
@@ -1565,6 +1577,11 @@ public:
   /// from_world_data. Regions missing from the map make only the base share.
   /// Returns the number of regions found on the map.
   std::size_t seed_goods_output(const RegionMap& map);
+  /// Call after loading a save: gives a save from an earlier build what the
+  /// game has gained since, from the same data as a new game. Leaves a
+  /// current save untouched, so loading does not change how a game goes on.
+  OldSaveFill fill_in_older_save(const data::WorldData& roster,
+                                 const std::vector<data::StatRow>& rows, const RegionMap* map);
 
   [[nodiscard]] const std::vector<CountryState>& countries() const noexcept { return countries_; }
   [[nodiscard]] const std::vector<RegionState>& regions() const noexcept { return regions_; }
@@ -1754,7 +1771,8 @@ public:
   /// 2.3). Runs before apply_gdp_day so GDP sees the day's level change.
   void apply_inertia_day() noexcept;
   /// Seeds every country's inertia state for a new game (called by
-  /// seed_starting_programs, after the sliders are set).
+  /// seed_starting_programs, after the sliders are set) or for a save from
+  /// before it existed. Breakaway countries have none.
   void seed_inertia(const std::vector<data::StatRow>& rows);
   /// Laws in force (laws.hpp): cooldown and counters, capital regeneration,
   /// slider bands, approval, and the unrest of a recent change. Runs first in
