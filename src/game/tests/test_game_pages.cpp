@@ -4,7 +4,9 @@
 #include "gsg/game/market.hpp"
 #include "gsg/game/menus.hpp"
 #include "gsg/game/play_pages.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/market.hpp"
+#include "gsg/sim/missiles.hpp"
 #include "gsg/sim/reputation.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/vehicle_design.hpp"
@@ -55,6 +57,53 @@ void test_country_menu(gsg::WorldState& world) {
   expect(!entry(menu, A::SendAid) && !entry(menu, A::SellFood) && !entry(menu, A::ProposeAlliance),
          "closed and pointless actions are left out");
   (void)world.set_war("USA", "FRA", false);
+}
+
+/// Bought missiles are launched from the country menu.
+void test_missiles(gsg::WorldState world) {
+  const std::string data = GSG_DATA_ROOT_DIR;
+  world.forces().set_map(gsg::load_region_map(data + "/world/roster/region_geo.csv"));
+  const auto line = [](const std::vector<gsg::ui::CountryMenuEntry>& all, int which) {
+    const auto it = std::find_if(all.begin(), all.end(), [&](const auto& e) {
+      return e.action == k_launch_action + which;
+    });
+    return it == all.end() ? nullptr : &*it;
+  };
+  std::string mexican;
+  for (const auto& r : world.regions()) {
+    if (r.country == "MEX" && r.name == "Chihuahua") mexican = r.id;
+  }
+  expect(!mexican.empty(), "a region next to the player");
+  expect(!line(country_menu_entries(world, "MEX", mexican), 0), "no missiles, no line");
+  expect(gsg::add_to_arsenal(world, "USA", "smart_missiles", 3, true), "missiles arrive");
+  auto menu = country_menu_entries(world, "MEX", mexican);
+  expect(line(menu, 0) && !line(menu, 0)->enabled && line(menu, 0)->detail == "Only in war",
+         "in peace it says what they need");
+  expect(world.set_war("USA", "MEX", true), "war starts");
+  menu = country_menu_entries(world, "MEX", mexican);
+  expect(line(menu, 0) && line(menu, 0)->enabled &&
+             line(menu, 0)->detail == "At Chihuahua, 3 ready" && !line(menu, 1),
+         "in war they can be launched at the state clicked on");
+  menu = country_menu_entries(world, "MEX");
+  expect(!line(menu, 0)->enabled && line(menu, 0)->detail == "Right-click a state to aim",
+         "without a state it asks for one");
+  const auto reply = launch_from_menu(world, k_launch_action, mexican);
+  expect(reply.done && reply.text.starts_with("Hit ") &&
+             gsg::arsenal_sets(world, "USA", "smart_missiles") == 2,
+         "the launch says what it hit");
+
+  // An enemy on the player's own land can be aimed at too.
+  gsg::borders::LookupResult place;
+  place.found = place.has_region = true;
+  place.iso = "USA";
+  for (auto& r : world.regions()) {
+    if (r.country == "USA" && place.region_id.empty()) {
+      place.region_id = r.id;
+      expect(menu_country(world, place).empty(), "no menu for one's own land");
+      r.country = "MEX";
+    }
+  }
+  expect(menu_country(world, place) == "MEX", "unless the enemy holds it");
 }
 
 void test_market(gsg::WorldState world) {
@@ -705,6 +754,7 @@ int main() {
   test_country_menu(sim.world());
   test_reputation(sim.world());
   gsg::seed_starting_forces(sim.world());
+  test_missiles(sim.world());
   test_market(sim.world());
   test_offers(sim.world());
   test_politics_line(sim.world());

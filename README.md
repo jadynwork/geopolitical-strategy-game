@@ -49,6 +49,9 @@ rasterizer are written in this repo.
   licences to build a design, trainers, and whole companies for hire. Who deals
   with you and at what price depends on your relations, and a seller you fall
   out with stops sending spare parts. AI countries trade on the same rules.
+- **Missiles you can fire.** Spare Smart missiles and Guided rockets are launched
+  in a war: right-click a state the enemy holds. Smart missiles hit its troops,
+  rockets reach further and wreck the state itself.
 - **Trade between countries.** Trade agreements pay both treasuries and warm
   relations every day; one-off government deals sell or buy food, energy and
   materials and add goodwill. Money that crosses a border keeps its dollar value.

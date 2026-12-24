@@ -162,6 +162,13 @@ EspionageParams.k_found_relation,0.08
 EspionageParams.k_traced_relation_quiet,0.12
 EspionageParams.k_traced_relation_loud,0.25
 EspionageParams.k_ai_relation,-0.25
+MissileParams.k_smart_range_km,400
+MissileParams.k_rocket_range_km,1200
+MissileParams.k_smart_losses,0.2
+MissileParams.k_rocket_losses,0.08
+MissileParams.k_smart_damage,0.05
+MissileParams.k_rocket_damage,0.15
+MissileParams.k_killed_share,0.35
 NuclearParams.k_shield_half,15
 NuclearParams.k_umbrella,0.6
 NuclearParams.k_warning_shield,0.5

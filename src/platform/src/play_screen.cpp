@@ -117,8 +117,13 @@ void GameApp::show_country_menu(const std::string& target_id, int mx, int my) {
   gsg::ui::open_country_menu(hud, mx, my, window.width(), window.height(), target_id,
                              display_or_id(target->name, target->id),
                              country_menu_summary(sim.world(), target_id),
-                             country_menu_entries(sim.world(), target_id));
+                             country_menu_entries(sim.world(), target_id, selected_region()));
   dirty = true;
+}
+
+// The state or province last clicked on, empty for none.
+std::string GameApp::selected_region() const {
+  return selection && selection->place.has_region ? selection->place.region_id : std::string();
 }
 
 // Same place, fresh numbers (after an action or a new day).
@@ -274,12 +279,10 @@ bool GameApp::update_playing(const KeyFrame& keys, const PointerFrame& pointer, 
                            : gsg::warroom::ClickResult{};
     if (!r.consumed) {
       select_place_at(pointer.right_click_x, pointer.right_click_y);
-      const auto* picked =
-          (selection && selection->place.found && !selection->place.iso.empty())
-              ? find_sim_country(sim.world(), selection->place.iso)
-              : nullptr;
-      if (picked && picked->id != sim.world().player_country()) {
-        show_country_menu(picked->id, pointer.right_click_x,
+      const std::string picked =
+          selection ? menu_country(sim.world(), selection->place) : std::string();
+      if (!picked.empty()) {
+        show_country_menu(picked, pointer.right_click_x,
                           pointer.right_click_y);
       } else {
         gsg::ui::close_country_menu(hud);
@@ -345,6 +348,11 @@ bool GameApp::update_playing(const KeyFrame& keys, const PointerFrame& pointer, 
         market_focus.first = 0;
         gsg::ui::close_country_menu(hud);
         gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Trade);
+        refresh_playing_labels();
+      } else if (*action >= k_launch_action) {
+        const auto reply = launch_from_menu(sim.world(), *action, selected_region());
+        gsg::ui::set_country_menu_result(hud, reply.text, reply.done);
+        refresh_country_menu();
         refresh_playing_labels();
       } else {
         const auto act = static_cast<gsg::DiploAction>(*action);

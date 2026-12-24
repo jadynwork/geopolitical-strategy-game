@@ -139,6 +139,7 @@ class GameApp {
   void toggle_decisions_panel();
   void try_save_game();
   void show_country_menu(const std::string& target_id, int mx, int my);
+  [[nodiscard]] std::string selected_region() const;
   void refresh_country_menu();
   void finish_offer(std::optional<bool> accept);
   /// True when the rest of the frame is skipped (a battle opened, or the
