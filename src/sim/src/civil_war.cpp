@@ -190,17 +190,23 @@ Uprising* find_uprising(ForcesState& forces, std::string_view region) noexcept {
 }
 
 int rebel_troops(const ForcesState& forces, const RegionState& region) noexcept {
-  if (!region.rebelling || !(region.rebel_strength > 0.0)) {
+  if (!region.rebelling) {
+    return 0;
+  }
+  // Locals fight on when no soldier changed sides, or the last one fell: a
+  // country whose army is spent still faces its people.
+  const auto* u = find_uprising(forces, region.id);
+  if (u == nullptr && !(region.rebel_strength > 0.0)) {
     return 0;
   }
   // The garrison scale from the rebels' own strength (2 points = one full
   // garrison), at a militia's middling readiness.
-  const double scale = std::clamp(region.rebel_strength / 2.0, 0.25, 2.0);
+  const double scale =
+      region.rebel_strength > 0.0 ? std::clamp(region.rebel_strength / 2.0, 0.25, 2.0) : 0.0;
   const double soldiers = ForcesParams::k_garrison_troops * 0.65 * scale;
   // And the locals who joined them.
   const double size = std::clamp(
       std::sqrt(clamp_low_zero(region.population) / CivilWarParams::k_fighters_population), 0.4, 1.5);
-  const auto* u = find_uprising(forces, region.id);
   const double per_region = unrest_stage(region) == UnrestStage::CivilWar
                                 ? CivilWarParams::k_organised_fighters
                                 : CivilWarParams::k_local_fighters;
@@ -210,7 +216,7 @@ int rebel_troops(const ForcesState& forces, const RegionState& region) noexcept 
 }
 
 int rebel_vehicles(const RegionState& region) noexcept {
-  if (!region.rebelling || !(region.rebel_strength > 0.0)) {
+  if (!region.rebelling) {
     return 0;
   }
   const double trucks = unrest_stage(region) == UnrestStage::CivilWar ? CivilWarParams::k_organised_trucks : 0.0;
@@ -272,9 +278,14 @@ RebelContactPlan plan_rebel_contact(const WorldState& world, const RegionState& 
     return {};
   }
   // The rebels strike first when their attack is due, or whenever they
-  // outnumber the company, at the most valuable place the government holds.
+  // outnumber the companies there, at the most valuable place the government
+  // holds.
+  int men = 0;
+  for (const auto& c : f.companies()) {
+    if (c.region == region.id && c.owner == company.owner) men += c.troops;
+  }
   const bool due = unrest_stage(region) == UnrestStage::CivilWar && f.day() >= u->next_attack;
-  if (due || rebel_troops(f, region) > company.troops) {
+  if (due || rebel_troops(f, region) > men) {
     for (const auto& p : u->places) {
       if (!p.rebels) return {RebelContact::RebelsAttack, p.name};
     }
@@ -324,6 +335,17 @@ void note_secession(WorldState& world, std::string_view region, std::string_view
   push_event(f, {f.day(), UprisingEventKind::Seceded, std::string(from), std::string(region), {},
                  static_cast<std::uint8_t>(UnrestCause::Count)});
   us.erase(it);
+}
+
+void note_overthrow(WorldState& world, std::string_view country) {
+  auto& f = world.forces();
+  auto& us = f.uprisings();
+  const auto theirs = [&](const Uprising& u) { return u.country == country; };
+  const auto it = std::find_if(us.begin(), us.end(), theirs);
+  if (it == us.end()) return;
+  push_event(f, {f.day(), UprisingEventKind::Overthrown, std::string(country), it->region, {},
+                 static_cast<std::uint8_t>(UnrestCause::Count)});
+  us.erase(std::remove_if(us.begin(), us.end(), theirs), us.end());
 }
 
 void apply_civil_war_day(WorldState& world) {

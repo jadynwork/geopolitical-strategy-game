@@ -250,7 +250,8 @@ void apply_losses(Company& c, int killed, int wounded, int vehicles_lost) noexce
 }
 
 /// Nearest region (by hops) the company's owner holds, reachable without
-/// entering hostile territory. Empty when none.
+/// entering hostile territory: a calm one, or one in revolt when there is no
+/// other. Empty when none.
 [[nodiscard]] std::string retreat_target(const WorldState& w, const Company& c) {
   const auto& map = w.forces().map();
   if (!map) {
@@ -261,6 +262,7 @@ void apply_losses(Company& c, int killed, int wounded, int vehicles_lost) noexce
     return {};
   }
   const auto idx = region_index(w);
+  std::string in_revolt;
   std::vector<char> seen(map->regions.size(), 0);
   std::queue<std::uint32_t> q;
   q.push(start);
@@ -277,16 +279,30 @@ void apply_losses(Company& c, int killed, int wounded, int vehicles_lost) noexce
       if (it == idx.end()) {
         continue;
       }
-      const auto& owner = w.regions()[it->second].country;
-      if (owner == c.owner) {
-        return map->regions[n].id;
-      }
-      if (w.allied(c.owner, owner)) {
+      const auto& region = w.regions()[it->second];
+      if (region.country == c.owner) {
+        if (!region.rebelling) {
+          return map->regions[n].id;
+        }
+        if (in_revolt.empty()) {
+          in_revolt = map->regions[n].id;
+        }
+        q.push(n);
+      } else if (w.allied(c.owner, region.country)) {
         q.push(n);
       }
     }
   }
-  return {};
+  return in_revolt;
+}
+
+/// Where a company beaten by rebels goes. It is at home, so with nowhere calm
+/// to go it digs in where it is: falling back into the next revolt, or
+/// surrendering over one town, would make no sense.
+[[nodiscard]] std::string retreat_from_rebels(const WorldState& w, const Company& c) {
+  auto back = retreat_target(w, c);
+  const auto* r = region_by_id(w, back);
+  return r != nullptr && !r->rebelling ? back : c.region;
 }
 
 /// War exhaustion (docs/INERTIA_ARCHITECTURE.md 2.8): only seeded countries
@@ -1572,7 +1588,7 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
 
   if (attacker_won && def) {
     // Defender falls back.
-    const auto back = retreat_target(world, *def);
+    const auto back = e.rebels ? retreat_from_rebels(world, *def) : retreat_target(world, *def);
     def->path.clear();
     def->progress_km = 0.0;
     if (back.empty()) {
@@ -1582,7 +1598,7 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
       def->order = CompanyOrder::Retreat;
     }
   } else if (!attacker_won && atk) {
-    const auto back = retreat_target(world, *atk);
+    const auto back = e.rebels ? retreat_from_rebels(world, *atk) : retreat_target(world, *atk);
     atk->path.clear();
     atk->progress_km = 0.0;
     if (out.winner == EngagementWinner::Defender) {
@@ -1907,6 +1923,37 @@ void march(WorldState& world, const std::unordered_map<std::string_view, std::si
   }
 }
 
+/// The day's fight between a region's rebels and the owner's companies there.
+/// The strongest company meets a rebel attack; the strongest one that is
+/// trained and not told to defend goes for the next town.
+void meet_rebels(WorldState& world, const RegionState& region) {
+  auto& f = world.forces();
+  Company* strongest = nullptr;
+  Company* striker = nullptr;
+  for (auto& c : f.companies()) {
+    if (c.region != region.id || c.owner != region.country || c.engagement != 0 || c.troops <= 0) {
+      continue;
+    }
+    if (!strongest || c.troops > strongest->troops) strongest = &c;
+    const bool holds = c.training_days > 0 ||
+                       (c.order == CompanyOrder::Defend && c.owner == world.player_country());
+    if (!holds && (!striker || c.troops > striker->troops)) striker = &c;
+  }
+  for (Company* c : {strongest, striker}) {
+    if (!c) return;
+    auto plan = plan_rebel_contact(world, region, *c);
+    if (plan.kind == RebelContact::RebelsAttack) {
+      start_rebel_attack(world, *c, rebel_troops(f, region), std::move(plan.place));
+      return;
+    }
+    if (plan.kind == RebelContact::OwnerAttacks && c == striker) {
+      start_engagement(world, *c, 0, std::string{}, rebel_troops(f, region), true,
+                       std::move(plan.place));
+      return;
+    }
+  }
+}
+
 void detect_contact(WorldState& world,
                     const std::unordered_map<std::string_view, std::size_t>& idx) {
   auto& f = world.forces();
@@ -1941,14 +1988,7 @@ void detect_contact(WorldState& world,
       const bool busy = std::any_of(
           f.engagements().begin(), f.engagements().end(),
           [&](const Engagement& e) { return e.rebels && e.region == a.region; });
-      if (busy) continue;
-      auto plan = plan_rebel_contact(world, region, a);
-      if (plan.kind == RebelContact::RebelsAttack) {
-        start_rebel_attack(world, a, rebel_troops(f, region), std::move(plan.place));
-      } else if (plan.kind == RebelContact::OwnerAttacks) {
-        start_engagement(world, a, 0, std::string{}, rebel_troops(f, region), true,
-                         std::move(plan.place));
-      }
+      if (!busy) meet_rebels(world, region);
       continue;
     }
     if (region.country != a.owner && world.at_war(a.owner, region.country)) {

@@ -822,6 +822,24 @@ that a single won battle ended, and the reason people rose was not kept.
 Rules and numbers are in `civil_war.hpp` (placeholders, in the tuning file).
 Details: `docs/decisions/2026-12-22-civil-war.md`.
 
+Changed on 2026-12-24 after playing civil wars to the end:
+
+- **Squads get replacements.** The dead of the lead squad were never replaced, so a
+  company of 100 could field one soldier. The company now fills their places, as far
+  as it has the men: 8 soldiers from 56 men up, 4 at 28 or fewer. Survivors keep
+  their names, wounds and experience.
+- **A beaten company falls back to a calm region,** or stays where it is when there
+  is none. It could land in the next revolt, or surrender over one town in a country
+  of one region.
+- **Locals fight without soldiers.** In a country whose army was spent, a revolt had
+  no fighters: any company ended it on arrival, and left alone it never took a town.
+- **The strongest company fights** when several are in a region, and the rebels count
+  all of them before they attack. A company in training or told to defend does not
+  start battles.
+- **Losing every region is a defeat.** The news said the revolts had faded, and
+  approval went back to normal for free. It now says the rebels overthrew the
+  government, and costs what a lost election does (D-040).
+
 ## D-057: Military reach guards allies and trade routes (2026-12-22)
 
 The notes ask for military strength that compounds into force projection and
