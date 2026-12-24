@@ -2,6 +2,7 @@
 #include "gsg/sim/reputation.hpp"
 
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/settlement.hpp"
 #include "gsg/sim/world_bodies.hpp"
 #include "gsg/sim/world_state.hpp"
 
@@ -32,6 +33,7 @@ std::string_view deed_text(Deed deed) noexcept {
     case Deed::DefiedCouncil: return "Ignored UN sanctions";
     case Deed::BrokeLoanTerms: return "Broke an IMF loan's terms";
     case Deed::KeptLoanTerms: return "Kept an IMF loan's terms";
+    case Deed::BrokePeace: return "Broke a peace";
     case Deed::Count: break;
   }
   return "";
@@ -55,6 +57,7 @@ double deed_cost(Deed deed) noexcept {
     case Deed::DefiedCouncil: return RP::k_defied_council;
     case Deed::BrokeLoanTerms: return RP::k_broke_loan;
     case Deed::KeptLoanTerms: return RP::k_kept_loan;
+    case Deed::BrokePeace: return RP::k_broke_peace;
     case Deed::Count: break;
   }
   return 0.0;
@@ -96,6 +99,15 @@ void record_deed(WorldState& world, std::string_view country, Deed deed,
 Deed judge_war(const WorldState& world, std::string_view from, std::string_view target) {
   // The UN authorised it.
   if (council_order(world, ResolutionKind::Authorise, target)) return Deed::Count;
+  // A war leaves the two hostile, which is no cause to start the next one
+  // while the peace holds, unless they threaten us again.
+  const auto& crises = world.forces().crises();
+  if (truce_between(world, from, target) > 0 &&
+      std::none_of(crises.begin(), crises.end(), [&](const Crisis& c) {
+        return c.aggressor == target && c.target == from;
+      })) {
+    return Deed::BrokePeace;
+  }
   if (world.allied(from, target) || world.trade_pact(from, target)) return Deed::AttackedPartner;
   if (world.relation_between(from, target) <= EconomyParams::k_relation_hostile_threshold) {
     return Deed::Count;

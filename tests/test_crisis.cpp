@@ -274,6 +274,16 @@ GSG_TEST(crisis_calling_a_bluff_settles_it_today) {
   GSG_EXPECT(std::abs(static_cast<double>(wars) / days - chance) < 0.2);
 }
 
+GSG_TEST(crisis_a_bluff_without_risk_impresses_nobody) {
+  auto w = make_crisis();
+  w.find_country("bbb")->army_strength = 0.0;
+  GSG_EXPECT(option(gsg::crisis_options(w, "aaa", crisis(w)), CrisisMove::CallBluff)->war_chance ==
+             0.0);
+  const double before = w.find_country("aaa")->approval;
+  GSG_EXPECT(gsg::perform_crisis_move(w, "aaa", k_id, CrisisMove::CallBluff).done);
+  GSG_EXPECT(w.find_country("aaa")->approval == before);
+}
+
 GSG_TEST(crisis_backing_a_country_deters_or_brings_you_into_its_war) {
   auto w = make_crisis("ccc");
   w.find_country("ccc")->army_strength = 12.0;

@@ -354,6 +354,7 @@ bool carry_out_deal(WorldState& world, std::string_view seller, std::string_view
   if (!s || !b || !(deal.quantity > 0.0) || b->treasury < deal.price) {
     return false;
   }
+  const double goodwill = deal_goodwill(world, seller, buyer, good);
   ship(world, seller, buyer, good_info(good), deal.quantity);
   b->treasury -= deal.price;
   b->period.trade -= deal.price;
@@ -361,8 +362,42 @@ bool carry_out_deal(WorldState& world, std::string_view seller, std::string_view
   s->treasury += deal.proceeds;
   s->period.trade += deal.proceeds;
   s->period.deals += deal.proceeds;
-  bump_relation(world, seller, buyer, DP::k_deal_relation_bonus);
+  bump_relation(world, seller, buyer, goodwill);
   return true;
+}
+
+double deal_goodwill(const WorldState& world, std::string_view seller, std::string_view buyer,
+                     DealGood good) {
+  const GoodInfo g = good_info(good);
+  const double qty = plan_resource_deal(world, seller, buyer, good).quantity;
+  const double room = room_of(world, buyer, g);
+  if (!(qty > 0.0) || !(room > 0.0)) return 0.0;
+  // The goods are spread by room, as ship() does.
+  double filled = 0.0;
+  for (const auto& r : world.regions()) {
+    if (!owned_active(r, buyer)) continue;
+    const double use = std::max(0.0, r.population) * g.use_per_population;
+    const double gap = std::max(0.0, use * DP::k_deal_buyer_target_days - r.*g.stock);
+    const double shortage = std::max(0.0, use * DP::k_deal_seller_keep_days - r.*g.stock);
+    filled += std::min(shortage, qty * gap / room);
+  }
+  return DP::k_deal_relation_bonus * std::clamp(filled / qty, 0.0, 1.0);
+}
+
+int max_outreach(const WorldState& world, std::string_view country) noexcept {
+  const auto* c = world.find_country(country);
+  return c ? static_cast<int>(std::lround(DP::k_outreach_base +
+                                          DP::k_outreach_mass *
+                                              std::clamp(c->inertia.mass, 0.0, 1.0)))
+           : 0;
+}
+
+int running_outreach(const WorldState& world, std::string_view country) noexcept {
+  int count = 0;
+  for (const auto& c : world.countries()) {
+    if (world.stance_toward(country, c.id) > 0.0 && !world.allied(country, c.id)) ++count;
+  }
+  return count;
 }
 
 bool form_alliance(WorldState& world, std::string_view a, std::string_view b) {
@@ -434,9 +469,12 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
   // Relations.
   if (my_stance <= 0.0) {
     const double goal = 0.5 * (1.0 + their_stance);
-    add(DiploAction::ImproveRelations, DiploGroup::Relations, "Improve relations", !war,
-        war ? std::string("At war: make peace first")
-            : "Drifts toward " + signed2(goal) + " at " + fmt("%.2f", stance_rate) + "/yr");
+    const int most = max_outreach(world, actor);
+    const bool busy = running_outreach(world, actor) >= most;
+    add(DiploAction::ImproveRelations, DiploGroup::Relations, "Improve relations", !war && !busy,
+        war    ? std::string("At war: make peace first")
+        : busy ? "Your diplomats can only work on " + std::to_string(most) + " countries at once"
+               : "Drifts toward " + signed2(goal) + " at " + fmt("%.2f", stance_rate) + "/yr");
   }
   if (my_stance != 0.0) {
     add(DiploAction::StopImproving, DiploGroup::Relations,
@@ -498,8 +536,10 @@ std::vector<DiploOption> diplomacy_options(const WorldState& world, std::string_
       detail = std::string(d.sell ? "Ship " : "Get ") + amount(check.deal.quantity) + " " +
                good_info(d.good).name +
                (d.sell ? " for +" + amount(check.deal.proceeds)
-                       : " for -" + amount(check.deal.price)) +
-               ", relations " + signed2(DP::k_deal_relation_bonus);
+                       : " for -" + amount(check.deal.price));
+      const double goodwill = d.sell ? deal_goodwill(world, actor, target, d.good)
+                                     : deal_goodwill(world, target, actor, d.good);
+      if (goodwill >= 0.005) detail += ", relations " + signed2(goodwill);
     } else {
       detail = check.reason;
     }

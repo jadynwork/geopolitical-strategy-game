@@ -11,13 +11,15 @@
 /// EconomyParams):
 ///   Improve relations / Stop improving / Denounce: the actor's directed
 ///     stance toward the target (+1, 0, -1). Relation drifts toward the mean
-///     of both stances (world_state.hpp, bilateral relations).
+///     of both stances (world_state.hpp, bilateral relations). A government
+///     can work on max_outreach countries at once; allies don't count.
 ///   Propose trade agreement: the target accepts when the pair can trade and
 ///     relation + 0.5 * its stance toward the actor > k_pact_accept_relation. While it holds the relation target
 ///     is lifted (pact_relation_target, up to k_pact_relation_target), an AI
 ///     partner adds AssessmentParams::k_trade_pact to its stance, and both
 ///     treasuries earn
-///     k_pact_income_rate of the smaller GDP a year (compared in dollars). Cancel costs
+///     k_pact_income_rate of the smaller GDP a year (compared in dollars), each
+///     further agreement less than the one before (k_pact_next_share). Cancel costs
 ///     k_pact_cancel_penalty of relation.
 ///   Sell / buy food, energy or materials: a one-off government deal. The
 ///     seller ships stock above k_deal_seller_keep_days of its own use, up to
@@ -30,7 +32,9 @@
 ///     k_deal_pact_discount with a trade agreement. The buyer pays from its
 ///     treasury (an AI buyer refuses a deal it cannot pay; the player's
 ///     purchase fails the same way); the seller receives the same value in
-///     its own units. Each deal adds k_deal_relation_bonus. These are
+///     its own units. A deal that fills a shortage adds up to
+///     k_deal_relation_bonus (deal_goodwill), so passing goods back and
+///     forth wins nobody over. These are
 ///     government-to-government deals, so they touch the treasury even for
 ///     fiscal-calibrated countries (whose private resource trade does not).
 ///   Send aid: k_aid_gdp_share of the donor's GDP (at least k_aid_min
@@ -103,8 +107,13 @@ struct DiplomacyParams {
   static inline double k_materials_gdp_share = 0.03;
   /// Price cut between trade agreement partners.
   static inline double k_deal_pact_discount = 0.1;
-  /// Relation gained by both sides from each completed deal.
+  /// Relation gained by both sides from a deal whose goods the buyer was short
+  /// of: under k_deal_seller_keep_days of its own use.
   static inline double k_deal_relation_bonus = 0.02;
+  /// Countries a government can improve relations with at once:
+  /// k_outreach_base + k_outreach_mass times its mass, rounded.
+  static inline double k_outreach_base = 3.0;
+  static inline double k_outreach_mass = 5.0;
 };
 
 enum class DiploAction : std::uint8_t {
@@ -214,6 +223,15 @@ struct GoodsBook {
 /// spare, the buyer has room for them and can pay.
 [[nodiscard]] bool resource_deal_open(const WorldState& world, std::string_view seller,
                                       std::string_view buyer, DealGood good);
+/// Relation the deal would add: k_deal_relation_bonus times the share of the
+/// shipment that fills stores holding under k_deal_seller_keep_days. A seller
+/// never sells below that line, so goods sent back and forth earn nothing.
+[[nodiscard]] double deal_goodwill(const WorldState& world, std::string_view seller,
+                                   std::string_view buyer, DealGood good);
+/// Countries `country` can improve relations with at once, and how many it
+/// is working on now. Allies don't count.
+[[nodiscard]] int max_outreach(const WorldState& world, std::string_view country) noexcept;
+[[nodiscard]] int running_outreach(const WorldState& world, std::string_view country) noexcept;
 /// Ships the planned deal and moves the money. False when it cannot be paid.
 bool carry_out_deal(WorldState& world, std::string_view seller, std::string_view buyer,
                     DealGood good);

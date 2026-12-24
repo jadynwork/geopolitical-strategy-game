@@ -237,6 +237,32 @@ GSG_TEST(espionage_operations_do_what_they_say) {
   EspionageParams::k_found_month = found;
 }
 
+GSG_TEST(espionage_one_theft_at_a_time) {
+  auto world = make_world();
+  for (const char* id : {"bbb", "ccc"}) {
+    world.find_country(id)->inertia.industrial_depth = 0.7;
+    gsg::SpyNetwork n;
+    n.owner = "aaa";
+    n.target = id;
+    n.reach = 0.6;
+    world.espionage().networks.push_back(n);
+  }
+  world.find_country("aaa")->government.political_capital = 5.0;
+  GSG_EXPECT(option(world, SpyOp::StealTechnology).available);
+  // While agents elsewhere are at it.
+  world.espionage().networks[1].op = SpyOp::StealTechnology;
+  GSG_EXPECT(option(world, SpyOp::StealTechnology).why_not.starts_with("Already stealing"));
+  world.espionage().networks[1].op = SpyOp::None;
+  // And for a year after one worked, whoever it was taken from.
+  const auto day = world.forces().day();
+  world.espionage().reports.push_back(
+      {day, "aaa", "ccc", SpyEvent::Worked, SpyOp::StealTechnology, false, {}});
+  GSG_EXPECT(option(world, SpyOp::StealTechnology).why_not.starts_with("Still learning"));
+  GSG_EXPECT(option(world, SpyOp::Sabotage).available);
+  world.forces().set_counters(1, 1, day + EspionageParams::k_steal_learn_days);
+  GSG_EXPECT(option(world, SpyOp::StealTechnology).available);
+}
+
 GSG_TEST(espionage_warns_before_a_crisis) {
   auto world = make_world();
   world.forces().grievances().push_back({"bbb", "aaa", gsg::WarReason::BorderHostility, 0.5});

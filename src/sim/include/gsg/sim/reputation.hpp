@@ -40,6 +40,7 @@ enum class Deed : std::uint8_t {
   DefiedCouncil,      ///< ignored UN sanctions it was asked to join
   BrokeLoanTerms,     ///< took an IMF loan and broke its terms
   KeptLoanTerms,      ///< kept them to the end: earns standing
+  BrokePeace,         ///< attacked a country it had just made peace with
   Count,
 };
 
@@ -83,6 +84,7 @@ struct ReputationParams {
   static inline double k_defied_council = 0.08;
   static inline double k_broke_loan = 0.12;
   static inline double k_kept_loan = -0.08;
+  static inline double k_broke_peace = 0.30;
 };
 
 /// Standing of a country, 0 when it has no record.
@@ -99,7 +101,7 @@ void record_deed(WorldState& world, std::string_view country, Deed deed,
                  std::string_view toward);
 
 /// How the world would judge `from` declaring war on `target` today: Count
-/// when it has cause (a crisis or grievance between them, hostile relations,
+/// when it has cause and breaks no peace (settlement.hpp) (a crisis or grievance between them, hostile relations,
 /// an ally under attack), otherwise the deed it would be.
 [[nodiscard]] Deed judge_war(const WorldState& world, std::string_view from,
                              std::string_view target);

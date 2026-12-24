@@ -337,6 +337,92 @@ GSG_TEST(civil_war_starts_where_people_are_worst_off) {
   GSG_EXPECT(gsg::region_hardship(better, average) > low);
 }
 
+GSG_TEST(civil_war_a_beaten_company_does_not_fall_back_into_another_revolt) {
+  auto w = make_world();
+  rise(w);
+  w.forces().set_auto_resolve_player(false);
+  const auto id = station(w, "aaa_2");
+  revolt_day(w);
+  GSG_EXPECT(w.forces().engagements().size() == 1);
+  const auto e = w.forces().engagements().front();
+  const auto beaten = win_for(e.attacker != 0 ? gsg::EngagementWinner::Defender
+                                              : gsg::EngagementWinner::Attacker);
+  // The capital, first on the map, has risen too: it goes to the calm region.
+  region(w, "aaa_cap").rebelling = true;
+  auto calm = w;
+  GSG_EXPECT(gsg::resolve_engagement(calm, e.id, beaten));
+  GSG_EXPECT(calm.forces().find_company(id)->region == "aaa_3");
+  // Nowhere is calm: it stays, and does not surrender.
+  region(w, "aaa_3").rebelling = true;
+  GSG_EXPECT(gsg::resolve_engagement(w, e.id, beaten));
+  GSG_EXPECT(w.forces().find_company(id) != nullptr);
+  GSG_EXPECT(w.forces().find_company(id)->region == "aaa_2");
+  GSG_EXPECT(w.forces().find_company(id)->troops > 0);
+}
+
+GSG_TEST(civil_war_locals_rise_even_when_the_army_is_spent) {
+  auto w = make_world();
+  w.countries()[0].army_strength = 0.0;
+  rise(w);
+  auto& r = region(w, "aaa_2");
+  GSG_EXPECT(r.rebel_strength == 0.0);
+  GSG_EXPECT(gsg::rebel_troops(w.forces(), r) > 20);
+  // A company still has to win the towns, one by one.
+  (void)station(w, "aaa_2");
+  revolt_day(w);
+  GSG_EXPECT(r.rebelling);
+  GSG_EXPECT(gsg::find_uprising(w.forces(), "aaa_2")->rebel_places() >= 1);
+  // Once they have all fallen nobody is left, and it walks back in.
+  gsg::find_uprising(w.forces(), "aaa_2")->fallen = 1.0e6;
+  GSG_EXPECT(gsg::rebel_troops(w.forces(), r) == 0);
+}
+
+GSG_TEST(civil_war_the_strongest_company_does_the_fighting) {
+  auto w = make_world();
+  rise(w);
+  w.forces().set_auto_resolve_player(false);
+  const auto worn = station(w, "aaa_2");
+  const auto strong = station(w, "aaa_2");
+  // Each is outnumbered, but together they are not, so the rebels wait.
+  const int rebels = gsg::rebel_troops(w.forces(), region(w, "aaa_2"));
+  w.forces().find_company(worn)->troops = rebels / 2;
+  w.forces().find_company(strong)->troops = rebels * 9 / 10;
+  auto both = w;
+  revolt_day(both);
+  GSG_EXPECT(both.forces().engagements().size() == 1);
+  GSG_EXPECT(both.forces().engagements().front().attacker == strong);
+  // One told to defend, or still training, does not go on the attack.
+  w.forces().find_company(strong)->order = gsg::CompanyOrder::Defend;
+  w.forces().find_company(worn)->training_days = 5;
+  revolt_day(w);
+  GSG_EXPECT(w.forces().engagements().empty());
+}
+
+GSG_TEST(civil_war_losing_every_region_is_a_defeat_and_says_so) {
+  auto w = make_world();
+  auto& c = w.countries()[0];
+  c.government.political_capital = 40.0;
+  for (auto& r : w.regions()) {
+    r.unrest = 0.9;
+    r.high_unrest_days = gsg::EconomyParams::k_rebellion_days_required - 1;
+  }
+  revolt_day(w);
+  GSG_EXPECT(w.forces().uprisings().size() == 3);
+  for (auto& u : w.forces().uprisings()) {
+    for (auto& p : u.places) p.rebels = true;
+  }
+  for (auto& r : w.regions()) {
+    r.rebelling_days = gsg::EconomyParams::k_secession_rebelling_days_required;
+  }
+  revolt_day(w);
+  GSG_EXPECT(w.country_count() == 1);
+  GSG_EXPECT(w.forces().uprisings().empty());
+  GSG_EXPECT(count_events(w, UprisingEventKind::Overthrown) == 1);
+  GSG_EXPECT(count_events(w, UprisingEventKind::Faded) == 0);
+  GSG_EXPECT(w.countries()[0].government.political_capital == 0.0);
+  GSG_EXPECT(w.countries()[0].politics.opposition_days > 0);
+}
+
 GSG_TEST(civil_war_survives_save_and_load) {
   auto w = make_world();
   rise(w);

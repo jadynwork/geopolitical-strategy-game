@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -366,12 +367,38 @@ double WorldState::convert_treasury(std::string_view from_id, std::string_view t
   return amount;
 }
 
+namespace {
+/// A year's income from agreements that would each bring `incomes` alone: the
+/// best counts in full, each further one k_pact_next_share of the one before.
+[[nodiscard]] double overlapping_income(std::vector<double> incomes) {
+  std::sort(incomes.begin(), incomes.end(), std::greater<>());
+  double total = 0.0;
+  double share = 1.0;
+  for (const double income : incomes) {
+    total += share * income;
+    share *= clamp01(EconomyParams::k_pact_next_share);
+  }
+  return total;
+}
+} // namespace
+
 double WorldState::trade_pact_yearly_income(std::string_view a_id,
                                             std::string_view b_id) const noexcept {
   const double ga = national_gdp(a_id);
-  // b's GDP in a's units, so "smaller" compares like with like.
-  const double gb = convert_treasury(b_id, a_id, national_gdp(b_id));
-  return EconomyParams::k_pact_income_rate * (ga < gb ? ga : gb);
+  const auto alone = [&](std::string_view other) {
+    // Their GDP in a's units, so "smaller" compares like with like.
+    return EconomyParams::k_pact_income_rate *
+           std::min(ga, convert_treasury(other, a_id, national_gdp(other)));
+  };
+  std::vector<double> incomes;
+  for (const auto& c : countries_) {
+    if (c.id != b_id && trade_pact(a_id, c.id)) {
+      incomes.push_back(alone(c.id));
+    }
+  }
+  const double without = overlapping_income(incomes);
+  incomes.push_back(alone(b_id));
+  return overlapping_income(std::move(incomes)) - without;
 }
 
 void WorldState::apply_trade_pacts_day() noexcept {
@@ -385,23 +412,35 @@ void WorldState::apply_trade_pacts_day() noexcept {
   }
   // Income depends on GDP only, which paying the treasury does not move, so
   // the pair order cannot change the result.
-  auto pay = [](CountryState& c, double yearly) {
-    const double daily = yearly / MacroParams::k_days_per_year;
-    c.treasury = clamp_low_zero(c.treasury + daily);
-    c.period.trade += daily;
-    c.last_pact_income += daily;
-    ++c.trade_pact_count;
+  std::vector<std::vector<double>> incomes(n);
+  std::vector<double> gdp(n, -1.0);
+  const auto gdp_of = [&](std::size_t i) {
+    if (gdp[i] < 0.0) gdp[i] = national_gdp(countries_[i].id);
+    return gdp[i];
+  };
+  const auto alone = [&](std::size_t i, std::size_t j) {
+    return EconomyParams::k_pact_income_rate *
+           std::min(gdp_of(i), convert_treasury(countries_[j].id, countries_[i].id, gdp_of(j)));
   };
   for (std::size_t i = 0; i < n; ++i) {
     for (std::size_t j = i + 1; j < n; ++j) {
       if (trade_pacts_[pair_index(i, j, n)] == 0) {
         continue;
       }
-      const double income_i = trade_pact_yearly_income(countries_[i].id, countries_[j].id);
-      const double income_j = trade_pact_yearly_income(countries_[j].id, countries_[i].id);
-      pay(countries_[i], income_i);
-      pay(countries_[j], income_j);
+      incomes[i].push_back(alone(i, j));
+      incomes[j].push_back(alone(j, i));
     }
+  }
+  for (std::size_t i = 0; i < n; ++i) {
+    if (incomes[i].empty()) {
+      continue;
+    }
+    auto& c = countries_[i];
+    c.trade_pact_count = static_cast<int>(incomes[i].size());
+    const double daily = overlapping_income(std::move(incomes[i])) / MacroParams::k_days_per_year;
+    c.treasury = clamp_low_zero(c.treasury + daily);
+    c.period.trade += daily;
+    c.last_pact_income = daily;
   }
 }
 

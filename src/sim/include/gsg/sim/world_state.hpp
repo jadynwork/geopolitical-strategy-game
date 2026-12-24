@@ -606,6 +606,7 @@ namespace gsg {
 ///       AssessmentParams::k_trade_pact to their stance; ends when the pair
 ///       can no longer trade (war, sanctions either way, hostile relation)
 ///     each partner's treasury += k_pact_income_rate * min(partner GDPs) / 365
+///       (each further agreement counts k_pact_next_share of the one before)
 ///       a day, the smaller GDP compared in US dollars and paid in each
 ///       partner's own units (period.trade; last_pact_income). Unlike the
 ///       private resource trade below, this is a budget line (customs and
@@ -1075,6 +1076,10 @@ struct EconomyParams {
   /// Yearly treasury income for each partner, as a share of the smaller
   /// partner's GDP (customs and business with a bigger market).
   static inline double k_pact_income_rate = 0.005;
+  /// Agreements overlap: ranked by income, each earns this share of what the
+  /// one before it would, so signing with the whole world pays about as much
+  /// as a few good partners.
+  static inline double k_pact_next_share = 0.75;
   /// Extra relation counted in resource-trade prices between partners
   /// (partners buy cheaper from each other).
   static inline double k_pact_price_bonus = 0.2;
@@ -1643,7 +1648,9 @@ public:
   [[nodiscard]] double national_gdp(std::string_view country_id) const noexcept;
   /// Yearly treasury income one trade agreement pays `a_id`, in its own
   /// treasury units: k_pact_income_rate of the smaller partner's GDP,
-  /// compared in US dollars when both have sourced GDP.
+  /// compared in US dollars when both have sourced GDP. Counted on top of its
+  /// other agreements (k_pact_next_share), so it is what signing with `b_id`
+  /// adds, or ending that agreement loses.
   [[nodiscard]] double trade_pact_yearly_income(std::string_view a_id,
                                                 std::string_view b_id) const noexcept;
   /// US dollars per unit of the country's GDP and treasury

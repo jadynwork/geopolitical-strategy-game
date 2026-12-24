@@ -337,7 +337,8 @@ std::vector<CasePart> council_case_parts(const WorldState& world, std::string_vi
   }
   const auto* record = standing_record(world, target);
   if (record && within(record->day, WP::k_case_memory_days) &&
-      (record->deed == Deed::AttackedPartner || record->deed == Deed::AttackedUnprovoked)) {
+      (record->deed == Deed::AttackedPartner || record->deed == Deed::AttackedUnprovoked ||
+       record->deed == Deed::BrokePeace)) {
     add(CaseReason::Unprovoked, WP::k_case_unprovoked);
   }
   // The worst it did with nuclear weapons.
@@ -463,6 +464,15 @@ std::string proposal_blocked(const WorldState& world, std::string_view proposer,
   if (!world.bodies().floor.empty()) return "The council is busy";
   if (kind != ResolutionKind::Condemn && council_order(world, kind, target)) {
     return "Already in force";
+  }
+  const std::uint64_t day = world.forces().day();
+  const auto& events = world.bodies().events;
+  if (kind == ResolutionKind::Condemn &&
+      std::any_of(events.begin(), events.end(), [&](const CouncilEvent& e) {
+        return e.kind == kind && e.outcome == CouncilOutcome::Passed && e.target == target &&
+               day < e.day + WP::k_order_days;
+      })) {
+    return "Condemned within the last year";
   }
   if (!(council_case(world, target) > 0.0)) return "They have done nothing wrong";
   if (me->government.political_capital < WP::k_propose_capital) return "Not enough political capital";

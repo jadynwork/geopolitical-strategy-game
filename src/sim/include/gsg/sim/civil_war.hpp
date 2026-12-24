@@ -136,6 +136,7 @@ enum class UprisingEventKind : std::uint8_t {
   PutDown,    ///< the last place was retaken
   Faded,       ///< support drained away
   Seceded,     ///< the region left the country
+  Overthrown,  ///< every region was lost at once: the rebels are the government
 };
 
 /// Something that happened in a civil war, for the news and the after-war
@@ -188,8 +189,9 @@ struct NationalAverage {
                                             std::string_view region) noexcept;
 [[nodiscard]] Uprising* find_uprising(ForcesState& forces, std::string_view region) noexcept;
 
-/// Rebel fighters a rebelling region puts in the field for one battle. 0 when
-/// the region has no rebel force.
+/// Rebel fighters a rebelling region puts in the field for one battle: the
+/// soldiers who changed sides and, with an Uprising, the locals beside them.
+/// 0 when nobody is left to fight.
 [[nodiscard]] int rebel_troops(const ForcesState& forces, const RegionState& region) noexcept;
 [[nodiscard]] int rebel_vehicles(const RegionState& region) noexcept;
 [[nodiscard]] double rebel_quality(const RegionState& region) noexcept;
@@ -203,7 +205,8 @@ struct NationalAverage {
 [[nodiscard]] bool rebels_hold_region(const ForcesState& forces, std::string_view region) noexcept;
 
 /// What happens today between a rebelling region and its owner's company
-/// standing in it.
+/// standing in it. The rebels weigh all the owner's men there, not only
+/// `company`.
 enum class RebelContact : std::uint8_t {
   None = 0,       ///< regrouping, or the company was told to defend
   OwnerAttacks,   ///< the company goes for a place the rebels hold
@@ -231,5 +234,7 @@ void apply_civil_war_day(WorldState& world);
 
 /// Notes a region leaving with its rebels (called on secession).
 void note_secession(WorldState& world, std::string_view region, std::string_view from);
+/// Notes a government falling to its rebels, and closes its uprisings.
+void note_overthrow(WorldState& world, std::string_view country);
 
 } // namespace gsg

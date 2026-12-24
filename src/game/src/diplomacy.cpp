@@ -231,6 +231,8 @@ void show_target(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     if (const auto deed = gsg::judge_war(world, me, target.id); deed != gsg::Deed::Count) {
       lines.emplace_back(deed == gsg::Deed::AttackedPartner
                              ? "Attacking a partner would ruin your reputation"
+                         : deed == gsg::Deed::BrokePeace
+                             ? "Attacking so soon after making peace would ruin your reputation"
                              : "Attacking without cause would hurt your reputation",
                          TextStyle::Muted);
     }
@@ -517,6 +519,7 @@ namespace {
     const auto at = option.detail.find(": ");
     return at == std::string::npos ? option.detail : "No, " + option.detail.substr(at + 2);
   }
+  if (option.action == A::ImproveRelations && !world.at_war(me, target)) return option.detail;
   if (option.action == A::AskForAid && !world.at_war(me, target) &&
       (option.detail.starts_with("Not enough") || option.detail.starts_with("They cannot"))) {
     return option.detail;
