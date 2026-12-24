@@ -5,6 +5,7 @@
 #include "gsg/sim/equipment.hpp"
 #include "gsg/sim/goods.hpp"
 #include "gsg/sim/market.hpp"
+#include "gsg/sim/naval.hpp"
 #include "gsg/sim/rules.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/supply.hpp"
@@ -29,23 +30,19 @@
 
 namespace gsg {
 
+using detail::garrison_troops;
+using detail::may_enter;
+using detail::mix64;
+using detail::ordinal;
+using detail::terrain_speed_factor;
+using detail::unit_from;
+
 namespace {
 
 constexpr double k_pi = 3.14159265358979323846;
 constexpr double k_earth_km = 6371.0;
 
 [[nodiscard]] double clamp01(double v) noexcept { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
-
-[[nodiscard]] std::uint64_t mix64(std::uint64_t x) noexcept {
-  x += 0x9E3779B97F4A7C15ULL;
-  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
-  x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
-  return x ^ (x >> 31);
-}
-
-[[nodiscard]] double unit_from(std::uint64_t h) noexcept {
-  return static_cast<double>(h >> 11) * (1.0 / 9007199254740992.0);
-}
 
 [[nodiscard]] std::uint64_t hash_text(std::string_view text) noexcept {
   std::uint64_t h = 1469598103934665603ULL;
@@ -134,28 +131,8 @@ constexpr double k_earth_km = 6371.0;
   return c ? clamp01(c->readiness) : 0.5;
 }
 
-/// May `country` enter a region owned by `owner`?
-[[nodiscard]] bool may_enter(const WorldState& w, std::string_view country,
-                             std::string_view owner) noexcept {
-  return owner == country || w.allied(country, owner) || w.at_war(country, owner);
-}
-
 [[nodiscard]] double region_scale(const RegionGeo* geo) noexcept {
   return geo ? region_output_scale(*geo) : 1.0;
-}
-
-[[nodiscard]] std::string ordinal(std::uint32_t n) {
-  const std::uint32_t mod100 = n % 100;
-  const char* suffix = "th";
-  if (mod100 < 11 || mod100 > 13) {
-    switch (n % 10) {
-    case 1: suffix = "st"; break;
-    case 2: suffix = "nd"; break;
-    case 3: suffix = "rd"; break;
-    default: break;
-    }
-  }
-  return std::to_string(n) + suffix;
 }
 
 [[nodiscard]] std::string role_noun(CompanyRole role) {
@@ -184,25 +161,6 @@ constexpr double k_earth_km = 6371.0;
     n += c;
   }
   return n;
-}
-
-[[nodiscard]] int garrison_troops(const WorldState& w, const RegionState& region) noexcept {
-  const auto* c = w.find_country(region.country);
-  if (!c || region.rebelling) {
-    return 0;
-  }
-  std::size_t owned = 0;
-  for (const auto& r : w.regions()) {
-    if (r.country == region.country) {
-      ++owned;
-    }
-  }
-  const double per_region = owned > 0 ? c->army_strength / static_cast<double>(owned) : 0.0;
-  double scale = per_region / 2.0;
-  scale = scale < 0.25 ? 0.25 : (scale > 2.0 ? 2.0 : scale);
-  const double troops =
-      ForcesParams::k_garrison_troops * (0.3 + 0.7 * clamp01(c->readiness)) * scale;
-  return static_cast<int>(std::lround(troops));
 }
 
 ForceSide side_from_company(const WorldState& w, const Company& c) {
@@ -557,6 +515,79 @@ void remove_dead_companies(WorldState& w) {
 
 } // namespace
 
+namespace detail {
+
+std::uint64_t mix64(std::uint64_t x) noexcept {
+  x += 0x9E3779B97F4A7C15ULL;
+  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+  return x ^ (x >> 31);
+}
+
+double unit_from(std::uint64_t h) noexcept {
+  return static_cast<double>(h >> 11) * (1.0 / 9007199254740992.0);
+}
+
+/// May `country` enter a region owned by `owner`?
+bool may_enter(const WorldState& w, std::string_view country, std::string_view owner) noexcept {
+  return owner == country || w.allied(country, owner) || w.at_war(country, owner);
+}
+
+std::string ordinal(std::uint32_t n) {
+  const std::uint32_t mod100 = n % 100;
+  const char* suffix = "th";
+  if (mod100 < 11 || mod100 > 13) {
+    switch (n % 10) {
+    case 1: suffix = "st"; break;
+    case 2: suffix = "nd"; break;
+    case 3: suffix = "rd"; break;
+    default: break;
+    }
+  }
+  return std::to_string(n) + suffix;
+}
+
+int garrison_troops(const WorldState& w, const RegionState& region) noexcept {
+  const auto* c = w.find_country(region.country);
+  if (!c || region.rebelling) {
+    return 0;
+  }
+  std::size_t owned = 0;
+  for (const auto& r : w.regions()) {
+    if (r.country == region.country) {
+      ++owned;
+    }
+  }
+  const double per_region = owned > 0 ? c->army_strength / static_cast<double>(owned) : 0.0;
+  double scale = per_region / 2.0;
+  scale = scale < 0.25 ? 0.25 : (scale > 2.0 ? 2.0 : scale);
+  const double troops =
+      ForcesParams::k_garrison_troops * (0.3 + 0.7 * clamp01(c->readiness)) * scale;
+  return static_cast<int>(std::lround(troops));
+}
+
+double terrain_speed_factor(Terrain terrain) noexcept {
+  switch (terrain) {
+  case Terrain::Mountain: return 0.55;
+  case Terrain::Forest: return 0.75;
+  case Terrain::Urban: return 0.85;
+  case Terrain::Desert: return 0.9;
+  case Terrain::Plains:
+  case Terrain::Count: break;
+  }
+  return 1.0;
+}
+
+void count_dead(WorldState& w, const std::string& country, int killed) {
+  if (killed <= 0) return;
+  if (auto* c = w.find_country(country)) {
+    c->army_strength = std::max(0.0, c->army_strength - killed * ForcesParams::k_strength_per_soldier);
+  }
+  add_casualty_exhaustion(w, country, killed, 0);
+}
+
+} // namespace detail
+
 // ---------------------------------------------------------------- AI wars
 
 std::string crisis_text(const WorldState& world, const Crisis& c) {
@@ -611,18 +642,6 @@ double terrain_defense_factor(Terrain terrain) noexcept {
   case Terrain::Urban: return 1.5;
   case Terrain::Mountain: return 1.6;
   case Terrain::Forest: return 1.3;
-  case Terrain::Desert: return 0.9;
-  case Terrain::Plains:
-  case Terrain::Count: break;
-  }
-  return 1.0;
-}
-
-[[nodiscard]] static double terrain_speed_factor(Terrain terrain) noexcept {
-  switch (terrain) {
-  case Terrain::Mountain: return 0.55;
-  case Terrain::Forest: return 0.75;
-  case Terrain::Urban: return 0.85;
   case Terrain::Desert: return 0.9;
   case Terrain::Plains:
   case Terrain::Count: break;
@@ -706,6 +725,17 @@ std::string_view forces_error_text(ForcesError e) noexcept {
   case ForcesError::FullStrength: return "nobody to replace";
   case ForcesError::DesignersBusy: return "the designers are busy";
   case ForcesError::TooManyDesigns: return "retire a design first";
+  case ForcesError::AtSea: return "it is aboard a ship";
+  case ForcesError::NoShip: return "no way by land, and you have no ship to carry it";
+  case ForcesError::ShipsBusy: return "every ship with room for it is busy";
+  case ForcesError::ShipsTooSmall: return "none of your fleets has room for this company";
+  case ForcesError::NoPort: return "no port there";
+  case ForcesError::NoSeaRoute: return "no way by sea: a strait is closed to you";
+  case ForcesError::NoShipyard: return "your industry can't build modern ships";
+  case ForcesError::TooManyShips: return "you have the most ships allowed";
+  case ForcesError::UnknownFleet: return "unknown fleet";
+  case ForcesError::FleetBusy: return "the fleet has to lie in port, with nobody aboard";
+  case ForcesError::NothingToSplit: return "one ship can't be split";
   }
   return "error";
 }
@@ -811,6 +841,11 @@ std::shared_ptr<RegionMap> load_region_map(const std::string& path) {
     text << lanes.rdbuf();
     map->sea = parse_sea_map(text.str(), *map);
   }
+  if (std::ifstream grid(dir + "sea_grid.txt", std::ios::binary); grid) {
+    std::ostringstream text;
+    text << grid.rdbuf();
+    map->grid = parse_sea_grid(text.str(), *map);
+  }
   return map;
 }
 
@@ -908,6 +943,20 @@ Company* ForcesState::find_company(std::uint32_t id) noexcept {
   return nullptr;
 }
 
+const Fleet* ForcesState::find_fleet(std::uint32_t id) const noexcept {
+  for (const auto& f : fleets_) {
+    if (f.id == id) return &f;
+  }
+  return nullptr;
+}
+
+Fleet* ForcesState::find_fleet(std::uint32_t id) noexcept {
+  for (auto& f : fleets_) {
+    if (f.id == id) return &f;
+  }
+  return nullptr;
+}
+
 const Engagement* ForcesState::find_engagement(std::uint32_t id) const noexcept {
   for (const auto& e : engagements_) {
     if (e.id == id) return &e;
@@ -943,11 +992,15 @@ void ForcesState::clear() noexcept {
   fallen_.clear();
   designs_.clear();
   occupations_.clear();
+  fleets_.clear();
+  next_fleet_id_ = 1;
+  fleets_seeded_ = false;
   next_company_id_ = 1;
   next_engagement_id_ = 1;
   day_ = 0;
   reports_.clear();
   peaces_.clear();
+  naval_events_.clear();
   summaries_.clear();
 }
 
@@ -997,12 +1050,9 @@ ForcesError check_own_region(const WorldState& w, std::string_view country, std:
 ForcesError check_refit(const WorldState& w, const Company* c) {
   if (!c) return ForcesError::UnknownCompany;
   if (c->engagement != 0) return ForcesError::InCombat;
+  if (c->aboard()) return ForcesError::AtSea;
   if (w.market().find(c->id)) return ForcesError::NotOwner;  // hired: not ours to change
   return check_own_region(w, c->owner, c->region);
-}
-
-int region_garrison(const WorldState& w, const RegionState& region) noexcept {
-  return garrison_troops(w, region);
 }
 
 void strike_troops(WorldState& w, const std::string& country, Company* c, int killed, int wounded,
@@ -1242,8 +1292,10 @@ ForcesError order_sector(WorldState& world, std::uint32_t id, double from_lat, d
   if (!co) return ForcesError::UnknownCompany;
   if (co->engagement != 0) return ForcesError::InCombat;
   if (co->training_days > 0) return ForcesError::Training;
+  if (co->aboard()) return ForcesError::AtSea;
   if (!valid_lat_lon(from_lat, from_lon) || !valid_lat_lon(to_lat, to_lon)) return ForcesError::UnknownRegion;
   stop_site_move(*co);
+  leave_fleet(world, *co);
   if (!co->has_site()) {
     co->site_region = co->region;
     co->site_lat = from_lat;
@@ -1272,14 +1324,17 @@ ForcesError order_move(WorldState& world, std::uint32_t id, std::string_view tar
   stop_site_move(*co);
   if (!world.forces().map()) return ForcesError::NoMap;
   if (!region_by_id(world, target)) return ForcesError::UnknownRegion;
+  if (co->aboard()) return order_sea_move(world, id, target);
   if (co->region == target) {
+    leave_fleet(world, *co);
     co->path.clear();
     co->order = CompanyOrder::Hold;
     co->progress_km = 0.0;
     return ForcesError::None;
   }
   auto path = find_path(world, co->owner, co->region, target);
-  if (path.empty()) return ForcesError::NoPath;
+  if (path.empty()) return order_sea_move(world, id, target);
+  leave_fleet(world, *co);
   if (out_path) *out_path = path;
   co->path = std::move(path);
   co->progress_km = 0.0;
@@ -1290,6 +1345,8 @@ ForcesError order_move(WorldState& world, std::uint32_t id, std::string_view tar
 ForcesError order_hold(WorldState& world, std::uint32_t id, bool defend) {
   auto* co = world.forces().find_company(id);
   if (!co) return ForcesError::UnknownCompany;
+  if (co->aboard()) return ForcesError::AtSea;
+  leave_fleet(world, *co);
   stop_site_move(*co);
   co->path.clear();
   co->progress_km = 0.0;
@@ -1301,19 +1358,25 @@ ForcesError order_retreat(WorldState& world, std::uint32_t id) {
   auto* co = world.forces().find_company(id);
   if (!co) return ForcesError::UnknownCompany;
   if (!world.forces().map()) return ForcesError::NoMap;
+  if (co->aboard()) return order_fleet_home(world, co->fleet);
   stop_site_move(*co);
   const auto* here = region_by_id(world, co->region);
   if (here && here->country == co->owner) {
+    leave_fleet(world, *co);
     co->path.clear();
     co->progress_km = 0.0;
     co->order = CompanyOrder::Defend;
     return ForcesError::None;
   }
   const auto back = retreat_target(world, *co);
-  if (back.empty()) return ForcesError::NoPath;
   if (co->engagement != 0) return ForcesError::InCombat;
+  if (back.empty()) {
+    // Back over the beach.
+    return evacuate_by_sea(world, *co) ? ForcesError::None : ForcesError::NoPath;
+  }
   auto path = find_path(world, co->owner, co->region, back);
   if (path.empty()) return ForcesError::NoPath;
+  leave_fleet(world, *co);
   co->path = std::move(path);
   co->progress_km = 0.0;
   co->order = CompanyOrder::Retreat;
@@ -1323,7 +1386,7 @@ ForcesError order_retreat(WorldState& world, std::uint32_t id) {
 ForcesError order_waypoint(WorldState& world, std::uint32_t id, std::string_view target) {
   auto* co = world.forces().find_company(id);
   if (!co) return ForcesError::UnknownCompany;
-  if (co->path.empty()) return order_move(world, id, target);
+  if (co->path.empty() || co->fleet != 0) return order_move(world, id, target);
   if (co->engagement != 0) return ForcesError::InCombat;
   stop_site_move(*co);
   if (co->path.back() == target) return ForcesError::None;
@@ -1335,6 +1398,7 @@ ForcesError order_waypoint(WorldState& world, std::uint32_t id, std::string_view
 }
 
 std::string company_destination(const Company& c) {
+  if (c.fleet != 0 && !c.sea_target.empty()) return c.sea_target;
   return c.path.empty() ? c.region : c.path.back();
 }
 
@@ -1364,6 +1428,7 @@ double company_speed_km_day(const WorldState& world, const Company& c) noexcept 
 
 double company_eta_days(const WorldState& world, const Company& c) noexcept {
   const auto& map = world.forces().map();
+  if (c.fleet != 0) return voyage_eta_days(world, c);
   if (c.path.empty() && c.site_moving && c.has_site()) {
     const double speed = company_speed_km_day(world, c);
     return speed > 0.0 ? std::max(0.0, c.site_leg_km() - c.site_progress_km) / speed : 0.0;
@@ -1592,7 +1657,8 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     def->path.clear();
     def->progress_km = 0.0;
     if (back.empty()) {
-      def->troops = 0; // surrounded: the company surrenders
+      // Surrounded: off by sea, or the company surrenders.
+      if (!evacuate_by_sea(world, *def)) def->troops = 0;
     } else {
       def->region = back;
       def->order = CompanyOrder::Retreat;
@@ -1604,6 +1670,8 @@ bool resolve_engagement(WorldState& world, std::uint32_t id, const EngagementOut
     if (out.winner == EngagementWinner::Defender) {
       if (!back.empty()) {
         atk->region = back;
+      } else {
+        (void)evacuate_by_sea(world, *atk);
       }
       atk->order = CompanyOrder::Retreat;
     } else {
@@ -1797,6 +1865,7 @@ void seed_starting_forces(WorldState& world) {
       f.companies().push_back(std::move(co));
     }
   }
+  seed_starting_fleets(world);
 }
 
 // ---------------------------------------------------------------- day
@@ -2430,7 +2499,7 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         bool kept_one = false;
         for (auto& c : f.companies()) {
           if (c.owner != country.id || c.engagement != 0 || c.training_days > 0 ||
-              !c.path.empty() || c.region == target) {
+              !c.path.empty() || c.fleet != 0 || c.region == target) {
             continue;
           }
           if (!kept_one && c.region == country.capital_region) {
@@ -2468,7 +2537,7 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
         bool kept_one = false;
         for (auto& c : f.companies()) {
           if (c.owner != country.id || c.engagement != 0 || c.training_days > 0 ||
-              !c.path.empty()) {
+              !c.path.empty() || c.fleet != 0) {
             continue;
           }
           if (!kept_one && c.region == country.capital_region) {
@@ -2478,6 +2547,7 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
           (void)order_move(world, c.id, target);
         }
       }
+      if (target.empty()) ai_naval_turn(world, country.id);
       // Sue for peace once the capital has fallen.
       const auto* cap = region_by_id(world, country.capital_region);
       if (cap && cap->country != country.id) {
@@ -2516,7 +2586,7 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
 void send_strays_home(WorldState& world,
                       const std::unordered_map<std::string_view, std::size_t>& idx) {
   for (auto& c : world.forces().companies()) {
-    if (c.engagement != 0 || !c.path.empty()) continue;
+    if (c.engagement != 0 || !c.path.empty() || c.region.empty()) continue;
     const auto it = idx.find(c.region);
     if (it == idx.end()) continue;
     const auto& owner = world.regions()[it->second].country;
@@ -2565,11 +2635,13 @@ void apply_forces_day(WorldState& world) noexcept {
   f.set_counters(f.next_company_id(), f.next_engagement_id(), f.day() + 1);
   advance_designs(world);
   sweep_occupations(world);
-  if (f.companies().empty() && f.sites().empty() && f.engagements().empty() && f.depots().empty()) {
+  if (f.companies().empty() && f.sites().empty() && f.engagements().empty() && f.depots().empty() &&
+      f.fleets().empty()) {
     f.summaries().clear();
     return;
   }
   try {
+    seed_starting_fleets(world); // a save from before there were ships
     const auto idx = region_index(world);
     // Population per country for money conversion.
     std::unordered_map<std::string, double> pop;
@@ -2733,6 +2805,13 @@ void apply_forces_day(WorldState& world) noexcept {
       const auto& holder = world.regions()[it->second].country;
       if (!holder.empty()) sums[holder].upkeep_musd_year += ForcesParams::k_depot_upkeep_musd_year;
     }
+    // And so do ships.
+    for (const auto& fleet : f.fleets()) {
+      if (fleet.building()) continue;
+      auto& s = sums[fleet.owner];
+      s.ships += ship_count(fleet);
+      s.upkeep_musd_year += fleet_upkeep_musd_year(fleet);
+    }
     for (auto& [owner, s] : sums) {
       const double m = money_per_musd_for_pop(pop[owner]) * s.upkeep_musd_year / 365.0;
       if (auto* c = world.find_country(owner)) {
@@ -2773,6 +2852,7 @@ void apply_forces_day(WorldState& world) noexcept {
     }
 
     march(world, idx);
+    apply_naval_day(world);
     send_strays_home(world, idx);
     detect_contact(world, idx);
 

@@ -39,6 +39,10 @@ struct Relief {
       out.there = true;
       continue;
     }
+    if (c.fleet != 0) {
+      out.coming = out.coming || c.sea_target == region;
+      continue;
+    }
     if (!c.path.empty()) {
       out.coming = out.coming || c.path.back() == region;
       continue;
@@ -55,6 +59,17 @@ struct Relief {
       best_fit = fit;
       out.company = c.id;
     }
+  }
+  if (out.company != 0 || out.there || out.coming) return out;
+  // Nobody can march there: the first a ship can carry.
+  for (const auto& c : world.forces().companies()) {
+    if (c.owner != player || c.troops <= 0 || c.region.empty() || !c.path.empty() || c.engagement != 0 ||
+        c.training_days > 0 || find_uprising(world.forces(), c.region) != nullptr) {
+      continue;
+    }
+    const auto block = sea_move_block(world, c, region);
+    if (block == ForcesError::None) out.company = c.id;
+    if (block != ForcesError::ShipsTooSmall) break;
   }
   return out;
 }
@@ -178,12 +193,11 @@ void WarRoom::send_relief(WorldState& world) {
   const std::string region = u->region;
   const auto relief = find_relief(world, region);
   if (relief.company == 0) return;
-  selected_ = relief.company;
+  select_company(relief.company);
   focus_region_ = region;
   const auto e = order_move(world, relief.company, region);
-  status_ = e == ForcesError::None ? world.forces().find_company(relief.company)->name + " moving to " +
-                                         region_name(world, region)
-                                   : std::string(forces_error_text(e));
+  const auto* c = world.forces().find_company(relief.company);
+  status_ = e == ForcesError::None ? moving_text(world, *c, region) : move_error(world, *c, e);
 }
 
 std::vector<tacmap::NewsRow> uprising_news(const WorldState& world, std::size_t most) {

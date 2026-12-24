@@ -11,6 +11,7 @@ observer States** (**195** total), split into **3,360** sim regions.
 | `regions.gsd` | Sim regions, one per geoBoundaries ADM1 unit (Natural Earth for HUN, NER, OMN, KGZ). `population`, `gdp`, `unemployment`, and `healthcare` are set where a source exists. `unrest` is 0.10 on every region and is not a statistic. |
 | `region_towns.csv` | Up to four real towns per region, largest first, for civil wars (Natural Earth, public domain). Built by `tools/build_region_towns.py`. Regions without one fight over districts of the region. |
 | `sea_lanes.csv` | Sea lanes, straits, and the points each country's trade leaves from (D-064). Drawn by hand for the game, not a statistic. |
+| `sea_grid.txt` | The water ships sail on, a fifth of a degree to a cell, and the port of every region with a coast (D-072). Built from `data/borders/` by `tools/build_sea_grid.py`. |
 | `SOURCES.md` | Each dataset, its license, the retrieval date (2026-12-16), the grouping rule, and the fields that were not imported. |
 | `observed/` | National figures before the game-unit conversion, ADM1 membership, and the list of gaps. |
 | `tools/build_roster.py` | Regenerates this pack from a local cache and `data/borders/`. It does not download. |

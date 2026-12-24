@@ -1219,6 +1219,39 @@ fired (`gsg/sim/missiles.hpp`). The numbers are a proposal, in `MissileParams`.
 AI countries don't launch any yet. Nuclear strikes (D-052) stay separate. The save
 format is unchanged: the depots, losses and damage were in it already.
 
+## D-072: Companies cross water on ships (2026-12-24)
+
+Jadyn: islands such as the Bahamas had no way to start a war or send units to other
+countries. Marches follow region borders, so 20 countries could reach nobody, and many
+could not reach their own islands. All numbers are a proposal, in `ships.csv` and
+`NavalParams`.
+
+- **Ordering it.** The same order as a march. Where no road leads, the company goes to
+  the port that gets it there soonest, a fleet with room fetches it and lands it at the
+  best port, and it marches on from there. Companies bound for one landing share a fleet.
+- **Room.** Carriers come in four tiers: transport boat (6 units, $3M), landing craft
+  (16, $20M), landing ship (40, $150M) and assault ship (100, $900M). A unit with
+  vehicles takes two, scout cars one. Warships carry nobody: patrol boat, frigate,
+  destroyer. The two top classes need the industry that builds modern equipment.
+- **Starting fleets.** Every country with a port gets one, by population and weight. The
+  smallest get a boat that carries a small company. Older saves get theirs on the
+  first day.
+- **Fighting at sea.** Fleets at war fight within 120 km of each other if either has
+  warships. Warships go down before the transports they guard, and men without room
+  left drown. The loser runs for port, where ships repair.
+- **Supply.** Transports lying off a coast supply it, and ground held overseas is
+  supplied while its owner has transports. Enemy warships off its ports stop that.
+  A company beaten on a beach goes back aboard.
+- **The way there.** Ships find their way on a grid of the real coasts
+  (`sea_grid.txt`, 0.2 degrees). Straits closed to a country (D-064) are closed to its
+  ships, so they go round or stay home.
+- **AI.** A country at war with nobody it can reach by land lands its spare companies on
+  the weakest shore, and buys ships when it has too few. AI countries still start wars
+  only across land borders, or for an ally.
+
+Fleets are saved under optional keys, so the save format stays the same. Straits are
+still held by the strongest army on the shore, not by ships.
+
 ## D-073: The player's budget has a memory, and debt is on screen (2026-12-24)
 
 Jadyn paid off the debt in a few poor years, then raised taxes and spending and

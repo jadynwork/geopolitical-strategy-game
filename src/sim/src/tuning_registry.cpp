@@ -18,6 +18,7 @@
 #include "gsg/sim/macro.hpp"
 #include "gsg/sim/market.hpp"
 #include "gsg/sim/missiles.hpp"
+#include "gsg/sim/naval.hpp"
 #include "gsg/sim/offers.hpp"
 #include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/reputation.hpp"
@@ -223,6 +224,13 @@ std::vector<TuningEntry> build() {
       {"MissileParams.k_smart_damage", &MissileParams::k_smart_damage},
       {"MissileParams.k_rocket_damage", &MissileParams::k_rocket_damage},
       {"MissileParams.k_killed_share", &MissileParams::k_killed_share},
+      {"NavalParams.k_contact_km", &NavalParams::k_contact_km},
+      {"NavalParams.k_hit_per_power", &NavalParams::k_hit_per_power},
+      {"NavalParams.k_home_water", &NavalParams::k_home_water},
+      {"NavalParams.k_repair_per_day", &NavalParams::k_repair_per_day},
+      {"NavalParams.k_road_factor", &NavalParams::k_road_factor},
+      {"NavalParams.k_hostile_landing_km", &NavalParams::k_hostile_landing_km},
+      {"NavalParams.k_ai_reserve", &NavalParams::k_ai_reserve},
       {"NuclearParams.k_shield_half", &NuclearParams::k_shield_half},
       {"NuclearParams.k_umbrella", &NuclearParams::k_umbrella},
       {"NuclearParams.k_warning_shield", &NuclearParams::k_warning_shield},

@@ -27,35 +27,6 @@ constexpr int k_name_px = 15;
 /// A lane with less of the player's market than this is left out.
 constexpr double k_min_traffic = 0.01;
 
-/// The line with points every degree or two along the great circle, so it
-/// follows the globe and shows where the horizon cuts it.
-[[nodiscard]] std::vector<std::pair<double, double>> along_globe(
-    const std::vector<std::pair<double, double>>& line) {
-  constexpr double k_rad = 0.017453292519943295;
-  std::vector<std::pair<double, double>> out;
-  const auto unit = [](const std::pair<double, double>& p) {
-    const double la = p.first * k_rad;
-    const double lo = p.second * k_rad;
-    return std::array<double, 3>{std::cos(la) * std::cos(lo), std::cos(la) * std::sin(lo),
-                                 std::sin(la)};
-  };
-  for (std::size_t i = 0; i + 1 < line.size(); ++i) {
-    const auto a = unit(line[i]);
-    const auto b = unit(line[i + 1]);
-    const double dot = std::clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1.0, 1.0);
-    const int steps = std::max(1, static_cast<int>(std::ceil(std::acos(dot) / k_rad / 1.5)));
-    for (int s = 0; s < steps; ++s) {
-      const double t = static_cast<double>(s) / steps;
-      const double x = a[0] * (1.0 - t) + b[0] * t;
-      const double y = a[1] * (1.0 - t) + b[1] * t;
-      const double z = a[2] * (1.0 - t) + b[2] * t;
-      out.emplace_back(std::atan2(z, std::hypot(x, y)) / k_rad, std::atan2(y, x) / k_rad);
-    }
-  }
-  if (!line.empty()) out.push_back(line.back());
-  return out;
-}
-
 struct Note {
   std::string text;
   Rgba color;
@@ -97,6 +68,33 @@ void draw_card(Canvas& cv, Pt at, const std::vector<Note>& notes) {
 }
 
 } // namespace
+
+std::vector<std::pair<double, double>> along_globe(
+    const std::vector<std::pair<double, double>>& line) {
+  constexpr double k_rad = 0.017453292519943295;
+  std::vector<std::pair<double, double>> out;
+  const auto unit = [](const std::pair<double, double>& p) {
+    const double la = p.first * k_rad;
+    const double lo = p.second * k_rad;
+    return std::array<double, 3>{std::cos(la) * std::cos(lo), std::cos(la) * std::sin(lo),
+                                 std::sin(la)};
+  };
+  for (std::size_t i = 0; i + 1 < line.size(); ++i) {
+    const auto a = unit(line[i]);
+    const auto b = unit(line[i + 1]);
+    const double dot = std::clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1.0, 1.0);
+    const int steps = std::max(1, static_cast<int>(std::ceil(std::acos(dot) / k_rad / 1.5)));
+    for (int s = 0; s < steps; ++s) {
+      const double t = static_cast<double>(s) / steps;
+      const double x = a[0] * (1.0 - t) + b[0] * t;
+      const double y = a[1] * (1.0 - t) + b[1] * t;
+      const double z = a[2] * (1.0 - t) + b[2] * t;
+      out.emplace_back(std::atan2(z, std::hypot(x, y)) / k_rad, std::atan2(y, x) / k_rad);
+    }
+  }
+  if (!line.empty()) out.push_back(line.back());
+  return out;
+}
 
 void refresh_sea_lanes(SeaLaneView& view, const WorldState& world) {
   const auto& player = world.player_country();

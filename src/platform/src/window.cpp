@@ -399,9 +399,9 @@ LRESULT Window::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
         key_event_ = true;
       } else if (wparam == 'M' || wparam == 'F' || wparam == 'T' || wparam == 'E' ||
                  wparam == 'W' || wparam == 'C' || wparam == 'G' || wparam == 'K' ||
-                 wparam == 'N') {
+                 wparam == 'N' || wparam == 'L') {
         // Military commands (move, defend, retreat, reinforce, waypoint,
-        // raise company, resources, company card, vehicle designer).
+        // raise company, resources, company card, vehicle designer, ships).
         pending_command_ = static_cast<char>(wparam);
         key_event_ = true;
       }

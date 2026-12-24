@@ -3,6 +3,7 @@
 // Helpers shared by the war room's map (warroom.cpp) and its panels
 // (panels.cpp). Private to this library.
 
+#include "gsg/tacmap/overlay.hpp"
 #include "gsg/tacmap/uprising.hpp"
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/equipment.hpp"
@@ -35,6 +36,14 @@ constexpr int k_refill = 521;
 constexpr int k_refit_action = 522;
 constexpr int k_gear_base = 1000;    // + kind * k_gear_stride + choice
 constexpr int k_gear_stride = 16;
+
+constexpr int k_fleet_home = 700;
+constexpr int k_fleet_split = 701;
+constexpr int k_fleet_join = 702;
+constexpr int k_build_ship = 720;    // + ShipClass
+
+/// Marker ids of fleets on the map: this bit and the fleet's id.
+constexpr int k_fleet_marker = 0x40000000;
 
 constexpr int k_design_kind = 1200;       // + UnitKind
 constexpr int k_design_generation = 1210; // + generation
@@ -141,6 +150,30 @@ struct TownOnMap {
 /// on the same pixel are dropped.
 void add_visible(const std::vector<std::pair<double, double>>& points, const MapProjector& proj,
                  float w, float h, std::vector<std::vector<tacmap::Pt>>& out);
+
+/// The line with points every degree or two along the great circle, so it
+/// follows the globe and shows where the horizon cuts it.
+[[nodiscard]] std::vector<std::pair<double, double>> along_globe(
+    const std::vector<std::pair<double, double>>& line);
+
+/// Whose company or fleet it is, seen from the player.
+[[nodiscard]] tacmap::Side side_of(const WorldState& world, std::string_view owner);
+
+// Ships (fleets.cpp).
+/// What a fleet is doing ("2 companies to Andros, 3 days").
+[[nodiscard]] std::string fleet_status(const WorldState& world, const Fleet& f);
+/// Why a company can't be sent somewhere, with the room it needs.
+[[nodiscard]] std::string move_error(const WorldState& world, const Company& c, ForcesError e);
+/// What a company sent to `region` does ("... goes by sea to Andros, 6 days").
+[[nodiscard]] std::string moving_text(const WorldState& world, const Company& c, const std::string& region);
+/// The prompt at the cursor for a company with no way by land.
+[[nodiscard]] std::string sea_hint(const WorldState& world, const Company& c, const std::string& region);
+/// Adds the fleets to show to the scene, with their courses, and battles at
+/// sea of the last days.
+void add_fleets(tacmap::OverlayScene& scene, const WorldState& world, const MapProjector& proj,
+                std::uint32_t selected, int hovered_marker, float w, float h);
+/// News lines about the player's ships, newest first.
+[[nodiscard]] std::vector<tacmap::NewsRow> naval_news(const WorldState& world, std::size_t most);
 
 /// Reads who holds the straits and, when needed, the player's lanes.
 void refresh_sea_lanes(SeaLaneView& view, const WorldState& world);

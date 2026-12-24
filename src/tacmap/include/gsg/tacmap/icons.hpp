@@ -32,6 +32,8 @@ enum class Glyph : std::uint8_t {
   Company,      // three chevrons (rank)
   Design,       // pencil over a baseline
   Speed,        // double arrow
+  Transport,    // ship with a cargo deck
+  Warship,      // ship with a gun and mast
 };
 
 /// Draws `glyph` centred in a square of side `size` at `c`.
@@ -52,7 +54,7 @@ void draw_flag_badge(Canvas& cv, Pt pole_top, float height, Glyph glyph, Rgba ac
                      bool highlighted);
 /// Small 3D-ish miniature standing on the map at a ground point: a soldier
 /// (infantry kinds) or a vehicle (armour kinds), seen from above at an angle.
-enum class Miniature : std::uint8_t { Soldier, Tank, Apc, Gun, Technical };
+enum class Miniature : std::uint8_t { Soldier, Tank, Apc, Gun, Technical, Ship };
 void draw_miniature(Canvas& cv, Miniature kind, Pt ground, float scale, Rgba tint, bool facing_left);
 
 } // namespace gsg::tacmap
