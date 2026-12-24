@@ -7,6 +7,7 @@
 #include "gsg/ui/play_hud.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,15 +38,23 @@ bool refresh_budget_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& world);
 
 /// What the budget has brought on the player's country today.
 struct BudgetTrouble {
-  bool forced_cuts = false;  ///< lenders hold back a real part of the services
+  bool forced_cuts = false;  ///< lenders hold back part of the services
   int strikes = 0;           ///< regions on strike or worse over taxes or cuts
 };
 [[nodiscard]] BudgetTrouble budget_trouble(const gsg::WorldState& world);
 
+/// Remembers between days when lenders last held services back. Debt that
+/// hovers at the limit brings small cuts and lifts them again, and time should
+/// stop for the first of them only.
+struct LenderWatch {
+  std::optional<std::uint64_t> cut_day;
+};
+
 /// Time should stop for the budget: since `day`, when the trouble was
-/// `before`, lenders forced cuts, the first strikes broke out, a vote the
-/// player would lose was called, or the player was voted out.
+/// `before`, lenders began to cut services, the first strikes broke out, a
+/// vote the player would lose was called, or the player was voted out. Ask
+/// once after every day.
 [[nodiscard]] bool budget_needs_player(const gsg::WorldState& world, std::uint64_t day,
-                                       const BudgetTrouble& before);
+                                       const BudgetTrouble& before, LenderWatch& lenders);
 
 } // namespace gsg::game

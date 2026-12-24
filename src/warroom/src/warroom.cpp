@@ -66,6 +66,7 @@ void WarRoom::reset() {
   basket_[static_cast<std::size_t>(UnitKind::Mechanized)] = 1;
   manual_request_.reset();
   status_.clear();
+  told_company_ = 0;
   marker_hits_.clear();
   button_hits_.clear();
   panel_rects_.clear();
@@ -351,6 +352,23 @@ bool WarRoom::sector_move(WorldState& world, int x, int y, const std::string& re
   return true;
 }
 
+void WarRoom::say_move(const WorldState& world, const Company& company, const std::string& region,
+                       ForcesError error) {
+  say(error == ForcesError::None ? moving_text(world, company, region) : move_error(world, company, error));
+  const bool on_its_way = company.fleet != 0 || !company.path.empty();
+  told_company_ = error == ForcesError::None && on_its_way ? company.id : 0;
+  told_region_ = region;
+  told_text_ = status_;
+}
+
+void WarRoom::drop_stale_move(const WorldState& world) {
+  if (told_company_ == 0 || status_ != told_text_) return;
+  const auto* c = world.forces().find_company(told_company_);
+  if (c && (c->fleet != 0 || !c->path.empty()) && company_destination(*c) == told_region_) return;
+  status_.clear();
+  told_company_ = 0;
+}
+
 ClickResult WarRoom::on_right_click(WorldState& world, const std::string& region, int x, int y) {
   ClickResult res;
   if (selected_fleet_ != 0 && !region.empty()) {
@@ -367,8 +385,8 @@ ClickResult WarRoom::on_right_click(WorldState& world, const std::string& region
     return res;
   }
   const auto e = order_move(world, selected_, region);
-  res.message = e == ForcesError::None ? moving_text(world, *co, region) : move_error(world, *co, e);
-  say(res.message);
+  say_move(world, *co, region, e);
+  res.message = status_;
   armed_.reset();
   return res;
 }
@@ -488,7 +506,7 @@ ClickResult WarRoom::on_click(WorldState& world, int x, int y, const std::string
     }
     const auto e = cmd == Command::Waypoint ? order_waypoint(world, selected_, region)
                                             : order_move(world, selected_, region);
-    status_ = e == ForcesError::None ? moving_text(world, *co, region) : move_error(world, *co, e);
+    say_move(world, *co, region, e);
     res.message = status_;
     return res;
   }

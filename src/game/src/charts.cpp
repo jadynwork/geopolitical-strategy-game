@@ -148,7 +148,7 @@ struct Report {
       case gsg::CauseTopic::Treasury:
         r.money = true;
         r.scale = year;
-        r.value = format_money(treasury_musd(world, c, c.treasury));
+        r.value = format_money(cash_musd(world, c, c.treasury));
         // A borrowed deficit leaves the cash where it is, so name the borrowing.
         r.note = c.period.borrowing > 0.0
                      ? "borrows " +
@@ -157,7 +157,7 @@ struct Report {
                      : format_money_change(
                            treasury_musd(world, c, c.period.budget_balance * year)) +
                            " a year";
-        r.tone = c.treasury < 0.0 ? TextStyle::Bad : TextStyle::Heading;
+        r.tone = c.treasury <= 0.0 ? TextStyle::Bad : TextStyle::Heading;
         break;
       case gsg::CauseTopic::Gdp:
         r.value = signed_text(sum, 1, "%");

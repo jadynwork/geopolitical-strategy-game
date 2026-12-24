@@ -272,7 +272,16 @@ private:
     status_ = std::move(text);
     shown_status_.clear();
   }
+  /// Says how an order to go to `region` went. The line goes away early once
+  /// the company is there, turns back or is lost, so it never says what is no
+  /// longer so.
+  void say_move(const WorldState& world, const Company& company, const std::string& region, ForcesError error);
+  void drop_stale_move(const WorldState& world);
   std::string status_;
+  /// The last order `say_move` told of: the company, where to, and the words.
+  std::uint32_t told_company_ = 0;
+  std::string told_region_;
+  std::string told_text_;
   // The status line fades after a few seconds.
   std::string shown_status_;
   float shown_since_s_ = 0.f;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace gsg::globe {
 namespace {
@@ -147,6 +148,56 @@ std::vector<std::string_view> OutlineIndex::at(double latitude_deg, double longi
   ids.reserve(found.size());
   for (const Found& f : found) ids.push_back(f.id);
   return ids;
+}
+
+std::optional<OutlineIndex::Near> OutlineIndex::small_near(double latitude_deg, double longitude_deg,
+                                                           double reach_km) const {
+  if (!std::isfinite(latitude_deg) || !std::isfinite(longitude_deg) || !(reach_km > 0.0)) return {};
+  constexpr double k_km_per_deg = 111.2;
+  constexpr double k_max_reach_km = 300.0;
+  /// A ring this many times longer than the reach is easy to hit all the same.
+  constexpr double k_long = 3.0;
+  const double reach = std::min(reach_km, k_max_reach_km);
+  const double lat = latitude_deg;
+  const double lon = longitude_deg - 360.0 * std::floor((longitude_deg + 180.0) / 360.0);
+  const double km_per_lon = k_km_per_deg * std::max(0.05, std::cos(lat * 0.017453292519943295));
+  const double reach_lon = std::min(179.0, reach / km_per_lon);
+  const auto lon_apart = [&](double other) {
+    const double d = std::abs(other - lon);
+    return std::min(d, 360.0 - d);
+  };
+
+  const Ring* best = nullptr;
+  std::pair<double, double> nearest{reach, std::numeric_limits<double>::infinity()};
+  const int columns = std::min(k_columns, static_cast<int>(std::ceil(2.0 * reach_lon)) + 1);
+  const int first_column = static_cast<int>(std::floor(lon + 180.0 - reach_lon));
+  const int last_row = row_of(lat + reach / k_km_per_deg);
+  for (int y = row_of(lat - reach / k_km_per_deg); y <= last_row; ++y) {
+    for (int i = 0; i <= columns; ++i) {
+      const int x = ((first_column + i) % k_columns + k_columns) % k_columns;
+      const std::size_t cell = static_cast<std::size_t>(y) * k_columns + static_cast<std::size_t>(x);
+      for (std::size_t k = cell_start_[cell]; k < cell_start_[cell + 1]; ++k) {
+        const Ring& ring = rings_[cell_rings_[k]];
+        const double high = (ring.north - ring.south) * k_km_per_deg;
+        const double wide = (ring.east - ring.west) * km_per_lon;
+        if (std::min(high, wide) > reach || std::max(high, wide) > k_long * reach) continue;
+        const double mid_lat = 0.5 * (ring.south + ring.north);
+        const double mid_lon = 0.5 * (ring.west + ring.east);
+        const double dy = std::abs(mid_lat - lat) * k_km_per_deg;
+        const double dx = lon_apart(mid_lon) * km_per_lon;
+        // To the box first. In several boxes at once, the nearest middle counts.
+        const std::pair<double, double> away{
+            std::hypot(std::max(0.0, dx - 0.5 * wide), std::max(0.0, dy - 0.5 * high)),
+            std::hypot(dx, dy)};
+        if (away < nearest) {
+          nearest = away;
+          best = &ring;
+        }
+      }
+    }
+  }
+  if (!best) return {};
+  return Near{ids_[best->place], 0.5 * (best->south + best->north), 0.5 * (best->west + best->east)};
 }
 
 } // namespace gsg::globe

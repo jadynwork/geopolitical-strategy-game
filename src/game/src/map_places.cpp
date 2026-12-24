@@ -97,4 +97,26 @@ borders::LookupResult MapPlaces::at(double latitude_deg, double longitude_deg) c
   return place;
 }
 
+MapPlaces::Pick MapPlaces::pick(double latitude_deg, double longitude_deg, double reach_km) const {
+  Pick out{at(latitude_deg, longitude_deg), latitude_deg, longitude_deg};
+  if (out.place.found) return out;
+  auto island = region_index_->small_near(latitude_deg, longitude_deg, reach_km);
+  if (island) {
+    const auto& [region_id, region] = *region_names_.find(std::string(island->id));
+    out.place.has_region = true;
+    out.place.region_id = region_id;
+    out.place.region_name = region.name;
+    out.place.iso = region.country;
+  } else if (island = country_index_->small_near(latitude_deg, longitude_deg, reach_km); island) {
+    out.place.iso = std::string(island->id);
+  } else {
+    return out;
+  }
+  out.place.found = true;
+  out.place.country_name = country_names_.at(out.place.iso);
+  out.latitude_deg = island->latitude_deg;
+  out.longitude_deg = island->longitude_deg;
+  return out;
+}
+
 } // namespace gsg::game

@@ -11,7 +11,9 @@ void GameApp::enter_playing() {
   day_runner.abandon();
   screen = AppScreen::Playing;
   game_open = true;
+  lender_watch = {};
   quit_asked.reset();
+  gsg::ui::set_prompt(hud, "", "");
   (void)hud.ui.set_label_text(hud.message_label, "");
   diplo_reply = {};
   selection = std::nullopt;
@@ -184,7 +186,7 @@ bool GameApp::update_playing(const KeyFrame& keys, const PointerFrame& pointer, 
     refresh_playing_labels();
     dirty = true;
   } else if (sim.world().forces().day() != threat_day &&
-             budget_needs_player(sim.world(), threat_day, trouble)) {
+             budget_needs_player(sim.world(), threat_day, trouble, lender_watch)) {
     // Lenders force cuts, strikes begin, or a vote is lost or about to be: at
     // month speed the country would be gone before anyone read of it.
     sim_time.pause();

@@ -121,6 +121,9 @@ class GameApp {
   void upload_hl_gpu(bool country, bool region);
   /// Sim region under a screen pixel ("" off the globe or over sea).
   [[nodiscard]] std::string region_at(int x, int y) const;
+  /// The place under a screen pixel, or a tiny island a few pixels beside it.
+  /// Empty off the globe.
+  [[nodiscard]] std::optional<gsg::game::PlaceSelection> place_at(int x, int y) const;
   /// Sim region at a latitude / longitude ("" over sea).
   [[nodiscard]] std::string region_of_latlon(double lat, double lon) const;
   void select_place_at(int px, int py);
@@ -230,6 +233,8 @@ class GameApp {
   std::optional<gsg::CalendarDate> saved_on;
   // X was pressed once; a second press within a few seconds quits.
   std::optional<clock::time_point> quit_asked;
+  // Stops the clock once when lenders begin to cut services.
+  gsg::game::LenderWatch lender_watch;
 
   gsg::ui::PlayHud hud;
   gsg::ui::ControlsLegend legend;

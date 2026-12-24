@@ -163,6 +163,21 @@ void test_real_world() {
   expect(pristina.iso == "XKX" && pristina.has_region &&
              places.regions().contains(pristina.region_id),
          "a region that the simulation does not have still has an outline");
+
+  // On the whole globe ten pixels are some 150 km, and Saint Kitts is one wide.
+  const auto kitts = places.pick(17.9, -63.2, 150.0);
+  expect(!places.at(17.9, -63.2).found && kitts.place.found, "a click in the water finds an island");
+  const auto beside = places.pick(17.1, -63.1, 60.0);
+  expect(beside.place.iso == "KNA" && beside.place.has_region &&
+             beside.place.country_name == places.at(17.35, -62.78).country_name,
+         "a click beside Saint Kitts is one on it: " + beside.place.iso);
+  expect(std::abs(beside.latitude_deg - 17.25) < 0.3 && std::abs(beside.longitude_deg + 62.75) < 0.3,
+         "and the spot moves onto it");
+  expect(!places.pick(17.1, -63.1, 5.0).place.found, "close up, water is water");
+  expect(!places.pick(30.0, -45.0, 150.0).place.found, "the open ocean stays empty");
+  const auto inland = places.pick(45.4, -75.7, 150.0);
+  expect(inland.place.region_id == "CAN_ontario" && inland.latitude_deg == 45.4,
+         "a hit on land stays where it is");
 }
 
 } // namespace

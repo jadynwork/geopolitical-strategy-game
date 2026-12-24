@@ -163,6 +163,9 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
   const bool primary_down = pointer.primary_down;
   const bool interactive = primary_down && pointer.dragging;
   refresh_space_backdrop(camera, /*camera_moved=*/true);
+  // The controls list or a question lies over the page, so nothing may be
+  // painted after them.
+  const bool covered = legend.visible || hud.prompt_open;
 
   // Diplomacy keeps the globe, because a target is picked on it. The
   // Policy, Military and Trade pages cover the window without it.
@@ -174,8 +177,8 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
     show_page_charts(hud, player_graphs, cause_panels,
                      framebuffer.width());
     gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-    if (!legend.visible) {
-      draw_player_graphs(framebuffer, hud.ui, player_graphs);  // they would cover the list
+    if (!covered) {
+      draw_player_graphs(framebuffer, hud.ui, player_graphs);
     }
     renderer.present_rgba(framebuffer.bytes().data(), framebuffer.width(),
                           framebuffer.height());
@@ -255,11 +258,11 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
                         war_time());
     }
     gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-    if (!legend.visible) {
-      draw_player_graphs(framebuffer, hud.ui, player_graphs);  // they would cover the list
+    if (!covered) {
+      draw_player_graphs(framebuffer, hud.ui, player_graphs);
     }
     // A pop-up takes the war room cards' place while it is open.
-    if (war_layer && !hud.country_menu.open && !hud.decision.open && !legend.visible) {
+    if (war_layer && !hud.country_menu.open && !hud.decision.open && !covered) {
       warroom.paint_panels(framebuffer, sim.world());
     }
 
@@ -288,11 +291,11 @@ void GameApp::draw_playing(const PointerFrame& pointer) {
                         war_time());
     }
     gsg::draw::paint_ui(framebuffer, hud.ui, theme);
-    if (!legend.visible) {
-      draw_player_graphs(framebuffer, hud.ui, player_graphs);  // they would cover the list
+    if (!covered) {
+      draw_player_graphs(framebuffer, hud.ui, player_graphs);
     }
     // A pop-up takes the war room cards' place while it is open.
-    if (war_layer && !hud.country_menu.open && !hud.decision.open && !legend.visible) {
+    if (war_layer && !hud.country_menu.open && !hud.decision.open && !covered) {
       warroom.paint_panels(framebuffer, sim.world());
     }
     if (update_borders) {

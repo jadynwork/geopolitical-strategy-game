@@ -343,12 +343,13 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
 
   // What the last order did, for a few seconds.
   constexpr float k_status_seconds = 6.f;
+  drop_stale_move(world);
   if (status_ != shown_status_) {
     shown_status_ = status_;
     shown_since_s_ = last_time_s_;
   }
   const float age = last_time_s_ - shown_since_s_;
-  if (armed_ || (age >= 0.f && age < k_status_seconds)) {
+  if (!status_.empty() && (armed_ || (age >= 0.f && age < k_status_seconds))) {
     tacmap::paint_toast(image, screen.w * 0.5f, bar.y - 10.f, status_, screen.scale);
   }
 }
@@ -358,7 +359,7 @@ void WarRoom::paint_raise(draw::Image& image, const WorldState& world) {
   const auto* pc = world.find_country(player);
   if (!pc) return;
   const double per = money_per_musd(world, player);
-  const double treasury = per > 0.0 ? pc->treasury / per : 0.0;
+  const double treasury = per > 0.0 ? std::max(0.0, pc->treasury) / per : 0.0;
   const auto* co = world.forces().find_company(selected_);
   const bool reinforcing = reinforce_mode_ && co != nullptr;
   const std::string where = reinforcing ? co->region : buy_region(world);
@@ -482,7 +483,7 @@ void WarRoom::paint_company(draw::Image& image, const WorldState& world, const C
   const auto* pc = world.find_country(player);
   if (!pc) return;
   const double per = money_per_musd(world, player);
-  const double treasury = per > 0.0 ? pc->treasury / per : 0.0;
+  const double treasury = per > 0.0 ? std::max(0.0, pc->treasury) / per : 0.0;
 
   tacmap::CompanyPanelView v;
   v.glyph = glyph_for(company_role(co.units));
@@ -687,7 +688,7 @@ void WarRoom::paint_design(draw::Image& image, const WorldState& world) {
   const auto* pc = world.find_country(player);
   if (!pc) return;
   const double per = money_per_musd(world, player);
-  const double treasury = per > 0.0 ? pc->treasury / per : 0.0;
+  const double treasury = per > 0.0 ? std::max(0.0, pc->treasury) / per : 0.0;
 
   tacmap::DesignPanelView v;
   v.title = "Design a vehicle";
@@ -834,7 +835,7 @@ void WarRoom::paint_resources(draw::Image& image, const WorldState& world) {
   const auto& map = world.forces().map();
   if (!pc || !map) return;
   const double per = money_per_musd(world, player);
-  const double treasury = per > 0.0 ? pc->treasury / per : 0.0;
+  const double treasury = per > 0.0 ? std::max(0.0, pc->treasury) / per : 0.0;
   const std::string where = buy_region(world);
   const auto* g = map->find(where);
   const auto* reg = find_region(world, where);

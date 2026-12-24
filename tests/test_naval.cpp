@@ -340,6 +340,27 @@ GSG_TEST(naval_battle_sinks_ships_and_drowns_men) {
   GSG_EXPECT(s.forces().find_fleet(strong) && gsg::ship_count(*s.forces().find_fleet(strong)) == 4);
 }
 
+GSG_TEST(naval_men_aboard_a_beaten_fleet_go_home_with_it) {
+  auto w = make_world();
+  (void)gsg::declare_war(w, "aaa", "bbb");
+  (void)add_fleet(w, "bbb", "bbb_port", {{ShipClass::PatrolBoat, 1}});
+  const auto fleet = add_fleet(w, "aaa", "aaa_cap", {{ShipClass::TransportBoat, 12}});
+  const auto id = add_company(w, "aaa", "aaa_cap", 4);
+  GSG_EXPECT(gsg::order_move(w, id, "bbb_port") == ForcesError::None);
+  GSG_EXPECT(gsg::company_destination(company(w, id)) == "bbb_port");
+  const auto beaten = [&] {
+    const auto& log = w.forces().naval_events();
+    return !log.empty() && log.back().kind == gsg::NavalEvent::Kind::Battle;
+  };
+  GSG_EXPECT(days_until(w, 30, beaten) > 0);
+  GSG_EXPECT(w.forces().naval_events().back().other == "aaa");
+  const auto* f = w.forces().find_fleet(fleet);
+  GSG_EXPECT(f && f->at_sea() && f->to != "bbb_port" && f->landing.empty());
+  GSG_EXPECT(company(w, id).aboard() && gsg::company_destination(company(w, id)) == f->to);
+  GSG_EXPECT(days_until(w, 60, [&] { return !company(w, id).aboard(); }) > 0);
+  GSG_EXPECT(company(w, id).region.starts_with("aaa") && company(w, id).path.empty());
+}
+
 GSG_TEST(naval_ships_are_built_in_own_ports) {
   auto w = make_world();
   GSG_EXPECT(gsg::home_port(w, "aaa") == "aaa_cap");

@@ -19,6 +19,10 @@ namespace {
 using gsg::ui::TextStyle;
 
 constexpr std::uint64_t k_vote_notice_days = 60;
+/// Services cut to less than this read as 99% or lower.
+constexpr double k_cut_shown = 0.995;
+/// Without cuts for this long, the next ones are news again.
+constexpr std::uint64_t k_cut_news_days = 180;
 
 /// Points of approval, "+3 pts".
 [[nodiscard]] BudgetLine approval_line(const char* name, double share) {
@@ -62,7 +66,7 @@ std::vector<BudgetLine> debt_outlook_lines(const gsg::WorldState& world,
     return lines;
   }
   const double share = gsg::lender_share(country);
-  if (share < 0.995) {
+  if (share < k_cut_shown) {
     lines.push_back({"Lenders cut services to", format_percent(share), TextStyle::Bad});
   } else {
     const TextStyle tone = debt_tone(country, debt_to_gdp(world, country));
@@ -120,7 +124,7 @@ bool refresh_budget_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& world) 
                         TextStyle::Bad);
     return true;
   }
-  if (const double share = gsg::lender_share(*c); share < 0.995) {
+  if (const double share = gsg::lender_share(*c); share < k_cut_shown) {
     gsg::ui::set_notice(hud, "Debt is too high: lenders cut services to " + format_percent(share),
                         TextStyle::Bad);
     return true;
@@ -150,8 +154,7 @@ BudgetTrouble budget_trouble(const gsg::WorldState& world) {
   if (!c || !c->fiscal.active) {
     return t;
   }
-  // Not the first small cut: debt hovering at the limit would stop time often.
-  t.forced_cuts = gsg::lender_share(*c) < 0.95;
+  t.forced_cuts = gsg::lender_share(*c) < k_cut_shown;
   // Strikes with other causes, such as an occupation, are not about the budget.
   if (gsg::tax_shock(*c) + gsg::service_cut(*c) > 0.02) {
     t.strikes = static_cast<int>(
@@ -163,13 +166,20 @@ BudgetTrouble budget_trouble(const gsg::WorldState& world) {
 }
 
 bool budget_needs_player(const gsg::WorldState& world, std::uint64_t day,
-                         const BudgetTrouble& before) {
+                         const BudgetTrouble& before, LenderWatch& lenders) {
   const auto* c = world.find_country(world.player_country());
   if (!c) {
     return false;
   }
   const BudgetTrouble now = budget_trouble(world);
-  if ((now.forced_cuts && !before.forced_cuts) || (now.strikes > 0 && before.strikes == 0)) {
+  const std::uint64_t today = world.forces().day();
+  const bool cuts_begin = now.forced_cuts && !before.forced_cuts &&
+                          (!lenders.cut_day || today < *lenders.cut_day ||
+                           today > *lenders.cut_day + k_cut_news_days);
+  if (now.forced_cuts) {
+    lenders.cut_day = today;
+  }
+  if (cuts_begin || (now.strikes > 0 && before.strikes == 0)) {
     return true;
   }
   return std::any_of(

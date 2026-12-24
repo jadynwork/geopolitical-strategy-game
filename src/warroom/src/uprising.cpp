@@ -197,7 +197,7 @@ void WarRoom::send_relief(WorldState& world) {
   focus_region_ = region;
   const auto e = order_move(world, relief.company, region);
   const auto* c = world.forces().find_company(relief.company);
-  status_ = e == ForcesError::None ? moving_text(world, *c, region) : move_error(world, *c, e);
+  say_move(world, *c, region, e);
 }
 
 std::vector<tacmap::NewsRow> uprising_news(const WorldState& world, std::size_t most) {

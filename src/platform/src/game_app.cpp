@@ -113,17 +113,21 @@ int GameApp::run() {
     const auto keys = window.consume_keys();
     const auto pointer = window.consume_pointer();
 
+    constexpr auto k_quit_window = std::chrono::seconds(5);
     if (keys.had_input && keys.quit && !battle) {
       // One stray key press must not cost the player the game.
-      constexpr auto k_quit_window = std::chrono::seconds(5);
       if (screen != AppScreen::Playing || (quit_asked && now - *quit_asked < k_quit_window)) {
         window.request_close();
       } else {
         quit_asked = now;
-        (void)hud.ui.set_label_text(hud.message_label,
-                                    "Press X again to quit. " + saved_text());
+        gsg::ui::set_prompt(hud, "Press X again to quit", saved_text());
         dirty = true;
       }
+    }
+    if (quit_asked && now - *quit_asked >= k_quit_window) {
+      quit_asked.reset();
+      gsg::ui::set_prompt(hud, "", "");
+      dirty = true;
     }
 
     // Tactical battle layer: while a battle is open it owns input and the
@@ -258,13 +262,46 @@ void GameApp::upload_hl_gpu(bool country, bool region) {
   }
 }
 
-std::string GameApp::region_at(int x, int y) const {
-  const auto hit = gsg::globe::pick_globe(camera, x, y, window.width(),
-                                          window.height(), 1.f);
+std::optional<PlaceSelection> GameApp::place_at(int x, int y) const {
+  const auto pick = [&](int px, int py) {
+    return gsg::globe::pick_globe(camera, px, py, window.width(), window.height(), 1.f);
+  };
+  const auto hit = pick(x, y);
   if (!hit) {
-    return {};
+    return std::nullopt;
   }
-  return region_of_latlon(hit->latitude_deg, hit->longitude_deg);
+  PlaceSelection sel;
+  sel.hit = *hit;
+  // From far away an island can be a pixel wide, so a click counts this close
+  // to it too. Near the edge of the globe a pixel spans more ground one way
+  // than the other, and the shorter way sets the reach.
+  constexpr double k_reach_px = 10.0;
+  constexpr double k_globe_km = 6371.0;
+  const int step = std::max(
+      1, static_cast<int>(std::lround(
+             k_reach_px * gsg::ui::scale_for_window(window.width(), window.height()))));
+  double reach_km = 0.0;
+  const std::pair<int, int> ways[] = {{step, 0}, {-step, 0}, {0, step}, {0, -step}};
+  for (const auto& [dx, dy] : ways) {
+    if (const auto beside = pick(x + dx, y + dy)) {
+      const double km = k_globe_km * gsg::globe::length(beside->point - hit->point);
+      reach_km = reach_km > 0.0 ? std::min(reach_km, km) : km;
+    }
+  }
+  auto picked = places.pick(hit->latitude_deg, hit->longitude_deg, reach_km);
+  if (picked.latitude_deg != hit->latitude_deg || picked.longitude_deg != hit->longitude_deg) {
+    sel.hit.latitude_deg = static_cast<float>(picked.latitude_deg);
+    sel.hit.longitude_deg = static_cast<float>(picked.longitude_deg);
+    sel.hit.point =
+        gsg::globe::lat_lon_to_unit(sel.hit.latitude_deg, sel.hit.longitude_deg);
+  }
+  sel.place = std::move(picked.place);
+  return sel;
+}
+
+std::string GameApp::region_at(int x, int y) const {
+  const auto found = place_at(x, y);
+  return found ? found->place.region_id : std::string();
 }
 
 std::string GameApp::region_of_latlon(double lat, double lon) const {
@@ -274,14 +311,8 @@ std::string GameApp::region_of_latlon(double lat, double lon) const {
 // Select the country (and region) under a screen pixel: highlight it
 // and show it in the country card. Off the globe clears the selection.
 void GameApp::select_place_at(int px, int py) {
-  const auto hit = gsg::globe::pick_globe(
-      camera, px, py, window.width(),
-      window.height(), 1.f);
-  if (hit) {
-    PlaceSelection sel;
-    sel.hit = *hit;
-    sel.place = places.at(hit->latitude_deg, hit->longitude_deg);
-    selection = std::move(sel);
+  if (auto found = place_at(px, py)) {
+    selection = std::move(found);
 
     if (selection->place.found && !selection->place.iso.empty()) {
       const bool country_changed =
