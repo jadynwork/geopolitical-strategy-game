@@ -188,6 +188,8 @@ GSG_TEST(cancel_trade_pact_costs_relation) {
 
 GSG_TEST(sell_food_moves_stock_money_and_relation) {
   auto world = make_world(/*a_days=*/90.0, /*b_days=*/100.0);
+  // It was not short of food, so it is a sale and no favour.
+  GSG_EXPECT(gsg::deal_goodwill(world, "aaa", "bbb", gsg::DealGood::Food) == 0.0);
   const auto deal = gsg::plan_resource_deal(world, "aaa", "bbb", gsg::DealGood::Food);
   // Buyer room is 120 - 100 = 20 days; seller spare 30 days; cap 30 days.
   GSG_EXPECT(std::fabs(deal.quantity - 20.0 * k_daily_use) < 1e-6);
@@ -203,8 +205,7 @@ GSG_TEST(sell_food_moves_stock_money_and_relation) {
   GSG_EXPECT(std::fabs(world.regions()[1].food - (food_b + deal.quantity)) < 1e-6);
   GSG_EXPECT(std::fabs(world.countries()[0].treasury - (1000.0 + expected_price)) < 1e-9);
   GSG_EXPECT(std::fabs(world.countries()[1].treasury - (1000.0 - expected_price)) < 1e-9);
-  GSG_EXPECT(std::fabs(world.relation_between("aaa", "bbb") -
-                       gsg::DiplomacyParams::k_deal_relation_bonus) < 1e-12);
+  GSG_EXPECT(world.relation_between("aaa", "bbb") == 0.0);
 
   // Buyer is now full: the next sale is listed but refused, with a reason.
   const auto opts = gsg::diplomacy_options(world, "aaa", "bbb");
@@ -212,6 +213,79 @@ GSG_TEST(sell_food_moves_stock_money_and_relation) {
   GSG_EXPECT(sell != nullptr && !sell->available);
   GSG_EXPECT(sell->detail.find("full") != std::string::npos);
   GSG_EXPECT(!gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::SellFood).done);
+}
+
+GSG_TEST(goods_sent_back_and_forth_win_nobody_over) {
+  // A country with nothing left is grateful for the first shipment.
+  auto world = make_world(/*a_days=*/120.0, /*b_days=*/0.0);
+  world.countries()[0].treasury = 1.0e6;
+  world.countries()[1].treasury = 1.0e6;
+  GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::SellFood).done);
+  GSG_EXPECT(std::fabs(world.relation_between("aaa", "bbb") -
+                       gsg::DiplomacyParams::k_deal_relation_bonus) < 1e-12);
+  // Two well stocked ones can trade the same goods all day and stay strangers,
+  // and neither makes money on it.
+  world = make_world(/*a_days=*/110.0, /*b_days=*/70.0);
+  const double before = world.countries()[0].treasury;
+  int deals = 0;
+  for (int i = 0; i < 20; ++i) {
+    deals += gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::SellFood).done;
+    deals += gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::BuyFood).done;
+  }
+  GSG_EXPECT(deals == 40);
+  GSG_EXPECT(world.relation_between("aaa", "bbb") == 0.0);
+  GSG_EXPECT(std::fabs(world.countries()[0].treasury - before) < 1e-6);
+}
+
+GSG_TEST(trade_agreements_with_everyone_do_not_add_up) {
+  gsg::WorldState world;
+  std::vector<gsg::CountryState> countries;
+  std::vector<gsg::RegionState> regions;
+  for (int i = 0; i < 40; ++i) {
+    gsg::CountryState c;
+    c.id = "c" + std::to_string(i);
+    c.capital_region = c.id + "_cap";
+    gsg::RegionState r;
+    r.id = c.capital_region;
+    r.country = c.id;
+    r.population = k_pop;
+    r.gdp = 1000.0;
+    countries.push_back(c);
+    regions.push_back(r);
+  }
+  world.set_countries(countries);
+  world.set_regions(regions);
+  const double first = world.trade_pact_yearly_income("c0", "c1");
+  GSG_EXPECT(std::fabs(first - gsg::EconomyParams::k_pact_income_rate * 1000.0) < 1e-9);
+  double total = 0.0;
+  for (int i = 1; i < 40; ++i) {
+    const std::string id = "c" + std::to_string(i);
+    const double adds = world.trade_pact_yearly_income("c0", id);
+    GSG_EXPECT(world.set_trade_pact("c0", id, true));
+    // Ending it loses what signing it added.
+    GSG_EXPECT(std::fabs(world.trade_pact_yearly_income("c0", id) - adds) < 1e-9);
+    total += adds;
+  }
+  GSG_EXPECT(total < first / (1.0 - gsg::EconomyParams::k_pact_next_share) + 1e-9);
+  world.apply_international_trade_day();
+  GSG_EXPECT(world.countries()[0].trade_pact_count == 39);
+  GSG_EXPECT(std::fabs(world.countries()[0].last_pact_income * gsg::MacroParams::k_days_per_year -
+                       total) < 1e-9);
+}
+
+GSG_TEST(diplomats_can_only_court_a_few_countries) {
+  auto world = make_world();
+  const double base = gsg::DiplomacyParams::k_outreach_base;
+  gsg::DiplomacyParams::k_outreach_base = 1.0;
+  GSG_EXPECT(gsg::max_outreach(world, "aaa") == 1);
+  GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::ImproveRelations).done);
+  const auto r = gsg::perform_diplomacy(world, "aaa", "ccc", DiploAction::ImproveRelations);
+  GSG_EXPECT(!r.done && r.message.find("diplomats") != std::string::npos);
+  // An ally needs no more courting, which frees them for the next one.
+  GSG_EXPECT(gsg::form_alliance(world, "aaa", "bbb"));
+  GSG_EXPECT(gsg::running_outreach(world, "aaa") == 0);
+  GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "ccc", DiploAction::ImproveRelations).done);
+  gsg::DiplomacyParams::k_outreach_base = base;
 }
 
 GSG_TEST(buy_refused_without_treasury_or_spare_stock) {

@@ -451,6 +451,18 @@ void write_forces(std::ostream& out, const ForcesState& f) {
     out << key_for("crisis_outcome", i, "respite_until") << '=' << o.respite_until << '\n';
     out << key_for("crisis_outcome", i, "guarantor") << '=' << o.guarantor << '\n';
   }
+  // Peaces that still bind the two sides. Optional: written once there is one.
+  if (!f.peaces().empty()) {
+    out << "peace_count=" << f.peaces().size() << '\n';
+    for (std::size_t i = 0; i < f.peaces().size(); ++i) {
+      const auto& p = f.peaces()[i];
+      out << key_for("peace", i, "day") << '=' << p.day << '\n';
+      out << key_for("peace", i, "a") << '=' << p.a << '\n';
+      out << key_for("peace", i, "b") << '=' << p.b << '\n';
+      out << key_for("peace", i, "a_gained") << '=' << p.a_gained << '\n';
+      out << key_for("peace", i, "b_gained") << '=' << p.b_gained << '\n';
+    }
+  }
   out << "war_goal_count=" << f.war_goals().size() << '\n';
   for (std::size_t i = 0; i < f.war_goals().size(); ++i) {
     const auto& g = f.war_goals()[i];
@@ -1148,6 +1160,18 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       o.respite_until = u64(key_for("crisis_outcome", i, "respite_until"));
       o.guarantor = require_key(map, key_for("crisis_outcome", i, "guarantor"));
       f.crisis_outcomes().push_back(std::move(o));
+    }
+  }
+  if (const auto pc = map.find("peace_count"); pc != map.end()) {
+    const auto n = static_cast<std::size_t>(parse_u64(pc->second, "peace_count"));
+    for (std::size_t i = 0; i < n; ++i) {
+      PeaceSigned p;
+      p.day = u64(key_for("peace", i, "day"));
+      p.a = require_key(map, key_for("peace", i, "a"));
+      p.b = require_key(map, key_for("peace", i, "b"));
+      p.a_gained = static_cast<int>(u64(key_for("peace", i, "a_gained")));
+      p.b_gained = static_cast<int>(u64(key_for("peace", i, "b_gained")));
+      f.peaces().push_back(std::move(p));
     }
   }
   if (const auto wg = map.find("war_goal_count"); wg != map.end()) {
