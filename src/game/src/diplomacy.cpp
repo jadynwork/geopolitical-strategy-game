@@ -4,10 +4,12 @@
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/laws.hpp"
 #include "gsg/sim/macro.hpp"
+#include "gsg/sim/missiles.hpp"
 #include "gsg/sim/nuclear.hpp"
 #include "gsg/sim/report.hpp"
 #include "gsg/sim/reputation.hpp"
@@ -519,14 +521,103 @@ namespace {
 
 }  // namespace
 
+namespace {
+
+[[nodiscard]] std::string region_label(const gsg::WorldState& world, const std::string& id) {
+  for (const auto& r : world.regions()) {
+    if (r.id == id) return gsg::ui::elide(display_or_id(r.name, r.id), 150);
+  }
+  return "this region";
+}
+
+[[nodiscard]] std::string missile_name(std::size_t which) {
+  const auto* spec = gsg::find_equipment(gsg::k_missile_items[which]);
+  return spec ? spec->name : std::string(gsg::k_missile_items[which]);
+}
+
+[[nodiscard]] std::string missile_block_text(const gsg::WorldState& world, gsg::MissileBlock block,
+                                             const std::string& region) {
+  using B = gsg::MissileBlock;
+  switch (block) {
+    case B::None: return {};
+    case B::NoneSpare: return "None spare, your companies have them";
+    case B::OwnRegion: return "You hold " + region_label(world, region);
+    case B::NotAtWar: return "Only in war";
+    case B::OutOfReach: return "Too far, move a company closer";
+    case B::NotAMissile:
+    case B::NoTarget: break;
+  }
+  return "Right-click a state to aim";
+}
+
+/// One line for each missile the player owns.
+void add_missiles(std::vector<gsg::ui::CountryMenuEntry>& out, const gsg::WorldState& world,
+                  const std::string& me, const std::string& target, const std::string& region) {
+  for (std::size_t i = 0; i < gsg::k_missile_items.size(); ++i) {
+    const auto item = gsg::k_missile_items[i];
+    if (gsg::equipment_held(world, me, item) < 1) continue;
+    auto block = gsg::missile_blocked(world, me, item, region);
+    // Without a war there is nothing to aim at yet.
+    if (block == gsg::MissileBlock::NoTarget && !world.at_war(me, target)) {
+      block = gsg::MissileBlock::NotAtWar;
+    }
+    gsg::ui::CountryMenuEntry e;
+    e.label = "Launch " + missile_name(i);
+    if (e.label.size() > 7) e.label[7] = static_cast<char>(std::tolower(static_cast<unsigned char>(e.label[7])));
+    e.enabled = block == gsg::MissileBlock::None;
+    e.danger = true;
+    e.action = k_launch_action + static_cast<int>(i);
+    e.detail = e.enabled ? "At " + region_label(world, region) + ", " +
+                               std::to_string(gsg::arsenal_sets(world, me, item)) + " ready"
+                         : missile_block_text(world, block, region);
+    out.push_back(std::move(e));
+  }
+}
+
+} // namespace
+
+std::string menu_country(const gsg::WorldState& world, const gsg::borders::LookupResult& place) {
+  if (!place.found) return {};
+  const auto& me = world.player_country();
+  if (place.has_region) {
+    for (const auto& r : world.regions()) {
+      if (r.id == place.region_id && world.at_war(me, r.country)) return r.country;
+    }
+  }
+  const auto* c = place.iso.empty() ? nullptr : find_sim_country(world, place.iso);
+  return c && c->id != me ? c->id : std::string();
+}
+
+LaunchReply launch_from_menu(gsg::WorldState& world, int action, const std::string& region) {
+  const auto which = static_cast<std::size_t>(action - k_launch_action);
+  if (action < k_launch_action || which >= gsg::k_missile_items.size()) return {};
+  const std::string me = world.player_country();
+  const auto hit = gsg::launch_missiles(world, me, gsg::k_missile_items[which], region);
+  if (hit.block != gsg::MissileBlock::None) {
+    return {missile_block_text(world, hit.block, region), false};
+  }
+  // One line of the menu: what it was, then men, vehicles and the state.
+  const int men = hit.killed + hit.wounded;
+  std::string text =
+      "Hit " + (hit.company.empty() ? "the garrison" : gsg::ui::elide(hit.company, 160)) + ": " +
+      std::to_string(men) + (men == 1 ? " man" : " men");
+  if (hit.vehicles > 0) {
+    text += ", " + std::to_string(hit.vehicles) + (hit.vehicles == 1 ? " vehicle" : " vehicles");
+  }
+  text += ", " + format_percent(hit.damage01) + " damage";
+  return {std::move(text), true};
+}
+
 std::vector<gsg::ui::CountryMenuEntry> country_menu_entries(const gsg::WorldState& world,
-                                                            const std::string& target) {
+                                                            const std::string& target,
+                                                            const std::string& region) {
   std::vector<gsg::ui::CountryMenuEntry> out;
   const auto* me = world.find_country(world.player_country());
   if (!me) {
     return out;
   }
   const bool wartime = world.at_war(me->id, target);
+  add_missiles(out, world, me->id, target, region);
   for (const auto& option : gsg::diplomacy_options(world, me->id, target)) {
     // Buying and selling happens on the Market page, one line for all of it.
     if (moves_goods(option.action)) {

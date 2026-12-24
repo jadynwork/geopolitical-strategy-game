@@ -985,6 +985,24 @@ ForcesError check_refit(const WorldState& w, const Company* c) {
   return check_own_region(w, c->owner, c->region);
 }
 
+int region_garrison(const WorldState& w, const RegionState& region) noexcept {
+  return garrison_troops(w, region);
+}
+
+void strike_troops(WorldState& w, const std::string& country, Company* c, int killed, int wounded,
+                   int vehicles) {
+  if (c) apply_losses(*c, killed, wounded, vehicles);
+  if (auto* owner = w.find_country(country)) {
+    owner->army_strength =
+        std::max(0.0, owner->army_strength - killed * ForcesParams::k_strength_per_soldier);
+  }
+  add_casualty_exhaustion(w, country, killed, wounded);
+}
+
+void strike_region(WorldState& w, const std::string& region, double damage01) {
+  apply_battle_damage(w, region, damage01);
+}
+
 } // namespace detail
 
 PurchaseResult purchase_company(WorldState& world, std::string_view country,

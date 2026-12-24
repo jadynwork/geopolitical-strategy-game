@@ -8,6 +8,8 @@
 // The Market page is drawn once for each aisle, buying and selling, and the
 // GSG_SHOT_PARTNERS environment variable lists countries to sign a trade
 // agreement with first ("DEU,ITA"), or to ally with ("+DEU").
+// GSG_SHOT_MISSILES=1 puts missiles in the depots and draws the Map page with
+// the country menu open on `selected_id`, before and after a launch.
 // The Map page is drawn once more with the newest offer from an AI country on
 // it, when one is open.
 #include "gsg/data/loader.hpp"
@@ -17,7 +19,9 @@
 #include "gsg/draw/ppm.hpp"
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/equipment.hpp"
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/missiles.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/simulation.hpp"
 #include "gsg/sim/vehicle_design.hpp"
@@ -253,6 +257,7 @@ int main(int argc, char** argv) {
           market_focus.selling = selling;
           // The tanks when they are what there is to see.
           market_focus.item = std::getenv("GSG_SHOT_DESIGNS") && aisle != 1 && aisle != 3 ? 2 : 0;
+          if (std::getenv("GSG_SHOT_MISSILES") && aisle == 0 && !selling) market_focus.item = 5;
           refresh_market(hud, sim.world(), market_focus);
           gsg::ui::layout_play_hud(hud, width, height);
           image.clear(gsg::draw::Rgba{18, 22, 28, 255});
@@ -263,6 +268,32 @@ int main(int argc, char** argv) {
           if (!gsg::draw::write_ppm(image, market_path)) ++failed;
         }
       }
+    }
+    if (tab == gsg::ui::PlayTab::Globe && selection && std::getenv("GSG_SHOT_MISSILES")) {
+      auto& world = sim.world();
+      const std::string enemy = selection->place.iso;
+      std::string aim;
+      for (const auto& item : gsg::k_missile_items) {
+        (void)gsg::add_to_arsenal(world, country, item, 3, true);
+      }
+      for (const auto& r : world.regions()) {
+        if (aim.empty() && gsg::missile_blocked(world, country, gsg::k_missile_items[0], r.id) ==
+                               gsg::MissileBlock::None) {
+          aim = r.id;
+        }
+      }
+      for (const char* file : {"missiles.ppm", "missiles_hit.ppm"}) {
+        gsg::draw::Image shot = image;
+        gsg::ui::open_country_menu(hud, width / 2, height / 4, width, height, enemy,
+                                   world.find_country(enemy)->name,
+                                   country_menu_summary(world, enemy),
+                                   country_menu_entries(world, enemy, aim));
+        gsg::draw::paint_ui(shot, hud.ui, gsg::draw::UiTheme{});
+        if (!gsg::draw::write_ppm(shot, (out_dir / file).string())) ++failed;
+        const auto reply = launch_from_menu(world, k_launch_action, aim);
+        gsg::ui::set_country_menu_result(hud, reply.text, reply.done);
+      }
+      gsg::ui::close_country_menu(hud);
     }
     const auto& offers = sim.world().offers().open;
     if (tab == gsg::ui::PlayTab::Globe && !offers.empty() && !offer_drawn) {
