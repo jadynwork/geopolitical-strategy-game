@@ -1,5 +1,5 @@
 // Ships in the war room: the card to build them, fleets on the map with their
-// courses, orders for the selected fleet, and news from the sea (D-071).
+// courses, orders for the selected fleet, and news from the sea (D-072).
 
 #include "common.hpp"
 
@@ -83,7 +83,7 @@ std::string fleet_status(const WorldState& world, const Fleet& f) {
   if (f.at_sea()) {
     const std::string where = region_name(world, f.to) + ", " + days_text(fleet_eta_days(f));
     if (!f.pickup.empty()) return "Fetching troops in " + where;
-    if (aboard.companies > 0) return "Carrying " + counted(aboard.companies, "company", "companies") + " to " + where;
+    if (aboard.companies > 0) return counted(aboard.companies, "company", "companies") + " to " + where;
     return "Sailing to " + where;
   }
   const std::string where = region_name(world, f.port);

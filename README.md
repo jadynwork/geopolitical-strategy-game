@@ -50,6 +50,13 @@ rasterizer are written in this repo.
   licences to build a design, trainers, and whole companies for hire. Who deals
   with you and at what price depends on your relations, and a seller you fall
   out with stops sending spare parts. AI countries trade on the same rules.
+- **Ships.** Companies cross water on ships, each with room for so many units:
+  transport boats, landing craft, landing ships and assault ships, with patrol
+  boats, frigates and destroyers to guard them. Order a company to a place no
+  road leads to and it marches to port, sails, lands and marches on, so island
+  countries can move between their islands and invade others. Fleets fight when
+  they meet, and sunk transports take their men with them. AI countries cross
+  the sea to reach an enemy too.
 - **Missiles you can fire.** Spare Smart missiles and Guided rockets are launched
   in a war: right-click a state the enemy holds. Smart missiles hit its troops,
   rockets reach further and wreck the state itself.
@@ -114,7 +121,7 @@ On the map:
 | Key | Action |
 |---|---|
 | Drag / wheel / click | Rotate, zoom, select |
-| Right-click | Send the selected company to a region; with no company selected, open the menu of a country you do not control |
+| Right-click | Send the selected company or fleet to a region, by sea where no road leads; with no company selected, open the menu of a country you do not control |
 | `R` or `1` | Show or hide region borders |
 | `Space` | Pause or resume |
 | `2` / `3` / `4` | 1, 7 or 30 days a second |
@@ -123,6 +130,7 @@ On the map:
 | `K` | Company card: tier, record, favor, refill and equipment |
 | `N` | Design a tank, carrier, artillery piece or scout car |
 | `C` / `G` | Raise a company / resource sites |
+| `L` | Build ships |
 | `D` | Show or hide the policy and diplomacy panels |
 | `V` | Tactical view of the region in view |
 | `H` | Show or hide the controls list (also the Help button) |

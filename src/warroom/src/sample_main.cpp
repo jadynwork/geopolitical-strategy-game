@@ -16,7 +16,8 @@
 // and frames the region where the first battle waits (or its uprising card).
 //
 // --sea sends a company across the water and frames its fleet halfway there,
-// with the card to build ships open.
+// with the card to build ships open. GSG_SAMPLE_STATES draws it as the region
+// view does: badges on poles, and ships standing on the water.
 //
 // The region fills here are a stand-in for the world-map renderer: a flat
 // colour per terrain class so the overlay can be judged on a map.
@@ -581,6 +582,7 @@ int main(int argc, char** argv) {
   gsg::warroom::MapProjector proj;
   proj.project = project;
   proj.detail = 1.f;
+  proj.region_view = std::getenv("GSG_SAMPLE_STATES") != nullptr;
   proj.region_outline = [&](const std::string& id) {
     const auto it = outlines.find(id);
     return it == outlines.end() ? std::vector<std::vector<gsg::tacmap::Pt>>{} : it->second;

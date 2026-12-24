@@ -1,6 +1,6 @@
 #pragma once
 
-/// Ships and fleets as the forces state keeps them (D-071). What they do is
+/// Ships and fleets as the forces state keeps them (D-072). What they do is
 /// in naval.hpp.
 
 #include "gsg/sim/sea_grid.hpp"

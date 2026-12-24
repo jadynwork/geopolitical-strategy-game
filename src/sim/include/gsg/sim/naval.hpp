@@ -1,6 +1,6 @@
 #pragma once
 
-/// Ships: carrying companies across water, and battles at sea (D-071).
+/// Ships: carrying companies across water, and battles at sea (D-072).
 ///
 ///   Build    In any of a country's own regions with a port. New ships join a
 ///            fleet lying idle there, or make a new one.
@@ -35,25 +35,25 @@ class WorldState;
 
 /// PLACEHOLDERS awaiting calibration.
 struct NavalParams {
-  static constexpr double k_contact_km = 120.0;
+  static inline double k_contact_km = 120.0;
   static constexpr int k_battle_rounds = 3;
   /// Hull damage a round does per point of power.
-  static constexpr double k_hit_per_power = 0.3;
+  static inline double k_hit_per_power = 0.3;
   /// Strength of a fleet fighting off one of its own ports.
-  static constexpr double k_home_water = 1.25;
+  static inline double k_home_water = 1.25;
   /// Days before a fleet fights again.
   static constexpr std::uint64_t k_battle_pause_days = 5;
   /// Share of its hulls a fleet in its own port repairs a day.
-  static constexpr double k_repair_per_day = 0.02;
+  static inline double k_repair_per_day = 0.02;
   /// Most ships one country keeps, built or on the slips.
   static constexpr int k_max_ships = 60;
   /// How much farther a kilometre by road counts than one by sea when a
   /// company picks a port: ships are about this much faster.
-  static constexpr double k_road_factor = 8.0;
+  static inline double k_road_factor = 8.0;
   /// Detour, km by road, a company takes to land on friendly ground.
-  static constexpr double k_hostile_landing_km = 150.0;
+  static inline double k_hostile_landing_km = 150.0;
   /// Times the price of a ship an AI country has in the treasury before it buys.
-  static constexpr double k_ai_reserve = 6.0;
+  static inline double k_ai_reserve = 6.0;
 };
 
 [[nodiscard]] std::span<const ShipSpec, k_ship_class_count> ship_specs() noexcept;

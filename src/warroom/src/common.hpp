@@ -160,7 +160,7 @@ void add_visible(const std::vector<std::pair<double, double>>& points, const Map
 [[nodiscard]] tacmap::Side side_of(const WorldState& world, std::string_view owner);
 
 // Ships (fleets.cpp).
-/// What a fleet is doing ("Carrying 2 companies to Andros, 3 days").
+/// What a fleet is doing ("2 companies to Andros, 3 days").
 [[nodiscard]] std::string fleet_status(const WorldState& world, const Fleet& f);
 /// Why a company can't be sent somewhere, with the room it needs.
 [[nodiscard]] std::string move_error(const WorldState& world, const Company& c, ForcesError e);
