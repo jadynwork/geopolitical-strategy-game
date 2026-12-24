@@ -88,6 +88,20 @@ int main(int argc, char** argv) {
   }
   CausePanels causes = make_cause_panels(hud.ui);
   reset_player_graphs(graphs, sim.world());
+  // GSG_SHOT_BUDGET=tax,spending,programs moves the player's sliders on day
+  // one (0 to 1 each), to show what a hard budget looks like later on.
+  if (const char* budget = std::getenv("GSG_SHOT_BUDGET")) {
+    double tax = 0.5, spending = 0.5, programs = 0.25;
+    char comma = 0;
+    std::stringstream(budget) >> tax >> comma >> spending >> comma >> programs;
+    auto& world = sim.world();
+    (void)world.set_tax_rate(country, tax);
+    (void)world.set_spending_level(country, spending);
+    for (const auto field : {DecisionField::Infrastructure, DecisionField::Education,
+                             DecisionField::Healthcare, DecisionField::Welfare}) {
+      (void)apply_decision_value(world, country, field, programs);
+    }
+  }
   for (int d = 0; d < days; ++d) {
     const auto month = sim.clock().current_date().month;
     sim.world().advance_day(sim.rng());

@@ -1251,3 +1251,50 @@ could not reach their own islands. All numbers are a proposal, in `ships.csv` an
 
 Fleets are saved under optional keys, so the save format stays the same. Straits are
 still held by the strongest army on the shore, not by ships.
+
+## D-073: The player's budget has a memory, and debt is on screen (2026-12-24)
+
+Jadyn paid off the debt in a few poor years, then raised taxes and spending and
+"started making bank", with no consequence and no way to see the debt. Replaying it
+(`gsg_diag_policy`) showed why it always worked:
+
+- The debt brake (D-014) cut the price of spending, not the services. Sliders kept
+  their full effect, so a budget got cheaper for good each time debt rose.
+- Tax was a share of GDP, and roads and research raised it a second time, so the
+  surplus grew past 40% of GDP.
+- Sliders worked in full the day they moved and nobody remembered where they had
+  been. 70% tax cost almost nothing, and years without schools barely showed.
+
+The country the player runs now has a memory (`gsg/sim/fiscal.hpp`). The numbers are a
+proposal, in `FiscalParams`:
+
+- **People compare with what they are used to.** Higher taxes and lost services cost
+  approval and add unrest. A tax rise takes about 3 years to accept, a cut service 4.
+  Better services are taken for granted after 1.
+- **Taxes leak.** Collection climbs 25 points a year. Past 50%, part of the money is
+  hidden and private investment falls.
+- **Spending takes time.** A program grows 50 points a year and a cut works at once.
+  Paying for more than is built adds inflation.
+- **Lenders force real cuts.** Past 110% of the starting debt/GDP (60% at the least, 15
+  points more with the Fiscal Rule) services shrink by up to 5% a month, down to 60%.
+  They come back once debt is under the limit. Lenders wait while the country is at war.
+- **A lost election undoes the budget:** taxes and services go back to what people are
+  used to.
+
+On screen: debt in the top bar; a Debt card on the Policy page with what adds to it, when
+lenders step in and when it is paid off; what taxes and cuts cost in approval; and slider
+bars filled up to what works today. The clock stops, also at month speed, when lenders
+start cutting, when strikes over the budget start, and when a vote is lost or about to be.
+
+France over 5 years, before and after:
+
+| Plan | Before | After |
+| --- | --- | --- |
+| Three lean years, then 70% tax and high spending | surplus of 23% of GDP | debt 83%, then back to 113%; 15% interest; voted out |
+| 70% tax, nothing else | debt 118% to 32%, approval 49% | debt 118% to 96%, approval 36% at worst, voted out |
+| 60% tax and 45% spending, reached over a year | not run | debt 118% to 100%, approval 40% at worst, voted out in year 4 |
+| Nothing | not run | debt 118% to 112%, approval 45% |
+
+AI governments move their sliders in a narrow band and keep the old rules, brake included,
+so default play and the proofs are unchanged. The memory is saved under an optional key:
+the save version stays, and an older save starts it from the sliders as they stand.

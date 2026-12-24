@@ -62,11 +62,11 @@ void WorldState::apply_even_output_day() noexcept {
   for (auto& region : regions_) {
     const auto* country = find_country(region.country);
     const double agri =
-        country != nullptr ? clamp01(country->agriculture_spending) : 0.0;
+        country != nullptr ? service_running(*country, Service::Agriculture) : 0.0;
     const double energy_spend =
-        country != nullptr ? clamp01(country->energy_spending) : 0.0;
+        country != nullptr ? service_running(*country, Service::Energy) : 0.0;
     const double materials_spend =
-        country != nullptr ? clamp01(country->materials_spending) : 0.0;
+        country != nullptr ? service_running(*country, Service::Materials) : 0.0;
     const double research_level =
         country != nullptr ? clamp_low_zero(country->research_level) : 0.0;
 

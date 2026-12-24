@@ -9,6 +9,7 @@
 #include "gsg/sim/diplomacy.hpp"
 #include "gsg/sim/espionage.hpp"
 #include "gsg/sim/external.hpp"
+#include "gsg/sim/fiscal.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/goods.hpp"
 #include "gsg/sim/industry.hpp"
@@ -565,6 +566,29 @@ std::vector<TuningEntry> build() {
       {"MacroParams.k_starting_cash_share", &MacroParams::k_starting_cash_share},
       {"MacroParams.k_reserve_debt_drift", &MacroParams::k_reserve_debt_drift},
       {"MacroParams.k_days_per_year", &MacroParams::k_days_per_year},
+      {"FiscalParams.k_years_accept_tax_rise", &FiscalParams::k_years_accept_tax_rise},
+      {"FiscalParams.k_years_accept_tax_cut", &FiscalParams::k_years_accept_tax_cut},
+      {"FiscalParams.k_years_accept_better", &FiscalParams::k_years_accept_better},
+      {"FiscalParams.k_years_accept_worse", &FiscalParams::k_years_accept_worse},
+      {"FiscalParams.k_services_spending_weight", &FiscalParams::k_services_spending_weight},
+      {"FiscalParams.k_unrest_tax_rise", &FiscalParams::k_unrest_tax_rise},
+      {"FiscalParams.k_unrest_service_cut", &FiscalParams::k_unrest_service_cut},
+      {"FiscalParams.k_approval_tax_rise", &FiscalParams::k_approval_tax_rise},
+      {"FiscalParams.k_approval_service_cut", &FiscalParams::k_approval_service_cut},
+      {"FiscalParams.k_approval_better", &FiscalParams::k_approval_better},
+      {"FiscalParams.k_approval_tax_burden", &FiscalParams::k_approval_tax_burden},
+      {"FiscalParams.k_build_per_year", &FiscalParams::k_build_per_year},
+      {"FiscalParams.k_collect_per_year", &FiscalParams::k_collect_per_year},
+      {"FiscalParams.k_rush_inflation", &FiscalParams::k_rush_inflation},
+      {"FiscalParams.k_tax_leak", &FiscalParams::k_tax_leak},
+      {"FiscalParams.k_tax_flight", &FiscalParams::k_tax_flight},
+      {"FiscalParams.k_lender_start_factor", &FiscalParams::k_lender_start_factor},
+      {"FiscalParams.k_lender_min_ratio", &FiscalParams::k_lender_min_ratio},
+      {"FiscalParams.k_lender_fiscal_rule", &FiscalParams::k_lender_fiscal_rule},
+      {"FiscalParams.k_lender_response", &FiscalParams::k_lender_response},
+      {"FiscalParams.k_lender_step", &FiscalParams::k_lender_step},
+      {"FiscalParams.k_lender_floor", &FiscalParams::k_lender_floor},
+      {"FiscalParams.k_lender_recover", &FiscalParams::k_lender_recover},
       {"MacroParams.k_fiscal_response", &MacroParams::k_fiscal_response},
       {"MacroParams.k_fiscal_step", &MacroParams::k_fiscal_step},
       {"PoliticsParams.k_support_rate", &PoliticsParams::k_support_rate},

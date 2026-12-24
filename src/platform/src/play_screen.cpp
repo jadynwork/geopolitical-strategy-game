@@ -164,6 +164,7 @@ bool GameApp::update_playing(const KeyFrame& keys, const PointerFrame& pointer, 
   const bool may_give_orders =
       keys.had_input || pointer.click || pointer.right_click;
   const auto threat_day = sim.world().forces().day();
+  const BudgetTrouble trouble = budget_trouble(sim.world());
   if (day_runner.collect(sim)) {
     sim_time.finish_day();
     sample_player_graphs(player_graphs, sim.world(), true);
@@ -180,6 +181,14 @@ bool GameApp::update_playing(const KeyFrame& keys, const PointerFrame& pointer, 
     sim_time.pause();
     focus_on_threat(sim.world(), selection, crisis_focus);
     gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Diplomacy);
+    refresh_playing_labels();
+    dirty = true;
+  } else if (sim.world().forces().day() != threat_day &&
+             budget_needs_player(sim.world(), threat_day, trouble)) {
+    // Lenders force cuts, strikes begin, or a vote is lost or about to be: at
+    // month speed the country would be gone before anyone read of it.
+    sim_time.pause();
+    gsg::ui::set_play_tab(hud, gsg::ui::PlayTab::Policy);
     refresh_playing_labels();
     dirty = true;
   }

@@ -63,6 +63,7 @@ add_executable(gsg_tests
   test_war_support.cpp
   test_politics.cpp
   test_explain.cpp
+  test_fiscal.cpp
   test_player_summary.cpp
   test_secession.cpp
   test_education.cpp
@@ -138,3 +139,10 @@ add_executable(gsg_diag_balance diag_balance.cpp)
 target_link_libraries(gsg_diag_balance PRIVATE gsg::sim gsg::data)
 target_compile_features(gsg_diag_balance PRIVATE cxx_std_20)
 target_compile_definitions(gsg_diag_balance PRIVATE "GSG_BENCH_WORLD_DIR=\"${GSG_DATA_ROOT}/world/roster\"")
+
+# Plays budget strategies on a real new game (D-073). Measurement only.
+find_package(Threads REQUIRED)
+add_executable(gsg_diag_policy diag_policy.cpp)
+target_link_libraries(gsg_diag_policy PRIVATE gsg::sim gsg::data Threads::Threads)
+target_compile_features(gsg_diag_policy PRIVATE cxx_std_20)
+target_compile_definitions(gsg_diag_policy PRIVATE "GSG_BENCH_WORLD_DIR=\"${GSG_DATA_ROOT}/world/roster\"")

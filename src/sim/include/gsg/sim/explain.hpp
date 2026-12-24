@@ -40,6 +40,9 @@ struct CauseTerm {
 /// the central bank's rule plus the debt risk premium.
 [[nodiscard]] std::vector<CauseTerm> interest_causes(const CountryState& country);
 
+/// What changed the debt on the last day (+ added to it).
+[[nodiscard]] std::vector<CauseTerm> debt_causes(const EconomyPeriod& period);
+
 /// Trade cash of the last day (+ earned, − paid).
 [[nodiscard]] std::vector<CauseTerm> trade_causes(const CountryState& country);
 
@@ -59,8 +62,9 @@ enum class CauseTopic : std::uint8_t {
   Unrest,
   Trade,
   ExchangeRate,
+  Debt,
 };
-inline constexpr std::size_t k_cause_topic_count = 7;
+inline constexpr std::size_t k_cause_topic_count = 8;
 
 /// One panel: a heading with the current figure, how many decimals and
 /// which unit suit its amounts, and its terms.

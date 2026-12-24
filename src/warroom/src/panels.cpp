@@ -125,7 +125,9 @@ constexpr std::array<const char*, k_unit_kind_count> k_unit_names{"Rifles", "Mec
   case PoliticsEventKind::ElectionAhead: row = {tacmap::k_tone_warn, "Election coming", "in 60 days"}; break;
   case PoliticsEventKind::SnapElection: row = {tacmap::k_tone_warn, "Early election called", ""}; break;
   case PoliticsEventKind::ElectionWon: row = {tacmap::k_tone_good, "You won the election", share}; break;
-  case PoliticsEventKind::ElectionLost: row = {tacmap::k_tone_bad, "You lost the election", share}; break;
+  case PoliticsEventKind::ElectionLost:
+    row = {tacmap::k_tone_bad, "You lost the election", e.budget_undone ? "budget undone" : share};
+    break;
   case PoliticsEventKind::CoupRisk: row = {tacmap::k_tone_bad, "The army may seize power", ""}; break;
   case PoliticsEventKind::Coup: row = {tacmap::k_tone_bad, "The army seized power", ""}; break;
   case PoliticsEventKind::Crackdown: row = {tacmap::k_tone_warn, "Crackdown ordered", ""}; break;

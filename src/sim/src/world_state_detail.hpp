@@ -222,12 +222,12 @@ struct SectorMix {
 
 [[nodiscard]] inline SectorMix sector_mix(const RegionState& region,
                                    const CountryState* owner) noexcept {
-  const double agriculture = owner != nullptr ? clamp01(owner->agriculture_spending) : 0.0;
-  const double energy = owner != nullptr ? clamp01(owner->energy_spending) : 0.0;
-  const double materials = owner != nullptr ? clamp01(owner->materials_spending) : 0.0;
-  const double education = owner != nullptr ? clamp01(owner->education_investment) : 0.0;
-  const double healthcare = owner != nullptr ? clamp01(owner->healthcare_investment) : 0.0;
-  const double research = owner != nullptr ? clamp01(owner->research_spending) : 0.0;
+  const double agriculture = owner != nullptr ? service_running(*owner, Service::Agriculture) : 0.0;
+  const double energy = owner != nullptr ? service_running(*owner, Service::Energy) : 0.0;
+  const double materials = owner != nullptr ? service_running(*owner, Service::Materials) : 0.0;
+  const double education = owner != nullptr ? service_running(*owner, Service::Education) : 0.0;
+  const double healthcare = owner != nullptr ? service_running(*owner, Service::Healthcare) : 0.0;
+  const double research = owner != nullptr ? service_running(*owner, Service::Research) : 0.0;
 
   const double agriculture_mult =
       1.0 + EconomyParams::k_sector_spend_weight * agriculture;

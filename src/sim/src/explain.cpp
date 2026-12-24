@@ -34,6 +34,16 @@ std::vector<CauseTerm> treasury_causes(const EconomyPeriod& p) {
   };
 }
 
+std::vector<CauseTerm> debt_causes(const EconomyPeriod& p) {
+  return {
+      {"New borrowing", p.borrowing},
+      {"Unpaid interest", p.interest_unpaid},
+      {"Borrowed for imports", p.net_exports_borrowing + p.trade_borrowing},
+      {"Debt repayment", -p.debt_repayment},
+      {"Inflation", -p.debt_inflation_erosion},
+  };
+}
+
 std::vector<CauseTerm> unrest_causes(const WorldState& world, std::string_view country_id) {
   UnrestCauses mean{};
   std::size_t owned = 0;
@@ -210,6 +220,11 @@ CauseReport cause_report(const WorldState& world, CauseTopic topic) {
     r.decimals = 2;
     r.unit = "%";
     if (c) r.terms = exchange_rate_causes(*c);
+    break;
+  case CauseTopic::Debt:
+    r.heading = "Debt change, last day";
+    r.decimals = 1;
+    if (c) r.terms = debt_causes(c->period);
     break;
   }
   return r;

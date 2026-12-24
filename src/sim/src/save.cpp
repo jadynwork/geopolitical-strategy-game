@@ -1751,6 +1751,15 @@ std::string serialize_simulation(const Simulation& sim) {
     out << key_for("country", i, "seceded_from") << '=' << c.seceded_from << '\n';
     // Optional inside v48 (absent in older saves; see the fallback on load).
     out << key_for("country", i, "usd_per_unit") << '=' << c.usd_per_unit << '\n';
+    // D-073, optional: only the player's country has one.
+    if (c.fiscal.active) {
+      const auto& m = c.fiscal;
+      out << key_for("country", i, "fiscal_memory") << '=' << m.tax << ',' << m.collected << ','
+          << m.cost_base << ',' << m.development;
+      for (const double v : m.used_to) out << ',' << v;
+      for (const double v : m.running) out << ',' << v;
+      out << '\n';
+    }
   }
 
   // Bilateral relations (unordered pairs) and directed stances. Deterministic
@@ -2282,6 +2291,30 @@ void deserialize_simulation(Simulation& sim, std::string_view text) {
       c.usd_per_unit = parse_f64(it->second, "usd_per_unit");
       if (!(c.usd_per_unit >= 0.0)) {
         throw SaveError("country usd_per_unit out of range");
+      }
+    }
+    if (const auto it = map.find(key_for("country", idx, "fiscal_memory")); it != map.end()) {
+      const auto parts = split_list(it->second, ',');
+      if (parts.size() != 4 + 2 * k_service_count) {
+        throw SaveError("country fiscal_memory has the wrong number of values");
+      }
+      std::vector<double> v;
+      for (const auto& part : parts) {
+        v.push_back(parse_f64(part, "fiscal_memory"));
+        const bool scale = v.size() == 3 || v.size() == 4;
+        if (!(v.back() >= 0.0) || (!scale && v.back() > 1.0)) {
+          throw SaveError("country fiscal_memory out of range");
+        }
+      }
+      auto& m = c.fiscal;
+      m.active = true;
+      m.tax = v[0];
+      m.collected = v[1];
+      m.cost_base = v[2];
+      m.development = v[3];
+      for (std::size_t k = 0; k < k_service_count; ++k) {
+        m.used_to[k] = v[4 + k];
+        m.running[k] = v[4 + k_service_count + k];
       }
     }
     countries.push_back(std::move(c));

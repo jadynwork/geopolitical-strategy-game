@@ -217,14 +217,14 @@ double veteran_experience_floor(const CountryState& c) noexcept {
 EngineArray inertia_engine_inputs(const CountryState& c) noexcept {
   EngineArray in{};
   in[static_cast<std::size_t>(Engine::Economy)] =
-      (clamp01(c.energy_spending) + clamp01(c.materials_spending) +
-       clamp01(c.agriculture_spending) + clamp01(c.infrastructure_investment) +
-       clamp01(c.research_spending)) /
+      (service_running(c, Service::Energy) + service_running(c, Service::Materials) +
+       service_running(c, Service::Agriculture) + service_running(c, Service::Infrastructure) +
+       service_running(c, Service::Research)) /
       5.0;
   in[static_cast<std::size_t>(Engine::Legitimacy)] =
-      (clamp01(c.stability_spending) + clamp01(c.education_investment) +
-       clamp01(c.healthcare_investment) + clamp01(c.anti_corruption_spending) +
-       clamp01(c.welfare_spending)) /
+      (service_running(c, Service::Stability) + service_running(c, Service::Education) +
+       service_running(c, Service::Healthcare) + service_running(c, Service::AntiCorruption) +
+       service_running(c, Service::Welfare)) /
       5.0;
   in[static_cast<std::size_t>(Engine::Military)] = clamp01(c.military_spending);
   return in;
@@ -401,7 +401,8 @@ void WorldState::apply_inertia_day() noexcept {
     wear_down(leg, n.institutional_trust, StockCause::HarshPolicy,
               InertiaParams::k_wear_trust_harsh *
                   (std::max(0.0, country.tax_rate - EconomyParams::k_harsh_tax_rate) +
-                   std::max(0.0, EconomyParams::k_harsh_spending_level - country.spending_level)));
+                   std::max(0.0, EconomyParams::k_harsh_spending_level - country.spending_level) +
+                   tax_shock(country) + service_cut(country)));
     wear_down(eco, n.industrial_depth, StockCause::WarDamage,
               here.population > 0.0
                   ? InertiaParams::k_wear_depth_damage * here.damaged / here.population

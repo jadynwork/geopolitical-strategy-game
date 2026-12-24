@@ -1488,9 +1488,12 @@ PlayHud build_play_hud(int width, int height) {
   hud.top_panel = panel();
   hud.player_swatch = swatch();
   hud.player_label = label("-", TextStyle::Heading);
-  static constexpr Icon k_stat_icons[] = {Icon::Coins, Icon::Users, Icon::Flame,
-                                          Icon::Shield};
-  static constexpr const char* k_stat_names[] = {"Treasury", "Approval", "Unrest", "Soldiers"};
+  static constexpr Icon k_stat_icons[] = {Icon::Coins, Icon::Certificate, Icon::Users,
+                                          Icon::Flame, Icon::Shield};
+  static constexpr const char* k_stat_names[] = {"Treasury", "Debt", "Approval", "Unrest",
+                                                 "Soldiers"};
+  static_assert(std::size(k_stat_icons) == std::tuple_size_v<decltype(hud.top_stats)> &&
+                std::size(k_stat_names) == std::size(k_stat_icons));
   for (std::size_t i = 0; i < hud.top_stats.size(); ++i) {
     TopStat& s = hud.top_stats[i];
     s.icon = icon(k_stat_icons[i]);
