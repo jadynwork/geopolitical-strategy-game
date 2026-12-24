@@ -26,6 +26,8 @@ struct MainMenuUi {
   gsg::ui::Ui ui;
   gsg::ui::WidgetId title = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId status = gsg::ui::k_invalid_id;
+  /// Back to the game the player left. Only there while one is open.
+  gsg::ui::WidgetId resume = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId new_game = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId load_game = gsg::ui::k_invalid_id;
   gsg::ui::WidgetId quit = gsg::ui::k_invalid_id;
@@ -51,9 +53,10 @@ struct CountrySelectUi {
   // the card.
   // Status doubles as the place for load or save messages.
   // The main action is drawn in the accent colour.
-MainMenuUi build_main_menu(int width, int height);
+// `game_open`: a game is still running behind the menu, so it offers Continue.
+MainMenuUi build_main_menu(int width, int height, bool game_open = false);
 
-void layout_main_menu(MainMenuUi& menu, int width, int height);
+void layout_main_menu(MainMenuUi& menu, int width, int height, bool game_open = false);
 
   // Rule below the title, above the search and page line.
 CountrySelectUi build_country_select(int width, int height);

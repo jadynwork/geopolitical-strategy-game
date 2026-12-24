@@ -131,6 +131,10 @@ class GameApp {
   void start_new_game_with_country(const gsg::game::CountryChoice& choice);
   void try_load_game();
   void return_to_menu();
+  /// Back from the main menu to the game that was left.
+  void resume_game();
+  /// "Last saved 1 May 2026", or that the open game was never saved.
+  [[nodiscard]] std::string saved_text() const;
   void draw_menus();
 
   // play_screen.cpp
@@ -219,6 +223,12 @@ class GameApp {
   std::string country_query;
   std::vector<std::size_t> country_matches;
   std::string menu_status = "Build 1.0";
+  // A game is loaded in `sim`, also while the main menu is up.
+  bool game_open = false;
+  // Its date when it was last saved or loaded.
+  std::optional<gsg::CalendarDate> saved_on;
+  // X was pressed once; a second press within a few seconds quits.
+  std::optional<clock::time_point> quit_asked;
 
   gsg::ui::PlayHud hud;
   gsg::ui::ControlsLegend legend;

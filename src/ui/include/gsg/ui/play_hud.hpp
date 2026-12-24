@@ -439,12 +439,18 @@ struct PlayHud {
   WidgetId speed_week_btn = k_invalid_id;
   WidgetId speed_month_btn = k_invalid_id;
   WidgetId save_btn = k_invalid_id;
+  /// Shows the controls list, the same as the H key.
+  WidgetId help_btn = k_invalid_id;
   WidgetId menu_btn = k_invalid_id;
 
   /// One button per page, in `PlayTab` order.
   std::array<WidgetId, k_play_tab_count> tab_buttons{};
   /// Short result of the last command ("Saved"), right of the tabs.
   WidgetId message_label = k_invalid_id;
+  /// The message on screen and the day it came, so it stays long enough to
+  /// read however fast the days go by (refresh_top_bar).
+  std::string message_seen;
+  std::uint64_t message_day = 0;
   /// The newest milestone ("United Kingdom became a trusted borrower"), a
   /// bright tag at the right of the tab bar on every page (P3b). Hidden while
   /// there is none.
@@ -453,12 +459,20 @@ struct PlayHud {
   WidgetId notice_label = k_invalid_id;
   /// The tag is about a crisis: a click on it opens the Diplomacy page.
   bool notice_is_crisis = false;
+  /// Where a click on the tag leads when it is not a crisis. Cleared by
+  /// `set_notice`, so whoever writes the tag sets it afterwards.
+  struct NoticeLink {
+    PlayTab tab = PlayTab::Globe;
+    DiploTopic topic = DiploTopic::Relations;
+  };
+  std::optional<NoticeLink> notice_opens;
 
   /// The country on view: the selected one, or the player's own.
   PlayCard country;
   WidgetId country_swatch = k_invalid_id;
-  /// Government and leader on one line. Empty without that data.
+  /// Government, then who leads it. Empty without that data.
   WidgetId country_note = k_invalid_id;
+  WidgetId country_leader = k_invalid_id;
   /// Next election, or the risk of a coup. Empty when neither applies.
   WidgetId country_politics = k_invalid_id;
   /// The selected state or province, under the country card. Hidden without

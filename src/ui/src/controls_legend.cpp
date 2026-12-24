@@ -41,11 +41,26 @@ struct MeasuredLegend {
 
 std::vector<LegendRow> controls_legend_rows() noexcept {
   return {
-      {"Drag", "rotate"}, {"Wheel", "zoom"},   {"Click", "select"},
-      {"R/1", "regions"}, {"Space", "pause"},  {"2/3/4", "speed"},
-      {"+/-", "speed"},   {"D", "policy"},     {"S", "save"},
-      {"Esc", "menu"},    {"H", "show"},       {"X", "exit"},
-      {"V", "tactical"},
+      {"Drag", "Turn the globe"},
+      {"Wheel", "Zoom, close up for one region"},
+      {"Click", "Select a country or company"},
+      {"Right-click", "Deal with a country, or move a company"},
+      {"Space", "Pause or play"},
+      {"2  3  4", "Day, week or month speed"},
+      {"+  -", "Faster or slower"},
+      {"R", "Region borders"},
+      {"D", "Policy page"},
+      {"C", "Recruit a company"},
+      {"G", "Build mines, farms and depots"},
+      {"N", "Design a vehicle"},
+      {"K", "Company card"},
+      {"M  W", "Move a company, add a stop"},
+      {"F  T  E", "Defend, retreat, reinforce"},
+      {"V", "Tactical view of a region"},
+      {"S", "Save"},
+      {"Esc", "Back, then the menu"},
+      {"H", "Show or hide this list"},
+      {"X", "Quit"},
   };
 }
 

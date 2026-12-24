@@ -110,34 +110,34 @@ void WarRoom::run_command(WorldState& world, Command c) {
   case Command::Move:
   case Command::Waypoint:
     if (!own) {
-      status_ = "Select one of your companies first.";
+      say("Select one of your companies first.");
       return;
     }
     armed_ = c;
-    status_ = c == Command::Move ? "Click a region to move there (right-click also moves)."
-                                 : "Click a region to add a waypoint.";
+    say(c == Command::Move ? "Click a region to move there (right-click also moves)."
+                           : "Click a region to add a waypoint.");
     return;
   case Command::Defend:
     if (!own) {
-      status_ = "Select one of your companies first.";
+      say("Select one of your companies first.");
       return;
     }
     (void)order_hold(world, selected_, true);
-    status_ = co->name + " digs in and defends.";
+    say(co->name + " digs in and defends.");
     return;
   case Command::Retreat: {
     if (!own) {
-      status_ = "Select one of your companies first.";
+      say("Select one of your companies first.");
       return;
     }
     const auto e = order_retreat(world, selected_);
-    status_ = e == ForcesError::None ? co->name + " falls back."
-                                     : std::string(forces_error_text(e));
+    say(e == ForcesError::None ? co->name + " falls back."
+                               : std::string(forces_error_text(e)));
     return;
   }
   case Command::Reinforce:
     if (!own) {
-      status_ = "Select one of your companies first.";
+      say("Select one of your companies first.");
       return;
     }
     toggle_card(Command::Reinforce);
@@ -151,7 +151,7 @@ void WarRoom::run_command(WorldState& world, Command c) {
     return;
   case Command::Company:
     if (!own) {
-      status_ = "Select one of your companies first.";
+      say("Select one of your companies first.");
       return;
     }
     toggle_card(c);
@@ -163,7 +163,7 @@ void WarRoom::run_command(WorldState& world, Command c) {
 
 void WarRoom::toggle_card(Command c) {
   const bool raise = c == Command::Raise && !(raise_open_ && !reinforce_mode_);
-  const bool reinforce = c == Command::Reinforce;
+  const bool reinforce = c == Command::Reinforce && !(raise_open_ && reinforce_mode_);
   const bool resources = c == Command::Resources && !resources_open_;
   const bool company = c == Command::Company && !company_open_;
   const bool design = c == Command::Design && !design_open_;
@@ -340,7 +340,7 @@ ClickResult WarRoom::on_right_click(WorldState& world, const std::string& region
   res.message = e == ForcesError::None
                     ? co->name + " moving to " + region_name(world, region)
                     : std::string(forces_error_text(e));
-  status_ = res.message;
+  say(res.message);
   armed_.reset();
   return res;
 }
