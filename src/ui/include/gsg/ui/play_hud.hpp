@@ -429,8 +429,8 @@ struct PlayHud {
   /// The player's country at the left of the top bar.
   WidgetId player_swatch = k_invalid_id;
   WidgetId player_label = k_invalid_id;
-  /// Treasury, approval, unrest and army, always on screen.
-  std::array<TopStat, 4> top_stats{};
+  /// Treasury, debt, approval, unrest and army, always on screen.
+  std::array<TopStat, 5> top_stats{};
   WidgetId date_label = k_invalid_id;
   /// "Paused", empty while time runs.
   WidgetId state_label = k_invalid_id;

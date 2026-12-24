@@ -14,3 +14,4 @@
 #include "gsg/game/nuclear.hpp"
 #include "gsg/game/battle_bridge.hpp"
 #include "gsg/game/bodies.hpp"
+#include "gsg/game/budget.hpp"

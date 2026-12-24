@@ -32,6 +32,7 @@ add_library(gsg_sim
   src/explain.cpp
   src/macro.cpp
   src/external.cpp
+  src/fiscal.cpp
   src/industry.cpp
   src/inertia.cpp
   src/crisis.cpp

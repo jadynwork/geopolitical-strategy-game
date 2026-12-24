@@ -150,7 +150,8 @@ void hold_election(WorldState& world, CountryState& c, std::uint64_t today) {
   c.approval = P::k_loss_approval;
   p.opposition_days = days_of(P::k_opposition_days);
   p.personality = personality_for(p);
-  world.push_politics_event({today, c.id, PoliticsEventKind::ElectionLost, share});
+  const bool undone = undo_unpopular_budget(c);
+  world.push_politics_event({today, c.id, PoliticsEventKind::ElectionLost, share, undone});
 }
 
 void stage_coup(WorldState& world, CountryState& c, std::uint64_t today) {

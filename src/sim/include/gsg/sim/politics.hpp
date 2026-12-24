@@ -72,6 +72,7 @@ struct PoliticsEvent {
   std::string country;
   PoliticsEventKind kind{PoliticsEventKind::ElectionAhead};
   double vote_share{0.0};  ///< elections only
+  bool budget_undone{false}; ///< a lost vote reversed unpopular taxes or cuts (fiscal.hpp)
 };
 
 struct PoliticsParams {

@@ -4,6 +4,7 @@
 #include "gsg/data/types.hpp"
 #include "gsg/sim/espionage.hpp"
 #include "gsg/sim/external.hpp"
+#include "gsg/sim/fiscal.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/industry.hpp"
 #include "gsg/sim/inertia.hpp"
@@ -233,6 +234,13 @@ namespace gsg {
 /// Debt repayment (debt_repayment R in [0, 1], default 0; after interest):
 ///   payment = min(debt, treasury, k_debt_repayment_scale * R * budget_scale)
 ///   treasury -= payment; debt -= payment
+///
+/// The player's country (fiscal.hpp, D-073): every program above works at what
+///   runs today, not at its slider; tax brings in what is collected, less
+///   avoidance; income does not count roads and research a second time; and
+///   lenders cut the budget past a debt limit in place of the D-014 brake.
+///   Taxes above and services below what people are used to add unrest and
+///   cost approval.
 ///
 /// Stability (after economy):
 ///   (stability spending unrest reduction is applied earlier in economy; see above)
@@ -1273,6 +1281,8 @@ struct CountryState {
   GovernmentState government{};
   /// Regime, faction support (fix log item 20; politics.hpp).
   PoliticsState politics{};
+  /// What people and lenders remember of the budget; player only (fiscal.hpp).
+  FiscalMemory fiscal{};
 
   [[nodiscard]] friend bool operator==(const CountryState& a, const CountryState& b) noexcept {
     return a.id == b.id && a.name == b.name && a.iso2 == b.iso2 &&
@@ -1298,7 +1308,8 @@ struct CountryState {
            a.seceded_from == b.seceded_from && a.usd_per_unit == b.usd_per_unit &&
            a.macro == b.macro &&
            a.external == b.external && a.industry == b.industry &&
-           a.inertia == b.inertia && a.government == b.government && a.politics == b.politics;
+           a.inertia == b.inertia && a.government == b.government && a.politics == b.politics &&
+           a.fiscal == b.fiscal;
   }
 };
 
@@ -1756,6 +1767,8 @@ public:
 
   /// Macro core: calibrate new countries, settle every k_settle_days (macro.hpp).
   void apply_macro_day() noexcept;
+  /// Starts the budget memory of the player's country and drops any other.
+  void keep_fiscal_memory() noexcept;
   void apply_economy_day() noexcept;
   void apply_stability_day() noexcept;
   void apply_unemployment_day() noexcept;

@@ -817,6 +817,74 @@ void test_messages(gsg::WorldState& world, const gsg::data::WorldData& roster) {
 
 }  // namespace
 
+/// Debt in the top bar, what the budget costs in approval, and when it stops
+/// the clock.
+void test_budget(gsg::WorldState world) {
+  auto hud = gsg::ui::build_play_hud(1280, 720);
+  auto* c = world.find_country("USA");
+  expect(c && c->fiscal.active, "the player's budget has a memory");
+  c->macro.cost_scale = c->fiscal.cost_base = 1.0;
+  c->macro.revenue_scale = 1.0;
+  c->macro.start_debt_ratio = 1.0;
+  double gdp = 0.0;
+  for (const auto& r : world.regions()) {
+    if (r.country == c->id) gdp += r.gdp;
+  }
+  c->debt = 1.2 * gdp;
+  expect(std::abs(debt_to_gdp(world, *c) - 1.2) < 1e-9, "debt is a share of GDP");
+  gsg::ui::SimTimeController sim_time(gsg::CalendarDate{2026, 1, 1});
+  refresh_top_bar(hud, world, sim_time);
+  const auto text = [&](gsg::ui::WidgetId id) { return hud.ui.find(id)->text; };
+  expect(text(hud.top_stats[1].name) == "Debt" && text(hud.top_stats[1].value).starts_with("$"),
+         "debt is always on screen: " + text(hud.top_stats[1].value));
+  expect(debt_tone(*c, 0.5) == gsg::ui::TextStyle::Body &&
+             debt_tone(*c, 1.5) == gsg::ui::TextStyle::Bad,
+         "debt past the lenders' limit is red");
+
+  c->period = {};
+  c->period.debt_repayment = c->debt / (365.0 * 10.0);
+  auto lines = debt_outlook_lines(world, *c);
+  expect(lines.size() == 2 && lines[0].name == "Lenders step in at" && lines[0].value == "110%" &&
+             lines[1].value == "10 years",
+         "the debt card says when lenders step in and when it is paid off");
+  c->period.borrowing = 2.0 * c->period.debt_repayment;
+  expect(debt_outlook_lines(world, *c).size() == 1, "a growing debt is never paid off");
+
+  expect(approval_budget_lines(*c).empty(), "an unchanged budget angers nobody");
+  expect(!refresh_budget_notice(hud, world), "nothing to tell yet");
+  c->tax_rate += 0.2;
+  c->spending_level = 0.2;
+  lines = approval_budget_lines(*c);
+  expect(lines.size() == 2 && lines[0].name == "Higher taxes" && lines[0].value.starts_with("-") &&
+             lines[1].name == "Service cuts",
+         "taxes and cuts are listed with what they cost");
+
+  const auto day = world.forces().day();
+  const auto before = budget_trouble(world);
+  expect(!before.forced_cuts && before.strikes == 0 && !budget_needs_player(world, day, before),
+         "time runs on");
+  for (auto& r : world.regions()) {
+    if (r.country == c->id) r.unrest = gsg::EconomyParams::k_rebellion_unrest_threshold;
+  }
+  expect(budget_needs_player(world, day, before), "the first strikes stop the clock");
+  expect(!budget_needs_player(world, day, budget_trouble(world)), "but only once");
+  expect(refresh_budget_notice(hud, world) &&
+             text(hud.notice_label).starts_with("Strikes over taxes and cuts"),
+         "strikes are on the tag");
+  const auto striking = budget_trouble(world);
+  c->macro.cost_scale = 0.8;
+  expect(budget_needs_player(world, day, striking), "so do forced cuts");
+  expect(refresh_budget_notice(hud, world) &&
+             text(hud.notice_label) == "Debt is too high: lenders cut services to 80%",
+         "forced cuts are on the tag: " + text(hud.notice_label));
+  const auto held = budget_trouble(world);
+  world.push_politics_event({day, c->id, gsg::PoliticsEventKind::ElectionLost, 0.3, true});
+  expect(budget_needs_player(world, day, held), "so does a lost vote");
+  expect(refresh_budget_notice(hud, world) &&
+             text(hud.notice_label) == "You were voted out: taxes and cuts are undone",
+         "a lost vote says what it undid");
+}
+
 int main() {
   const std::string data = GSG_DATA_ROOT_DIR;
   (void)gsg::text::load_font_file((data + "/fonts/Inter-Variable.ttf").c_str());
@@ -844,6 +912,8 @@ int main() {
   (void)sim.world().seed_starting_programs({});
   test_peace_card(sim.world());
   test_messages(sim.world(), *loaded.world);
+  expect(sim.world().set_player_country("USA"), "player country is set again");
+  test_budget(sim.world());
   if (g_failed != 0) {
     std::cerr << g_failed << " assertion(s) failed\n";
     return 1;
