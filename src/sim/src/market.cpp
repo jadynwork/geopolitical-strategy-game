@@ -47,6 +47,13 @@ void pay(WorldState& world, CountryState& from, CountryState& to, double musd) {
   to.period.deals += income;
 }
 
+MarketBlock can_pay(const WorldState& world, std::string_view buyer, double musd) {
+  const auto* b = world.find_country(buyer);
+  const double times = buyer == world.player_country() ? 1.0 : MarketParams::k_ai_hire_reserve;
+  return b && b->treasury >= musd * times * money_per_musd(world, buyer) ? MarketBlock::None
+                                                                        : MarketBlock::BuyerBroke;
+}
+
 void tell(WorldState& world, MarketNews news) {
   const auto& me = world.player_country();
   if (news.seller != me && news.buyer != me) return;
@@ -115,9 +122,7 @@ struct SellerView {
 [[nodiscard]] MarketBlock buyer_limit(const WorldState& world, std::string_view buyer,
                                       double fee_musd) {
   if (hired_by(world, buyer) >= MP::k_hire_max) return MarketBlock::TooMany;
-  const auto* b = world.find_country(buyer);
-  return b && b->treasury >= fee_musd * money_per_musd(world, buyer) ? MarketBlock::None
-                                                                     : MarketBlock::BuyerBroke;
+  return detail::can_pay(world, buyer, fee_musd);
 }
 
 /// Where a company can stand in a country: this region if the country holds
@@ -178,6 +183,12 @@ void end_contracts(WorldState& world) {
     const bool closed = market_terms(world, it->home, it->hirer) == MarketTerms::Closed;
     if ((closed || day >= it->day_ends) &&
         go_home(world, *it, closed ? MarketNews::How::CalledHome : MarketNews::How::Ended)) {
+      auto* home = world.find_country(it->home);
+      auto* hirer = world.find_country(it->hirer);
+      if (home && hirer && day < it->day_ends) {
+        pay(world, *home, *hirer,
+            it->fee_musd * static_cast<double>(it->day_ends - day) / static_cast<double>(MP::k_hire_days));
+      }
       it = hired.erase(it);
       continue;
     }
@@ -237,11 +248,7 @@ void ai_hire(WorldState& world) {
       for (const auto& q : hire_quotes(world, buyer, static_cast<CompanyRole>(r))) {
         if (q.block != MarketBlock::None) break;  // open ones come first
         const auto* c = world.forces().find_company(q.company);
-        const auto* b = world.find_country(buyer);
-        if (q.seller == player || !c || !b ||
-            b->treasury < q.fee_musd * MP::k_ai_hire_reserve * money_per_musd(world, buyer)) {
-          continue;
-        }
+        if (q.seller == player || !c) continue;
         if (const double power = company_power(*c); power > best_power) {
           best = q.company;
           best_power = power;
@@ -382,7 +389,7 @@ bool hire_company(WorldState& world, std::string_view buyer, std::uint32_t compa
   }
   pay(world, *b, *s, q.fee_musd);
   world.market().hired.push_back({company, c->name, std::string(buyer), q.seller, c->region,
-                                  world.forces().day() + MP::k_hire_days});
+                                  world.forces().day() + MP::k_hire_days, q.fee_musd});
   transfer(*c, buyer, std::move(region));
   return true;
 }

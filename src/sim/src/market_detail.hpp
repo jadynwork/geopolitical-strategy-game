@@ -19,6 +19,8 @@ namespace gsg::detail {
 void bump_relation(WorldState& world, std::string_view a, std::string_view b, double delta);
 /// Moves money between two treasuries, the same dollars on both sides.
 void pay(WorldState& world, CountryState& from, CountryState& to, double musd);
+/// What stops the buyer paying: an AI country keeps a reserve.
+[[nodiscard]] MarketBlock can_pay(const WorldState& world, std::string_view buyer, double musd);
 /// Keeps news that concerns the player.
 void tell(WorldState& world, MarketNews news);
 

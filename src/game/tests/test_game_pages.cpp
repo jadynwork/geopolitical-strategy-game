@@ -104,7 +104,10 @@ void test_market(gsg::WorldState world) {
          "a closed row does nothing");
   (void)world.set_stance("CAN", "USA", stance);
 
-  // Goods: one click moves them and the money.
+  // Goods: one click moves them and the money. The player is short of food.
+  for (auto& r : world.regions()) {
+    if (r.country == "USA") r.food /= 3.0;
+  }
   focus = {};
   (void)click_market(world, focus, {W::Aisle, static_cast<std::size_t>(MarketAisle::Goods)});
   expect(focus.aisle == MarketAisle::Goods, "an aisle is opened");

@@ -22,7 +22,7 @@
 // owner, fights and is paid like any other company of the buyer's, and goes
 // home with whatever it lost and learned when the contract ends. It is called
 // home at once when the buyer goes to war with its country or that country's
-// friends, and a company that is wiped out abroad costs the buyer goodwill.
+// friends (the unused part of the fee goes back), and a company that is wiped out abroad costs the buyer goodwill.
 
 #include "gsg/sim/forces.hpp"
 
@@ -82,11 +82,15 @@ struct MarketParams {
   static constexpr int k_hire_max = 3;
   /// Relation with its country lost when a hired company is wiped out.
   static inline double k_hire_loss_relation = 0.15;
-  /// An AI country at war hires when it can pay the fee this many times over.
+  /// An AI country pays for troops, equipment, licences and trainers only what
+  /// its treasury holds this many times over, whoever sells.
   static inline double k_ai_hire_reserve = 6.0;
 
   /// Equipment sells for this times what a set costs to build.
   static inline double k_gear_markup = 1.15;
+  /// Sets out of the seller's depots are used: this times what one costs to
+  /// build, the same for everyone, so nobody earns by passing them on.
+  static inline double k_used_price = 0.7;
   /// Sets in an order, and the days it travels once built.
   static constexpr int k_gear_lot = 3;
   static constexpr std::uint64_t k_gear_travel_days = 14;
@@ -95,7 +99,7 @@ struct MarketParams {
   static constexpr int k_export_capacity = 8;
   static inline double k_export_share = 0.34;
   /// A licence to build a design costs this many sets of it.
-  static inline double k_licence_price_sets = 12.0;
+  static inline double k_licence_price_sets = 4.0;
   /// Relation lost with a country whose enemy you arm.
   static inline double k_arming_enemy_relation = 0.05;
   /// A cut-off seller's sets lose up to k_parts_loss of their strength over
@@ -103,7 +107,8 @@ struct MarketParams {
   static inline double k_parts_loss = 0.5;
   static inline double k_parts_days = 120.0;
   /// Foreign trainers: a team's fee for each man, $M, the days it takes, the
-  /// experience it adds, and what its own country's best company must have.
+  /// experience it adds, and what the company they come from must have. That
+  /// company is out of action for as long.
   static inline double k_trainer_musd = 0.15;
   static constexpr std::uint32_t k_trainer_days = 30;
   static inline double k_trainer_gain = 0.10;
@@ -126,6 +131,7 @@ struct HiredCompany {
   std::string home;         ///< the country it belongs to
   std::string home_region;  ///< where it goes back to
   std::uint64_t day_ends{0};
+  double fee_musd{0.0};  ///< paid; its country returns the unused part when it calls it home
 
   [[nodiscard]] friend bool operator==(const HiredCompany&, const HiredCompany&) = default;
 };
@@ -276,6 +282,9 @@ bool buy_licence(WorldState& world, std::string_view seller, std::string_view bu
                                                     std::string_view seller);
 bool hire_trainers(WorldState& world, std::string_view seller, std::string_view buyer,
                    MarketBlock* block = nullptr);
+/// The company its trainers would come from, the least experienced that will
+/// do; 0 when none is free.
+[[nodiscard]] std::uint32_t trainer_company(const WorldState& world, std::string_view country) noexcept;
 /// Companies of the country below Regular that are its own and can train.
 [[nodiscard]] int green_companies(const WorldState& world, std::string_view country) noexcept;
 

@@ -24,7 +24,8 @@
 ///     k_deal_max_days of the buyer's use and only as much as the buyer has
 ///     room for below k_deal_buyer_target_days of its use. Price per unit is
 ///     halfway between what the good is worth to each side
-///     (k_*_gdp_share of its GDP per year of its use, in buyer units), times
+///     (k_*_gdp_share of its GDP per year of its use, in buyer units), at most
+///     k_deal_seller_max_markup of what it is worth to the seller, times
 ///     (1 - k_trade_relation_discount * relation), less
 ///     k_deal_pact_discount with a trade agreement. The buyer pays from its
 ///     treasury (an AI buyer refuses a deal it cannot pay; the player's
@@ -72,8 +73,11 @@ struct DiplomacyParams {
   static inline double k_deal_max_days = 30.0;
   /// The seller keeps at least this many days of its own use.
   static inline double k_deal_seller_keep_days = 60.0;
-  /// The buyer stocks up to this many days of its own use.
-  static inline double k_deal_buyer_target_days = 120.0;
+  /// The buyer stocks up to this many days of its own use. Not more than a
+  /// seller keeps, or a country could buy cheap and sell the same goods on.
+  static inline double k_deal_buyer_target_days = 60.0;
+  /// The most a seller is paid, in times what the good is worth at home.
+  static inline double k_deal_seller_max_markup = 2.0;
   /// A deal smaller than this many days of the buyer's use is not offered.
   static inline double k_deal_min_days = 1.0;
   /// Yearly cost of a good as a share of the buyer's GDP: the price anchor

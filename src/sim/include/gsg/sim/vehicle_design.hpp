@@ -37,10 +37,13 @@ struct DesignParams {
   static inline double k_next_tech = 1.0;
   static inline double k_point_tech = 0.2;
   /// What one point above or below the ordinary changes: attack or defense,
-  /// speed, and the price.
+  /// and speed. Every point over the ordinary nine adds k_price_step to the
+  /// price; one under it saves only k_saving_step, or a stripped-down modern
+  /// vehicle would cost less than the standard one it beats.
   static inline double k_power_step = 0.15;
   static inline double k_speed_step = 0.12;
   static inline double k_price_step = 0.10;
+  static inline double k_saving_step = 0.05;
   /// The next generation against the modern vehicle: strength and price.
   static inline double k_next_power = 1.3;
   static inline double k_next_price = 1.5;

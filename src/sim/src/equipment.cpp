@@ -46,15 +46,49 @@ constexpr int k_no_limit = std::numeric_limits<int>::max() / 4;
   return n;
 }
 
-/// Modern sets the country may still build.
-[[nodiscard]] int modern_free(const WorldState& w, std::string_view country) noexcept {
-  return std::max(0, modern_capacity(w, country) - modern_built(w, country));
+/// Modern sets its own industry supports, licences aside.
+[[nodiscard]] int own_capacity(const WorldState& w, std::string_view country) noexcept {
+  const auto* c = w.find_country(country);
+  if (!c || !c->inertia.seeded) return 0;
+  const auto& n = c->inertia;
+  return static_cast<int>(std::floor(CompanyParams::k_modern_sets * n.industrial_depth * n.mass * n.mass));
 }
 
-/// Sets of `s` the country can build now.
-[[nodiscard]] int buildable(const WorldState& w, std::string_view country, const EquipmentSpec& s) {
-  if (!can_make(w, country, s)) return 0;
-  return s.generation >= k_generation_modern ? modern_free(w, country) : k_no_limit;
+/// Sets of `s` it built itself and still has.
+[[nodiscard]] int built_of(const WorldState& w, std::string_view country, const EquipmentSpec& s) noexcept {
+  const auto* own = entry(w, country, s.id);
+  return std::max(0, equipment_held(w, country, s.id) - (own ? own->bought : 0));
+}
+
+/// Calls `f` for every modern type the country can have built.
+template <typename F>
+void each_modern(const WorldState& w, std::string_view country, F&& f) {
+  for (const auto& e : equipment_catalogue()) {
+    if (e.generation >= k_generation_modern) f(e);
+  }
+  // Its own designs, and foreign ones built under licence.
+  for (const auto& d : w.forces().designs()) {
+    if (d.owner != country && !has_licence(w, country, d.id)) continue;
+    const auto* e = find_design_spec(d.id);
+    if (e && e->generation >= k_generation_modern) f(*e);
+  }
+}
+
+/// Sets a licence for `s` still allows on top of the country's industry.
+[[nodiscard]] int licence_free(const WorldState& w, std::string_view country, const EquipmentSpec& s) noexcept {
+  return has_licence(w, country, s.id)
+             ? std::max(0, static_cast<int>(CompanyParams::k_licence_sets) - built_of(w, country, s))
+             : 0;
+}
+
+/// Modern sets its own industry still has room for.
+[[nodiscard]] int industry_free(const WorldState& w, std::string_view country) noexcept {
+  int used = 0;
+  each_modern(w, country, [&](const EquipmentSpec& e) {
+    const int licensed = has_licence(w, country, e.id) ? static_cast<int>(CompanyParams::k_licence_sets) : 0;
+    used += std::max(0, built_of(w, country, e) - licensed);
+  });
+  return std::max(0, own_capacity(w, country) - used);
 }
 
 [[nodiscard]] int refit_days(const EquipmentSpec& s) noexcept {
@@ -173,7 +207,7 @@ bool can_make(const WorldState& w, std::string_view country, const EquipmentSpec
   if (has_licence(w, country, s.id)) return true;
   if (!s.maker.empty() && s.maker != country) return false;
   if (find_design_spec(s.id) && !design_ready(w, s.id)) return false;
-  return s.generation < k_generation_modern || modern_capacity(w, country) > 0;
+  return s.generation < k_generation_modern || own_capacity(w, country) > 0;
 }
 
 bool can_make(const WorldState& w, std::string_view country, std::string_view id) {
@@ -182,34 +216,28 @@ bool can_make(const WorldState& w, std::string_view country, std::string_view id
 }
 
 int modern_capacity(const WorldState& w, std::string_view country) noexcept {
-  const auto* c = w.find_country(country);
-  if (!c) return 0;
-  const auto& n = c->inertia;
-  double sets = n.seeded ? CompanyParams::k_modern_sets * n.industrial_depth * n.mass * n.mass : 0.0;
+  if (!w.find_country(country)) return 0;
+  int sets = own_capacity(w, country);
   const auto& all = w.forces().licences();
   if (const auto it = all.find(country); it != all.end()) {
     for (const auto& id : it->second) {
       const auto* s = find_equipment(id);
-      if (s && s->generation >= k_generation_modern) sets += CompanyParams::k_licence_sets;
+      if (s && s->generation >= k_generation_modern) sets += static_cast<int>(CompanyParams::k_licence_sets);
     }
   }
-  return static_cast<int>(std::floor(sets));
+  return sets;
 }
 
 int modern_built(const WorldState& w, std::string_view country) noexcept {
   int n = 0;
-  const auto count = [&](const EquipmentSpec& e) {
-    if (e.generation < k_generation_modern) return;
-    const auto* own = entry(w, country, e.id);
-    n += std::max(0, equipment_held(w, country, e.id) - (own ? own->bought : 0));
-  };
-  for (const auto& e : equipment_catalogue()) count(e);
-  // Its own designs, and foreign ones built under licence.
-  for (const auto& d : w.forces().designs()) {
-    if (d.owner != country && !has_licence(w, country, d.id)) continue;
-    if (const auto* e = find_design_spec(d.id)) count(*e);
-  }
+  each_modern(w, country, [&](const EquipmentSpec& e) { n += built_of(w, country, e); });
   return n;
+}
+
+int sets_buildable(const WorldState& w, std::string_view country, const EquipmentSpec& s) {
+  if (!can_make(w, country, s)) return 0;
+  if (s.generation < k_generation_modern) return k_no_limit;
+  return licence_free(w, country, s) + industry_free(w, country);
 }
 
 double equipment_parts01(const WorldState& world, std::string_view owner,
@@ -319,7 +347,7 @@ RefitQuote refit_quote(const WorldState& w, std::uint32_t company, UnitKind kind
   const int stock = arsenal_sets(w, c->owner, next->id);
   q.from_stock = std::min(q.sets, stock);
   const int build = q.sets - q.from_stock;
-  if (build <= buildable(w, c->owner, *next)) {
+  if (build <= sets_buildable(w, c->owner, *next)) {
     q.cost_musd = build * equipment_set_cost_musd(*next);
   } else {
     // Take them from the company that will miss them least.
@@ -341,7 +369,7 @@ RefitQuote refit_quote(const WorldState& w, std::uint32_t company, UnitKind kind
     // It gets this company's old sets, and new ones of the kind for the rest.
     const int short_of =
         donor ? std::max(0, donor->units[at(kind)] - q.sets - arsenal_sets(w, c->owner, old.id)) : 0;
-    if (!donor || short_of > buildable(w, c->owner, old)) {
+    if (!donor || short_of > sets_buildable(w, c->owner, old)) {
       q.error = ForcesError::NoEquipment;
       return q;
     }
@@ -413,9 +441,9 @@ RaiseQuote raise_quote(const WorldState& w, std::string_view country, const Unit
     q.days = std::max(q.days, e.build_days);
     if (build == 0) continue;
     if (!can_make(w, country, e)) q.error = ForcesError::NoEquipment;
-    if (e.generation >= k_generation_modern) modern += build;
+    if (e.generation >= k_generation_modern) modern += std::max(0, build - licence_free(w, country, e));
   }
-  if (modern > modern_free(w, country)) q.error = ForcesError::NoEquipment;
+  if (modern > 0 && modern > industry_free(w, country)) q.error = ForcesError::NoEquipment;
   return q;
 }
 

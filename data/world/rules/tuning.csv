@@ -78,6 +78,7 @@ DesignParams.k_point_tech,0.2
 DesignParams.k_power_step,0.15
 DesignParams.k_speed_step,0.12
 DesignParams.k_price_step,0.1
+DesignParams.k_saving_step,0.05
 DesignParams.k_next_power,1.3
 DesignParams.k_next_price,1.5
 DesignParams.k_develop_sets,10
@@ -88,7 +89,8 @@ DiplomacyParams.k_aid_relation_per_gdp_share,20
 DiplomacyParams.k_aid_relation_cap,0.05
 DiplomacyParams.k_deal_max_days,30
 DiplomacyParams.k_deal_seller_keep_days,60
-DiplomacyParams.k_deal_buyer_target_days,120
+DiplomacyParams.k_deal_buyer_target_days,60
+DiplomacyParams.k_deal_seller_max_markup,2
 DiplomacyParams.k_deal_min_days,1
 DiplomacyParams.k_food_gdp_share,0.04
 DiplomacyParams.k_energy_gdp_share,0.04
@@ -107,7 +109,8 @@ MarketParams.k_ai_goods_days,5.0
 MarketParams.k_ai_goods_reserve,20.0
 MarketParams.k_gear_markup,1.15
 MarketParams.k_export_share,0.34
-MarketParams.k_licence_price_sets,12.0
+MarketParams.k_used_price,0.7
+MarketParams.k_licence_price_sets,4.0
 MarketParams.k_arming_enemy_relation,0.05
 MarketParams.k_parts_loss,0.5
 MarketParams.k_parts_days,120.0
