@@ -140,10 +140,6 @@ constexpr double k_earth_km = 6371.0;
   return owner == country || w.allied(country, owner) || w.at_war(country, owner);
 }
 
-[[nodiscard]] double region_scale(const RegionGeo* geo) noexcept {
-  return geo ? region_output_scale(*geo) : 1.0;
-}
-
 [[nodiscard]] std::string ordinal(std::uint32_t n) {
   const std::uint32_t mod100 = n % 100;
   const char* suffix = "th";
@@ -621,6 +617,7 @@ std::string_view resource_name(ResourceKind kind) noexcept {
   case ResourceKind::Minerals: return "Minerals";
   case ResourceKind::Farmland: return "Farmland";
   case ResourceKind::Timber: return "Timber";
+  case ResourceKind::Tourism: return "Tourism";
   case ResourceKind::Count: break;
   }
   return "?";
@@ -819,6 +816,12 @@ double region_output_scale(const RegionGeo& geo) noexcept {
   return s < 0.25 ? 0.25 : (s > 4.0 ? 4.0 : s);
 }
 
+double site_scale(const RegionGeo& geo, double gdp_musd) noexcept {
+  const double smallest =
+      std::clamp(gdp_musd * ForcesParams::k_small_site_per_musd, 0.005, 0.25);
+  return std::clamp(geo.area_km2 / 20000.0, smallest, 4.0);
+}
+
 double region_distance_km(const RegionGeo& a, const RegionGeo& b) noexcept {
   return distance_km(a.lat, a.lon, b.lat, b.lon);
 }
@@ -939,6 +942,15 @@ void ForcesState::clear() noexcept {
 
 double money_per_musd(const WorldState& world, std::string_view country) noexcept {
   return money_per_musd_for_pop(country_population(world, country));
+}
+
+double gdp_musd(const WorldState& world, std::string_view country) noexcept {
+  return world.national_gdp(country) / money_per_musd(world, country);
+}
+
+double site_scale_for(const WorldState& world, std::string_view country,
+                      const RegionGeo* geo) noexcept {
+  return geo ? site_scale(*geo, gdp_musd(world, country)) : 1.0;
 }
 
 double units_cost_musd(const UnitCounts& units) noexcept {
@@ -1140,7 +1152,7 @@ PurchaseResult develop_site(WorldState& world, std::string_view country, std::st
     return res;
   }
   const double cost =
-      site_cost_musd(kind, levels[k]) * region_scale(geo) * money_per_musd(world, country);
+      site_cost_musd(kind, levels[k]) * site_scale_for(world, country, geo) * money_per_musd(world, country);
   auto* c = world.find_country(country);
   if (c->treasury < cost) {
     res.error = ForcesError::NotEnoughMoney;
@@ -1767,17 +1779,29 @@ void seed_starting_forces(WorldState& world) {
         at(UnitKind::Rifle) = 1;
       }
       Company co;
+      co.units = u;
+      // A country that cannot pay for that starts with cheap weapons, then
+      // with fewer platoons (D-071).
+      const double can_pay =
+          ForcesParams::k_start_upkeep_share * gdp_musd(world, country.id) / count;
+      if (company_upkeep_musd_year(co) > can_pay) co.gear = gear_of_generation(k_generation_basic);
+      while (company_upkeep_musd_year(co) > can_pay && co.unit_count() > 1) {
+        // Anything that isn't a rifle platoon goes first.
+        auto& rifles = co.units[static_cast<std::size_t>(UnitKind::Rifle)];
+        const auto other = std::find_if(co.units.begin() + 1, co.units.end(),
+                                        [](const auto n) { return n > 0; });
+        --(other != co.units.end() ? *other : rifles);
+      }
       co.id = f.next_company_id();
       f.set_counters(co.id + 1, f.next_engagement_id(), f.day());
       co.owner = country.id;
       co.region = spots[static_cast<std::size_t>(i) % spots.size()];
-      co.units = u;
       co.troops = co.full_troops();
       co.vehicles = co.full_vehicles();
       co.experience = 0.3;
       co.morale = ForcesParams::k_rest_morale;
       co.order = i == 0 ? CompanyOrder::Defend : CompanyOrder::Hold;
-      co.name = auto_name(f, country.id, company_role(u));
+      co.name = auto_name(f, country.id, company_role(co.units));
       f.companies().push_back(std::move(co));
     }
   }
@@ -2324,6 +2348,7 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
       double best = 0.0;
       std::string best_region;
       ResourceKind best_kind = ResourceKind::Oil;
+      const double economy = gdp_musd(world, c2.id);
       for (const auto& r : world.regions()) {
         if (r.country != c2.id || r.rebelling) continue;
         const auto* g = map->find(r.id);
@@ -2333,9 +2358,9 @@ void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::
           const int lvl = sit == f.sites().end() ? 0 : sit->second[k];
           if (g->deposits[k] <= 0.0 || lvl >= k_max_site_level) continue;
           const auto kind = static_cast<ResourceKind>(k);
-          const double cost = site_cost_musd(kind, lvl) * region_scale(g);
+          const double cost = site_cost_musd(kind, lvl) * site_scale(*g, economy);
           const double rev = site_revenue_musd_year(kind, g->deposits[k], 1, r.infrastructure) *
-                             region_scale(g);
+                             site_scale(*g, economy);
           const double score = rev / cost;
           if (score > best && c2.treasury > cost * per_musd * 5.0) {
             best = score;
@@ -2522,10 +2547,13 @@ void apply_forces_day(WorldState& world) noexcept {
   }
   try {
     const auto idx = region_index(world);
-    // Population per country for money conversion.
+    // Population per country for money conversion, and GDP (as national_gdp)
+    // for the size of its resource sites.
     std::unordered_map<std::string, double> pop;
+    std::unordered_map<std::string, double> gdp;
     for (const auto& r : world.regions()) {
       pop[r.country] += r.population > 0.0 ? r.population : 0.0;
+      if (!r.rebelling) gdp[r.country] += r.gdp;
     }
     auto& sums = f.summaries();
     sums.clear();
@@ -2710,7 +2738,7 @@ void apply_forces_day(WorldState& world) noexcept {
         for (std::size_t k = 0; k < k_resource_kind_count; ++k) {
           musd += site_revenue_musd_year(static_cast<ResourceKind>(k), g->deposits[k], levels[k],
                                          r.infrastructure) *
-                  region_scale(g);
+                  site_scale(*g, gdp[r.country] / money_per_musd_for_pop(pop[r.country]));
         }
         if (musd <= 0.0) continue;
         auto& s = sums[r.country];

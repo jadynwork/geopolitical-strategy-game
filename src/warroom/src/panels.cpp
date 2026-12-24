@@ -49,6 +49,7 @@ struct Screen {
   case ResourceKind::Minerals: return Glyph::Minerals;
   case ResourceKind::Farmland: return Glyph::Farmland;
   case ResourceKind::Timber: return Glyph::Timber;
+  case ResourceKind::Tourism: return Glyph::Tourism;
   case ResourceKind::Count: break;
   }
   return Glyph::Oil;
@@ -799,7 +800,7 @@ void WarRoom::paint_resources(draw::Image& image, const WorldState& world) {
   v.money = price_text(treasury);
   SiteLevels levels{};
   if (const auto it = world.forces().sites().find(where); it != world.forces().sites().end()) levels = it->second;
-  const double scale = g ? std::clamp(g->area_km2 / 20000.0, 0.25, 4.0) : 1.0;
+  const double scale = site_scale_for(world, player, g);
   const double infra = reg ? reg->infrastructure : 0.5;
   for (std::size_t k = 0; g && k < k_resource_kind_count; ++k) {
     if (g->deposits[k] <= 0.0) continue;

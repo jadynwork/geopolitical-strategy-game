@@ -33,11 +33,17 @@
 ///     its own units. Each deal adds k_deal_relation_bonus. These are
 ///     government-to-government deals, so they touch the treasury even for
 ///     fiscal-calibrated countries (whose private resource trade does not).
-///   Send aid: k_aid_gdp_share of the donor's GDP (at least k_aid_min),
+///   Send aid: k_aid_gdp_share of the donor's GDP (at least k_aid_min
+///     in placeholder worlds),
 ///     capped by its treasury, converted to the recipient's units. Goodwill
 ///     follows the gift's share of the recipient's GDP (k_aid_relation_*).
 ///     One-off relation changes (aid, deals) fade like any relation unless
 ///     stances or an agreement hold them up.
+///   Ask for aid (D-071): only toward an economy k_ask_size times the actor's
+///     or more. The target gives k_ask_gdp_share of the actor's GDP, at most
+///     k_ask_max_musd and never more than its own aid package, when relations are at least
+///     k_ask_relation. It takes k_ask_capital of political capital and
+///     k_ask_relation_cost of relation, which is what limits it.
 ///   Propose alliance: the target accepts when relation >=
 ///     k_relation_friendly_threshold, the pair can trade, is not at war, and
 ///     (for an AI target) its own assessment of the actor is not negative.
@@ -62,13 +68,23 @@ namespace gsg {
 struct DiplomacyParams {
   /// Share of the donor's GDP sent by one "Send aid".
   static inline double k_aid_gdp_share = 0.005;
-  /// Smallest aid package (placeholder worlds with tiny GDP).
+  /// Smallest aid package, in treasury units. Only for placeholder worlds
+  /// without real money: in the real one it took all a poor country had.
   static inline double k_aid_min = 10.0;
   /// Relation per unit of aid as a share of the recipient's GDP (a gift of
   /// 0.25% of its GDP buys +0.05), capped per gift and scaled by
   /// (1 - relation) so goodwill gets harder to buy as relations warm.
   static inline double k_aid_relation_per_gdp_share = 20.0;
   static inline double k_aid_relation_cap = 0.05;
+  /// Asking for aid: how many times bigger the giver's economy must be, what
+  /// it gives as a share of the asker's GDP and at most ($M), the relation it takes, and what
+  /// asking costs in political capital and in relation.
+  static inline double k_ask_size = 100.0;
+  static inline double k_ask_gdp_share = 0.02;
+  static inline double k_ask_max_musd = 50.0;
+  static inline double k_ask_relation = 0.2;
+  static inline double k_ask_capital = 1.0;
+  static inline double k_ask_relation_cost = 0.1;
   /// Largest shipment, in days of the buyer's use.
   static inline double k_deal_max_days = 30.0;
   /// The seller keeps at least this many days of its own use.
@@ -110,6 +126,7 @@ enum class DiploAction : std::uint8_t {
   LiftSanctions,
   DeclareWar,
   MakePeace,
+  AskForAid,
   Count,
 };
 
@@ -135,6 +152,13 @@ struct DiploOption {
 [[nodiscard]] std::vector<DiploOption> diplomacy_options(const WorldState& world,
                                                          std::string_view actor,
                                                          std::string_view target);
+
+/// What one "Send aid" from `actor` costs it, in its treasury units.
+[[nodiscard]] double aid_amount(const WorldState& world, std::string_view actor);
+/// What `target` would give `actor` if asked for aid, in the actor's treasury
+/// units. 0 when its economy is not big enough for that.
+[[nodiscard]] double aid_on_request(const WorldState& world, std::string_view actor,
+                                    std::string_view target);
 
 struct DiploResult {
   bool done = false;

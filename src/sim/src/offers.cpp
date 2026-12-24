@@ -124,6 +124,7 @@ struct Pair {
   double relation;
   double stance;
   bool neighbour;
+  double near01;          ///< 1 next door, 0 on the far side of the world
   double player_gdp;      ///< in the AI's units
   double ai_gdp;
 };
@@ -218,7 +219,7 @@ struct Pair {
     if (size < OP::k_goods_min_size) continue;
     Candidate c;
     c.score = score + p.relation + OP::k_goods_size * std::min(1.0, size) +
-              (p.neighbour ? OP::k_goods_neighbour : 0.0);
+              (p.neighbour ? OP::k_goods_neighbour : 0.0) + OP::k_goods_near * p.near01;
     c.offer.kind = ai_short ? OfferKind::BuyGoods : OfferKind::SellGoods;
     c.offer.reason = ai_short ? OfferReason::Shortage : OfferReason::PlayerShortage;
     c.offer.good = good;
@@ -232,6 +233,17 @@ struct Pair {
   return std::any_of(state.sent.begin(), state.sent.end(), [&](const OfferRecord& r) {
     return r.kind != OfferKind::Peace && r.country == country && day < r.day + OP::k_cooldown_days;
   });
+}
+
+/// How close two capitals are: 1 at the same place, 0 half the world away.
+/// 0 without a map.
+[[nodiscard]] double near01(const WorldState& world, const CountryState& a,
+                            const CountryState& b) {
+  const auto& map = world.forces().map();
+  const auto* from = map ? map->find(a.capital_region) : nullptr;
+  const auto* to = map ? map->find(b.capital_region) : nullptr;
+  constexpr double k_half_world_km = 20015.0;
+  return from && to ? std::max(0.0, 1.0 - region_distance_km(*from, *to) / k_half_world_km) : 0.0;
 }
 
 /// Alliances, agreements and goods take turns (best_offer).
@@ -322,6 +334,7 @@ bool best_offer(const WorldState& world, DiploOffer& out) {
                     world.relation_between(player->id, ai.id),
                     world.stance_toward(ai.id, player->id),
                     std::binary_search(neighbours[me].begin(), neighbours[me].end(), i),
+                    near01(world, *player, ai),
                     world.convert_treasury(player->id, ai.id, gdp[player->id]),
                     gdp[ai.id]};
     for (auto& c : {alliance_offer(world, pair), trade_offer(world, pair),

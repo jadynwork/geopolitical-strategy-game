@@ -150,6 +150,10 @@ struct OfferParams {
   static inline double k_goods_size = 0.3;
   static inline double k_goods_min_size = 0.01;
   static inline double k_goods_neighbour = 0.1;
+  /// What the shortest way between the capitals adds; the far side of the
+  /// world adds nothing. Without it, equal offers went out in alphabetical
+  /// order.
+  static inline double k_goods_near = 0.1;
 
   /// Alliances rank ahead of trade when both would do.
   static inline double k_alliance_priority = 0.5;

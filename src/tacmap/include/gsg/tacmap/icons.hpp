@@ -22,6 +22,7 @@ enum class Glyph : std::uint8_t {
   Minerals,     // pick and ore
   Farmland,     // wheat
   Timber,       // tree
+  Tourism,      // beach umbrella
   Move,         // arrow
   Defend,       // shield
   Retreat,      // arrow turning back

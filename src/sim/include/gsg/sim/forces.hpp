@@ -49,7 +49,7 @@ enum class Terrain : std::uint8_t { Plains = 0, Urban, Desert, Forest, Mountain,
 /// Defender multiplier in an engagement (urban and mountains favour defence).
 [[nodiscard]] double terrain_defense_factor(Terrain terrain) noexcept;
 
-enum class ResourceKind : std::uint8_t { Oil = 0, Gas, Minerals, Farmland, Timber, Count };
+enum class ResourceKind : std::uint8_t { Oil = 0, Gas, Minerals, Farmland, Timber, Tourism, Count };
 inline constexpr std::size_t k_resource_kind_count = static_cast<std::size_t>(ResourceKind::Count);
 
 [[nodiscard]] std::string_view resource_name(ResourceKind kind) noexcept;
@@ -96,6 +96,10 @@ void add_region_towns(RegionMap& map, std::string_view csv_text);
 /// Great-circle distance in km between two regions' centroids.
 /// Output scale of a region's resource sites by its area (0.25 to 4).
 [[nodiscard]] double region_output_scale(const RegionGeo& geo) noexcept;
+/// The same for a country's economy (D-071): one too small for the smallest
+/// ordinary site (0.25) builds smaller ones, for less money and less income.
+/// `gdp_musd` is the GDP of the country that holds the region, $M.
+[[nodiscard]] double site_scale(const RegionGeo& geo, double gdp_musd) noexcept;
 [[nodiscard]] double region_distance_km(const RegionGeo& a, const RegionGeo& b) noexcept;
 /// Great-circle distance between two points in degrees, km.
 [[nodiscard]] double distance_km(double lat1, double lon1, double lat2, double lon2) noexcept;
@@ -528,6 +532,13 @@ struct ForcesParams {
   /// People per treasury unit scale: treasury units per $M =
   /// 1e6 * 1000 / (k_usd_per_capita_neutral * population).
   static inline double k_usd_per_capita_neutral = 14356.303230;
+  /// Smallest site a country can build, as a share of an ordinary one, per $M
+  /// of its GDP (D-071). At this rate a farm costs 2% of GDP, and countries
+  /// over $1.9B build ordinary sites.
+  static inline double k_small_site_per_musd = 0.000133;
+  /// The army a country starts with costs at most this share of its GDP a
+  /// year, unless one platoon with cheap weapons already costs more (D-071).
+  static inline double k_start_upkeep_share = 0.01;
   /// Days between AI procurement / resource / war decisions.
   static constexpr std::uint32_t k_ai_period_days = 30;
   /// Below this share of full troops a company disbands.
@@ -932,6 +943,12 @@ struct PurchaseResult {
 
 /// Treasury units per $M for a country (see ForcesParams).
 [[nodiscard]] double money_per_musd(const WorldState& world, std::string_view country) noexcept;
+
+/// GDP of a country in $M, at the same rate.
+[[nodiscard]] double gdp_musd(const WorldState& world, std::string_view country) noexcept;
+/// site_scale for a region `country` holds. 1 without geography.
+[[nodiscard]] double site_scale_for(const WorldState& world, std::string_view country,
+                                    const RegionGeo* geo) noexcept;
 
 /// Price of a set of units in $M.
 [[nodiscard]] double units_cost_musd(const UnitCounts& units) noexcept;

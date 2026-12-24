@@ -1,5 +1,6 @@
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
+#include "gsg/sim/forces.hpp"
 #include "gsg/sim/inertia.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/simulation.hpp"
@@ -430,4 +431,40 @@ GSG_TEST(aid_goodwill_follows_the_gift_size_for_the_recipient) {
   const double c_before = world.relation_between("aaa", "ccc");
   GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "ccc", DiploAction::SendAid).done);
   GSG_EXPECT(world.relation_between("aaa", "ccc") - c_before < 0.001);
+}
+
+// D-071: a small country can ask a giant for money. It costs goodwill and
+// political capital, and nobody else is offered it.
+GSG_TEST(diplomacy_small_country_can_ask_a_giant_for_aid) {
+  auto world = make_world();
+  world.regions()[1].gdp = 200'000.0;
+  world.countries()[1].treasury = 10'000.0;
+  GSG_EXPECT(find(gsg::diplomacy_options(world, "aaa", "ccc"), DiploAction::AskForAid) == nullptr);
+  GSG_EXPECT(find(gsg::diplomacy_options(world, "bbb", "aaa"), DiploAction::AskForAid) == nullptr);
+
+  auto& capital = world.countries()[0].government.political_capital;
+  capital = 1.5;
+  // 2% of its GDP would be 20, but one gift stops at k_ask_max_musd.
+  const double gift = gsg::DiplomacyParams::k_ask_max_musd * gsg::money_per_musd(world, "aaa");
+  GSG_EXPECT(gift > 0.0 && gift < 20.0);
+  GSG_EXPECT(!gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::AskForAid).done);
+  (void)world.set_relation("aaa", "bbb", 0.4);
+  GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::AskForAid).done);
+  GSG_EXPECT(std::fabs(world.countries()[0].treasury - 1000.0 - gift) < 1e-9);
+  GSG_EXPECT(std::fabs(world.countries()[1].treasury - 10'000.0 + gift) < 1e-9);
+  GSG_EXPECT(std::fabs(world.relation_between("aaa", "bbb") - 0.3) < 1e-9);
+  GSG_EXPECT(std::fabs(capital - 0.5) < 1e-9);
+  // Relations would still do, but not the political capital.
+  GSG_EXPECT(!gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::AskForAid).done);
+  GSG_EXPECT(std::fabs(world.countries()[0].treasury - 1000.0 - gift) < 1e-9);
+}
+
+// One package is a small share of GDP, not everything a poor country has.
+GSG_TEST(diplomacy_aid_from_a_poor_country_is_small) {
+  auto world = make_world();
+  world.regions()[0].gdp = 20.0;
+  world.countries()[0].treasury = 1.0;
+  GSG_EXPECT(gsg::aid_amount(world, "aaa") == 1.0);  // no real money: the floor applies
+  world.countries()[0].usd_per_unit = 1.0e6;
+  GSG_EXPECT(std::fabs(gsg::aid_amount(world, "aaa") - 0.1) < 1e-9);
 }

@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -448,4 +450,24 @@ GSG_TEST(offers_survive_a_save) {
   }
   gsg::deserialize_simulation(loaded, old);
   GSG_EXPECT(loaded.world().offers() == gsg::OffersState{});
+}
+
+// Two countries with the same shortage: the one next door asks, not the one
+// whose name comes first.
+GSG_TEST(offers_for_goods_come_from_nearby_first) {
+  auto world = make_world();
+  world.regions()[0].food = k_daily_use * 200.0;
+  world.regions()[1].food = world.regions()[2].food = k_daily_use * 20.0;
+  DiploOffer offer;
+  GSG_EXPECT(gsg::best_offer(world, offer) && offer.from == "bbb");
+  auto map = std::make_shared<gsg::RegionMap>();
+  for (const auto& [id, lon] : {std::pair{"aaa_cap", 0.0}, {"bbb_cap", 150.0}, {"ccc_cap", 5.0}}) {
+    gsg::RegionGeo g;
+    g.id = id;
+    g.lon = lon;
+    map->index_of.emplace(g.id, static_cast<std::uint32_t>(map->regions.size()));
+    map->regions.push_back(g);
+  }
+  world.forces().set_map(map);
+  GSG_EXPECT(gsg::best_offer(world, offer) && offer.from == "ccc");
 }

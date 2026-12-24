@@ -1174,10 +1174,11 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     const auto region = require_key(map, key_for("site", i, "region"));
     const auto levels = split_list(require_key(map, key_for("site", i, "levels")), ',');
     SiteLevels lv{};
-    if (levels.size() != lv.size()) {
+    // Saves from before tourism (D-071) hold five levels.
+    if (levels.size() != lv.size() && levels.size() != lv.size() - 1) {
       throw SaveError("site levels size mismatch");
     }
-    for (std::size_t k = 0; k < lv.size(); ++k) {
+    for (std::size_t k = 0; k < levels.size(); ++k) {
       const auto v = parse_u64(levels[k], "site level");
       if (v > static_cast<std::uint64_t>(k_max_site_level)) {
         throw SaveError("site level out of range");

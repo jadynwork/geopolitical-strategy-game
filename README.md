@@ -59,7 +59,7 @@ rasterizer are written in this repo.
 - **War room.** Companies of rifle, mechanized, tank, recon, artillery and
   anti-tank platoons. Raise and buy them, order them to march along the region
   graph, and capture regions and resource sites (oil, gas, minerals, farmland,
-  timber). When hostile companies meet, you choose Fight or Auto-resolve.
+  timber, and tourism where there is nothing better). When hostile companies meet, you choose Fight or Auto-resolve.
 - **Companies worth keeping.** Each one is Militia, Regular, Veteran or Elite.
   Schools and trust decide how good recruits are; the top tiers are earned in
   battle. Favor one at the others' expense, and give it cheap, standard or
