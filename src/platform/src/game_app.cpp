@@ -272,23 +272,24 @@ std::optional<PlaceSelection> GameApp::place_at(int x, int y) const {
   }
   PlaceSelection sel;
   sel.hit = *hit;
-  // From far away an island can be a pixel wide, so a click counts this close
-  // to it too. Near the edge of the globe a pixel spans more ground one way
-  // than the other, and the shorter way sets the reach.
-  constexpr double k_reach_px = 10.0;
+  // How wide a pixel is here, over ten of them. Near the edge of the globe that
+  // is more one way than the other, and the shorter way counts.
+  constexpr double k_span_px = 10.0;
   constexpr double k_globe_km = 6371.0;
   const int step = std::max(
       1, static_cast<int>(std::lround(
-             k_reach_px * gsg::ui::scale_for_window(window.width(), window.height()))));
-  double reach_km = 0.0;
+             k_span_px * gsg::ui::scale_for_window(window.width(), window.height()))));
+  double span_km = 0.0;
   const std::pair<int, int> ways[] = {{step, 0}, {-step, 0}, {0, step}, {0, -step}};
   for (const auto& [dx, dy] : ways) {
     if (const auto beside = pick(x + dx, y + dy)) {
       const double km = k_globe_km * gsg::globe::length(beside->point - hit->point);
-      reach_km = reach_km > 0.0 ? std::min(reach_km, km) : km;
+      span_km = span_km > 0.0 ? std::min(span_km, km) : km;
     }
   }
-  auto picked = places.pick(hit->latitude_deg, hit->longitude_deg, reach_km);
+  // From far away an island can be a pixel wide, so a click close to it counts.
+  auto picked =
+      places.pick(hit->latitude_deg, hit->longitude_deg, span_km / k_span_px);
   if (picked.latitude_deg != hit->latitude_deg || picked.longitude_deg != hit->longitude_deg) {
     sel.hit.latitude_deg = static_cast<float>(picked.latitude_deg);
     sel.hit.longitude_deg = static_cast<float>(picked.longitude_deg);

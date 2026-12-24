@@ -1,11 +1,13 @@
 // The countries and regions on the map, on a made-up world and on the real one.
 #include "gsg/game/map_places.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -164,18 +166,50 @@ void test_real_world() {
              places.regions().contains(pristina.region_id),
          "a region that the simulation does not have still has an outline");
 
-  // On the whole globe ten pixels are some 150 km, and Saint Kitts is one wide.
-  const auto kitts = places.pick(17.9, -63.2, 150.0);
-  expect(!places.at(17.9, -63.2).found && kitts.place.found, "a click in the water finds an island");
-  const auto beside = places.pick(17.1, -63.1, 60.0);
-  expect(beside.place.iso == "KNA" && beside.place.has_region &&
+  // Where a game starts, a pixel is some 11 km wide, and so is Saint Kitts.
+  constexpr double k_pixel_km = 11.0;
+  const auto beside = places.pick(17.1, -63.0, k_pixel_km);
+  expect(!places.at(17.1, -63.0).found && beside.place.iso == "KNA" && beside.place.has_region &&
              beside.place.country_name == places.at(17.35, -62.78).country_name,
          "a click beside Saint Kitts is one on it: " + beside.place.iso);
   expect(std::abs(beside.latitude_deg - 17.25) < 0.3 && std::abs(beside.longitude_deg + 62.75) < 0.3,
          "and the spot moves onto it");
-  expect(!places.pick(17.1, -63.1, 5.0).place.found, "close up, water is water");
-  expect(!places.pick(30.0, -45.0, 150.0).place.found, "the open ocean stays empty");
-  const auto inland = places.pick(45.4, -75.7, 150.0);
+  expect(!places.pick(17.1, -63.0, 0.5).place.found, "close up, water is water");
+  expect(!places.pick(30.0, -45.0, k_pixel_km).place.found, "the open ocean stays empty");
+  std::set<std::string> parishes;
+  for (double lat = 16.9; lat < 17.7; lat += 0.05) {
+    for (double lon = -63.2; lon < -62.2; lon += 0.05) {
+      if (const auto hit = places.pick(lat, lon, k_pixel_km); hit.place.iso == "KNA") {
+        parishes.insert(hit.place.region_id);
+      }
+    }
+  }
+  std::cout << "info: " << parishes.size() << " of 14 regions of Saint Kitts and Nevis picked\n";
+  expect(parishes.size() >= 12, "nearly every region of Saint Kitts and Nevis can be clicked");
+  // Water between many islands still is water nearly everywhere.
+  struct Sea {
+    const char* name;
+    double south, north, west, east;
+    double most; // of its water that may pick an island
+  };
+  for (const Sea& sea : {Sea{"the Caribbean", 10.0, 27.0, -86.0, -59.0, 0.12},
+                         Sea{"the seas of Indonesia", -11.0, 7.0, 95.0, 141.0, 0.02},
+                         Sea{"the Aegean", 35.0, 41.0, 22.5, 28.0, 0.02}}) {
+    int water = 0;
+    int islands = 0;
+    for (double lat = sea.south; lat < sea.north; lat += (sea.north - sea.south) / 60.0) {
+      for (double lon = sea.west; lon < sea.east; lon += (sea.east - sea.west) / 60.0) {
+        if (places.at(lat, lon).found) continue;
+        ++water;
+        islands += places.pick(lat, lon, k_pixel_km).place.found ? 1 : 0;
+      }
+    }
+    const double share = static_cast<double>(islands) / std::max(1, water);
+    std::cout << "info: " << sea.name << ": " << std::lround(100.0 * share)
+              << "% of the water picks an island\n";
+    expect(water > 500 && share <= sea.most, "a click on water there clears the selection");
+  }
+  const auto inland = places.pick(45.4, -75.7, k_pixel_km);
   expect(inland.place.region_id == "CAN_ontario" && inland.latitude_deg == 45.4,
          "a hit on land stays where it is");
 }

@@ -1829,14 +1829,14 @@ void test_outline_index_finds_the_places_around_a_point() {
            "no point, or a pole, is in no place");
     // From far away, small places can be picked beside them too.
     const auto by = [&](double lat, double lon, double km) {
-      const auto found = index.small_near(lat, lon, km);
+      const auto found = index.small_near(lat, lon, km, 40.0);
       return found ? found->id : std::string_view{};
     };
     expect(by(-0.5, 0.3, 200.0) == "town", "a small place near a point");
     expect(by(-0.5, 0.3, 50.0).empty(), "but not one out of reach");
     expect(by(9.5, 4.5, 200.0).empty(), "a large place has to be hit itself");
     expect(by(nan, 1.0, 200.0).empty() && by(1.0, 1.0, 0.0).empty(), "no point, or no reach");
-    const auto town = index.small_near(-0.5, 0.3, 200.0);
+    const auto town = index.small_near(-0.5, 0.3, 200.0, 40.0);
     expect(town && std::abs(town->latitude_deg - 0.3) < 1e-4 &&
                std::abs(town->longitude_deg - 0.3) < 1e-4,
            "with the middle of it");
@@ -1844,13 +1844,17 @@ void test_outline_index_finds_the_places_around_a_point() {
     isles["one"] = {box(10.f, 179.8f, 10.1f, 179.9f)};
     isles["two"] = {box(10.f, -179.6f, 10.1f, -179.5f)};
     const OutlineIndex sea(isles);
-    expect(sea.small_near(10.0, -179.95, 100.0)->id == "one" &&
-               sea.small_near(10.0, 180.2, 100.0)->id == "two",
+    expect(sea.small_near(10.0, -179.95, 100.0, 40.0)->id == "one" &&
+               sea.small_near(10.0, 180.2, 100.0, 40.0)->id == "two",
            "the nearer one, across the date line too");
-    expect(!sea.small_near(89.9, 0.0, 300.0) && !sea.small_near(-90.0, 0.0, 300.0),
+    expect(!sea.small_near(10.0, -179.95, 100.0, 5.0), "a place 11 km across is not that small");
+    isles["two"].push_back(box(20.f, -179.6f, 23.f, -176.f));
+    expect(OutlineIndex(isles).small_near(10.0, 180.2, 100.0, 40.0)->id == "one",
+           "an islet of a place with more land to click is left out");
+    expect(!sea.small_near(89.9, 0.0, 300.0, 40.0) && !sea.small_near(-90.0, 0.0, 300.0, 40.0),
            "nothing at the poles");
     const OutlineIndex::Outlines none;
-    expect(!OutlineIndex(none).small_near(1.0, 1.0, 100.0), "no small places at all");
+    expect(!OutlineIndex(none).small_near(1.0, 1.0, 100.0, 40.0), "no small places at all");
     expect(OutlineIndex(none).at(1.0, 1.0).empty(), "no places at all");
   }
 
