@@ -214,6 +214,22 @@ GSG_TEST(design_save_keeps_them) {
   GSG_EXPECT(loaded.world().forces().designs() == w.forces().designs());
 }
 
+GSG_TEST(design_ai_countries_hand_spare_sets_to_other_companies) {
+  auto w = make_world(0.0);
+  w.find_country("bbb")->inertia.industrial_depth = 0.0; // it builds nothing modern itself
+  gsg::UnitCounts rifles{};
+  rifles[static_cast<std::size_t>(UnitKind::Rifle)] = 3;
+  const auto best = gsg::purchase_company(w, "bbb", "bbb_cap", rifles).company;
+  gsg::UnitCounts tanks{};
+  tanks[static_cast<std::size_t>(UnitKind::Tank)] = 2;
+  const auto other = gsg::purchase_company(w, "bbb", "bbb_cap", tanks).company;
+  w.forces().find_company(best)->experience = 0.6;
+  GSG_EXPECT(gsg::add_to_arsenal(w, "bbb", "modern_tanks", 2, true));
+  for (int i = 0; i < 90; ++i) gsg::apply_forces_day(w);
+  GSG_EXPECT(gsg::company_equipment(*w.forces().find_company(other), UnitKind::Tank).id == "modern_tanks");
+  GSG_EXPECT(gsg::arsenal_sets(w, "bbb", "modern_tanks") == 0);
+}
+
 GSG_TEST(design_ai_countries_develop_and_use_theirs) {
   auto w = make_world(P::k_next_tech);
   gsg::UnitCounts u{};

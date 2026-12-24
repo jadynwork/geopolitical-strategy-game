@@ -2255,7 +2255,7 @@ std::optional<WarDeclaration> ai_war_decision(
 /// D-055: an AI country lives by the same rules. It refills battered
 /// companies, favors its best one, and gives that one modern sets, one unit
 /// type at a time: what its industry can build in peace, what it bought
-/// abroad at any time.
+/// abroad at any time. What the best one doesn't need goes to the others.
 void ai_tend_companies(WorldState& world, const std::string& country, bool at_war) {
   auto& f = world.forces();
   std::uint32_t best = 0;
@@ -2280,35 +2280,44 @@ void ai_tend_companies(WorldState& world, const std::string& country, bool at_wa
   if (!at_war) ai_start_design(world, country);
   const auto* owner = world.find_country(country);
   const double per_musd = money_per_musd(world, country);
-  double top_cost = -1.0;  // sets it has bought cost nothing to issue
-  UnitKind top = UnitKind::Rifle;
-  std::string top_id;
-  for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
-    const auto kind = static_cast<UnitKind>(k);
-    // The best sets it can get that are clearly better: its own design, the
-    // ordinary modern set or what it bought.
-    const auto now = company_equipment(*f.find_company(best), kind);
-    const EquipmentSpec* pick = nullptr;
-    double pick_cost = 0.0;
-    for (const auto* e : equipment_choices(world, country, kind)) {
-      if (e->generation < k_generation_modern || !is_upgrade(now, *e)) continue;
-      if (pick && e->attack + e->defense <= pick->attack + pick->defense) continue;
-      const auto q = refit_quote(world, best, kind, e->id);
-      // At war it only hands out sets it already has.
-      if (q.error != ForcesError::None || (at_war && q.from_stock < q.sets) ||
-          !(owner->treasury > q.cost_musd * per_musd * CompanyParams::k_ai_gear_reserve)) {
-        continue;
+  const auto equip = [&](std::uint32_t id, bool build) {
+    double top_cost = -1.0;  // sets it has bought cost nothing to issue
+    UnitKind top = UnitKind::Rifle;
+    std::string top_id;
+    for (std::size_t k = 0; k < k_unit_kind_count; ++k) {
+      const auto kind = static_cast<UnitKind>(k);
+      // The best sets it can get that are clearly better: its own design, the
+      // ordinary modern set or what it bought.
+      const auto now = company_equipment(*f.find_company(id), kind);
+      const EquipmentSpec* pick = nullptr;
+      double pick_cost = 0.0;
+      for (const auto* e : equipment_choices(world, country, kind)) {
+        if (e->generation < k_generation_modern || !is_upgrade(now, *e)) continue;
+        if (pick && e->attack + e->defense <= pick->attack + pick->defense) continue;
+        const auto q = refit_quote(world, id, kind, e->id);
+        if (q.error != ForcesError::None || (!build && q.from_stock < q.sets) ||
+            !(owner->treasury > q.cost_musd * per_musd * CompanyParams::k_ai_gear_reserve)) {
+          continue;
+        }
+        pick = e;
+        pick_cost = q.cost_musd;
       }
-      pick = e;
-      pick_cost = q.cost_musd;
+      if (pick && pick_cost > top_cost) {
+        top_cost = pick_cost;
+        top = kind;
+        top_id = pick->id;
+      }
     }
-    if (pick && pick_cost > top_cost) {
-      top_cost = pick_cost;
-      top = kind;
-      top_id = pick->id;
-    }
+    return top_cost >= 0.0 && refit_company(world, id, top, top_id).error == ForcesError::None;
+  };
+  // At war it only hands out sets it already has.
+  if (equip(best, /*build=*/!at_war)) return;
+  std::stable_sort(own.begin(), own.end(), [&](std::uint32_t a, std::uint32_t b) {
+    return f.find_company(a)->experience > f.find_company(b)->experience;
+  });
+  for (const auto id : own) {
+    if (id != best && equip(id, /*build=*/false)) return;  // one company a visit
   }
-  if (top_cost >= 0.0) (void)refit_company(world, best, top, top_id);
 }
 
 void ai_turn(WorldState& world, const std::unordered_map<std::string_view, std::size_t>& idx) {

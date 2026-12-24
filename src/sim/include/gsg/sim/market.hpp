@@ -251,8 +251,9 @@ struct GearQuote {
 /// factories still have room for.
 [[nodiscard]] int sets_for_sale(const WorldState& world, std::string_view seller,
                                 std::string_view item) noexcept;
-/// Sets an AI country's best company lacks to be re-equipped with this. The
-/// player buys k_gear_lot at a time.
+/// Sets an AI country needs to re-equip one more company with this, the most
+/// experienced that has something weaker and none on the way.
+/// The player buys k_gear_lot at a time.
 [[nodiscard]] int sets_wanted(const WorldState& world, std::string_view buyer,
                               std::string_view item);
 

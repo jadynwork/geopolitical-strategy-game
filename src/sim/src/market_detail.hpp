@@ -27,7 +27,7 @@ void tell(WorldState& world, MarketNews news);
 /// One day of equipment trade: orders arrive, and sellers that fell out with
 /// a buyer cut it off.
 void deliver_gear(WorldState& world);
-/// AI countries buy modern sets for their best company, trainers, and now and
+/// AI countries buy modern sets for their companies, trainers, and now and
 /// then a licence.
 void ai_buy_gear(WorldState& world);
 

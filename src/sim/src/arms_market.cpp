@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <optional>
+#include <string_view>
 #include <utility>
 
 namespace gsg {
@@ -45,20 +47,22 @@ constexpr std::uint64_t k_check_days = 7;  ///< between looks at who fell out wi
   return n;
 }
 
-/// Sets that serve the buyer as well as `s` which it has spare or on order.
-[[nodiscard]] int coming(const WorldState& w, std::string_view buyer, const EquipmentSpec& s) {
+/// Sets that serve the buyer as well as `s` which it has spare or on order, by
+/// type: a company uses one type for all its platoons of a kind.
+[[nodiscard]] std::map<std::string_view, int> coming(const WorldState& w, std::string_view buyer,
+                                                     const EquipmentSpec& s) {
   const auto serves = [&](std::string_view id) {
     const auto* e = find_equipment(id);
     return e && e->unit == s.unit && !is_upgrade(*e, s);
   };
-  int n = 0;
+  std::map<std::string_view, int> n;
   for (const auto& o : w.market().orders) {
-    if (o.buyer == buyer && serves(o.item)) n += o.sets;
+    if (o.buyer == buyer && serves(o.item)) n[o.item] += o.sets;
   }
   const auto& depots = w.forces().arsenals();
   if (const auto it = depots.find(buyer); it != depots.end()) {
     for (const auto& [id, entry] : it->second) {
-      if (entry.sets > 0 && serves(id)) n += entry.sets;
+      if (entry.sets > 0 && serves(id)) n[id] += entry.sets;
     }
   }
   return n;
@@ -73,14 +77,19 @@ constexpr std::uint64_t k_check_days = 7;  ///< between looks at who fell out wi
   });
 }
 
-/// The company an AI country equips first: its most experienced one.
-[[nodiscard]] const Company* best_company(const WorldState& w, std::string_view country) {
-  const Company* best = nullptr;
+/// The country's own companies with units of a type, in the order an AI
+/// country equips them: the most experienced first.
+[[nodiscard]] std::vector<const Company*> companies_with(const WorldState& w, std::string_view country,
+                                                         UnitKind unit) {
+  std::vector<const Company*> out;
   for (const auto& c : w.forces().companies()) {
-    if (c.owner != country || w.market().find(c.id)) continue;
-    if (!best || c.experience > best->experience) best = &c;
+    if (c.owner == country && c.units[static_cast<std::size_t>(unit)] > 0 && !w.market().find(c.id)) {
+      out.push_back(&c);
+    }
   }
-  return best;
+  std::stable_sort(out.begin(), out.end(),
+                   [](const Company* a, const Company* b) { return a->experience > b->experience; });
+  return out;
 }
 
 /// The company trainers would take on: the least experienced.
@@ -138,8 +147,7 @@ constexpr std::uint64_t k_check_days = 7;  ///< between looks at who fell out wi
   if (w.forces().licences().contains(buyer) || modern_capacity(w, buyer) >= MP::k_gear_lot) {
     return false;
   }
-  const auto* best = best_company(w, buyer);
-  return best && best->units[static_cast<std::size_t>(s.unit)] > 0;
+  return !companies_with(w, buyer, s.unit).empty();
 }
 
 [[nodiscard]] std::optional<GearQuote> licence_quote(const WorldState& w, std::string_view seller,
@@ -333,12 +341,22 @@ int sets_wanted(const WorldState& w, std::string_view buyer, std::string_view it
   const auto* s = find_equipment(item);
   if (!s) return 0;
   if (buyer == w.player_country()) return MP::k_gear_lot;
-  const auto* best = best_company(w, buyer);
-  if (!best || !is_upgrade(company_equipment(*best, s->unit), *s)) return 0;
-  const int need = best->units[static_cast<std::size_t>(s->unit)] - coming(w, buyer, *s);
-  // What its own industry can build it does not buy.
-  if (need <= 0 || !modern(*s)) return std::max(0, need);
-  return builds_as_good(w, buyer, *s, need) ? 0 : need;
+  // What it has coming goes to its best companies. The first one left without
+  // is who it shops for, so an order is never for more than one company.
+  auto spare = coming(w, buyer, *s);
+  for (const auto* c : companies_with(w, buyer, s->unit)) {
+    if (!is_upgrade(company_equipment(*c, s->unit), *s)) continue;
+    const int units = c->units[static_cast<std::size_t>(s->unit)];
+    const auto ready = std::find_if(spare.begin(), spare.end(), [&](const auto& t) { return t.second >= units; });
+    if (ready != spare.end()) {
+      ready->second -= units;
+      continue;
+    }
+    const int need = units - spare[s->id];
+    // What its own industry can build it does not buy.
+    return modern(*s) && builds_as_good(w, buyer, *s, need) ? 0 : need;
+  }
+  return 0;
 }
 
 std::vector<GearQuote> gear_sellers(const WorldState& w, std::string_view buyer, std::string_view item) {
@@ -495,16 +513,17 @@ void ai_buy_gear(WorldState& w) {
   for (const auto& buyer : buyers) {
     // The first offer it can afford. The player's own sales are the player's
     // to make.
-    const auto pick = [&](const std::vector<GearQuote>& quotes) -> const GearQuote* {
+    const auto pick = [&](const std::vector<GearQuote>& quotes, int sets = 0) -> const GearQuote* {
       for (const auto& q : quotes) {
         if (q.block != MarketBlock::None) return nullptr;
-        if (q.seller != player) return &q;
+        if (q.seller != player && q.sets >= sets) return &q;
       }
       return nullptr;
     };
     for (const auto* s : designs) {
       const auto quotes = gear_sellers(w, buyer, s->id);
-      if (const auto* q = pick(quotes)) {
+      // Fewer than the company needs would lie in a depot.
+      if (const auto* q = pick(quotes, sets_wanted(w, buyer, s->id))) {
         (void)order_gear(w, q->seller, buyer, s->id);
         break;  // one order a visit
       }
