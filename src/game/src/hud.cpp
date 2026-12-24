@@ -1,5 +1,6 @@
 #include "gsg/game/hud.hpp"
 
+#include "gsg/game/budget.hpp"
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
@@ -259,13 +260,18 @@ void refresh_top_bar(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
   gsg::ui::set_top_stat(hud, 0, format_money(treasury_musd(world, *c, c->treasury)),
                         c->treasury < 0.0 ? TextStyle::Bad : TextStyle::Heading,
                         stock_trend(k_trend_treasury, std::fabs(c->treasury) * 0.01));
-  gsg::ui::set_top_stat(hud, 1, format_percent(c->approval),
+  const double debt = debt_to_gdp(world, *c);
+  gsg::ui::set_top_stat(hud, 1, format_money(treasury_musd(world, *c, c->debt)),
+                        plain(debt_tone(*c, debt)),
+                        stock_trend(k_trend_debt, std::max(0.001, debt * 0.005),
+                                    /*up_is_good=*/false));
+  gsg::ui::set_top_stat(hud, 2, format_percent(c->approval),
                         plain(tone_low_bad(c->approval, 0.40, 0.25)),
                         stock_trend(k_trend_approval, 0.002));
-  gsg::ui::set_top_stat(hud, 2, format_percent(unrest),
+  gsg::ui::set_top_stat(hud, 3, format_percent(unrest),
                         plain(tone_high_bad(unrest, 0.30, 0.50)),
                         stock_trend(k_trend_unrest, 0.002, /*up_is_good=*/false));
-  gsg::ui::set_top_stat(hud, 3, format_soldiers(c->army_strength), TextStyle::Heading,
+  gsg::ui::set_top_stat(hud, 4, format_soldiers(c->army_strength), TextStyle::Heading,
                         stock_trend(k_trend_army, std::max(0.01, c->army_strength * 0.005)));
 }
 
@@ -433,6 +439,9 @@ void refresh_milestone_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& worl
   }
   if (refresh_bodies_notice(hud, world)) {
     hud.notice_opens = Link{PlayTab::Diplomacy, DiploTopic::Bodies};
+    return;
+  }
+  if (refresh_budget_notice(hud, world)) {
     return;
   }
   if (refresh_intel_notice(hud, world)) {

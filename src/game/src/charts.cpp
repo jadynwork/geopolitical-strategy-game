@@ -1,5 +1,6 @@
 #include "gsg/game/charts.hpp"
 
+#include "gsg/game/budget.hpp"
 #include "gsg/game/play_pages.hpp"
 #include "gsg/sim/assessment.hpp"
 #include "gsg/sim/diplomacy.hpp"
@@ -57,7 +58,7 @@ using Trends = std::array<gsg::ui::SampleHistory, k_trend_count>;
 [[nodiscard]] Trends& trends() {
   static Trends histories = [] {
     const gsg::ui::SampleHistory h{k_graph_history_days};
-    return Trends{h, h, h, h, h, h, h};
+    return Trends{h, h, h, h, h, h, h, h};
   }();
   return histories;
 }
@@ -73,6 +74,7 @@ void sample_trends(const gsg::WorldState& world, const gsg::CountryState& player
   t[k_trend_approval].push(player.approval);
   t[k_trend_unrest].push(mean_unrest(world, player.id));
   t[k_trend_army].push(player.army_strength);
+  t[k_trend_debt].push(debt_to_gdp(world, player));
 }
 
 [[nodiscard]] gsg::ui::Rect plot_rect(gsg::ui::Rect box) {
@@ -149,7 +151,7 @@ struct Report {
         r.value = format_money(treasury_musd(world, c, c.treasury));
         // A borrowed deficit leaves the cash where it is, so name the borrowing.
         r.note = c.period.borrowing > 0.0
-                     ? "borrowing " +
+                     ? "borrows " +
                            format_money(treasury_musd(world, c, c.period.borrowing * year)) +
                            " a year"
                      : format_money_change(
@@ -189,6 +191,16 @@ struct Report {
         r.value = format_money_change(treasury_musd(world, c, sum * year));
         r.note = "a year";
         break;
+      case gsg::CauseTopic::Debt: {
+        const double ratio = debt_to_gdp(world, c);
+        r.money = true;
+        r.scale = year;
+        r.up_is_good = false;
+        r.value = format_money(treasury_musd(world, c, c.debt));
+        r.note = format_percent(ratio) + " of GDP";
+        r.tone = debt_tone(c, ratio);
+        break;
+      }
       case gsg::CauseTopic::ExchangeRate:
         r.value = signed_text(sum, 1, "%");
         r.note = sum < -0.05 ? "a year, weakening" : sum > 0.05 ? "a year, strengthening" : "a year, steady";
@@ -220,6 +232,13 @@ void show_factions(gsg::ui::Ui& ui, const CauseUi& card, const gsg::CountryState
     (void)ui.set_label_style(card.rows[i].amount, share >= 0.5 ? TextStyle::Good
                                                                : tone_low_bad(share, 0.40, 0.30));
   }
+}
+
+void show_row(gsg::ui::Ui& ui, const CauseUi::Row& row, const BudgetLine& line) {
+  (void)ui.set_label_text(row.name, line.name);
+  (void)ui.set_label_style(row.name, TextStyle::Body);
+  (void)ui.set_label_text(row.amount, line.value);
+  (void)ui.set_label_style(row.amount, line.tone);
 }
 
 /// Height a card needs for its figure, graph and causes.
@@ -255,6 +274,8 @@ void show_card(gsg::ui::Ui& ui, const CauseUi& card, bool on) {
   graphs[k_graph_unrest].min_span = 0.10;
   graphs[k_graph_approval].name = "Approval";
   graphs[k_graph_approval].min_span = 0.20;
+  graphs[k_graph_debt].name = "Debt";
+  graphs[k_graph_debt].min_span = 0.10;
   return graphs;
 }
 
@@ -296,6 +317,7 @@ void sample_player_graphs(PlayerGraphs& graphs, const gsg::WorldState& world,
   graphs[k_graph_army].min_span = std::max(0.01, 0.25 * player->army_strength);
   graphs[k_graph_unrest].history.push(mean_unrest(world, player->id));
   graphs[k_graph_approval].history.push(player->approval);
+  graphs[k_graph_debt].history.push(debt_to_gdp(world, *player));
   if (economy_ran) {
     sample_trends(world, *player);
   }
@@ -400,6 +422,7 @@ void draw_player_graphs(gsg::draw::Image& image, const gsg::ui::Ui& ui,
     c.graph = g;
   };
   add("Treasury", PlayTab::Policy, CauseTopic::Treasury, graph(k_graph_treasury));
+  add("Debt", PlayTab::Policy, CauseTopic::Debt, graph(k_graph_debt));
   add("Approval", PlayTab::Policy, std::nullopt, graph(k_graph_approval));
   add("Economy", PlayTab::Policy, CauseTopic::Gdp, -1);
   add("Inflation", PlayTab::Policy, CauseTopic::Inflation, -1);
@@ -513,6 +536,7 @@ void show_page_charts(gsg::ui::PlayHud& hud, const PlayerGraphs& graphs,
   if (t == "Trade") return "Resource deals";
   if (t == "Upkeep") return "Running the state";
   if (t == "Interest paid") return "Interest on debt";
+  if (t == "Debt repayment") return "Paying off debt";
   if (t == "Current account") return "Trade balance";
   if (t == "Price levels (PPP)") return "Prices at home";
   if (t == "Day-to-day noise") return "Day-to-day events";
@@ -537,6 +561,13 @@ void refresh_cause_panels(CausePanels& causes, gsg::ui::Ui& ui,
     (void)ui.set_label_style(card.note, r.note_tone);
     if (player && card.graph == static_cast<int>(k_graph_approval)) {
       show_factions(ui, card, *player);
+      // What the budget costs you with the public, under the groups.
+      std::size_t at = gsg::k_faction_count;
+      for (const auto& line : approval_budget_lines(*player)) {
+        if (at < card.rows.size()) {
+          show_row(ui, card.rows[at++], line);
+        }
+      }
       continue;
     }
 
@@ -547,9 +578,17 @@ void refresh_cause_panels(CausePanels& causes, gsg::ui::Ui& ui,
                                               : t.amount * r.scale;
       lines.push_back({plain_cause(t), amount});
     }
-    lines = gsg::ui::largest_causes(std::move(lines), card.rows.size(), 0.05);
+    // The debt card ends with what lenders accept and when it is paid off.
+    const auto after = player && card.topic == gsg::CauseTopic::Debt
+                           ? debt_outlook_lines(world, *player)
+                           : std::vector<BudgetLine>{};
+    lines = gsg::ui::largest_causes(std::move(lines), card.rows.size() - after.size(), 0.05);
     for (std::size_t i = 0; i < card.rows.size(); ++i) {
       const auto& row = card.rows[i];
+      if (i >= lines.size() && i - lines.size() < after.size()) {
+        show_row(ui, row, after[i - lines.size()]);
+        continue;
+      }
       if (i >= lines.size()) {
         const bool none = i == 0 && card.topic;
         (void)ui.set_label_text(row.name, !none                                  ? ""

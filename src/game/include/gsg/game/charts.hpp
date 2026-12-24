@@ -29,7 +29,8 @@ constexpr std::size_t k_graph_treasury = 0;
 constexpr std::size_t k_graph_army = 1;
 constexpr std::size_t k_graph_unrest = 2;
 constexpr std::size_t k_graph_approval = 3;
-constexpr std::size_t k_graph_count = 4;
+constexpr std::size_t k_graph_debt = 4;
+constexpr std::size_t k_graph_count = 5;
 
 /// One line graph. It is drawn inside the report card that covers the same
 /// subject; `panel` is the plot's background and `label` stays empty.
@@ -56,7 +57,8 @@ constexpr std::size_t k_trend_treasury = 3;
 constexpr std::size_t k_trend_approval = 4;
 constexpr std::size_t k_trend_unrest = 5;
 constexpr std::size_t k_trend_army = 6;
-constexpr std::size_t k_trend_count = 7;
+constexpr std::size_t k_trend_debt = 7;
+constexpr std::size_t k_trend_count = 8;
 
 // Days of history before an arrow shows (D-016: no fake day-one figure).
 constexpr std::size_t k_trend_days = 30;

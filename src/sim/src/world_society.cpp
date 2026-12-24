@@ -168,9 +168,9 @@ void WorldState::apply_unemployment_day() noexcept {
     }
     if (owner != nullptr) {
       target -= EconomyParams::k_unemployment_investment_relief *
-                clamp01(owner->infrastructure_investment);
+                service_running(*owner, Service::Infrastructure);
       const double spend_above =
-          clamp01(owner->spending_level) - EconomyParams::k_default_spending_level;
+          service_running(*owner, Service::PublicSpending) - EconomyParams::k_default_spending_level;
       if (spend_above > 0.0) {
         target -= EconomyParams::k_unemployment_spending_relief * spend_above;
       }
@@ -213,7 +213,7 @@ void WorldState::apply_education_day() noexcept {
   for (auto& region : regions_) {
     double spend = EconomyParams::k_default_spending_level;
     if (const auto* country = find_country(region.country)) {
-      spend = clamp01(country->spending_level);
+      spend = service_running(*country, Service::PublicSpending);
     }
     const double infra = clamp01(region.infrastructure);
     region.education = clamp01(
@@ -232,7 +232,7 @@ void WorldState::apply_healthcare_day() noexcept {
   for (auto& region : regions_) {
     double spend = EconomyParams::k_default_spending_level;
     if (const auto* country = find_country(region.country)) {
-      spend = clamp01(country->spending_level);
+      spend = service_running(*country, Service::PublicSpending);
     }
     const double infra = clamp01(region.infrastructure);
     region.healthcare = clamp01(
@@ -250,7 +250,7 @@ void WorldState::apply_healthcare_day() noexcept {
 void WorldState::apply_corruption_day() noexcept {
   const OwnedRegions owned_regions(countries_, regions_);
   for (auto& country : countries_) {
-    const double spend = clamp01(country.spending_level);
+    const double spend = service_running(country, Service::PublicSpending);
     const double baseline = EconomyParams::k_default_spending_level;
     if (spend > baseline) {
       country.corruption = clamp01(
@@ -287,7 +287,7 @@ void WorldState::apply_approval_day() noexcept {
     }
 
     const double avg_unrest = unrest_sum / static_cast<double>(owned);
-    const double spend = clamp01(country.spending_level);
+    const double spend = service_running(country, Service::PublicSpending);
     const double debt_ratio =
         debt_ratio_of(country.debt, national_gdp_of(owned_regions.of(country), country.id));
     double fiscal = country.treasury == 0.0 ? EconomyParams::k_approval_broke_penalty : 0.0;
@@ -382,7 +382,12 @@ void WorldState::apply_approval_day() noexcept {
         EconomyParams::k_approval_unrest_weight * avg_unrest +
         EconomyParams::k_approval_spend_weight *
             (spend - EconomyParams::k_default_spending_level) -
-        fiscal - unemployment_penalty - inflation_penalty + living);
+        fiscal - unemployment_penalty - inflation_penalty + living -
+        FiscalParams::k_approval_tax_rise * tax_shock(country) -
+        FiscalParams::k_approval_tax_burden * tax_burden(country) -
+        FiscalParams::k_approval_service_cut * service_cut(country) +
+        FiscalParams::k_approval_better *
+            clamp_low_zero(services_felt(country) - services_used_to(country)));
 
     double approval = clamp01(country.approval);
     const double step = EconomyParams::k_approval_adjust_step;
@@ -421,7 +426,8 @@ void WorldState::apply_inflation_day() noexcept {
         calibrated ? MacroParams::k_phillips_slope * country.macro.output_gap : 0.0;
     const double spend_above = spend - EconomyParams::k_default_spending_level;
     const double spend_term =
-        EconomyParams::k_inflation_spend_weight * (spend_above > 0.0 ? spend_above : 0.0);
+        EconomyParams::k_inflation_spend_weight * (spend_above > 0.0 ? spend_above : 0.0) +
+        FiscalParams::k_rush_inflation * spending_rush(country);
     const double price_index = (country.domestic_food_price + country.domestic_energy_price +
                                 country.domestic_materials_price) /
                                3.0;
