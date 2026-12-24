@@ -1,0 +1,401 @@
+# Three real countries cut out of data/world/roster for tests.
+
+[region]
+id = EST_tartu_maakond
+country = EST
+name = Tartu maakond
+unrest = 0.10
+population = 200103
+gdp = 351.067215
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_harju_maakond
+country = EST
+name = Harju maakond
+unrest = 0.10
+population = 535728
+gdp = 939.898637
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_viljandi_maakond
+country = EST
+name = Viljandi maakond
+unrest = 0.10
+population = 50721
+gdp = 88.986573
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_valga_maakond
+country = EST
+name = Valga maakond
+unrest = 0.10
+population = 20069
+gdp = 35.209707
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_parnu_maakond
+country = EST
+name = Pärnu maakond
+unrest = 0.10
+population = 54932
+gdp = 96.374488
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_saare_maakond
+country = EST
+name = Saare maakond
+unrest = 0.10
+population = 55535
+gdp = 97.432411
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_laane_maakond
+country = EST
+name = Lääne maakond
+unrest = 0.10
+population = 23414
+gdp = 41.078284
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_ida_viru_maakond
+country = EST
+name = Ida-Viru maakond
+unrest = 0.10
+population = 154478
+gdp = 271.021230
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_hiiu_maakond
+country = EST
+name = Hiiu maakond
+unrest = 0.10
+population = 4933
+gdp = 8.654616
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_jarva_maakond
+country = EST
+name = Järva maakond
+unrest = 0.10
+population = 33946
+gdp = 59.555967
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_rapla_maakond
+country = EST
+name = Rapla maakond
+unrest = 0.10
+population = 54994
+gdp = 96.483263
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_voru_maakond
+country = EST
+name = Võru maakond
+unrest = 0.10
+population = 35608
+gdp = 62.471834
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_jogeva_maakond
+country = EST
+name = Jõgeva maakond
+unrest = 0.10
+population = 31493
+gdp = 55.252344
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_laane_viru_maakond
+country = EST
+name = Lääne-Viru maakond
+unrest = 0.10
+population = 60644
+gdp = 106.395807
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = EST_polva_maakond
+country = EST
+name = Põlva maakond
+unrest = 0.10
+population = 49877
+gdp = 87.505832
+unemployment = 0.0831
+healthcare = 0.7900
+
+[region]
+id = NLD_fryslan
+country = NLD
+name = Fryslân
+unrest = 0.10
+population = 694837
+gdp = 197.165662
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_zuid_holland
+country = NLD
+name = Zuid-Holland
+unrest = 0.10
+population = 3758412
+gdp = 1066.480039
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_groningen
+country = NLD
+name = Groningen
+unrest = 0.10
+population = 549483
+gdp = 155.920280
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_drenthe
+country = NLD
+name = Drenthe
+unrest = 0.10
+population = 586632
+gdp = 166.461611
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_zeeland
+country = NLD
+name = Zeeland
+unrest = 0.10
+population = 444169
+gdp = 126.036574
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_flevoland
+country = NLD
+name = Flevoland
+unrest = 0.10
+population = 544360
+gdp = 154.466587
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_noord_brabant
+country = NLD
+name = Noord-Brabant
+unrest = 0.10
+population = 2644735
+gdp = 750.465113
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_gelderland
+country = NLD
+name = Gelderland
+unrest = 0.10
+population = 2179703
+gdp = 618.508492
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_overijssel
+country = NLD
+name = Overijssel
+unrest = 0.10
+population = 1254393
+gdp = 355.944238
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_noord_holland
+country = NLD
+name = Noord-Holland
+unrest = 0.10
+population = 2867797
+gdp = 813.760773
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_utrecht
+country = NLD
+name = Utrecht
+unrest = 0.10
+population = 1519704
+gdp = 431.228397
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = NLD_limburg
+country = NLD
+name = Limburg
+unrest = 0.10
+population = 1043408
+gdp = 296.075525
+unemployment = 0.0387
+healthcare = 0.8500
+
+[region]
+id = SAU_makkah_region
+country = SAU
+name = Makkah Region
+unrest = 0.10
+population = 9694443
+gdp = 630.767499
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_tabuk_region
+country = SAU
+name = Tabuk Region
+unrest = 0.10
+population = 1040270
+gdp = 67.685014
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_hayel_region
+country = SAU
+name = Hayel Region
+unrest = 0.10
+population = 579075
+gdp = 37.677429
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_eastern_region
+country = SAU
+name = Eastern Region
+unrest = 0.10
+population = 5349418
+gdp = 348.059091
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_al_madinah_region
+country = SAU
+name = Al Madinah Region
+unrest = 0.10
+population = 2459964
+gdp = 160.057194
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_najran_region
+country = SAU
+name = Najran Region
+unrest = 0.10
+population = 783943
+gdp = 51.007135
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_riyadh_region
+country = SAU
+name = Riyadh Region
+unrest = 0.10
+population = 10878923
+gdp = 707.835515
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_al_jawf_region
+country = SAU
+name = Al Jawf Region
+unrest = 0.10
+population = 489583
+gdp = 31.854645
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_northern_borders_region
+country = SAU
+name = Northern Borders Region
+unrest = 0.10
+population = 421726
+gdp = 27.439540
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_jazan_region
+country = SAU
+name = Jazan Region
+unrest = 0.10
+population = 1356649
+gdp = 88.270166
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_asir_region
+country = SAU
+name = 'Asir Region
+unrest = 0.10
+population = 2101263
+gdp = 136.718366
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_al_bahah_region
+country = SAU
+name = Al Bahah Region
+unrest = 0.10
+population = 416367
+gdp = 27.090857
+unemployment = 0.0304
+healthcare = 0.8300
+
+[region]
+id = SAU_al_qassim_region
+country = SAU
+name = Al-Qassim Region
+unrest = 0.10
+population = 1401931
+gdp = 91.216433
+unemployment = 0.0304
+healthcare = 0.8300

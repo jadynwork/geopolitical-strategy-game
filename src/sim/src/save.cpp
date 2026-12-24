@@ -116,6 +116,18 @@ constexpr int k_min_supported_version = 2;
   }
 }
 
+/// Splits a list with one entry per kind of unit, resource, faction and so on.
+/// A save from before a kind was added at the end holds fewer: the caller
+/// leaves the rest at their defaults. More than `most` is a broken save.
+[[nodiscard]] std::vector<std::string> split_kinds(const std::string& s, char sep,
+                                                   std::size_t most, const char* field) {
+  auto parts = split_list(s, sep);
+  if (parts.empty() || parts.size() > most) {
+    throw SaveError(std::string{field} + " size mismatch");
+  }
+  return parts;
+}
+
 /// Civil wars (D-056). Optional keys: nothing is written while there are none,
 /// and saves without them load with none.
 void write_uprisings(std::ostream& out, const ForcesState& f) {
@@ -989,10 +1001,8 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     c.owner = require_key(map, key_for("company", i, "owner"));
     c.name = require_key(map, key_for("company", i, "name"));
     c.region = require_key(map, key_for("company", i, "region"));
-    const auto units = split_list(require_key(map, key_for("company", i, "units")), ',');
-    if (units.size() != c.units.size()) {
-      throw SaveError("company units size mismatch");
-    }
+    const auto units = split_kinds(require_key(map, key_for("company", i, "units")), ',',
+                                   c.units.size(), "company units");
     for (std::size_t k = 0; k < units.size(); ++k) {
       c.units[k] = static_cast<std::uint16_t>(parse_u64(units[k], "company units"));
     }
@@ -1050,10 +1060,7 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
     }
     // D-055 (absent in older saves): standard gear and an empty record.
     if (const auto it = map.find(key_for("company", i, "gear")); it != map.end()) {
-      const auto gear = split_list(it->second, ';');
-      if (gear.size() != c.gear.size()) {
-        throw SaveError("company gear size mismatch");
-      }
+      const auto gear = split_kinds(it->second, ';', c.gear.size(), "company gear");
       std::copy(gear.begin(), gear.end(), c.gear.begin());
       const auto record = split_list(require_key(map, key_for("company", i, "record")), ',');
       if (record.size() != 3) {
@@ -1196,12 +1203,10 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
   const auto n_site = static_cast<std::size_t>(u64("site_count"));
   for (std::size_t i = 0; i < n_site; ++i) {
     const auto region = require_key(map, key_for("site", i, "region"));
-    const auto levels = split_list(require_key(map, key_for("site", i, "levels")), ',');
     SiteLevels lv{};
-    if (levels.size() != lv.size()) {
-      throw SaveError("site levels size mismatch");
-    }
-    for (std::size_t k = 0; k < lv.size(); ++k) {
+    const auto levels = split_kinds(require_key(map, key_for("site", i, "levels")), ',',
+                                    lv.size(), "site levels");
+    for (std::size_t k = 0; k < levels.size(); ++k) {
       const auto v = parse_u64(levels[k], "site level");
       if (v > static_cast<std::uint64_t>(k_max_site_level)) {
         throw SaveError("site level out of range");
@@ -1357,12 +1362,13 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
         throw SaveError("inertia value out of range");
       }
     }
-    const auto tiers = split_list(require_key(map, key_for("inertia", i, "ratchet_tier")), ',');
+    const auto tiers = split_kinds(require_key(map, key_for("inertia", i, "ratchet_tier")), ',',
+                                   k_ratchet_count, "inertia ratchet");
     const auto days = split_list(require_key(map, key_for("inertia", i, "ratchet_day")), ',');
-    if (tiers.size() != k_ratchet_count || days.size() != k_ratchet_count) {
+    if (days.size() != tiers.size()) {
       throw SaveError("inertia ratchet size mismatch");
     }
-    for (std::size_t k = 0; k < k_ratchet_count; ++k) {
+    for (std::size_t k = 0; k < tiers.size(); ++k) {
       const auto tier = parse_u64(tiers[k], "ratchet tier");
       if (tier > 2) {
         throw SaveError("ratchet tier out of range");
@@ -1461,12 +1467,14 @@ void read_inertia(const std::unordered_map<std::string, std::string>& map, World
         throw SaveError("politics regime out of range");
       }
       c.politics.regime = static_cast<Regime>(regime);
-      const auto support = doubles(key_for("politics", i, "support"), k_faction_count);
-      for (std::size_t k = 0; k < k_faction_count; ++k) {
-        if (support[k] < 0.0 || support[k] > 1.0) {
+      const auto support = split_kinds(require_key(map, key_for("politics", i, "support")), ',',
+                                       k_faction_count, "politics support");
+      for (std::size_t k = 0; k < support.size(); ++k) {
+        const double share = parse_f64(support[k], "politics support");
+        if (share < 0.0 || share > 1.0) {
           throw SaveError("politics support out of range");
         }
-        c.politics.support[k] = support[k];
+        c.politics.support[k] = share;
       }
       c.politics.seeded = true;
       // Step 2 clocks (optional within politics: absent on step-1 saves).

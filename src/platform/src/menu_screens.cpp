@@ -108,6 +108,24 @@ void GameApp::update_country_select(const KeyFrame& keys, const PointerFrame& po
   dirty = true;
 }
 
+namespace {
+
+/// The sourced statistics; empty when the file is missing or damaged.
+[[nodiscard]] std::vector<gsg::data::StatRow> load_stat_rows() {
+  std::string error;
+  auto rows = gsg::data::load_statistics_file(
+      (std::filesystem::path{GSG_DEFAULT_WORLD_DIR}.parent_path() / "statistics" /
+       "indicators.csv")
+          .string(),
+      error);
+  if (!error.empty()) {
+    rows.clear();
+  }
+  return rows;
+}
+
+}  // namespace
+
 void GameApp::start_new_game_with_country(const CountryChoice& choice) {
   gsg::SimulationConfig cfg{};
   cfg.start_paused = true;
@@ -119,19 +137,13 @@ void GameApp::start_new_game_with_country(const CountryChoice& choice) {
     // Sourced statistics seed the external sector (trade, exchange rate,
     // reserves; economy stage 5). Optional: without the file, no country
     // trades through that model.
-    std::string stats_error;
-    const auto stat_rows = gsg::data::load_statistics_file(
-        (std::filesystem::path{GSG_DEFAULT_WORLD_DIR}.parent_path() / "statistics" /
-         "indicators.csv")
-            .string(),
-        stats_error);
-    if (stats_error.empty()) {
+    const auto stat_rows = load_stat_rows();
+    if (!stat_rows.empty()) {
       (void)sim.world().seed_external_sector(stat_rows);
     }
     // Program levels start neutral even without the pack; sourced research
     // overrides where the pack has it (D-017).
-    (void)sim.world().seed_starting_programs(
-        stats_error.empty() ? stat_rows : std::vector<gsg::data::StatRow>{});
+    (void)sim.world().seed_starting_programs(stat_rows);
   }
   if (!sim.world().set_player_country(choice.id)) {
     menu_status = "Could not set player country.";
@@ -172,6 +184,8 @@ void GameApp::try_load_game() {
     }
     sim = std::move(loaded);
     attach_forces();
+    // A save from an earlier build gets what the game has gained since.
+    (void)sim.world().fill_in_older_save(roster, load_stat_rows(), region_map.get());
     saved_on = sim.clock().current_date();
     enter_playing();
   } catch (const std::exception& ex) {

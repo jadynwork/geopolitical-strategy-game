@@ -489,8 +489,12 @@ int main(int argc, char** argv) {
   config.start_paused = start_paused;
   gsg::Simulation sim{config};
 
+  // What a save from an earlier build is filled in from.
+  std::optional<gsg::data::WorldData> world;
+  std::vector<gsg::data::StatRow> rows;
+  std::shared_ptr<const gsg::RegionMap> region_map;
   if (!skip_world) {
-    const auto world = load_world_pack(world_dir);
+    world = load_world_pack(world_dir);
     if (!world) {
       return 1;
     }
@@ -505,7 +509,6 @@ int main(int argc, char** argv) {
       roster_dir = roster_dir.parent_path();
     }
     const fs::path stats = roster_dir.parent_path() / "statistics" / "indicators.csv";
-    std::vector<gsg::data::StatRow> rows;
     if (fs::exists(stats)) {
       std::string error;
       rows = gsg::data::load_statistics_file(stats.string(), error);
@@ -522,7 +525,6 @@ int main(int argc, char** argv) {
     (void)sim.world().seed_starting_programs(rows);
     // Farmland and deposits decide who is short of what (D-059). A save
     // already holds its own output.
-    std::shared_ptr<const gsg::RegionMap> region_map;
     const fs::path geo = roster_dir / "region_geo.csv";
     if (forces || fs::exists(geo)) {
       try {
@@ -553,6 +555,16 @@ int main(int argc, char** argv) {
       std::cout << "Loaded save " << load_path << '\n';
       std::cout << "World from save: countries=" << sim.world().country_count()
                 << " regions=" << sim.world().region_count() << '\n';
+      if (world) {
+        const auto filled =
+            sim.world().fill_in_older_save(*world, rows, region_map.get());
+        if (filled.any()) {
+          std::cout << "Save from an earlier build, filled in:"
+                    << (filled.trade ? " trade" : "") << (filled.ratings ? " ratings" : "")
+                    << (filled.politics ? " politics" : "") << (filled.goods ? " goods" : "")
+                    << (filled.companies ? " companies" : "") << '\n';
+        }
+      }
     } catch (const std::exception& ex) {
       std::cerr << "Load failed: " << ex.what() << '\n';
       return 1;
