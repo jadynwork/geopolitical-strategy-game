@@ -191,6 +191,32 @@ void show_why(gsg::ui::PlayHud& hud, const gsg::ui::PlayHud::WhyLine& why,
   return low > 0.0 ? low : high < 1.0 ? high : -1.0;
 }
 
+/// What a program or tax rate comes to today: new spending takes months to
+/// build, collectors catch up with a tax rise, and lenders can hold services
+/// back (gsg/sim/fiscal.hpp).
+[[nodiscard]] double running_level(const gsg::CountryState& c, DecisionField field) {
+  using gsg::Service;
+  switch (field) {
+    case DecisionField::Agriculture: return gsg::service_running(c, Service::Agriculture);
+    case DecisionField::Energy: return gsg::service_running(c, Service::Energy);
+    case DecisionField::Materials: return gsg::service_running(c, Service::Materials);
+    case DecisionField::Research: return gsg::service_running(c, Service::Research);
+    case DecisionField::Infrastructure: return gsg::service_running(c, Service::Infrastructure);
+    case DecisionField::PublicSpending: return gsg::service_running(c, Service::PublicSpending);
+    case DecisionField::Policing: return gsg::service_running(c, Service::Policing);
+    case DecisionField::Stability: return gsg::service_running(c, Service::Stability);
+    case DecisionField::Education: return gsg::service_running(c, Service::Education);
+    case DecisionField::Healthcare: return gsg::service_running(c, Service::Healthcare);
+    case DecisionField::Welfare: return gsg::service_running(c, Service::Welfare);
+    case DecisionField::AntiCorruption: return gsg::service_running(c, Service::AntiCorruption);
+    case DecisionField::Tax:
+      return c.fiscal.active ? std::min(c.tax_rate, c.fiscal.collected) : c.tax_rate;
+    case DecisionField::Military:
+    case DecisionField::DebtRepayment: break;
+  }
+  return read_decision_value(c, field);
+}
+
 } // namespace
 
 // The three strengths the columns build, political capital and the laws (P3a).
@@ -271,7 +297,9 @@ void refresh_policy_rows(gsg::ui::PlayHud& hud, const gsg::WorldState& world) {
     const double level = player ? read_decision_value(*player, k_policy_fields[i]) : 0.0;
     (void)hud.ui.set_label_text(row.value, player ? format_decision_value(level) : k_no_data);
     if (auto* bar = hud.ui.find(row.bar)) {
-      bar->level = level;
+      // Filled up to what works today; the paler part is still being built.
+      bar->level = player ? running_level(*player, k_policy_fields[i]) : level;
+      bar->ghost = player ? level : -1.0;
       bar->mark = player ? law_stop(player->government, k_policy_fields[i]) : -1.0;
     }
   }

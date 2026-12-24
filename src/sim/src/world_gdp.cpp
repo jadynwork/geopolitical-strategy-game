@@ -69,13 +69,13 @@ void WorldState::apply_gdp_day() noexcept {
       inflation = owner->inflation;
       corruption = owner->corruption;
       tax = clamp01(owner->tax_rate);
-      spend = clamp01(owner->spending_level);
+      spend = service_running(*owner, Service::PublicSpending);
       debt = clamp_low_zero(owner->debt);
-      program = (clamp01(owner->infrastructure_investment) +
-                 clamp01(owner->education_investment) +
-                 clamp01(owner->healthcare_investment) +
-                 clamp01(owner->research_spending) +
-                 clamp01(owner->agriculture_spending)) /
+      program = (service_running(*owner, Service::Infrastructure) +
+                 service_running(*owner, Service::Education) +
+                 service_running(*owner, Service::Healthcare) +
+                 service_running(*owner, Service::Research) +
+                 service_running(*owner, Service::Agriculture)) /
                 5.0;
     }
     double d_infl = 0.0;
@@ -165,9 +165,9 @@ void WorldState::apply_gdp_day() noexcept {
 
     double d_trend = 0.0;
     if (owner != nullptr) {
-      double investment = (clamp01(owner->research_spending) +
-                           clamp01(owner->education_investment) +
-                           clamp01(owner->infrastructure_investment)) /
+      double investment = (service_running(*owner, Service::Research) +
+                           service_running(*owner, Service::Education) +
+                           service_running(*owner, Service::Infrastructure)) /
                           3.0;
       if (damped) {
         const double investment_start = (start[3] + start[1] + start[0]) / 3.0;

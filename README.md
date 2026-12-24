@@ -25,7 +25,9 @@ rasterizer are written in this repo.
   The overview shows sourced figures with their source tag, graphs over time
   (population, budget, approval, treasury), a "why did this change" cash-flow
   panel, and the daily causes of unrest. Policy sliders cover every spending,
-  tax and investment lever in the simulation.
+  tax and investment lever in the simulation. Debt is always on screen, and
+  people and lenders remember your budget: tax rises and cuts cost votes, and
+  too much debt forces cuts on you.
 - **A real economy.** Population, GDP, unemployment, debt, inflation, tax
   revenue, trade and military figures come from World Bank, IMF and other open
   data. The model has a macro core (potential output, Okun, Phillips, Taylor

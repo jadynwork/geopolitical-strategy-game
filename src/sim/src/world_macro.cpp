@@ -95,8 +95,10 @@ void WorldState::apply_macro_day() noexcept {
 
     // Capital: K' = K + (I − δK)·dt with I = (s + public share · infra slider)·Y.
     const double invest_share =
-        MacroParams::k_private_investment_share +
-        MacroParams::k_public_investment_share * clamp01(country.infrastructure_investment);
+        MacroParams::k_private_investment_share *
+            (1.0 - FiscalParams::k_tax_flight * tax_burden(country)) +
+        MacroParams::k_public_investment_share *
+            service_running(country, Service::Infrastructure);
     e.investment = invest_share * totals.output;
     e.depreciation = MacroParams::k_depreciation * m.capital;
     m.capital = accumulate_capital(m.capital, e.investment, MacroParams::k_depreciation, dt);
@@ -138,7 +140,25 @@ void WorldState::apply_macro_day() noexcept {
     // deficits into borrowing in a feedback loop (see docs/ECONOMY_PLAN.md).
     // P2e: a Fiscal Rule law is a commitment of its own; its holder skips the
     // automatic brake (D-014 reopened).
-    if (m.fiscal_calibrated() && m.start_debt_ratio > 0.0 && national > 0.0 &&
+    // D-073: the player's lenders wait longer, but their cuts are real ones.
+    // The services shrink with the budget, down to a floor, and come back
+    // once debt is under the limit. In a war they hold off: lost land shrinks
+    // GDP under the same debt, and cutting then would finish the country.
+    if (country.fiscal.active) {
+      const double base = country.fiscal.cost_base;
+      if (base > 0.0 && national > 0.0) {
+        const double limit = lender_limit(country);
+        const double share = lender_share(country);
+        const double cut =
+            std::clamp(FiscalParams::k_lender_response * (e.debt_ratio - limit) / limit, 0.0,
+                       FiscalParams::k_lender_step);
+        const bool war = at_war_at(static_cast<std::size_t>(&country - countries_.data()));
+        m.cost_scale = base * (cut > 0.0 && war ? share
+                               : cut > 0.0 ? std::max(std::min(share, FiscalParams::k_lender_floor),
+                                                   share * (1.0 - cut))
+                                         : std::min(1.0, share + FiscalParams::k_lender_recover));
+      }
+    } else if (m.fiscal_calibrated() && m.start_debt_ratio > 0.0 && national > 0.0 &&
         !is_adopted(country.government, "fiscal_rule")) {
       const double drift = (e.debt_ratio - m.start_debt_ratio) / m.start_debt_ratio;
       const double cut = std::clamp(MacroParams::k_fiscal_response * drift, 0.0,

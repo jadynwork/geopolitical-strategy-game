@@ -19,6 +19,8 @@ void WorldState::apply_economy_day() noexcept {
   for (auto& country : countries_) {
     country.period = {};
     double base = 0.0;
+    double production = 0.0;
+    double developed = 0.0;
     double national_gdp = 0.0;
     double unemployment_sum = 0.0;
     double population = 0.0;
@@ -39,12 +41,23 @@ void WorldState::apply_economy_day() noexcept {
       const double effective_production =
           region.production * (0.5 + infra) * research_mult;
       base += effective_production * (1.0 - clamp01(region.unrest));
+      production += region.production;
+      developed += effective_production;
       unemployment_sum += clamp01(region.unemployment);
     }
 
+    advance_fiscal_memory(country);
+    if (country.fiscal.active && country.macro.calibrated() && production > 0.0 &&
+        developed > 0.0) {
+      const double development = developed / production;
+      if (country.fiscal.development <= 0.0) {
+        country.fiscal.development = development;
+      }
+      base *= country.fiscal.development / development;
+    }
     const double tax = clamp01(country.tax_rate);
     // income scales relative to default tax so T=0.5 preserves prior base income.
-    double income = base * (tax / EconomyParams::k_default_tax_rate);
+    double income = base * (effective_tax_rate(country) / EconomyParams::k_default_tax_rate);
     // GDP scale: national_gdp / (default_gdp * owned). Default gdp on every
     // owned region leaves income unchanged. No regions → leave income as-is.
     const double owned_d = static_cast<double>(owned);
@@ -70,26 +83,32 @@ void WorldState::apply_economy_day() noexcept {
         // Starting program spending (education, health, research, stability,
         // agriculture, energy, materials) is part of the balanced budget too,
         // so the calibrated scale holds it. D-017.
+        // The player may move sliders before the first day, so the memory
+        // holds the starting ones (D-073).
+        const auto start = [&](Service s) {
+          return country.fiscal.active ? country.fiscal.used_to[static_cast<std::size_t>(s)]
+                                       : service_slider(country, s);
+        };
         const double program_raw =
             (EconomyParams::k_placeholder_edu_invest_cost_per_region *
-                 clamp01(country.education_investment) +
+                 start(Service::Education) +
              EconomyParams::k_placeholder_health_invest_cost_per_region *
-                 clamp01(country.healthcare_investment) +
+                 start(Service::Healthcare) +
              EconomyParams::k_placeholder_research_cost_per_region *
-                 clamp01(country.research_spending) +
+                 start(Service::Research) +
              EconomyParams::k_placeholder_stability_cost_per_region *
-                 clamp01(country.stability_spending) +
+                 start(Service::Stability) +
              EconomyParams::k_placeholder_agriculture_cost_per_region *
-                 clamp01(country.agriculture_spending) +
+                 start(Service::Agriculture) +
              EconomyParams::k_placeholder_energy_cost_per_region *
-                 clamp01(country.energy_spending) +
+                 start(Service::Energy) +
              EconomyParams::k_placeholder_materials_cost_per_region *
-                 clamp01(country.materials_spending)) *
+                 start(Service::Materials)) *
             owned_d * budget_scale;
         const double raw_costs =
             (EconomyParams::k_placeholder_upkeep_per_region +
              EconomyParams::k_placeholder_public_spend_per_region *
-                 clamp01(country.spending_level)) *
+                 start(Service::PublicSpending)) *
                 owned_d * budget_scale +
             program_raw;
         // Military spending line; the supported army's upkeep equals it, so
@@ -119,6 +138,9 @@ void WorldState::apply_economy_day() noexcept {
         if (target > 0.0 && raw_neutral_income > 0.0 && raw_costs > 0.0) {
           m.revenue_scale = target / raw_neutral_income;
           m.cost_scale = cost_target / raw_costs;
+          if (country.fiscal.active) {
+            country.fiscal.cost_base = m.cost_scale;
+          }
           m.military_scale =
               raw_military > 0.0 ? military_target / (2.0 * raw_military) : m.cost_scale;
           country.treasury = MacroParams::k_starting_cash_share * national_gdp;
@@ -275,7 +297,7 @@ void WorldState::apply_economy_day() noexcept {
         budget_scale;
     country.research_level = clamp_low_zero(
         country.research_level +
-        EconomyParams::k_research_level_gain * research -
+        EconomyParams::k_research_level_gain * service_running(country, Service::Research) -
         EconomyParams::k_research_level_decay);
 
     const double stability_spend = clamp01(country.stability_spending);
@@ -463,34 +485,47 @@ void WorldState::apply_economy_day() noexcept {
     const double harsh_tax = tax - EconomyParams::k_harsh_tax_rate;
     const double tax_pressure =
         EconomyParams::k_placeholder_tax_unrest_pressure * (tax - EconomyParams::k_default_tax_rate) +
-        (harsh_tax > 0.0 ? EconomyParams::k_harsh_policy_unrest * harsh_tax : 0.0);
+        (harsh_tax > 0.0 ? EconomyParams::k_harsh_policy_unrest * harsh_tax : 0.0) +
+        FiscalParams::k_unrest_tax_rise * tax_shock(country);
 
     // Public spending: above default calms people, below default unsettles
     // them at the same rate, and cuts past the harsh limit bite harder
     // (D-018). Positive spend_relief lowers unrest.
-    const double above_spend = spend_level - EconomyParams::k_default_spending_level;
-    const double harsh_cut = EconomyParams::k_harsh_spending_level - spend_level;
+    // What people get is what runs, not what the slider asks for (D-073).
+    const double services = service_running(country, Service::PublicSpending);
+    const double above_spend = services - EconomyParams::k_default_spending_level;
+    const double harsh_cut = EconomyParams::k_harsh_spending_level - services;
     const double spend_relief =
         EconomyParams::k_placeholder_spend_unrest_relief * above_spend -
-        (harsh_cut > 0.0 ? EconomyParams::k_harsh_policy_unrest * harsh_cut : 0.0);
+        (harsh_cut > 0.0 ? EconomyParams::k_harsh_policy_unrest * harsh_cut : 0.0) -
+        FiscalParams::k_unrest_service_cut * service_cut(country);
 
-    const double infra_gain = EconomyParams::k_placeholder_infra_invest_gain * invest;
-    const double edu_gain = EconomyParams::k_placeholder_edu_invest_gain * educate;
+    const double infra_gain = EconomyParams::k_placeholder_infra_invest_gain *
+                              service_running(country, Service::Infrastructure);
+    const double edu_gain = EconomyParams::k_placeholder_edu_invest_gain *
+                            service_running(country, Service::Education);
     const double research_gain =
-        EconomyParams::k_placeholder_research_education_gain * research;
+        EconomyParams::k_placeholder_research_education_gain *
+        service_running(country, Service::Research);
     const double health_gain =
-        EconomyParams::k_placeholder_health_invest_gain * health_invest;
+        EconomyParams::k_placeholder_health_invest_gain *
+        service_running(country, Service::Healthcare);
     const double anti_reduction =
-        EconomyParams::k_placeholder_anti_corruption_reduction * anti;
+        EconomyParams::k_placeholder_anti_corruption_reduction *
+        service_running(country, Service::AntiCorruption);
     country.corruption = clamp01(country.corruption - anti_reduction);
     const double police_reduction =
-        EconomyParams::k_placeholder_policing_crime_reduction * police;
+        EconomyParams::k_placeholder_policing_crime_reduction *
+        service_running(country, Service::Policing);
     const double police_unrest_reduction =
-        EconomyParams::k_placeholder_policing_unrest_reduction * police;
+        EconomyParams::k_placeholder_policing_unrest_reduction *
+        service_running(country, Service::Policing);
     const double welfare_reduction =
-        EconomyParams::k_placeholder_welfare_unemployment_reduction * welfare;
+        EconomyParams::k_placeholder_welfare_unemployment_reduction *
+        service_running(country, Service::Welfare);
     const double stability_reduction =
-        EconomyParams::k_placeholder_stability_unrest_reduction * stability_spend;
+        EconomyParams::k_placeholder_stability_unrest_reduction *
+        service_running(country, Service::Stability);
     const double research_for_output = clamp_low_zero(country.research_level);
     const double deterrence = military_deterrence(country);
     const double projection = military_power_projection(country);
@@ -552,15 +587,15 @@ void WorldState::apply_economy_day() noexcept {
       }
       const double food_gain = resource_spend_gain(
           region.population, region.production, infra_for_output, research_for_output,
-          agriculture, EconomyParams::k_food_consumption_per_population,
+          service_running(country, Service::Agriculture), EconomyParams::k_food_consumption_per_population,
           EconomyParams::k_placeholder_agriculture_food_gain);
       const double energy_gain = resource_spend_gain(
           region.population, region.production, infra_for_output, research_for_output,
-          energy_spend, EconomyParams::k_energy_consumption_per_population,
+          service_running(country, Service::Energy), EconomyParams::k_energy_consumption_per_population,
           EconomyParams::k_placeholder_energy_stock_gain);
       const double materials_gain = resource_spend_gain(
           region.population, region.production, infra_for_output, research_for_output,
-          materials_spend, EconomyParams::k_materials_consumption_per_population,
+          service_running(country, Service::Materials), EconomyParams::k_materials_consumption_per_population,
           EconomyParams::k_placeholder_materials_stock_gain);
       region.food = clamp_low_zero(region.food + food_gain);
       region.energy = clamp_low_zero(region.energy + energy_gain);

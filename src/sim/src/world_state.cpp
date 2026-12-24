@@ -369,6 +369,7 @@ bool WorldState::set_player_country(std::string_view id_or_iso2) noexcept {
   for (const auto& c : countries_) {
     if (iequals(c.id, id_or_iso2) || iequals(c.iso2, id_or_iso2)) {
       player_country_id_ = c.id;
+      keep_fiscal_memory();
       return true;
     }
   }
@@ -521,6 +522,16 @@ bool WorldState::set_debt_repayment(std::string_view country_id, double level) n
   return true;
 }
 
+void WorldState::keep_fiscal_memory() noexcept {
+  for (auto& c : countries_) {
+    if (c.id != player_country_id_) {
+      c.fiscal = {};
+    } else if (c.inertia.seeded && !c.fiscal.active) {
+      // Placeholder worlds without a seeded start keep the plain sliders.
+      start_fiscal_memory(c);
+    }
+  }
+}
 
 void WorldState::advance_day(DeterministicRng& rng) noexcept {
   for (auto& country : countries_) {
@@ -536,6 +547,7 @@ void WorldState::advance_day(DeterministicRng& rng) noexcept {
     region.unrest = clamp01(region.unrest + delta);
     note_unrest(region, UnrestCause::Noise, before);
   }
+  keep_fiscal_memory();
   apply_laws_day();
   apply_politics_day(*this);
   apply_macro_day();

@@ -87,8 +87,9 @@ constexpr std::array<double RegionState::*, k_goods_count> k_stock{
       (1.0 - EconomyParams::k_shortage_output_cut * (1.0 - resource_input_coverage(region)));
   const PerGood use = region_use(region);
   const PerGood sites = site_factor(forces, region.id);
-  const PerGood programs{clamp01(owner.agriculture_spending), clamp01(owner.energy_spending),
-                         clamp01(owner.materials_spending)};
+  const PerGood programs{service_running(owner, Service::Agriculture),
+                         service_running(owner, Service::Energy),
+                         service_running(owner, Service::Materials)};
   for (std::size_t g = 0; g < k_goods_count; ++g) {
     out[g] = use[g] * region.goods_yield[g] * common * sites[g] *
              (1.0 + GoodsParams::k_program_output * programs[g]);
