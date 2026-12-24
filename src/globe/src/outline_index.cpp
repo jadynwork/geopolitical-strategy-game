@@ -11,6 +11,12 @@ namespace {
 constexpr std::size_t k_stretch_edges = 64;
 constexpr int k_rows = 180;
 constexpr int k_columns = 360;
+constexpr double k_km_per_deg = 111.2;
+
+/// Km in a degree of longitude. Not zero at the poles, so it can divide.
+[[nodiscard]] double km_per_lon(double lat) {
+  return k_km_per_deg * std::max(0.05, std::cos(lat * 0.017453292519943295));
+}
 
 [[nodiscard]] int row_of(double lat) {
   return std::clamp(static_cast<int>(std::floor(lat + 90.0)), 0, k_rows - 1);
@@ -29,11 +35,21 @@ OutlineIndex::OutlineIndex(const Outlines& outlines) {
     for (const auto& ring : outline) stretches += ring.points.size() / k_stretch_edges + 1;
   }
   ids_.reserve(outlines.size());
+  sizes_.reserve(outlines.size());
   rings_.reserve(rings);
   stretches_.reserve(stretches);
   for (const auto& [id, outline] : outlines) {
+    const std::size_t first = rings_.size();
     for (const auto& ring : outline) add(ring.points, static_cast<std::uint32_t>(ids_.size()));
     ids_.push_back(id);
+    double size = 0.0;
+    for (std::size_t r = first; r < rings_.size(); ++r) {
+      const Ring& ring = rings_[r];
+      size = std::max(size, std::sqrt((ring.north - ring.south) * k_km_per_deg *
+                                      (ring.east - ring.west) *
+                                      km_per_lon(0.5 * (ring.south + ring.north))));
+    }
+    sizes_.push_back(size);
   }
   build_cells();
 }
@@ -151,17 +167,14 @@ std::vector<std::string_view> OutlineIndex::at(double latitude_deg, double longi
 }
 
 std::optional<OutlineIndex::Near> OutlineIndex::small_near(double latitude_deg, double longitude_deg,
-                                                           double reach_km) const {
+                                                           double reach_km, double size_km) const {
   if (!std::isfinite(latitude_deg) || !std::isfinite(longitude_deg) || !(reach_km > 0.0)) return {};
-  constexpr double k_km_per_deg = 111.2;
   constexpr double k_max_reach_km = 300.0;
-  /// A ring this many times longer than the reach is easy to hit all the same.
-  constexpr double k_long = 3.0;
   const double reach = std::min(reach_km, k_max_reach_km);
   const double lat = latitude_deg;
   const double lon = longitude_deg - 360.0 * std::floor((longitude_deg + 180.0) / 360.0);
-  const double km_per_lon = k_km_per_deg * std::max(0.05, std::cos(lat * 0.017453292519943295));
-  const double reach_lon = std::min(179.0, reach / km_per_lon);
+  const double lon_km = km_per_lon(lat);
+  const double reach_lon = std::min(179.0, reach / lon_km);
   const auto lon_apart = [&](double other) {
     const double d = std::abs(other - lon);
     return std::min(d, 360.0 - d);
@@ -178,13 +191,13 @@ std::optional<OutlineIndex::Near> OutlineIndex::small_near(double latitude_deg, 
       const std::size_t cell = static_cast<std::size_t>(y) * k_columns + static_cast<std::size_t>(x);
       for (std::size_t k = cell_start_[cell]; k < cell_start_[cell + 1]; ++k) {
         const Ring& ring = rings_[cell_rings_[k]];
+        if (sizes_[ring.place] > size_km) continue;
         const double high = (ring.north - ring.south) * k_km_per_deg;
-        const double wide = (ring.east - ring.west) * km_per_lon;
-        if (std::min(high, wide) > reach || std::max(high, wide) > k_long * reach) continue;
+        const double wide = (ring.east - ring.west) * lon_km;
         const double mid_lat = 0.5 * (ring.south + ring.north);
         const double mid_lon = 0.5 * (ring.west + ring.east);
         const double dy = std::abs(mid_lat - lat) * k_km_per_deg;
-        const double dx = lon_apart(mid_lon) * km_per_lon;
+        const double dx = lon_apart(mid_lon) * lon_km;
         // To the box first. In several boxes at once, the nearest middle counts.
         const std::pair<double, double> away{
             std::hypot(std::max(0.0, dx - 0.5 * wide), std::max(0.0, dy - 0.5 * high)),

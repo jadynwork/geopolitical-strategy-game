@@ -38,11 +38,12 @@ public:
     double latitude_deg = 0.0;
     double longitude_deg = 0.0;
   };
-  /// The nearest ring within `reach_km` of a point, among those so small that
-  /// a pointer with this reach can hardly hit them: an island seen from far
-  /// away. Goes by the rings' boxes. Empty when there is none.
+  /// The nearest place within `reach_km` of a point, among those whose largest
+  /// ring is at most `size_km` across. A place with a larger ring can be hit
+  /// there, so its islets do not count. Goes by the rings' boxes. Empty when
+  /// there is none.
   [[nodiscard]] std::optional<Near> small_near(double latitude_deg, double longitude_deg,
-                                               double reach_km) const;
+                                               double reach_km, double size_km) const;
 
 private:
   struct Ring {
@@ -66,6 +67,7 @@ private:
   [[nodiscard]] bool around(const Ring& ring, double lat, double lon) const;
 
   std::vector<std::string_view> ids_;
+  std::vector<double> sizes_; // of each place's largest ring, in km across
   std::vector<Ring> rings_; // place by place
   std::vector<Stretch> stretches_;
   /// The rings whose box touches each 1 by 1 degree cell: those of cell c are

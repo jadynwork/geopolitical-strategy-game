@@ -44,10 +44,10 @@ public:
     double latitude_deg = 0.0;
     double longitude_deg = 0.0;
   };
-  /// What a pointer with some reach means at a point: the place there, or
-  /// where that is water, a nearby island too small to hit, with the spot moved
-  /// onto it.
-  [[nodiscard]] Pick pick(double latitude_deg, double longitude_deg, double reach_km) const;
+  /// What a click at a point means when a pixel is `pixel_km` wide: the place
+  /// there, or where that is water, one a few pixels away that is all too small
+  /// to hit, with the spot moved onto it.
+  [[nodiscard]] Pick pick(double latitude_deg, double longitude_deg, double pixel_km) const;
 
 private:
   struct Region {
