@@ -985,8 +985,8 @@ the second.
 - **Names** come from what the design is best at ("Hammer 2" is a firepower
   tank), so a name says something at a glance.
 - **AI countries** develop a design for the vehicle they use most when research
-  opens a generation they have none in, and equip their best company with it.
-  Each one builds for firepower or for armor and gives up speed for it.
+  opens a generation they have none in, and equip their best company with it. Spare
+  sets, built or bought, go to the other companies. Each one builds for firepower or for armor and gives up speed for it.
 
 **How it is stored.** A design's id says everything about it
 (`USA:tank:3:532:2`), so depots, refits, licences and the market take it like any
