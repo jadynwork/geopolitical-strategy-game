@@ -419,8 +419,11 @@ GSG_TEST(market_ai_countries_buy_equipment) {
   auto world = make_arms_world();
   world.find_country("ccc")->treasury = 1.0e12;
   run_market_to(world, 200);
-  GSG_EXPECT(gsg::arsenal_sets(world, "ccc", k_item) > 0);
-  // It has what its best company needs, so it stops there.
+  GSG_EXPECT(gsg::arsenal_sets(world, "ccc", k_item) == 3);
+  // The next visit is for its second company, and then it has all it needs.
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", k_item) == 2);
+  run_market_to(world, 400);
+  GSG_EXPECT(gsg::arsenal_sets(world, "ccc", k_item) == 5);
   GSG_EXPECT(gsg::sets_wanted(world, "ccc", k_item) == 0);
   // Nobody orders for the player.
   GSG_EXPECT(gsg::equipment_held(world, "aaa", k_item) == 0);
@@ -515,7 +518,7 @@ GSG_TEST(market_ai_countries_buy_the_better_design) {
     if (c.owner == "ccc") c.units[static_cast<std::size_t>(gsg::UnitKind::Tank)] = 2;
   }
   run_market_to(world, 400);
-  GSG_EXPECT(gsg::arsenal_sets(world, "ccc", id) == 2);
+  GSG_EXPECT(gsg::arsenal_sets(world, "ccc", id) == 4); // two companies of two
   // With those in its depot it wants no ordinary ones as well, and no design
   // that is hardly better.
   GSG_EXPECT(gsg::sets_wanted(world, "ccc", "modern_tanks") == 0);
@@ -523,12 +526,29 @@ GSG_TEST(market_ai_countries_buy_the_better_design) {
   GSG_EXPECT(gsg::sets_wanted(world, "ccc", close.id) == 0);
   // A company with ordinary modern sets still wants a clearly better design.
   const auto better = gsg::design_spec("bbb", {gsg::UnitKind::Tank, gsg::k_generation_modern, 5, 4, 1}, 3);
-  gsg::take_from_arsenal(world, "ccc", id, 2);
+  gsg::take_from_arsenal(world, "ccc", id, 4);
   for (auto& c : companies) {
     if (c.owner == "ccc") c.gear[static_cast<std::size_t>(gsg::UnitKind::Tank)] = "modern_tanks";
   }
   GSG_EXPECT(gsg::sets_wanted(world, "ccc", id) == 0);
   GSG_EXPECT(gsg::sets_wanted(world, "ccc", better.id) == 2);
+}
+
+GSG_TEST(market_ai_countries_shop_for_every_company) {
+  auto world = make_arms_world();
+  world.find_country("ccc")->treasury = 1.0e12;
+  // Its best company is infantry; the tanks are with a green one.
+  const auto tanks = add_company(world, "ccc", gsg::UnitKind::Tank, 3);
+  world.forces().find_company(tanks)->experience = 0.0;
+  const auto id = add_design(world, "bbb", gsg::UnitKind::Tank);
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", id) == 3);
+  GSG_EXPECT(gsg::order_gear(world, "bbb", "ccc", id));
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", id) == 0);
+  // A company uses one type: too few of another don't make up the number.
+  world.market().orders.clear();
+  GSG_EXPECT(gsg::add_to_arsenal(world, "ccc", id, 2));
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", "modern_tanks") == 3);
+  GSG_EXPECT(gsg::sets_wanted(world, "ccc", id) == 1);
 }
 
 // ------------------------------------------------- no free money
