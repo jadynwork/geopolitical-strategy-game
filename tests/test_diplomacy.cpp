@@ -223,6 +223,9 @@ GSG_TEST(goods_sent_back_and_forth_win_nobody_over) {
   GSG_EXPECT(gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::SellFood).done);
   GSG_EXPECT(std::fabs(world.relation_between("aaa", "bbb") -
                        gsg::DiplomacyParams::k_deal_relation_bonus) < 1e-12);
+  // With stores that hold more than a seller keeps, goods can go round and round.
+  const double target = gsg::DiplomacyParams::k_deal_buyer_target_days;
+  gsg::DiplomacyParams::k_deal_buyer_target_days = 120.0;
   // Two well stocked ones can trade the same goods all day and stay strangers,
   // and neither makes money on it.
   world = make_world(/*a_days=*/110.0, /*b_days=*/70.0);
@@ -232,6 +235,7 @@ GSG_TEST(goods_sent_back_and_forth_win_nobody_over) {
     deals += gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::SellFood).done;
     deals += gsg::perform_diplomacy(world, "aaa", "bbb", DiploAction::BuyFood).done;
   }
+  gsg::DiplomacyParams::k_deal_buyer_target_days = target;
   GSG_EXPECT(deals == 40);
   GSG_EXPECT(world.relation_between("aaa", "bbb") == 0.0);
   GSG_EXPECT(std::fabs(world.countries()[0].treasury - before) < 1e-6);
