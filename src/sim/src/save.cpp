@@ -197,7 +197,7 @@ void read_uprisings(const std::unordered_map<std::string, std::string>& map, For
     e.day = parse_u64(what[0], "uprising event");
     const auto kind = parse_u64(what[1], "uprising event");
     const auto cause = parse_u64(what[2], "uprising event");
-    if (kind > static_cast<std::uint64_t>(UprisingEventKind::Seceded) ||
+    if (kind > static_cast<std::uint64_t>(UprisingEventKind::Overthrown) ||
         cause > k_unrest_cause_count) {
       throw SaveError("uprising event out of range");
     }

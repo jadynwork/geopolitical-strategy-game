@@ -1,4 +1,5 @@
 // Unrest stages, rebellion, secession and breakaway countries.
+#include "gsg/sim/politics.hpp"
 #include "gsg/sim/settlement.hpp"
 #include "gsg/sim/world_state.hpp"
 #include "world_state_detail.hpp"
@@ -480,8 +481,9 @@ void WorldState::apply_rebellion_day() noexcept {
     // became 85 countries in three years). Such a country in full rebellion
     // gets a change of government instead of dissolving (gameplay call): the
     // new government takes a default approval mandate and the revolt ends.
-    // Approval and the rebellion flags are the only state this touches, so
-    // save format and daily work are unchanged.
+    // Falling to rebels costs what a lost election does (D-040): political
+    // capital and two years of slow capital. Without that, losing the whole
+    // country was a free way back to a decent approval.
     std::size_t owned = 0;
     for (const auto& r : regions_) {
       if (r.country == parent_id) {
@@ -492,7 +494,11 @@ void WorldState::apply_rebellion_day() noexcept {
       CountryState* ruler = find_country(parent_id);
       if (ruler != nullptr) {
         ruler->approval = EconomyParams::k_default_approval;
+        ruler->government.political_capital = 0.0;
+        ruler->politics.opposition_days =
+            static_cast<std::uint32_t>(std::lround(PoliticsParams::k_opposition_days));
       }
+      note_overthrow(*this, parent_id);
       for (auto& r : regions_) {
         if (r.country != parent_id) {
           continue;

@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <optional>
+#include <utility>
 
 namespace gsg::tactical {
 
@@ -356,42 +358,95 @@ void Battle::spawn_forces() {
       UnitRole::Lead,     UnitRole::Heavy,    UnitRole::Medic,
       UnitRole::Marksman, UnitRole::Assault,  UnitRole::Rifleman,
       UnitRole::Rifleman, UnitRole::AntiTank, UnitRole::Vehicle};
-  std::vector<SquadMember> squad = mine.lead_squad;
   // A company whose units are known brings what it has (fix log item 6):
   // no rocket team without anti-tank teams, no marksman without recon, and
   // its vehicle is a tank when it has tanks but no IFVs.
   const bool mine_mix = mine.mix.known();
   const bool lead_tank = mine_mix && mine.mix.tank > 0 && mine.mix.mechanized == 0;
-  if (squad.empty()) {
-    const int base = pick.range(0, 23);
-    int slot = 0;
-    for (UnitRole role : k_default_roles) {
-      ++slot;
-      if (role == UnitRole::Vehicle && mine.vehicles <= 0) {
-        continue;
-      }
-      if (mine_mix && role == UnitRole::AntiTank && mine.mix.antitank <= 0) {
-        role = UnitRole::Rifleman;
-      }
-      if (mine_mix && role == UnitRole::Marksman && mine.mix.recon <= 0) {
-        role = UnitRole::Rifleman;
-      }
-      SquadMember m;
-      m.role = role;
-      m.experience01 = std::clamp(mine.experience01, 0.f, 1.f);
-      if (role == UnitRole::Vehicle) {
-        m.name = mine.company_id.empty() ? "TECHNICAL"
-                 : lead_tank ? "T-72 TANK"
-                 : arid_terrain(setup_.terrain) ? "BTR-60 APC" : "BMP-2 IFV";
-      } else {
-        m.name = std::string(rank_for(role, slot)) + " " +
-                 k_surnames[(base + slot * 7) % 24];
-      }
-      squad.push_back(m);
+  // Whoever came through the last battle fights again, with their wounds and
+  // experience. The company fills the places of the dead, as far as it has
+  // the men: a full squad from 56, four from a company worn down to 28.
+  struct Slot {
+    UnitRole role;
+    int number;
+    std::optional<SquadMember> who;
+  };
+  std::vector<Slot> slots;
+  int number = 0;
+  for (UnitRole role : k_default_roles) {
+    ++number;
+    if (role == UnitRole::Vehicle && mine.vehicles <= 0) {
+      continue;
+    }
+    if (mine_mix && role == UnitRole::AntiTank && mine.mix.antitank <= 0) {
+      role = UnitRole::Rifleman;
+    }
+    if (mine_mix && role == UnitRole::Marksman && mine.mix.recon <= 0) {
+      role = UnitRole::Rifleman;
+    }
+    slots.push_back({role, number, std::nullopt});
+  }
+  std::vector<SquadMember> veterans = mine.lead_squad;
+  auto seat = [&](Slot& slot, auto suits) {
+    const auto it = std::find_if(veterans.begin(), veterans.end(), suits);
+    if (!slot.who && it != veterans.end()) {
+      slot.who = std::move(*it);
+      veterans.erase(it);
+    }
+  };
+  for (Slot& slot : slots) {
+    seat(slot, [&](const SquadMember& m) { return m.role == slot.role; });
+  }
+  // Then those whose own job the company no longer has.
+  for (Slot& slot : slots) {
+    if (slot.role != UnitRole::Vehicle) {
+      seat(slot, [](const SquadMember& m) { return m.role != UnitRole::Vehicle; });
     }
   }
-  if (squad.size() > 10) {
-    squad.resize(10);
+  auto taken_name = [&](const std::string& surname) {
+    return std::any_of(slots.begin(), slots.end(), [&](const Slot& o) {
+      return o.who && o.who->name.substr(o.who->name.rfind(' ') + 1) == surname;
+    });
+  };
+  const int base = pick.range(0, 23);
+  const int room = std::clamp(mine.troops / 7, 4, 8);
+  int soldiers = static_cast<int>(std::count_if(slots.begin(), slots.end(), [](const Slot& o) {
+    return o.who && o.who->role != UnitRole::Vehicle;
+  }));
+  auto recruit = [&](Slot& slot) {
+    if (slot.who || (slot.role != UnitRole::Vehicle && soldiers++ >= room)) {
+      return;
+    }
+    SquadMember m;
+    m.role = slot.role;
+    m.experience01 = std::clamp(mine.experience01, 0.f, 1.f);
+    if (slot.role == UnitRole::Vehicle) {
+      m.name = mine.company_id.empty() ? "TECHNICAL"
+               : lead_tank ? "T-72 TANK"
+               : arid_terrain(setup_.terrain) ? "BTR-60 APC" : "BMP-2 IFV";
+    } else {
+      int n = base + slot.number * 7;
+      while (taken_name(k_surnames[n % 24])) {
+        ++n;  // 24 names for 9 places: always one free
+      }
+      m.name = std::string(rank_for(slot.role, slot.number)) + " " + k_surnames[n % 24];
+    }
+    slot.who = std::move(m);
+  };
+  // The specialists' places first.
+  for (Slot& slot : slots) {
+    if (slot.role != UnitRole::Rifleman) {
+      recruit(slot);
+    }
+  }
+  for (Slot& slot : slots) {
+    recruit(slot);
+  }
+  std::vector<SquadMember> squad;
+  for (Slot& slot : slots) {
+    if (slot.who) {
+      squad.push_back(std::move(*slot.who));
+    }
   }
   const float q_mine = std::clamp(mine.quality01, 0.f, 1.f);
   const float q_theirs = std::clamp(theirs.quality01, 0.f, 1.f);

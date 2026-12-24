@@ -517,21 +517,40 @@ void test_battle_feedback() {
     CHECK(m.health01 > 0.f && m.health01 <= 1.f);
     CHECK(m.experience01 > 0.f);  // every survivor learned something
   }
-  // Fed back, the same squad walks into the next battle: same names, wounds
-  // and experience carried.
+  // Fed back, the survivors walk into the next battle: same names, wounds
+  // and experience carried. The company fills the places of the dead.
   EngagementSetup next = make_sample_setup(12);
-  next.attacker.lead_squad = r.lead_squad;
-  const Battle b{next};
-  const auto squad = b.player_squad();
-  CHECK(squad.size() == r.lead_squad.size());
-  for (std::size_t i = 0; i < squad.size() && i < r.lead_squad.size(); ++i) {
-    const Unit* u = b.unit(squad[i]);
-    CHECK(u != nullptr && u->name == r.lead_squad[i].name);
-    CHECK(u != nullptr && u->experience01 == r.lead_squad[i].experience01);
-    if (r.lead_squad[i].health01 < 1.f) {
-      CHECK(u != nullptr && u->hp < u->max_hp);
+  const std::size_t full = Battle{next}.player_squad().size();
+  for (const std::size_t left : {r.lead_squad.size(), std::size_t{3}, std::size_t{1}}) {
+    next.attacker.lead_squad = r.lead_squad;
+    next.attacker.lead_squad.resize(std::min(left, r.lead_squad.size()));
+    const Battle b{next};
+    const auto squad = b.player_squad();
+    CHECK(squad.size() == full);
+    std::vector<std::string> names;
+    for (const int id : squad) {
+      names.push_back(b.unit(id)->name);
     }
+    for (const auto& m : next.attacker.lead_squad) {
+      const auto it = std::find(names.begin(), names.end(), m.name);
+      CHECK(it != names.end());
+      if (it == names.end()) {
+        continue;
+      }
+      const Unit* u = b.unit(squad[static_cast<std::size_t>(it - names.begin())]);
+      CHECK(u->role == m.role && u->experience01 == m.experience01);
+      if (m.health01 < 1.f) {
+        CHECK(u->hp < u->max_hp);
+      }
+    }
+    std::sort(names.begin(), names.end());
+    CHECK(std::adjacent_find(names.begin(), names.end()) == names.end());
   }
+  // A company worn down to a platoon cannot fill it.
+  next.attacker.lead_squad.clear();
+  next.attacker.troops = 30;
+  next.attacker.vehicles = 0;
+  CHECK(Battle{next}.player_squad().size() == 4);
 }
 
 /// D-056: against dug-in rebels a veteran company has a clear edge over a

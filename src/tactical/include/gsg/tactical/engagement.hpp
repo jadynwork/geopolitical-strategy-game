@@ -65,7 +65,9 @@ struct ForceDesc {
   int vehicles = 2;          ///< armoured / technical vehicles
   float quality01 = 0.5f;    ///< training x equipment (aim, armour)
   float morale01 = 0.7f;     ///< how long before the side breaks
-  /// Optional named lead squad (8-10). Generated from the seed if empty.
+  /// The named lead squad's survivors from its last battle (may be empty).
+  /// The battle fills the open places from the company, up to a full squad if
+  /// it has the men.
   std::vector<SquadMember> lead_squad;
   /// The company's units by type (fix log item 6). All zero = unknown: the
   /// battle uses its generic rifle mix. Rifle platoons field riflemen and

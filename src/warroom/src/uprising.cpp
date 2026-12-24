@@ -20,8 +20,9 @@ namespace {
   return out;
 }
 
-/// The player's company that can reach `region` in the fewest steps, and
-/// whether one is already there or on its way.
+/// The player's company that can reach `region` in the fewest steps, one at
+/// half strength or more if there is any, and whether one is already there or
+/// on its way.
 struct Relief {
   std::uint32_t company = 0;
   bool there = false;
@@ -30,6 +31,7 @@ struct Relief {
 [[nodiscard]] Relief find_relief(const WorldState& world, const std::string& region) {
   Relief out;
   std::size_t best = std::numeric_limits<std::size_t>::max();
+  bool best_fit = false;
   const auto& player = world.player_country();
   for (const auto& c : world.forces().companies()) {
     if (c.owner != player || c.troops <= 0) continue;
@@ -47,8 +49,10 @@ struct Relief {
       continue;
     }
     const auto path = find_path(world, player, c.region, region);
-    if (!path.empty() && path.size() < best) {
+    const bool fit = c.strength01() >= 0.5;
+    if (!path.empty() && (fit != best_fit ? fit : path.size() < best)) {
       best = path.size();
+      best_fit = fit;
       out.company = c.id;
     }
   }
@@ -145,7 +149,11 @@ void WarRoom::paint_uprising(draw::Image& image, const WorldState& world, const 
     const auto* c = world.forces().find_company(relief.company);
     v.action = "Send the nearest company";
     v.action_id = k_send_relief;
-    v.action_note = c != nullptr ? c->name + " from " + region_name(world, c->region) : std::string{};
+    if (c != nullptr) {
+      v.action_note = c->strength01() < 0.5
+                          ? c->name + ", down to " + std::to_string(c->troops) + " men"
+                          : c->name + " from " + region_name(world, c->region);
+    }
   } else {
     v.action = "No company is free to send";
   }
@@ -209,6 +217,7 @@ std::vector<tacmap::NewsRow> uprising_news(const WorldState& world, std::size_t 
       row.text = where + " revolt has faded";
       break;
     case UprisingEventKind::Seceded: row.text = where + " broke away"; break;
+    case UprisingEventKind::Overthrown: row.text = "Rebels overthrew the government"; break;
     }
     rows.push_back(std::move(row));
   }
