@@ -369,6 +369,33 @@ void test_uprising_card_sends_the_nearest_company() {
   EXPECT(!w.forces().engagements().empty() && !w.forces().engagements().front().place.empty());
 }
 
+void test_relief_is_not_a_worn_out_company() {
+  auto w = make_world();
+  const auto worn = gsg::purchase_company(w, "aaa", "aaa_cap", {3, 0, 0, 0, 0, 0}).company;
+  const auto fit = gsg::purchase_company(w, "aaa", "aaa_cap", {3, 0, 0, 0, 0, 0}).company;
+  for (const auto id : {worn, fit}) w.forces().find_company(id)->training_days = 0;
+  w.forces().find_company(worn)->troops = 20;
+  for (auto& region : w.regions()) {
+    if (region.id != "aaa_2") continue;
+    region.unrest = 0.9;
+    region.rebelling = true;
+    region.rebelling_days = 1;
+    region.rebel_strength = 0.2;
+  }
+  gsg::apply_civil_war_day(w);
+  gsg::warroom::WarRoom room;
+  gsg::draw::Image img(1600, 900, {0, 0, 0, 0});
+  for (int y = 140; y < 780 && w.forces().find_company(fit)->path.empty(); y += 12) {
+    room.set_focus_region("aaa_2");
+    gsg::draw::Image scratch = img;
+    room.paint(scratch, w, projector(), 0.f);
+    (void)room.on_click(w, 1400, y, "");
+    if (!w.forces().find_company(worn)->path.empty()) break;
+  }
+  EXPECT(!w.forces().find_company(fit)->path.empty());
+  EXPECT(w.forces().find_company(worn)->path.empty());
+}
+
 void test_crowded_towns_are_moved_apart() {
   std::vector<gsg::tacmap::TownMarker> towns(4);
   for (auto& t : towns) t.at = {100.f, 100.f};
@@ -397,6 +424,7 @@ int main() {
   test_engagement_waits_and_auto_resolves();
   test_manual_fight_is_handed_to_caller();
   test_uprising_card_sends_the_nearest_company();
+  test_relief_is_not_a_worn_out_company();
   test_crowded_towns_are_moved_apart();
   if (g_failed) {
     std::fprintf(stderr, "%d expectation(s) failed\n", g_failed);
