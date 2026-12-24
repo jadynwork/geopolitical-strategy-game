@@ -125,7 +125,10 @@ bool refresh_budget_notice(gsg::ui::PlayHud& hud, const gsg::WorldState& world) 
     return true;
   }
   if (const double share = gsg::lender_share(*c); share < k_cut_shown) {
-    gsg::ui::set_notice(hud, "Debt is too high: lenders cut services to " + format_percent(share),
+    const bool army = world.forces().summary_of(c->id).unpaid01 > 0.0;
+    gsg::ui::set_notice(hud,
+                        std::string("Debt is too high: lenders cut services ") +
+                            (army ? "and army pay " : "") + "to " + format_percent(share),
                         TextStyle::Bad);
     return true;
   }

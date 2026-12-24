@@ -585,6 +585,10 @@ struct ForcesParams {
   /// Daily morale recovery toward k_rest_morale out of combat.
   static inline double k_morale_recovery = 0.01;
   static inline double k_rest_morale = 0.7;
+  /// Morale lost a day by an army that gets no pay at all, less in proportion
+  /// when part of it is paid. With the recovery above, morale settles as many
+  /// points under its rest as the pay is short.
+  static inline double k_unpaid_morale = 0.01;
   /// Soldiers per regional garrison at readiness 1.
   static inline double k_garrison_troops = 120.0;
   /// Companies an AI country keeps at peace, and the most it raises at war:
@@ -750,6 +754,7 @@ struct CountryForcesSummary {
   double resource_revenue_musd_year{0.0};
   double last_resource_income{0.0}; // treasury units, latest day
   double last_upkeep{0.0};          // treasury units, latest day
+  double unpaid01{0.0};             // share of that day's bill nobody lent for
 };
 
 class ForcesState {

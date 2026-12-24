@@ -430,6 +430,7 @@ std::vector<ButtonHit> paint_company_panel(draw::Image& image, RectF a, const Co
   std::string hint = v.hint;
   const float after = put_rank(cv, v.rank, x, y, k_px_body);
   if (v.favored) draw_glyph(cv, Glyph::Star, {after + 16.f, y + line(k_px_body) * 0.5f}, 16.f, k_gold);
+  put_right(cv, v.morale, right, y, k_px_body, v.morale_color);
   y += line(k_px_body) + 6.f;
   bar(cv, {x, y, w, 7.f}, v.progress01, rank_color(v.rank.level));
   y += 7.f + 4.f;

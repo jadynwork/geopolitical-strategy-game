@@ -897,6 +897,11 @@ void test_budget(gsg::WorldState world) {
   expect(refresh_budget_notice(hud, world) &&
              text(hud.notice_label) == "Debt is too high: lenders cut services to 80%",
          "forced cuts are on the tag: " + text(hud.notice_label));
+  world.forces().summaries()[c->id].unpaid01 = 0.2;
+  expect(refresh_budget_notice(hud, world) &&
+             text(hud.notice_label) == "Debt is too high: lenders cut services and army pay to 80%",
+         "and so is the army's missing pay: " + text(hud.notice_label));
+  world.forces().summaries()[c->id].unpaid01 = 0.0;
   const auto held = budget_trouble(world);
   world.push_politics_event({day, c->id, gsg::PoliticsEventKind::ElectionLost, 0.3, true});
   expect(budget_needs_player(world, day, held, lenders), "so does a lost vote");

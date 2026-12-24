@@ -426,6 +426,7 @@ std::vector<TuningEntry> build() {
       {"ForcesParams.k_ai_depot_supply", &ForcesParams::k_ai_depot_supply},
       {"ForcesParams.k_refit_supply", &ForcesParams::k_refit_supply},
       {"ForcesParams.k_supply_morale", &ForcesParams::k_supply_morale},
+      {"ForcesParams.k_unpaid_morale", &ForcesParams::k_unpaid_morale},
       {"ForcesParams.k_attrition_supply", &ForcesParams::k_attrition_supply},
       {"ForcesParams.k_supply_attrition_per_day", &ForcesParams::k_supply_attrition_per_day},
       {"ForcesParams.k_food_per_soldier_day", &ForcesParams::k_food_per_soldier_day},

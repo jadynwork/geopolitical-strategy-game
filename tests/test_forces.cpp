@@ -1,6 +1,7 @@
 #include "gsg/data/loader.hpp"
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/equipment.hpp"
+#include "gsg/sim/fiscal.hpp"
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/save.hpp"
 #include "gsg/sim/settlement.hpp"
@@ -290,6 +291,41 @@ GSG_TEST(forces_upkeep_is_charged_daily) {
   GSG_EXPECT(w.find_country("aaa")->treasury < before);
   GSG_EXPECT(w.forces().summary_of("aaa").companies == 1);
   GSG_EXPECT(w.forces().summary_of("aaa").troops == 120);
+}
+
+GSG_TEST(forces_pay_is_only_short_when_lenders_cut) {
+  auto w = make_world();
+  (void)gsg::purchase_company(w, "aaa", "aaa_cap", units(4));
+  auto& c = *w.find_country("aaa");
+  c.fiscal.active = true;
+  c.fiscal.cost_base = c.macro.cost_scale = 1.0;
+  // Days as the economy leaves them: what was owed is borrowed, no cash.
+  const auto broke = [&](int days) {
+    for (int i = 0; i < days; ++i) {
+      c.treasury = 0.0;
+      gsg::apply_forces_day(w);
+    }
+    return w.forces().companies().front().morale;
+  };
+  const double rest = gsg::ForcesParams::k_rest_morale;
+  GSG_EXPECT(std::abs(broke(300) - rest) < 1e-9); // loans pay the army
+  const double bill = -c.treasury;
+  GSG_EXPECT(bill > 0.0 && w.forces().summary_of("aaa").unpaid01 == 0.0);
+
+  // Lenders allow 70% of the budget: the army gets 70% of its pay, the rest
+  // is not owed to anyone, and morale settles 30 points lower.
+  c.macro.cost_scale = 0.7;
+  GSG_EXPECT(broke(1) < rest);
+  GSG_EXPECT(std::abs(-c.treasury - 0.7 * bill) < 1e-9);
+  GSG_EXPECT(std::abs(w.forces().summary_of("aaa").unpaid01 - 0.3) < 1e-9);
+  GSG_EXPECT(std::abs(w.forces().summary_of("aaa").last_upkeep - 0.7 * bill) < 1e-9);
+  GSG_EXPECT(std::abs(broke(1500) - (rest - 0.3)) < 0.01);
+
+  // Cash of its own pays the army in full, and morale comes back.
+  c.treasury = 1.0e6;
+  run_days(w, 600);
+  GSG_EXPECT(w.forces().summary_of("aaa").unpaid01 == 0.0);
+  GSG_EXPECT(std::abs(w.forces().companies().front().morale - rest) < 0.01);
 }
 
 GSG_TEST(forces_sector_move_inside_region) {

@@ -173,6 +173,8 @@ struct CompanyPanelView {
   Rank rank;
   float progress01 = 0.f;      // way to the next rank
   std::string rank_note;       // "Win battles to reach Veteran"
+  std::string morale;          // "Morale 70%", at the rank's right
+  Rgba morale_color = k_tone_plain;
   bool favored = false;
   int favor_id = 0;
   std::string favor_label;     // "Favor"
