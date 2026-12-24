@@ -39,6 +39,16 @@ public:
   /// The country a point is in, and its region with an id as in `regions`.
   [[nodiscard]] borders::LookupResult at(double latitude_deg, double longitude_deg) const;
 
+  struct Pick {
+    borders::LookupResult place;
+    double latitude_deg = 0.0;
+    double longitude_deg = 0.0;
+  };
+  /// What a pointer with some reach means at a point: the place there, or
+  /// where that is water, a nearby island too small to hit, with the spot moved
+  /// onto it.
+  [[nodiscard]] Pick pick(double latitude_deg, double longitude_deg, double reach_km) const;
+
 private:
   struct Region {
     std::string name;

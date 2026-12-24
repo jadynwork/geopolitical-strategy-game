@@ -833,6 +833,11 @@ void test_budget(gsg::WorldState world) {
   c->debt = 1.2 * gdp;
   expect(std::abs(debt_to_gdp(world, *c) - 1.2) < 1e-9, "debt is a share of GDP");
   gsg::ui::SimTimeController sim_time(gsg::CalendarDate{2026, 1, 1});
+  const double cash = c->treasury;
+  c->treasury = -0.6 * gsg::money_per_musd(world, c->id);  // the army's pay on a day without cash
+  refresh_top_bar(hud, world, sim_time);
+  expect(hud.ui.find(hud.top_stats[0].value)->text == "$0", "no cash is $0, not a small minus");
+  c->treasury = cash;
   refresh_top_bar(hud, world, sim_time);
   const auto text = [&](gsg::ui::WidgetId id) { return hud.ui.find(id)->text; };
   expect(text(hud.top_stats[1].name) == "Debt" && text(hud.top_stats[1].value).starts_with("$"),
@@ -860,26 +865,41 @@ void test_budget(gsg::WorldState world) {
          "taxes and cuts are listed with what they cost");
 
   const auto day = world.forces().day();
+  LenderWatch lenders;
   const auto before = budget_trouble(world);
-  expect(!before.forced_cuts && before.strikes == 0 && !budget_needs_player(world, day, before),
+  expect(!before.forced_cuts && before.strikes == 0 && !budget_needs_player(world, day, before, lenders),
          "time runs on");
   for (auto& r : world.regions()) {
     if (r.country == c->id) r.unrest = gsg::EconomyParams::k_rebellion_unrest_threshold;
   }
-  expect(budget_needs_player(world, day, before), "the first strikes stop the clock");
-  expect(!budget_needs_player(world, day, budget_trouble(world)), "but only once");
+  expect(budget_needs_player(world, day, before, lenders), "the first strikes stop the clock");
+  expect(!budget_needs_player(world, day, budget_trouble(world), lenders), "but only once");
   expect(refresh_budget_notice(hud, world) &&
              text(hud.notice_label).starts_with("Strikes over taxes and cuts"),
          "strikes are on the tag");
   const auto striking = budget_trouble(world);
-  c->macro.cost_scale = 0.8;
-  expect(budget_needs_player(world, day, striking), "so do forced cuts");
+  c->macro.cost_scale = 0.998;
+  expect(!budget_needs_player(world, day, striking, lenders), "nobody notices a cut to 99.8%");
+  c->macro.cost_scale = 0.99;
+  expect(budget_needs_player(world, day, striking, lenders), "the first cuts stop the clock");
+  // At the limit, lenders cut a little and give it back. That is no news.
+  const auto lender_day = [&](std::uint64_t at, double share) {
+    const auto was = budget_trouble(world);
+    auto& forces = world.forces();
+    forces.set_counters(forces.next_company_id(), forces.next_engagement_id(), at);
+    c->macro.cost_scale = share;
+    return budget_needs_player(world, at, was, lenders);
+  };
+  expect(!lender_day(day + 30, 1.0) && !lender_day(day + 60, 0.99) && !lender_day(day + 90, 0.9),
+         "but not each time they come back within months");
+  expect(!lender_day(day + 120, 1.0) && lender_day(day + 300, 0.97), "after a long rest they are news");
+  (void)lender_day(day, 0.8);
   expect(refresh_budget_notice(hud, world) &&
              text(hud.notice_label) == "Debt is too high: lenders cut services to 80%",
          "forced cuts are on the tag: " + text(hud.notice_label));
   const auto held = budget_trouble(world);
   world.push_politics_event({day, c->id, gsg::PoliticsEventKind::ElectionLost, 0.3, true});
-  expect(budget_needs_player(world, day, held), "so does a lost vote");
+  expect(budget_needs_player(world, day, held, lenders), "so does a lost vote");
   expect(refresh_budget_notice(hud, world) &&
              text(hud.notice_label) == "You were voted out: taxes and cuts are undone",
          "a lost vote says what it undid");

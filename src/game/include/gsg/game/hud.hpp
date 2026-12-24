@@ -66,6 +66,12 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text);
 [[nodiscard]] double treasury_musd(const gsg::WorldState& world,
                                    const gsg::CountryState& country, double units);
 
+/// The same for the cash a treasury holds. The army's pay can take it a little
+/// below zero until the state borrows the next morning. No cash is $0 then, and
+/// the loan shows in the debt.
+[[nodiscard]] double cash_musd(const gsg::WorldState& world, const gsg::CountryState& country,
+                               double units);
+
 /// "1 May 2026".
 /// What the next change of government depends on, for any country: "Election in
 /// 5 months", "Coup risk: the army may seize power". Empty when there is nothing to say.

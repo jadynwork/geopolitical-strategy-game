@@ -445,7 +445,9 @@ struct PlayHud {
 
   /// One button per page, in `PlayTab` order.
   std::array<WidgetId, k_play_tab_count> tab_buttons{};
-  /// Short result of the last command ("Saved"), right of the tabs.
+  /// Short result of the last command ("Saved"), right of the tabs, on a plate
+  /// so that it reads over the map too.
+  WidgetId message_panel = k_invalid_id;
   WidgetId message_label = k_invalid_id;
   /// The message on screen and the day it came, so it stays long enough to
   /// read however fast the days go by (refresh_top_bar).
@@ -466,6 +468,13 @@ struct PlayHud {
     DiploTopic topic = DiploTopic::Relations;
   };
   std::optional<NoticeLink> notice_opens;
+
+  /// A question in the middle of the screen that a key answers ("Press X again
+  /// to quit"), over everything else (`set_prompt`).
+  bool prompt_open = false;
+  WidgetId prompt_panel = k_invalid_id;
+  WidgetId prompt_title = k_invalid_id;
+  WidgetId prompt_note = k_invalid_id;
 
   /// The country on view: the selected one, or the player's own.
   PlayCard country;
@@ -628,6 +637,10 @@ void set_notice(PlayHud& hud, std::string_view text,
 
 /// Whether `id` is part of the tag.
 [[nodiscard]] bool is_notice(const PlayHud& hud, WidgetId id) noexcept;
+
+/// Shows the question in the middle of the screen, or hides it when `title` is
+/// empty. `layout_play_hud` places it.
+void set_prompt(PlayHud& hud, std::string_view title, std::string_view note);
 
 /// Fill and show the crisis card. Rows past the ones it has are dropped.
 void set_crisis_card(PlayHud& hud, const CrisisCardView& view);

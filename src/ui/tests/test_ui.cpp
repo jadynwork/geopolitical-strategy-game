@@ -381,6 +381,19 @@ void test_top_bar_and_tabs() {
   expect_in_window(tag, "milestone tag ends inside the window");
   expect_inside(tag, widget_of(hud, hud.notice_label), "milestone text stays inside its tag");
   expect_clear(widget_of(hud, hud.message_label), tag, "last message is clear of the milestone tag");
+  expect(shown_widget(hud, hud.message_panel), "the last message has a plate to read it on");
+  expect_inside(widget_of(hud, hud.message_panel), widget_of(hud, hud.message_label),
+                "last message stays inside its plate");
+  expect_clear(widget_of(hud, hud.message_panel), tag, "and the plate is clear of the tag");
+  (void)hud.ui.set_label_text(hud.message_label, std::string(300, 'm'));
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect_clear(widget_of(hud, hud.message_panel), widget_of(hud, hud.notice_panel),
+               "a long message is cut before the tag");
+  (void)hud.ui.set_label_text(hud.message_label, "");
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  expect(!shown_widget(hud, hud.message_panel), "no message, no plate");
+  (void)hud.ui.set_label_text(hud.message_label, "Saved gsg_save.txt");
+  gsg::ui::layout_play_hud(hud, 1280, 720);
   for (const auto id : hud.tab_buttons) {
     expect_clear(widget_of(hud, id), tag, "milestone tag does not cover a tab");
     expect_clear(widget_of(hud, id), widget_of(hud, hud.message_label),
@@ -388,6 +401,21 @@ void test_top_bar_and_tabs() {
   }
   gsg::ui::set_notice(hud, "");
   expect(!shown_widget(hud, hud.notice_panel), "milestone tag hides again");
+
+  // A question to answer with a key stands in the middle, over the cards.
+  expect(!shown_widget(hud, hud.prompt_panel), "no question yet");
+  gsg::ui::set_prompt(hud, "Press X again to quit", "This game is not saved");
+  gsg::ui::layout_play_hud(hud, 1280, 720);
+  const auto* ask = widget_of(hud, hud.prompt_panel);
+  expect(shown_widget(hud, hud.prompt_panel) && shown_widget(hud, hud.prompt_title), "the question shows");
+  expect_inside(ask, widget_of(hud, hud.prompt_title), "the question is inside its card");
+  expect_inside(ask, widget_of(hud, hud.prompt_note), "and so is the line under it");
+  expect(ask->bounds.x * 2 + ask->bounds.width >= 1278 && ask->bounds.x * 2 + ask->bounds.width <= 1282,
+         "in the middle of the window");
+  expect(ask->z > widget_of(hud, hud.decision.panel)->z, "over every card");
+  gsg::ui::set_prompt(hud, "", "");
+  expect(!shown_widget(hud, hud.prompt_panel) && !shown_widget(hud, hud.prompt_title),
+         "and goes again");
 }
 
 void test_globe_page() {

@@ -138,6 +138,11 @@ void set_button_text(gsg::ui::Ui& ui, gsg::ui::WidgetId id, const char* text) {
   return per > 0.0 ? units / per : 0.0;
 }
 
+[[nodiscard]] double cash_musd(const gsg::WorldState& world, const gsg::CountryState& country,
+                               double units) {
+  return treasury_musd(world, country, std::max(0.0, units));
+}
+
 [[nodiscard]] PoliticsLine politics_line(const gsg::WorldState& world,
                                           const gsg::CountryState& c) {
   using gsg::ui::TextStyle;
@@ -257,8 +262,8 @@ void refresh_top_bar(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     return tone == TextStyle::Body ? TextStyle::Heading : tone;
   };
   const double unrest = mean_unrest(world, c->id);
-  gsg::ui::set_top_stat(hud, 0, format_money(treasury_musd(world, *c, c->treasury)),
-                        c->treasury < 0.0 ? TextStyle::Bad : TextStyle::Heading,
+  gsg::ui::set_top_stat(hud, 0, format_money(cash_musd(world, *c, c->treasury)),
+                        c->treasury <= 0.0 ? TextStyle::Bad : TextStyle::Heading,
                         stock_trend(k_trend_treasury, std::fabs(c->treasury) * 0.01));
   const double debt = debt_to_gdp(world, *c);
   gsg::ui::set_top_stat(hud, 1, format_money(treasury_musd(world, *c, c->debt)),

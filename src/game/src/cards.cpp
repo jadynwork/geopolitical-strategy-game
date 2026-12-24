@@ -189,8 +189,8 @@ void refresh_country_card(gsg::ui::PlayHud& hud, const gsg::WorldState& world,
     }
   }
   gsg::ui::set_tile(hud, tiles[1], income, TextStyle::Heading, income_caption);
-  gsg::ui::set_tile(hud, tiles[2], format_money(treasury_musd(world, *country, report->treasury)),
-                    report->treasury < 0.0 ? TextStyle::Bad : TextStyle::Heading);
+  gsg::ui::set_tile(hud, tiles[2], format_money(cash_musd(world, *country, report->treasury)),
+                    report->treasury <= 0.0 ? TextStyle::Bad : TextStyle::Heading);
   std::string debt_caption = "Debt";
   if (const auto it = debt_index.find(country->id); it != debt_index.end() && it->second.value) {
     debt_caption = "Debt (real: " + format_fixed(*it->second.value, 0) + "% of GDP)";

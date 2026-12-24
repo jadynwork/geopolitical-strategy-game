@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -30,6 +31,18 @@ public:
   /// Ids of the places a point is in. Where places overlap, the one with the
   /// smallest ring around the point comes first.
   [[nodiscard]] std::vector<std::string_view> at(double latitude_deg, double longitude_deg) const;
+
+  struct Near {
+    std::string_view id;
+    /// The middle of the ring that was near.
+    double latitude_deg = 0.0;
+    double longitude_deg = 0.0;
+  };
+  /// The nearest ring within `reach_km` of a point, among those so small that
+  /// a pointer with this reach can hardly hit them: an island seen from far
+  /// away. Goes by the rings' boxes. Empty when there is none.
+  [[nodiscard]] std::optional<Near> small_near(double latitude_deg, double longitude_deg,
+                                               double reach_km) const;
 
 private:
   struct Ring {

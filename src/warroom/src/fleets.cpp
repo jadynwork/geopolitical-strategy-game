@@ -276,7 +276,7 @@ void WarRoom::paint_ships(draw::Image& image, const WorldState& world) {
   const auto* pc = world.find_country(player);
   if (!pc) return;
   const double per = money_per_musd(world, player);
-  const double treasury = per > 0.0 ? pc->treasury / per : 0.0;
+  const double treasury = per > 0.0 ? std::max(0.0, pc->treasury) / per : 0.0;
   const std::string where = yard_region(world);
 
   std::array<int, k_ship_class_count> owned{};

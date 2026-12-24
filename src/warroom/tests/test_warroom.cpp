@@ -440,6 +440,12 @@ void test_ships_are_built_and_carry_a_company() {
   // Aboard it is drawn as its fleet, and every card still paints.
   for (int i = 0; i < 5 && !w.forces().find_company(r.company)->aboard(); ++i) gsg::apply_forces_day(w);
   EXPECT(w.forces().find_company(r.company)->aboard());
+  room.paint(img, w, projector(), 0.f);
+  EXPECT(room.status() == sent.message);
+  // Once the fleet turns back, the line about the trip is no longer so.
+  EXPECT(gsg::order_fleet_home(w, fleet) == gsg::ForcesError::None);
+  room.paint(img, w, projector(), 0.f);
+  EXPECT(room.status().empty());
   for (const char key : {'K', 'E', 'C', 'G', 'L'}) {
     EXPECT(room.on_key(w, key));
     room.paint(img, w, projector(), 0.f);

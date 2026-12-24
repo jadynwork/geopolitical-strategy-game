@@ -133,6 +133,20 @@ bool send_home(WorldState& w, Fleet& f) {
   return false;
 }
 
+/// Those aboard a fleet that gave up its landing go where it goes. Whoever
+/// waits for it ashore need not wait.
+void follow_fleet(WorldState& w, const Fleet& f) {
+  for (auto& c : w.forces().companies()) {
+    if (c.fleet != f.id) continue;
+    if (c.aboard()) {
+      c.sea_target = f.at_sea() ? f.to : f.port;
+    } else {
+      leave_fleet(w, c);
+      if (c.path.empty()) c.order = CompanyOrder::Hold;
+    }
+  }
+}
+
 /// Km of road from a region to every other the country may enter, as marches
 /// count it.
 [[nodiscard]] std::vector<double> road_km(const WorldState& w, const RegionIndex& idx,
@@ -384,6 +398,7 @@ void lie_in_port(WorldState& w, Fleet& f, const RegionIndex& idx, int ashore, in
       [&](const Company& c) { return c.owner == f.owner && c.region == f.port; });
   if (w.at_war(f.owner, region.country) && (cover || (f.on_station && aboard == 0))) return;
   (void)send_home(w, f);
+  follow_fleet(w, f);
 }
 
 /// Ships on the slips: launched when done, lost with their port.
@@ -537,6 +552,7 @@ void fight(WorldState& w, Fleet& a, Fleet& b, SeaSpot at) {
     loser.landing.clear();
     const auto* r = loser.at_sea() ? nullptr : find_region(w, loser.port);
     if (!r || !friendly(w, loser.owner, *r)) (void)send_home(w, loser);
+    follow_fleet(w, loser);
   }
 }
 

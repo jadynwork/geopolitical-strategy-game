@@ -216,6 +216,8 @@ void GameApp::resume_game() {
 void GameApp::return_to_menu() {
   day_runner.abandon();
   screen = AppScreen::MainMenu;
+  quit_asked.reset();
+  gsg::ui::set_prompt(hud, "", "");
   // The game waits behind the menu; Continue goes back to it.
   sim_time.pause();
   menu_status = game_open ? saved_text() : "Build 1.0";

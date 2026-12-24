@@ -60,6 +60,8 @@ constexpr int k_z_menu_button = 42;
 constexpr int k_z_card_panel = 50;
 constexpr int k_z_card_label = 51;
 constexpr int k_z_card_button = 52;
+constexpr int k_z_prompt_panel = 60;
+constexpr int k_z_prompt_label = 61;
 /// Decision card: roomier than a page card, since it stands alone.
 constexpr int k_card_min_w = 400;
 constexpr int k_card_pad = 16;
@@ -565,6 +567,24 @@ int place_offers_beside(PlayHud& hud, int top, int page_w) {
   return std::max(hud.page_bottom, place_offers(hud, k_margin + left, top, std::min(w, room)));
 }
 
+/// A question at the same height, over everything.
+void place_prompt(PlayHud& hud, int width, int height) {
+  if (!hud.prompt_open) {
+    return;
+  }
+  auto& ui = hud.ui;
+  const int title_w = text_width(ui, hud.prompt_title);
+  const int note_w = text_width(ui, hud.prompt_note);
+  const int w = std::max(title_w, note_w) + 4 * k_card_pad;
+  const int h = 3 * k_card_pad + k_card_title_px + gsg::text::cell_height();
+  const int x = (width - w) / 2;
+  const int y = (height - h) * 2 / 5;
+  (void)ui.set_bounds(hud.prompt_panel, {x, y, w, h});
+  (void)ui.set_bounds(hud.prompt_title, {x + (w - title_w) / 2, y + k_card_pad, 0, 0});
+  (void)ui.set_bounds(hud.prompt_note,
+                      {x + (w - note_w) / 2, y + 2 * k_card_pad + k_card_title_px, 0, 0});
+}
+
 /// The decision card in the middle of the window, a little above centre.
 void place_decision(PlayHud& hud, int width, int height) {
   auto& ui = hud.ui;
@@ -938,8 +958,15 @@ int place_tab_bar(PlayHud& hud, int width) {
     place_icon(ui, hud.notice_icon, right + k_pad, text_y, cell);
     (void)ui.set_bounds(hud.notice_label, {right + k_pad + icon_w, text_y, 0, 0});
   }
-  fit_label(ui, hud.message_label, std::max(0, right - x - 2 * k_pad));
-  (void)ui.set_bounds(hud.message_label, {x + k_pad, text_y, 0, 0});
+  // The plate keeps a gap to the tabs and to the tag.
+  fit_label(ui, hud.message_label, std::max(0, right - x - 4 * k_pad));
+  const bool message = has_text(ui, hud.message_label);
+  (void)ui.set_visible(hud.message_panel, message);
+  if (message) {
+    (void)ui.set_bounds(hud.message_panel,
+                        {x + k_pad, y, text_width(ui, hud.message_label) + 2 * k_pad, k_tab_h});
+  }
+  (void)ui.set_bounds(hud.message_label, {x + 2 * k_pad, text_y, 0, 0});
   return y + k_tab_h + k_card_gap;
 }
 
@@ -1014,6 +1041,7 @@ void layout_play_hud(PlayHud& hud, int width, int height) {
       break;
   }
   place_decision(hud, width, height);
+  place_prompt(hud, width, height);
 }
 
 void set_play_tab(PlayHud& hud, PlayTab tab) {
@@ -1208,6 +1236,15 @@ void set_notice(PlayHud& hud, std::string_view text, TextStyle tone) {
   }
   for (const WidgetId id : {hud.notice_panel, hud.notice_icon, hud.notice_label}) {
     set_content_visible(hud, id, !text.empty());
+  }
+}
+
+void set_prompt(PlayHud& hud, std::string_view title, std::string_view note) {
+  hud.prompt_open = !title.empty();
+  (void)hud.ui.set_label_text(hud.prompt_title, std::string(title));
+  (void)hud.ui.set_label_text(hud.prompt_note, std::string(note));
+  for (const WidgetId id : {hud.prompt_panel, hud.prompt_title, hud.prompt_note}) {
+    (void)hud.ui.set_visible(id, hud.prompt_open);
   }
 }
 
@@ -1526,6 +1563,7 @@ PlayHud build_play_hud(int width, int height) {
       w->has_icon = true;
     }
   }
+  hud.message_panel = panel();
   hud.message_label = label("");
   hud.notice_panel = panel();
   (void)ui.set_fill(hud.notice_panel, 84, 66, 22, 255);
@@ -1784,6 +1822,13 @@ PlayHud build_play_hud(int width, int height) {
     d.later_btn = ui.add_button({0, 0, 10, 10}, "Decide later", k_z_card_button);
     close_decision(hud);
   }
+
+  hud.prompt_panel = ui.add_panel({0, 0, 10, 10}, k_z_prompt_panel);
+  (void)ui.set_fill(hud.prompt_panel, 84, 66, 22, 255);
+  hud.prompt_title = ui.add_label(0, 0, "", k_z_prompt_label, TextStyle::Heading);
+  (void)ui.set_text_size(hud.prompt_title, k_card_title_px);
+  hud.prompt_note = ui.add_label(0, 0, "", k_z_prompt_label);
+  set_prompt(hud, "", "");
 
   // Right-click country menu: above every page, hidden until opened.
   {
