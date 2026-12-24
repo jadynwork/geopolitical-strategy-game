@@ -20,6 +20,8 @@ using draw::Rgba;
 /// Cards hang under the top bars at the right edge of the screen.
 constexpr float k_card_top = 104.f;
 constexpr float k_card_margin = 16.f;
+/// Morale under this is worth a warning: a company rests at 70%.
+constexpr double k_low_morale = 0.5;
 
 /// The window in layout pixels. The cards grow with it by the same steps as
 /// the play pages (gsg::ui::scale_for_window), so both read at one size.
@@ -308,6 +310,8 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
       u.warning = "Out of supply, losing men";
     } else if (needs_rotation(*co)) {
       u.warning = std::to_string(co->wounded) + " wounded, rest away from front";
+    } else if (world.forces().summary_of(player).unpaid01 > 0.0) {
+      u.warning = "Pay cut, losing morale";
     } else if (supply < ForcesParams::k_refit_supply) {
       u.warning = "Low on supply";
     }
@@ -514,6 +518,8 @@ void WarRoom::paint_company(draw::Image& image, const WorldState& world, const C
     v.rank_note = co.experience < outlook.ceiling ? "Still training. Only battles make Veterans."
                                                   : "Fully trained. Only battles make Veterans.";
   }
+  v.morale = "Morale " + std::to_string(std::lround(co.morale * 100.0)) + "%";
+  v.morale_color = co.morale < k_low_morale ? tacmap::k_tone_warn : tacmap::k_tone_plain;
   v.favored = co.favored;
   v.favor_id = k_favor;
   v.favor_label = co.favored ? "Favored" : "Favor";

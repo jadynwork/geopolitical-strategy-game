@@ -1309,6 +1309,12 @@ proposal, in `FiscalParams`:
 - **Lenders force real cuts.** Past 110% of the starting debt/GDP (60% at the least, 15
   points more with the Fiscal Rule) services shrink by up to 5% a month, down to 60%.
   They come back once debt is under the limit. Lenders wait while the country is at war.
+- **The army is paid on credit until then.** An empty treasury alone costs no morale: the
+  bill is borrowed the next morning. While lenders cut the budget and there is no cash,
+  the army gets the same share of its pay, and morale settles as many points lower as the
+  pay is short (70% pay: morale 40%, not 70%). It used to drop to 0 in four months of
+  empty treasury, whoever lent. The company card shows morale, and the unit bar and the
+  debt notice say when pay is cut.
 - **A lost election undoes the budget:** taxes and services go back to what people are
   used to.
 

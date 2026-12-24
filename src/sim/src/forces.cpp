@@ -3,6 +3,7 @@
 #include "forces_detail.hpp"
 #include "gsg/sim/company_quality.hpp"
 #include "gsg/sim/equipment.hpp"
+#include "gsg/sim/fiscal.hpp"
 #include "gsg/sim/goods.hpp"
 #include "gsg/sim/market.hpp"
 #include "gsg/sim/naval.hpp"
@@ -2845,11 +2846,6 @@ void apply_forces_day(WorldState& world) noexcept {
       if (auto* c = world.find_country(owner)) {
         c->treasury -= m;
         s.last_upkeep = m;
-        if (c->treasury < 0.0) {
-          for (auto& co : f.companies()) {
-            if (co.owner == owner) co.morale = clamp01(co.morale - 0.01);
-          }
-        }
       }
     }
 
@@ -2876,6 +2872,21 @@ void apply_forces_day(WorldState& world) noexcept {
           c->treasury += m;
           s.last_resource_income += m;
         }
+      }
+    }
+
+    // A bill larger than the cash left is borrowed in the morning, so the army
+    // is paid. Only when lenders are cutting the budget do they cut this too.
+    for (auto& [owner, s] : sums) {
+      auto* c = world.find_country(owner);
+      if (!c || c->treasury >= 0.0 || s.last_upkeep <= 0.0) continue;
+      const double unpaid = (1.0 - lender_share(*c)) * std::min(-c->treasury, s.last_upkeep);
+      if (unpaid <= 0.0) continue;
+      c->treasury += unpaid;
+      s.unpaid01 = unpaid / s.last_upkeep;
+      s.last_upkeep -= unpaid;
+      for (auto& co : f.companies()) {
+        if (co.owner == owner) co.morale = clamp01(co.morale - ForcesParams::k_unpaid_morale * s.unpaid01);
       }
     }
 
