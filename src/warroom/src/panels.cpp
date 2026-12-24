@@ -146,6 +146,12 @@ std::string company_status(const WorldState& world, const Company& c) {
     }
     return "In battle";
   }
+  if (c.fleet != 0) {
+    const auto* f = world.forces().find_fleet(c.fleet);
+    if (c.aboard() && f && !f->at_sea()) return "Aboard the " + f->name + " off " + region_name(world, f->port);
+    return "By sea to " + region_name(world, company_destination(c)) + ", " +
+           days_text(voyage_eta_days(world, c));
+  }
   if (!c.path.empty()) {
     return (c.order == CompanyOrder::Retreat ? "Falling back to " : "Moving to ") +
            region_name(world, company_destination(c)) + ", " + days_text(company_eta_days(world, c));
@@ -166,6 +172,8 @@ void WarRoom::paint_panels(draw::Image& image, const WorldState& world) {
     paint_company(image, world, *co);
   } else if (design_open_) {
     paint_design(image, world);
+  } else if (ships_open_) {
+    paint_ships(image, world);
   } else if (resources_open_) {
     paint_resources(image, world);
   } else if (const auto* u = shown_uprising(world)) {
@@ -252,6 +260,37 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
   auto add = [&](Command c, Glyph glyph, const char* label, const char* key, bool active) {
     v.buttons.push_back({k_cmd_base + static_cast<int>(c), glyph, label, key, active});
   };
+  if (const auto* fleet = world.forces().find_fleet(selected_fleet_); fleet && fleet->owner == player) {
+    tacmap::UnitSummary u;
+    const int room = fleet_room(*fleet);
+    const double hull = fleet_hull(*fleet);
+    u.glyph = room > 0 ? Glyph::Transport : Glyph::Warship;
+    u.name = fleet->name;
+    u.status = fleet_status(world, *fleet);
+    const int ships = ship_count(*fleet);
+    u.strength = std::to_string(ships) + (ships == 1 ? " ship" : " ships");
+    if (room > 0) u.strength += ", " + std::to_string(fleet_load(world, fleet->id)) + " of " + std::to_string(room) + " room used";
+    u.strength01 = hull > 0.0 ? static_cast<float>(1.0 - fleet->damage / hull) : 1.f;
+    if (u.strength01 < 0.5f) u.warning = "Badly damaged, repairs in port";
+    v.unit = std::move(u);
+    add(Command::Move, Glyph::Move, "Sail", "M", armed_ == Command::Move);
+    const auto free = [&](const Fleet& f) {
+      return !f.building() && !f.at_sea() && f.pickup.empty() && f.landing.empty() && fleet_load(world, f.id) == 0;
+    };
+    const auto* here = find_region(world, fleet->port);
+    if (fleet->at_sea() || !here || here->country != player) {
+      v.buttons.push_back({k_fleet_home, Glyph::Retreat, "Home", "T", false});
+    }
+    if (free(*fleet)) {
+      const auto& all = world.forces().fleets();
+      if (ships > 1) v.buttons.push_back({k_fleet_split, Glyph::Grid, "Split", "", false});
+      if (std::any_of(all.begin(), all.end(), [&](const Fleet& f) {
+            return f.id != fleet->id && f.owner == player && f.port == fleet->port && free(f);
+          })) {
+        v.buttons.push_back({k_fleet_join, Glyph::Reinforce, "Join", "", false});
+      }
+    }
+  }
   // Orders appear only while one of the player's companies is selected, and
   // only the ones it can use now.
   if (co && co->owner == player) {
@@ -276,9 +315,12 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
     const bool free = co->engagement == 0 && co->training_days == 0;
     const auto* here = find_region(world, co->region);
     const bool abroad = here && here->country != player;
-    if (free) {
+    if (free && co->aboard()) {
+      add(Command::Move, Glyph::Move, "Land at", "M", armed_ == Command::Move);
+      add(Command::Retreat, Glyph::Retreat, "Turn back", "T", false);
+    } else if (free) {
       add(Command::Move, Glyph::Move, "Move", "M", armed_ == Command::Move);
-      if (!co->path.empty()) add(Command::Waypoint, Glyph::Waypoint, "Then to", "W", armed_ == Command::Waypoint);
+      if (!co->path.empty() && co->fleet == 0) add(Command::Waypoint, Glyph::Waypoint, "Then to", "W", armed_ == Command::Waypoint);
       add(Command::Defend, Glyph::Defend, "Defend", "F", co->order == CompanyOrder::Defend && co->path.empty());
       if (abroad || !co->path.empty()) {
         add(Command::Retreat, Glyph::Retreat, abroad ? "Retreat" : "Stop", "T", co->order == CompanyOrder::Retreat);
@@ -289,6 +331,7 @@ void WarRoom::paint_commands(draw::Image& image, const WorldState& world) {
   }
   add(Command::Raise, Glyph::Recruit, "Recruit", "C", raise_open_ && !reinforce_mode_);
   add(Command::Resources, Glyph::Oil, "Build", "G", resources_open_);
+  add(Command::Ships, Glyph::Transport, "Ships", "L", ships_open_);
   add(Command::Design, Glyph::Design, "Design", "N", design_open_);
   v.hovered = hovered_id_;
   const Screen screen(image);
@@ -966,6 +1009,7 @@ void WarRoom::paint_reports(draw::Image& image, const WorldState& world) {
   }
   // The player's civil wars.
   for (auto& row : uprising_news(world, rows.size() > 3 ? 2 : 3)) rows.push_back(std::move(row));
+  for (auto& row : naval_news(world, 3)) rows.push_back(std::move(row));
   // Companies wiped out for good, and those that rose a tier (D-055).
   int shown_lost = 0;
   const auto& fallen = world.forces().fallen();

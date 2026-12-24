@@ -1226,8 +1226,9 @@ army cost 18% of its GDP a year and its cash was gone in months, the cheapest th
 could build cost 13 times its cash, and 32 countries had no site that would pay for itself
 within ten years. A player there could only wait.
 
-- **Armies they can pay for.** A starting army costs at most 1% of GDP a year: cheap weapons
-  first, then fewer platoons, down to one. Only ten countries change.
+- **Armies they can pay for.** A starting army is cut until it costs 1% of GDP a year: cheap
+  weapons first, then fewer platoons, down to one. Tuvalu's last platoon still costs 3.5%.
+  Only ten countries change.
 - **Small sites.** Under about $1.9B of GDP, a site shrinks with the economy, price and
   income alike (`site_scale`), so the first farm costs about 2% of GDP. Larger countries
   build what they did.
@@ -1246,8 +1247,41 @@ within ten years. A player there could only wait.
   Dominican Republic and the United States.
 
 Not solved: the Vatican has no shape on the region map, so it has no sites and its company
-cannot march. Islands need ships to reach anyone. Reopen the numbers when the yearly income
-of trade agreements changes.
+cannot march. Islands reach others on ships (D-072). Reopen the numbers when the yearly
+income of trade agreements changes.
+
+## D-072: Companies cross water on ships (2026-12-24)
+
+Jadyn: islands such as the Bahamas had no way to start a war or send units to other
+countries. Marches follow region borders, so 20 countries could reach nobody, and many
+could not reach their own islands. All numbers are a proposal, in `ships.csv` and
+`NavalParams`.
+
+- **Ordering it.** The same order as a march. Where no road leads, the company goes to
+  the port that gets it there soonest, a fleet with room fetches it and lands it at the
+  best port, and it marches on from there. Companies bound for one landing share a fleet.
+- **Room.** Carriers come in four tiers: transport boat (6 units, $3M), landing craft
+  (16, $20M), landing ship (40, $150M) and assault ship (100, $900M). A unit with
+  vehicles takes two, scout cars one. Warships carry nobody: patrol boat, frigate,
+  destroyer. The two top classes need the industry that builds modern equipment.
+- **Starting fleets.** Every country with a port gets one, by population and weight. The
+  smallest get a boat that carries a small company. Older saves get theirs on the
+  first day.
+- **Fighting at sea.** Fleets at war fight within 120 km of each other if either has
+  warships. Warships go down before the transports they guard, and men without room
+  left drown. The loser runs for port, where ships repair.
+- **Supply.** Transports lying off a coast supply it, and ground held overseas is
+  supplied while its owner has transports. Enemy warships off its ports stop that.
+  A company beaten on a beach goes back aboard.
+- **The way there.** Ships find their way on a grid of the real coasts
+  (`sea_grid.txt`, 0.2 degrees). Straits closed to a country (D-064) are closed to its
+  ships, so they go round or stay home.
+- **AI.** A country at war with nobody it can reach by land lands its spare companies on
+  the weakest shore, and buys ships when it has too few. AI countries still start wars
+  only across land borders, or for an ally.
+
+Fleets are saved under optional keys, so the save format stays the same. Straits are
+still held by the strongest army on the shore, not by ships.
 
 ## D-073: The player's budget has a memory, and debt is on screen (2026-12-24)
 

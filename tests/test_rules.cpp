@@ -2,6 +2,7 @@
 // data/world/rules/*.csv, with the compiled tables as defaults.
 #include "gsg/sim/forces.hpp"
 #include "gsg/sim/laws.hpp"
+#include "gsg/sim/naval.hpp"
 #include "gsg/sim/rules.hpp"
 #include "test_harness.hpp"
 
@@ -78,6 +79,17 @@ bool same_council() {
   return std::equal(now.begin(), now.end(), was.begin(), was.end());
 }
 
+bool same_ships() {
+  const auto now = gsg::ship_specs();
+  const auto was = gsg::default_ship_specs();
+  return std::equal(now.begin(), now.end(), was.begin(), was.end(), [](const auto& a, const auto& b) {
+    return a.name == b.name && a.plural == b.plural && a.tier == b.tier && a.room == b.room &&
+           a.cost_musd == b.cost_musd && a.upkeep_musd_year == b.upkeep_musd_year && a.power == b.power &&
+           a.hull == b.hull && a.speed_km_day == b.speed_km_day && a.build_days == b.build_days &&
+           a.modern == b.modern;
+  });
+}
+
 bool same_arsenals() {
   const auto now = gsg::starting_arsenals();
   const auto was = gsg::default_starting_arsenals();
@@ -103,6 +115,8 @@ GSG_TEST(rules_shipped_files_hold_the_compiled_values) {
     GSG_EXPECT(same_units());
     GSG_EXPECT(same_laws());
     GSG_EXPECT(same_sites());
+    GSG_EXPECT(std::filesystem::exists(dir + "/ships.csv"));
+    GSG_EXPECT(same_ships());
     GSG_EXPECT(same_arsenals());
     GSG_EXPECT(same_council());
   }
@@ -113,6 +127,8 @@ GSG_TEST(rules_csv_round_trips) {
   GSG_EXPECT(gsg::load_unit_specs_csv(gsg::unit_specs_csv()).ok);
   GSG_EXPECT(gsg::load_laws_csv(gsg::laws_csv()).ok);
   GSG_EXPECT(gsg::load_sites_csv(gsg::sites_csv()).ok);
+  GSG_EXPECT(gsg::load_ships_csv(gsg::ships_csv()).ok);
+  GSG_EXPECT(same_ships());
   GSG_EXPECT(gsg::load_arsenals_csv(gsg::arsenals_csv()).ok);
   GSG_EXPECT(gsg::load_council_csv(gsg::council_csv()).ok);
   GSG_EXPECT(same_council());

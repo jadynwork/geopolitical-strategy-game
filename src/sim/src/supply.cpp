@@ -1,6 +1,7 @@
 #include "gsg/sim/supply.hpp"
 
 #include "gsg/sim/goods.hpp"
+#include "gsg/sim/naval.hpp"
 #include "gsg/sim/world_state.hpp"
 
 #include <algorithm>
@@ -117,7 +118,10 @@ SupplyMap trace_supply(const WorldState& world, const SupplyIndex& index, std::s
 
   // Ground the country holds but cannot reach overland from a source: an
   // island, an exclave. It is supplied by sea unless it touches an enemy's
-  // ground (a pocket cut off at the front).
+  // ground (a pocket cut off at the front). With ships (naval.hpp) ground
+  // with a port is supplied there too, but not past enemy warships lying off
+  // every port it has.
+  const SeaSupply sea = map->grid ? sea_supply(world, country) : SeaSupply{};
   if (out.has_source) {
     const auto held = index.held.find(std::string(country));
     if (held != index.held.end()) {
@@ -136,7 +140,18 @@ SupplyMap trace_supply(const WorldState& world, const SupplyIndex& index, std::s
             part.push_back(nb);
           }
         }
-        if (contested) continue;
+        bool port = false;
+        bool open_port = false;
+        for (const auto i : part) {
+          if (!map->grid || !map->grid->port(i)) continue;
+          port = true;
+          if (std::find(sea.blockaded.begin(), sea.blockaded.end(), map->regions[i].id) ==
+              sea.blockaded.end()) {
+            open_port = true;
+          }
+        }
+        if (port && !open_port) continue;
+        if (contested && !(open_port && sea.carriers)) continue;
         const std::size_t from = frontier.size();
         for (const auto i : part) {
           out.on_network[i] = 1;
@@ -192,6 +207,10 @@ SupplyMap trace_supply(const WorldState& world, const SupplyIndex& index, std::s
   }
   for (const auto& [i, left] : remaining) {
     out.level[i] = static_cast<float>(clamp01(left / ForcesParams::k_supply_fade_km));
+  }
+  // Ships lying off a coast supply whoever fights there.
+  for (const auto& region : sea.lying) {
+    if (const auto i = map->index(region); i != k_no_region) out.level[i] = 1.0f;
   }
   return out;
 }

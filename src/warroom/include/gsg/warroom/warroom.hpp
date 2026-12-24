@@ -7,6 +7,7 @@
 // the cursor, and a projection from latitude/longitude to the screen.
 
 #include "gsg/sim/forces.hpp"
+#include "gsg/sim/naval.hpp"
 #include "gsg/sim/sea.hpp"
 #include "gsg/sim/supply.hpp"
 #include "gsg/sim/vehicle_design.hpp"
@@ -93,6 +94,7 @@ enum class Command : std::uint8_t {
   Resources,
   Company,
   Design,
+  Ships,
   Count
 };
 
@@ -120,7 +122,9 @@ public:
   /// (pass the click's pixel).
   ClickResult on_right_click(WorldState& world, const std::string& region, int x = -1, int y = -1);
   /// Keys: M move, F defend, T retreat, E reinforce, W waypoint, C raise
-  /// company, G resources, K company card, N vehicle designer, Escape (27) cancels. Returns true if used.
+  /// company, G resources, K company card, N vehicle designer, L ships,
+  /// Escape (27) cancels. With a fleet selected M sends it and T calls it
+  /// home. Returns true if used.
   bool on_key(WorldState& world, char key);
 
   /// Draws the map overlay and panels for the player's country.
@@ -150,7 +154,16 @@ public:
   /// Sector move of a company to (lat, lon) inside its region, starting
   /// where the last paint drew it.
   ForcesError move_to_site(WorldState& world, std::uint32_t company, double lat, double lon);
-  void select_company(std::uint32_t id) noexcept { selected_ = id; }
+  void select_company(std::uint32_t id) noexcept {
+    selected_ = id;
+    selected_fleet_ = 0;
+  }
+  /// A fleet picked on the map; picking one lets go of the company.
+  [[nodiscard]] std::uint32_t selected_fleet() const noexcept { return selected_fleet_; }
+  void select_fleet(std::uint32_t id) noexcept {
+    selected_fleet_ = id;
+    selected_ = 0;
+  }
   /// Region the player picked for buying / building (their own region).
   void set_focus_region(const std::string& region) { focus_region_ = region; }
   [[nodiscard]] const std::string& focus_region() const noexcept { return focus_region_; }
@@ -165,6 +178,7 @@ public:
   [[nodiscard]] bool resources_open() const noexcept { return resources_open_; }
   [[nodiscard]] bool company_open() const noexcept { return company_open_; }
   [[nodiscard]] bool design_open() const noexcept { return design_open_; }
+  [[nodiscard]] bool ships_open() const noexcept { return ships_open_; }
   /// What the designer card shows (previews and tests).
   [[nodiscard]] const DesignChoice& design_choice() const noexcept { return design_; }
   void set_design_choice(const DesignChoice& choice) { design_ = choice; }
@@ -192,6 +206,12 @@ private:
   void run_company_button(WorldState& world, int id);
   void paint_design(draw::Image& image, const WorldState& world);
   void run_design_button(WorldState& world, int id);
+  // Ships (fleets.cpp): the card to build them, orders for the selected
+  // fleet, and the port they are built in.
+  void paint_ships(draw::Image& image, const WorldState& world);
+  void run_fleet_button(WorldState& world, int id);
+  void sail_selected(WorldState& world, const std::string& region);
+  [[nodiscard]] std::string yard_region(const WorldState& world) const;
   /// Closes every card but the one for `c`, and flips that one.
   void toggle_card(Command c);
   [[nodiscard]] GearChoice raise_gear(const WorldState& world) const;
@@ -206,6 +226,17 @@ private:
   bool sector_move(WorldState& world, int x, int y, const std::string& region);
 
   std::uint32_t selected_ = 0;
+  std::uint32_t selected_fleet_ = 0;  // never both
+  /// The prompt at the cursor for a company's move: finding the way by sea is
+  /// too slow for every frame.
+  struct MoveHint {
+    std::uint32_t company = 0;
+    std::uint64_t day = 0;
+    std::string from;
+    std::string to;
+    std::string text;
+  };
+  MoveHint move_hint_;
   int pointer_x_ = 0;
   int pointer_y_ = 0;
   std::string hovered_region_;
@@ -218,6 +249,7 @@ private:
   /// Generation the raise card buys (equipment.hpp).
   int raise_generation_ = 2;
   bool design_open_ = false;
+  bool ships_open_ = false;
   DesignChoice design_{};
   /// A design picked from the list on the designer card ("" = a new one).
   std::string design_id_;

@@ -254,6 +254,89 @@ void write_equipment(std::ostream& out, const ForcesState& f) {
   }
 }
 
+/// D-072: fleets (optional keys; a save without them gets its starting fleets
+/// on the next day).
+void write_fleets(std::ostream& out, const ForcesState& f) {
+  if (!f.fleets_seeded() && f.fleets().empty()) return;
+  out << "fleets_seeded=" << (f.fleets_seeded() ? 1 : 0) << '\n';
+  out << "next_fleet_id=" << f.next_fleet_id() << '\n';
+  out << "fleet_count=" << f.fleets().size() << '\n';
+  for (std::size_t i = 0; i < f.fleets().size(); ++i) {
+    const auto& v = f.fleets()[i];
+    out << key_for("fleet", i, "id") << '=' << v.id << '\n';
+    out << key_for("fleet", i, "owner") << '=' << v.owner << '\n';
+    out << key_for("fleet", i, "name") << '=' << v.name << '\n';
+    out << key_for("fleet", i, "ships") << '=';
+    for (std::size_t k = 0; k < v.ships.size(); ++k) {
+      out << (k ? "," : "") << v.ships[k];
+    }
+    out << '\n';
+    out << key_for("fleet", i, "damage") << '=' << v.damage << '\n';
+    out << key_for("fleet", i, "build_days") << '=' << v.build_days << '\n';
+    out << key_for("fleet", i, "port") << '=' << v.port << '\n';
+    out << key_for("fleet", i, "to") << '=' << v.to << '\n';
+    out << key_for("fleet", i, "course") << '=';
+    for (std::size_t k = 0; k < v.course.size(); ++k) {
+      out << (k ? ";" : "") << v.course[k].lat << ',' << v.course[k].lon;
+    }
+    out << '\n';
+    out << key_for("fleet", i, "sailed") << '=' << v.sailed_km << '\n';
+    out << key_for("fleet", i, "pickup") << '=' << v.pickup << '\n';
+    out << key_for("fleet", i, "landing") << '=' << v.landing << '\n';
+    out << key_for("fleet", i, "on_station") << '=' << (v.on_station ? 1 : 0) << '\n';
+    out << key_for("fleet", i, "battle_after") << '=' << v.battle_after << '\n';
+  }
+}
+
+void read_fleets(const std::unordered_map<std::string, std::string>& map, ForcesState& f) {
+  const auto n = map.find("fleet_count");
+  if (n == map.end()) return;
+  const auto text = [&](std::size_t i, const char* field) -> const std::string& {
+    return require_key(map, key_for("fleet", i, field));
+  };
+  const auto whole = [&](std::size_t i, const char* field) { return parse_u64(text(i, field), field); };
+  const auto real = [&](std::size_t i, const char* field) {
+    const double v = parse_f64(text(i, field), field);
+    if (!(v >= 0.0)) throw SaveError("fleet value out of range");
+    return v;
+  };
+  f.set_fleets_seeded(parse_u64(require_key(map, "fleets_seeded"), "fleets_seeded") != 0);
+  std::uint32_t next = static_cast<std::uint32_t>(parse_u64(require_key(map, "next_fleet_id"), "next_fleet_id"));
+  for (std::size_t i = 0, count = static_cast<std::size_t>(parse_u64(n->second, "fleet_count")); i < count; ++i) {
+    Fleet v;
+    v.id = static_cast<std::uint32_t>(whole(i, "id"));
+    if (v.id == 0 || f.find_fleet(v.id) != nullptr) throw SaveError("fleet id repeated");
+    next = std::max(next, v.id + 1);
+    v.owner = text(i, "owner");
+    v.name = text(i, "name");
+    // Ship classes added later start at none.
+    const auto ships = split_list(text(i, "ships"), ',');
+    if (ships.size() > v.ships.size()) throw SaveError("fleet ships size mismatch");
+    for (std::size_t k = 0; k < ships.size(); ++k) {
+      const auto s = parse_u64(ships[k], "fleet ships");
+      if (s > 10'000) throw SaveError("fleet ships out of range");
+      v.ships[k] = static_cast<std::uint16_t>(s);
+    }
+    v.damage = real(i, "damage");
+    v.build_days = static_cast<std::uint32_t>(whole(i, "build_days"));
+    v.port = text(i, "port");
+    v.to = text(i, "to");
+    for (const auto& spot : split_list(text(i, "course"), ';')) {
+      const auto at = split_list(spot, ',');
+      if (at.size() != 2) throw SaveError("fleet course malformed");
+      v.course.push_back({parse_f64(at[0], "fleet course"), parse_f64(at[1], "fleet course")});
+    }
+    if (v.at_sea() && v.course.size() < 2) throw SaveError("fleet at sea without a course");
+    v.sailed_km = real(i, "sailed");
+    v.pickup = text(i, "pickup");
+    v.landing = text(i, "landing");
+    v.on_station = whole(i, "on_station") != 0;
+    v.battle_after = whole(i, "battle_after");
+    f.fleets().push_back(std::move(v));
+  }
+  f.set_next_fleet_id(next);
+}
+
 void read_equipment(const std::unordered_map<std::string, std::string>& map, ForcesState& f) {
   const auto count = [&](const char* key) -> std::size_t {
     const auto it = map.find(key);
@@ -361,8 +444,14 @@ void write_forces(std::ostream& out, const ForcesState& f) {
       out << (k ? ";" : "") << c.honours[k];
     }
     out << '\n';
+    // D-072, optional: the fleet it goes with, and where to.
+    if (c.fleet != 0) {
+      out << key_for("company", i, "fleet") << '=' << c.fleet << '\n';
+      out << key_for("company", i, "sea_target") << '=' << c.sea_target << '\n';
+    }
   }
   write_equipment(out, f);
+  write_fleets(out, f);
   out << "engagement_count=" << f.engagements().size() << '\n';
   for (std::size_t i = 0; i < f.engagements().size(); ++i) {
     const auto& e = f.engagements()[i];
@@ -1071,9 +1160,14 @@ void read_forces(const std::unordered_map<std::string, std::string>& map, Forces
       c.wins = static_cast<int>(parse_u64(record[2], "company wins"));
       c.honours = split_list(require_key(map, key_for("company", i, "honours")), ';');
     }
+    if (const auto it = map.find(key_for("company", i, "fleet")); it != map.end()) {
+      c.fleet = static_cast<std::uint32_t>(parse_u64(it->second, "company fleet"));
+      c.sea_target = require_key(map, key_for("company", i, "sea_target"));
+    }
     f.companies().push_back(std::move(c));
   }
   read_equipment(map, f);
+  read_fleets(map, f);
   const auto n_eng = static_cast<std::size_t>(u64("engagement_count"));
   for (std::size_t i = 0; i < n_eng; ++i) {
     Engagement e;

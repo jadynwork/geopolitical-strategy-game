@@ -1,4 +1,6 @@
 #include "gsg/sim/rules.hpp"
+
+#include "gsg/sim/naval.hpp"
 #include "gsg/sim/tuning.hpp"
 
 #include <algorithm>
@@ -93,6 +95,20 @@ constexpr std::array<LawDef, 9> k_default_laws{{
      "guards trade routes and allies"},
 }};
 
+// PLACEHOLDER values (D-072). Shipped as data/world/rules/ships.csv.
+constexpr std::array<ShipSpec, k_ship_class_count> k_default_ships{{
+    {"Transport boat", "transport boats", 1, 6, 3.0, 0.2, 0.0, 0.5, 350.0, 20, false},
+    {"Landing craft", "landing craft", 2, 16, 20.0, 1.0, 0.2, 1.0, 450.0, 45, false},
+    {"Landing ship", "landing ships", 3, 40, 150.0, 6.0, 0.5, 4.0, 650.0, 120, false},
+    {"Assault ship", "assault ships", 4, 100, 900.0, 30.0, 2.0, 10.0, 900.0, 270, true},
+    {"Patrol boat", "patrol boats", 1, 0, 15.0, 1.0, 1.0, 1.5, 900.0, 45, false},
+    {"Frigate", "frigates", 2, 0, 300.0, 12.0, 5.0, 6.0, 1000.0, 180, false},
+    {"Destroyer", "destroyers", 3, 0, 1100.0, 40.0, 12.0, 12.0, 1100.0, 300, true},
+}};
+constexpr std::array<std::string_view, k_ship_class_count> k_ship_ids{
+    "transport_boat", "landing_craft", "landing_ship", "assault_ship",
+    "patrol_boat",    "frigate",       "destroyer"};
+
 constexpr std::array<std::string_view, k_unit_kind_count> k_unit_ids{
     "rifle", "mechanized", "tank", "recon", "artillery", "anti_tank"};
 constexpr std::array<std::string_view, k_resource_kind_count> k_resource_ids{
@@ -129,6 +145,7 @@ std::vector<EquipmentSpec> catalogue_of(const std::array<UnitSpec, k_unit_kind_c
 
 struct Store {
   std::array<UnitSpec, k_unit_kind_count> units{k_default_specs};
+  std::array<ShipSpec, k_ship_class_count> ships{k_default_ships};
   std::array<SiteEconomy, k_resource_kind_count> sites{k_default_sites};
   std::vector<LawDef> laws{k_default_laws.begin(), k_default_laws.end()};
   std::vector<EquipmentSpec> equipment_rows{default_equipment()};
@@ -221,6 +238,8 @@ constexpr std::string_view k_units_header =
     "speed_km_day,build_days";
 constexpr std::string_view k_equipment_header =
     "id,unit,name,generation,cost_musd,upkeep_musd_year,attack,defense,speed_km_day,build_days";
+constexpr std::string_view k_ships_header =
+    "ship,name,plural,tier,room,cost_musd,upkeep_musd_year,power,hull,speed_km_day,build_days,modern";
 /// Longest equipment name the loadout card has room for.
 constexpr std::size_t k_equipment_name_max = 18;
 constexpr std::string_view k_sites_header = "resource,cost_musd,revenue_musd_year";
@@ -246,6 +265,13 @@ std::span<const SiteEconomy, k_resource_kind_count> default_site_economy() noexc
 }
 
 std::span<const UnitSpec, k_unit_kind_count> unit_specs() noexcept { return store().units; }
+
+std::span<const ShipSpec, k_ship_class_count> default_ship_specs() noexcept { return k_default_ships; }
+std::span<const ShipSpec, k_ship_class_count> ship_specs() noexcept { return store().ships; }
+std::string_view ship_class_id(ShipClass ship) noexcept {
+  const auto i = static_cast<std::size_t>(ship);
+  return i < k_ship_class_count ? k_ship_ids[i] : std::string_view{};
+}
 
 std::span<const EquipmentSpec> equipment_catalogue() noexcept { return store().equipment; }
 
@@ -304,6 +330,54 @@ RulesLoadResult load_unit_specs_csv(std::string_view text) {
   }
   store().units = units;
   store().equipment = catalogue_of(units, store().equipment_rows);
+  return {};
+}
+
+RulesLoadResult load_ships_csv(std::string_view text) {
+  constexpr std::string_view file = "ships.csv";
+  std::vector<std::vector<std::string>> rows;
+  std::string err;
+  if (!rows_of(text, k_ships_header, rows, err)) return fail(file, 0, err);
+  std::array<ShipSpec, k_ship_class_count> ships{};
+  std::array<bool, k_ship_class_count> seen{};
+  for (std::size_t r = 0; r < rows.size(); ++r) {
+    const auto& c = rows[r];
+    if (c.size() != 12) return fail(file, r + 1, "needs 12 columns");
+    const int k = index_in(k_ship_ids, c[0]);
+    if (k < 0) return fail(file, r + 1, "unknown ship " + c[0]);
+    const auto i = static_cast<std::size_t>(k);
+    if (seen[i]) return fail(file, r + 1, "ship listed twice");
+    if (c[1].empty() || c[2].empty()) return fail(file, r + 1, "name missing");
+    ShipSpec s{};
+    int modern = 0;
+    if (!whole(c[3], s.tier) || !whole(c[4], s.room) || !number(c[5], s.cost_musd) ||
+        !number(c[6], s.upkeep_musd_year) || !number(c[7], s.power) || !number(c[8], s.hull) ||
+        !number(c[9], s.speed_km_day) || !whole(c[10], s.build_days) || !whole(c[11], modern)) {
+      return fail(file, r + 1, "bad number");
+    }
+    if (s.tier < 1 || s.room < 0 || s.room > 1000 || s.cost_musd <= 0.0 || s.upkeep_musd_year < 0.0 ||
+        s.power < 0.0 || s.hull <= 0.0 || s.speed_km_day <= 0.0 || s.build_days < 1 || modern < 0 ||
+        modern > 1) {
+      return fail(file, r + 1, "value out of range");
+    }
+    // The code tells carriers from warships by their room.
+    if ((s.room > 0) != (k_default_ships[i].room > 0)) {
+      return fail(file, r + 1, "a warship carries nobody and a transport does");
+    }
+    s.modern = modern != 0;
+    s.name = c[1];
+    s.plural = c[2];
+    ships[i] = s;
+    seen[i] = true;
+  }
+  for (std::size_t k = 0; k < k_ship_class_count; ++k) {
+    if (!seen[k]) return fail(file, 0, "missing ship " + std::string(k_ship_ids[k]));
+  }
+  for (auto& s : ships) {
+    s.name = keep(s.name);
+    s.plural = keep(s.plural);
+  }
+  store().ships = ships;
   return {};
 }
 
@@ -503,6 +577,7 @@ RulesLoadResult load_rules(const std::string& dir) {
   std::string text;
   if (read("units.csv", text)) note(load_unit_specs_csv(text));
   if (read("equipment.csv", text)) note(load_equipment_csv(text));
+  if (read("ships.csv", text)) note(load_ships_csv(text));
   if (read("laws.csv", text)) note(load_laws_csv(text));
   if (read("sites.csv", text)) note(load_sites_csv(text));
   if (read("arsenals.csv", text)) note(load_arsenals_csv(text));
@@ -515,6 +590,7 @@ void reset_rules() noexcept {
   auto& s = store();
   s.units = k_default_specs;
   s.sites = k_default_sites;
+  s.ships = k_default_ships;
   s.arsenals = default_starting_arsenals();
   s.un = default_un_members();
   s.laws.assign(k_default_laws.begin(), k_default_laws.end());
@@ -533,6 +609,22 @@ std::string unit_specs_csv() {
            std::to_string(u.troops) + "," + std::to_string(u.vehicles) + "," + num(u.cost_musd) + "," +
            num(u.upkeep_musd_year) + "," + num(u.attack) + "," + num(u.defense) + "," +
            num(u.speed_km_day) + "," + std::to_string(u.build_days) + "\n";
+  }
+  return out;
+}
+
+std::string ships_csv() {
+  std::string out =
+      "# Ships (D-072). room: platoons on foot a ship carries (one with vehicles takes\n"
+      "# two), 0 for a warship. cost and upkeep in $M. modern: 1 needs the industry\n"
+      "# that builds modern equipment.\n";
+  out += std::string(k_ships_header) + "\n";
+  for (std::size_t k = 0; k < k_ship_class_count; ++k) {
+    const auto& s = store().ships[k];
+    out += std::string(k_ship_ids[k]) + "," + std::string(s.name) + "," + std::string(s.plural) + "," +
+           std::to_string(s.tier) + "," + std::to_string(s.room) + "," + num(s.cost_musd) + "," +
+           num(s.upkeep_musd_year) + "," + num(s.power) + "," + num(s.hull) + "," + num(s.speed_km_day) +
+           "," + std::to_string(s.build_days) + "," + (s.modern ? "1" : "0") + "\n";
   }
   return out;
 }
